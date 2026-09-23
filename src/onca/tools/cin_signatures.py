@@ -1,0 +1,119 @@
+"""Chromosomal-instability signatures with pluggable back-ends (spec §6.3)."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Protocol
+
+from pydantic import BaseModel
+
+from onca.errors import InsufficientDataError, ToolError
+from onca.genome import to_ucsc
+from onca.models import InputField, TumourProfile
+from onca.tools.base import Param, ToolOutput
+from onca.tools.r_runner import r_script, run_rscript
+
+MIN_CN_EVENTS = 20
+TOP_N = 3
+
+
+class BatchResult(BaseModel):
+    package_version: str
+    activities: dict[str, dict[str, float]]
+    excluded: list[str]
+
+
+class CinBackend(Protocol):
+    name: str
+    citation: str
+    licence_notice: str
+
+    def quantify_many(self, profiles: Sequence[TumourProfile]) -> BatchResult: ...
+
+
+def count_cn_events(profile: TumourProfile) -> int:
+    """Segments whose copy number differs from 2 -- the Drews 'quiet sample' criterion."""
+    return sum(1 for s in profile.segments if round(s.total_cn) != 2)
+
+
+class DrewsBackend:
+    name = "drews2022"
+    citation = "Drews et al., A pan-cancer compendium of chromosomal instability, Nature 2022"
+    licence_notice = (
+        "CIN signatures computed with CINSignatureQuantification (academic, non-commercial "
+        "licence; commercial use requires a licence from the copyright holders)."
+    )
+
+    def __init__(self, timeout_s: int = 1800) -> None:
+        self.timeout_s = timeout_s
+
+    def quantify_many(self, profiles: Sequence[TumourProfile]) -> BatchResult:
+        builds = {p.build for p in profiles}
+        if len(builds) != 1:
+            raise ToolError("All profiles in one batch must share a genome build.")
+        with tempfile.TemporaryDirectory(prefix="onca-cin-") as tmp:
+            inp, out = Path(tmp) / "segments.tsv", Path(tmp) / "result.json"
+            with inp.open("w") as fh:
+                fh.write("chromosome\tstart\tend\tsegVal\tsample\n")
+                for p in profiles:
+                    for s in p.segments:
+                        fh.write(
+                            f"{s.chromosome}\t{s.start}\t{s.end}\t{s.total_cn}\t{p.sample_label}\n"
+                        )
+            run_rscript(
+                r_script("cin_signatures_drews.R"),
+                [str(inp), str(out), to_ucsc(builds.pop())],
+                timeout_s=self.timeout_s,
+            )
+            payload = json.loads(out.read_text())
+        if "error" in payload:
+            raise ToolError(f"CIN signature quantification failed: {payload['error']}")
+        activities = payload.get("activities") or {}
+        return BatchResult(
+            package_version=payload["package_version"],
+            activities={k: {sig: float(v) for sig, v in a.items()} for k, a in activities.items()},
+            excluded=list(payload.get("excluded") or []),
+        )
+
+
+class CinSignatureTool:
+    name = "cin_signatures"
+    title = "Chromosomal instability (CIN) signatures"
+    version = "1.0.0"
+    requires = frozenset({InputField.ABSOLUTE_CN})
+
+    def __init__(self, backend: CinBackend) -> None:
+        self.backend = backend
+        self.citation = backend.citation
+
+    def run(self, profile: TumourProfile, params: Mapping[str, Param]) -> ToolOutput:
+        events = count_cn_events(profile)
+        if events < MIN_CN_EVENTS:
+            raise InsufficientDataError(
+                f"This tumour has {events} copy-number events; CIN signatures need at least "
+                f"{MIN_CN_EVENTS} to be estimated reliably (Drews et al. 2022). A quiet, "
+                "near-diploid genome is itself informative and is described in the ploidy results."
+            )
+        batch = self.backend.quantify_many([profile])
+        activities = batch.activities.get(profile.sample_label)
+        if activities is None:
+            raise InsufficientDataError(
+                "The CIN signature method excluded this sample because it has too few "
+                "copy-number events after segment smoothing."
+            )
+        top = sorted(activities.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_N]
+        return ToolOutput(
+            data={
+                "backend": self.backend.name,
+                "activities": activities,
+                "licence_notice": self.backend.licence_notice,
+            },
+            summary="Strongest CIN signatures: "
+            + ", ".join(f"{k} ({v:.2f})" for k, v in top)
+            + ".",
+            dependencies={"CINSignatureQuantification": batch.package_version},
+            backend=self.backend.name,
+        )

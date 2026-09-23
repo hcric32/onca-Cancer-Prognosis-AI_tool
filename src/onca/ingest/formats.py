@@ -1,0 +1,243 @@
+"""Detect and parse copy-number segment files from common callers."""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Iterable
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+from typing import cast
+
+import pandas as pd
+
+from onca.errors import InputError
+from onca.genome import GenomeBuild, normalise_chromosome
+from onca.ingest.validate import validate_segments
+from onca.models import CopyNumberSegment, TumourProfile
+
+NEGATIVE_CLAMP_LIMIT = -0.5
+
+
+class SegmentFormat(StrEnum):
+    ASCAT = "ascat"
+    FACETS = "facets"
+    PURPLE = "purple"
+    CNVKIT = "cnvkit"
+    GENERIC = "generic"
+
+
+@dataclass(frozen=True)
+class _Spec:
+    required: frozenset[str]
+    chrom: str
+    start: str
+    end: str
+    sample: str | None
+    zero_based: bool
+
+
+_SPECS: dict[SegmentFormat, _Spec] = {
+    SegmentFormat.PURPLE: _Spec(
+        frozenset(
+            {
+                "chromosome",
+                "start",
+                "end",
+                "copyNumber",
+                "majorAlleleCopyNumber",
+                "minorAlleleCopyNumber",
+            }
+        ),
+        "chromosome",
+        "start",
+        "end",
+        None,
+        False,
+    ),
+    SegmentFormat.FACETS: _Spec(
+        frozenset({"chrom", "start", "end", "tcn.em", "lcn.em"}),
+        "chrom",
+        "start",
+        "end",
+        "ID",
+        False,
+    ),
+    SegmentFormat.ASCAT: _Spec(
+        frozenset({"chr", "startpos", "endpos", "nMajor", "nMinor"}),
+        "chr",
+        "startpos",
+        "endpos",
+        "sample",
+        False,
+    ),
+    SegmentFormat.CNVKIT: _Spec(
+        frozenset({"chromosome", "start", "end", "log2", "cn"}),
+        "chromosome",
+        "start",
+        "end",
+        None,
+        True,
+    ),
+    SegmentFormat.GENERIC: _Spec(
+        frozenset({"chromosome", "start", "end", "total_cn"}),
+        "chromosome",
+        "start",
+        "end",
+        "sample",
+        False,
+    ),
+}
+
+_LOG2_COLUMNS = frozenset({"log2", "seg.mean", "Segment_Mean"})
+
+SUPPORTED_HELP = (
+    "Supported absolute copy-number formats: ASCAT segments, FACETS cncf, PURPLE "
+    "somatic CNV, CNVkit `call` output (.call.cns), or a generic table with columns "
+    "chromosome, start, end, total_cn (optionally major_cn, minor_cn, sample)."
+)
+
+
+def detect_format(columns: Iterable[str]) -> SegmentFormat:
+    cols = set(columns)
+    for fmt, spec in _SPECS.items():
+        if spec.required <= cols:
+            return fmt
+    if cols & _LOG2_COLUMNS:
+        raise InputError(
+            "This file contains log2 copy-number ratios, but Onca needs absolute copy number.",
+            [
+                "Log2 ratios describe relative change, not how many copies are present, so "
+                "ploidy, genome doubling and CIN signatures cannot be computed from them.",
+                "If you used CNVkit, run `cnvkit.py call` (ideally with --purity and a VCF of "
+                "heterozygous SNPs) and upload the resulting .call.cns file.",
+                SUPPORTED_HELP,
+            ],
+        )
+    raise InputError(
+        "Onca did not recognise the columns in this file.",
+        [f"Columns found: {', '.join(sorted(cols))}.", SUPPORTED_HELP],
+    )
+
+
+def _read_table(path: Path) -> pd.DataFrame:
+    df = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False)
+    if df.shape[1] == 1:
+        df = pd.read_csv(path, sep=",", dtype=str, keep_default_na=False)
+    return df
+
+
+def _num(value: str) -> float | None:
+    v = value.strip()
+    if v == "" or v.upper() in {"NA", "NAN", "NULL"}:
+        return None
+    return float(v)
+
+
+def _clamp(value: float | None) -> float | None:
+    if value is not None and NEGATIVE_CLAMP_LIMIT <= value < 0:
+        return 0.0
+    return value
+
+
+def _alleles(
+    fmt: SegmentFormat, row: pd.Series[str]
+) -> tuple[float | None, float | None, float | None]:
+    """Return (total, major, minor) for one row."""
+    if fmt is SegmentFormat.ASCAT:
+        ma, mi = _num(row["nMajor"]), _num(row["nMinor"])
+        total = None if ma is None or mi is None else ma + mi
+        return total, ma, mi
+    if fmt is SegmentFormat.FACETS:
+        total, lcn = _num(row["tcn.em"]), _num(row["lcn.em"])
+        if total is None or lcn is None:
+            return total, None, None
+        return total, total - lcn, lcn
+    if fmt is SegmentFormat.PURPLE:
+        return (
+            _clamp(_num(row["copyNumber"])),
+            _clamp(_num(row["majorAlleleCopyNumber"])),
+            _clamp(_num(row["minorAlleleCopyNumber"])),
+        )
+    if fmt is SegmentFormat.CNVKIT:
+        total = _num(row["cn"])
+        a = _num(row["cn1"]) if "cn1" in row.index else None
+        b = _num(row["cn2"]) if "cn2" in row.index else None
+        if a is None or b is None:
+            return total, None, None
+        return total, max(a, b), min(a, b)
+    total = _num(row["total_cn"])
+    ma = _num(row["major_cn"]) if "major_cn" in row.index else None
+    mi = _num(row["minor_cn"]) if "minor_cn" in row.index else None
+    return total, ma, mi
+
+
+def _select_sample(
+    df: pd.DataFrame, column: str | None, sample: str | None
+) -> tuple[pd.DataFrame, str | None]:
+    if column is None or column not in df.columns:
+        if sample is not None:
+            raise InputError(f"Sample {sample!r} not found: this file has no sample column.")
+        return df, None
+    names = sorted(df[column].unique().tolist())
+    if sample is None:
+        if len(names) > 1:
+            raise InputError(
+                "This file contains more than one sample; choose which one to analyse.",
+                [f"Samples in file: {', '.join(names)}."],
+            )
+        return df, names[0]
+    if sample not in names:
+        raise InputError(
+            f"Sample {sample!r} not found in this file.", [f"Samples in file: {', '.join(names)}."]
+        )
+    return df[df[column] == sample], sample
+
+
+def load_profile(
+    path: Path,
+    build: GenomeBuild,
+    sample: str | None = None,
+    purity: float | None = None,
+    ploidy: float | None = None,
+) -> TumourProfile:
+    raw = path.read_bytes()
+    df = _read_table(path)
+    fmt = detect_format(df.columns)
+    spec = _SPECS[fmt]
+    df, chosen = _select_sample(df, spec.sample, sample)
+
+    segments: list[CopyNumberSegment] = []
+    problems: list[str] = []
+    for i, (_, row) in enumerate(df.iterrows()):
+        typed_row = cast("pd.Series[str]", row)
+        line = i + 2  # header is row 1
+        try:
+            total, ma, mi = _alleles(fmt, typed_row)
+            if total is None:
+                raise ValueError("missing total copy number")
+            start = int(float(typed_row[spec.start])) + (1 if spec.zero_based else 0)
+            segments.append(
+                CopyNumberSegment(
+                    chromosome=normalise_chromosome(typed_row[spec.chrom]),
+                    start=start,
+                    end=int(float(typed_row[spec.end])),
+                    total_cn=total,
+                    major_cn=ma,
+                    minor_cn=mi,
+                )
+            )
+        except ValueError as exc:
+            problems.append(f"row {line}: {exc}")
+    if problems:
+        raise InputError("Some rows could not be read.", problems)
+
+    return TumourProfile(
+        sample_label=chosen or path.name.split(".")[0],
+        build=build,
+        source_format=fmt.value,
+        segments=validate_segments(segments, build),
+        input_sha256=hashlib.sha256(raw).hexdigest(),
+        purity=purity,
+        ploidy=ploidy,
+    )

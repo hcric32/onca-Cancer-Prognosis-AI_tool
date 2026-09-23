@@ -1,0 +1,129 @@
+from pathlib import Path
+
+import pytest
+
+from onca.errors import InputError
+from onca.genome import GenomeBuild
+from onca.ingest.formats import SegmentFormat, detect_format, load_profile
+
+
+def write(tmp_path: Path, name: str, text: str) -> Path:
+    p = tmp_path / name
+    p.write_text(text)
+    return p
+
+
+ASCAT = (
+    "sample\tchr\tstartpos\tendpos\tnMajor\tnMinor\nT1\t1\t1\t1000\t2\t1\nT1\tchr2\t1\t5000\t1\t1\n"
+)
+
+
+def test_detects_each_format() -> None:
+    assert (
+        detect_format(["sample", "chr", "startpos", "endpos", "nMajor", "nMinor"])
+        is SegmentFormat.ASCAT
+    )
+    assert detect_format(["chrom", "start", "end", "tcn.em", "lcn.em"]) is SegmentFormat.FACETS
+    assert (
+        detect_format(
+            [
+                "chromosome",
+                "start",
+                "end",
+                "copyNumber",
+                "majorAlleleCopyNumber",
+                "minorAlleleCopyNumber",
+            ]
+        )
+        is SegmentFormat.PURPLE
+    )
+    assert (
+        detect_format(["chromosome", "start", "end", "gene", "log2", "cn"]) is SegmentFormat.CNVKIT
+    )
+    assert detect_format(["chromosome", "start", "end", "total_cn"]) is SegmentFormat.GENERIC
+
+
+def test_parses_ascat(tmp_path: Path) -> None:
+    prof = load_profile(write(tmp_path, "a.txt", ASCAT), GenomeBuild.GRCH38)
+    assert prof.source_format == "ascat"
+    assert prof.sample_label == "T1"
+    assert [(s.chromosome, s.total_cn, s.major_cn, s.minor_cn) for s in prof.segments] == [
+        ("1", 3.0, 2.0, 1.0),
+        ("2", 2.0, 1.0, 1.0),
+    ]
+    assert len(prof.input_sha256) == 64
+
+
+def test_parses_facets_with_missing_minor(tmp_path: Path) -> None:
+    text = "ID\tchrom\tstart\tend\ttcn.em\tlcn.em\nT1\t1\t1\t1000\t3\t1\nT1\t23\t1\t500\t1\tNA\n"
+    prof = load_profile(write(tmp_path, "f.tsv", text), GenomeBuild.GRCH38)
+    first, second = prof.segments
+    assert (first.total_cn, first.major_cn, first.minor_cn) == (3.0, 2.0, 1.0)
+    assert (second.chromosome, second.major_cn, second.minor_cn) == ("X", None, None)
+    assert not prof.has_allele_specific
+
+
+def test_parses_purple_and_clamps_tiny_negatives(tmp_path: Path) -> None:
+    text = (
+        "chromosome\tstart\tend\tcopyNumber\tmajorAlleleCopyNumber\tminorAlleleCopyNumber\n"
+        "chr1\t1\t1000\t2.02\t2.03\t-0.01\n"
+    )
+    seg = load_profile(write(tmp_path, "p.tsv", text), GenomeBuild.GRCH38).segments[0]
+    assert seg.minor_cn == 0.0
+
+
+def test_parses_cnvkit_call_output_zero_based(tmp_path: Path) -> None:
+    text = "chromosome\tstart\tend\tgene\tlog2\tcn\tcn1\tcn2\nchr1\t0\t1000\t-\t0.58\t3\t2\t1\n"
+    seg = load_profile(write(tmp_path, "c.call.cns", text), GenomeBuild.GRCH38).segments[0]
+    assert (seg.start, seg.end, seg.total_cn, seg.major_cn, seg.minor_cn) == (
+        1,
+        1000,
+        3.0,
+        2.0,
+        1.0,
+    )
+
+
+def test_parses_comma_separated_generic(tmp_path: Path) -> None:
+    text = "chromosome,start,end,total_cn\n1,1,1000,2\n"
+    prof = load_profile(write(tmp_path, "g.csv", text), GenomeBuild.GRCH38)
+    assert prof.segments[0].total_cn == 2.0
+
+
+# Review Focus 1: log2 ratio input (e.g. CNVkit .cns before `cnvkit.py call`)
+def test_rejects_log2_ratio_file_with_remedy(tmp_path: Path) -> None:
+    text = "chromosome\tstart\tend\tgene\tlog2\tdepth\tweight\nchr1\t0\t1000\t-\t0.3\t50\t1\n"
+    with pytest.raises(InputError) as exc:
+        load_profile(write(tmp_path, "x.cns", text), GenomeBuild.GRCH38)
+    msg = str(exc.value) + " ".join(exc.value.problems)
+    assert "log2" in msg
+    assert "absolute copy number" in msg
+    assert "cnvkit.py call" in msg
+
+
+# Review Focus 2: multi-sample file with no sample chosen
+def test_multi_sample_file_requires_choice(tmp_path: Path) -> None:
+    text = ASCAT + "T2\t1\t1\t1000\t1\t1\n"
+    path = write(tmp_path, "multi.txt", text)
+    with pytest.raises(InputError) as exc:
+        load_profile(path, GenomeBuild.GRCH38)
+    assert "T1" in " ".join(exc.value.problems) and "T2" in " ".join(exc.value.problems)
+    assert load_profile(path, GenomeBuild.GRCH38, sample="T2").sample_label == "T2"
+
+
+def test_unknown_sample_is_reported(tmp_path: Path) -> None:
+    with pytest.raises(InputError, match="not found"):
+        load_profile(write(tmp_path, "a.txt", ASCAT), GenomeBuild.GRCH38, sample="NOPE")
+
+
+def test_unrecognised_columns_list_supported_formats(tmp_path: Path) -> None:
+    with pytest.raises(InputError) as exc:
+        load_profile(write(tmp_path, "u.tsv", "a\tb\n1\t2\n"), GenomeBuild.GRCH38)
+    assert "ASCAT" in " ".join(exc.value.problems)
+
+
+def test_bad_rows_are_reported_with_row_numbers(tmp_path: Path) -> None:
+    text = "chromosome\tstart\tend\ttotal_cn\n1\t1\t1000\t2\nchrM\t1\t100\t2\n"
+    with pytest.raises(InputError) as exc:
+        load_profile(write(tmp_path, "bad.tsv", text), GenomeBuild.GRCH38)
+    assert any("row 3" in p for p in exc.value.problems)

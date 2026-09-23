@@ -1,0 +1,103 @@
+"""Ploidy, fraction genome altered, and whole-genome doubling."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+from onca.errors import InsufficientDataError
+from onca.genome import AUTOSOMES, autosomal_length
+from onca.models import CopyNumberSegment, InputField, TumourProfile
+from onca.tools.base import Param, ToolOutput
+
+LOW_COVERAGE = 0.8
+PLOIDY_DISAGREEMENT = 0.3
+COUNTED_MAJOR_CN = 1.5
+WGD_THRESHOLD = 0.5
+WGD_BORDERLINE = 0.05
+
+
+def autosomal_segments(profile: TumourProfile) -> list[CopyNumberSegment]:
+    segs = [s for s in profile.segments if s.chromosome in AUTOSOMES]
+    if not segs:
+        raise InsufficientDataError(
+            "No autosomal segments were found (only sex chromosomes), so genome-wide "
+            "measures cannot be calculated."
+        )
+    return segs
+
+
+class PloidyTool:
+    name = "ploidy"
+    title = "Ploidy and genome alteration"
+    version = "1.0.0"
+    citation = (
+        "Length-weighted mean autosomal copy number; fraction of the autosomal genome whose "
+        "rounded copy number differs from the rounded ploidy."
+    )
+    requires = frozenset({InputField.ABSOLUTE_CN})
+
+    def run(self, profile: TumourProfile, params: Mapping[str, Param]) -> ToolOutput:
+        segs = autosomal_segments(profile)
+        covered = sum(s.length for s in segs)
+        estimated = sum(s.length * s.total_cn for s in segs) / covered
+        ploidy = profile.ploidy if profile.ploidy is not None else estimated
+        source = "caller" if profile.ploidy is not None else "segments"
+        baseline = round(ploidy)
+        altered = sum(s.length for s in segs if round(s.total_cn) != baseline) / covered
+        coverage = covered / autosomal_length(profile.build)
+
+        flags: list[str] = []
+        if coverage < LOW_COVERAGE:
+            flags.append("low_genome_coverage")
+        if profile.ploidy is not None and abs(profile.ploidy - estimated) > PLOIDY_DISAGREEMENT:
+            flags.append("caller_ploidy_differs_from_segments")
+
+        return ToolOutput(
+            data={
+                "ploidy": round(ploidy, 4),
+                "ploidy_source": source,
+                "segment_weighted_ploidy": round(estimated, 4),
+                "fraction_genome_altered": round(altered, 4),
+                "purity": profile.purity,
+                "autosomal_coverage": round(coverage, 4),
+            },
+            summary=(
+                f"Estimated ploidy is {ploidy:.2f} (from {source}); {altered:.0%} of the "
+                f"autosomal genome differs from the baseline copy number of {baseline}."
+            ),
+            qc_flags=flags,
+        )
+
+
+class WgdTool:
+    name = "wgd"
+    title = "Whole-genome doubling"
+    version = "1.0.0"
+    citation = (
+        "Bielski et al., Nature Genetics 2018: WGD when the major-allele copy number is ≥2 "
+        "across more than 50% of the autosomal genome."
+    )
+    requires = frozenset({InputField.ALLELE_SPECIFIC_CN})
+
+    def run(self, profile: TumourProfile, params: Mapping[str, Param]) -> ToolOutput:
+        segs = autosomal_segments(profile)
+        covered = sum(s.length for s in segs)
+        doubled = sum(
+            s.length for s in segs if s.major_cn is not None and s.major_cn >= COUNTED_MAJOR_CN
+        )
+        fraction = doubled / covered
+        wgd = fraction > WGD_THRESHOLD
+        flags = ["wgd_borderline"] if abs(fraction - WGD_THRESHOLD) <= WGD_BORDERLINE else []
+        verdict = "has likely undergone" if wgd else "shows no evidence of"
+        return ToolOutput(
+            data={
+                "wgd": wgd,
+                "fraction_major_cn_ge_2": round(fraction, 4),
+                "criterion": "bielski_2018",
+            },
+            summary=(
+                f"This tumour {verdict} whole-genome doubling: the major allele has two or more "
+                f"copies across {fraction:.0%} of the autosomal genome (threshold 50%)."
+            ),
+            qc_flags=flags,
+        )

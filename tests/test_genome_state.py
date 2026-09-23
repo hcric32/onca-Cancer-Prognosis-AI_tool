@@ -1,0 +1,58 @@
+import pytest
+
+from onca.tools.base import ToolStatus, execute_tool
+from onca.tools.genome_state import PloidyTool, WgdTool
+from tests.helpers import make_profile, uniform_profile
+
+
+def test_diploid_genome() -> None:
+    r = execute_tool(PloidyTool(), uniform_profile(1, 1))
+    assert r.status is ToolStatus.OK
+    assert r.data["ploidy"] == pytest.approx(2.0)
+    assert r.data["ploidy_source"] == "segments"
+    assert r.data["fraction_genome_altered"] == 0.0
+    assert r.data["autosomal_coverage"] == pytest.approx(1.0)
+
+
+def test_doubled_genome_is_wgd() -> None:
+    profile = uniform_profile(2, 2)
+    assert execute_tool(PloidyTool(), profile).data["ploidy"] == pytest.approx(4.0)
+    r = execute_tool(WgdTool(), profile)
+    assert r.data["wgd"] is True
+    assert r.data["fraction_major_cn_ge_2"] == pytest.approx(1.0)
+
+
+def test_non_doubled_genome_is_not_wgd() -> None:
+    assert execute_tool(WgdTool(), uniform_profile(1, 1)).data["wgd"] is False
+
+
+def test_caller_ploidy_takes_precedence_and_disagreement_is_flagged() -> None:
+    base = uniform_profile(1, 1)
+    profile = base.model_copy(update={"ploidy": 3.1})
+    r = execute_tool(PloidyTool(), profile)
+    assert r.data["ploidy"] == pytest.approx(3.1)
+    assert r.data["ploidy_source"] == "caller"
+    assert "caller_ploidy_differs_from_segments" in r.qc_flags
+
+
+def test_partial_coverage_is_flagged() -> None:
+    profile = make_profile([("1", 1, 50_000_000, 2.0, 1.0, 1.0)])
+    r = execute_tool(PloidyTool(), profile)
+    assert "low_genome_coverage" in r.qc_flags
+
+
+def test_only_sex_chromosomes_is_insufficient() -> None:
+    profile = make_profile([("X", 1, 1_000_000, 1.0, 1.0, 0.0)])
+    r = execute_tool(PloidyTool(), profile)
+    assert r.status is ToolStatus.SKIPPED
+    assert r.reason is not None and "autosom" in r.reason
+
+
+def test_wgd_skipped_without_allele_specific_data() -> None:
+    profile = make_profile([("1", 1, 1000, 4.0, None, None)])
+    assert execute_tool(WgdTool(), profile).status is ToolStatus.SKIPPED
+
+
+def test_deterministic() -> None:
+    p = uniform_profile(2, 1)
+    assert execute_tool(PloidyTool(), p).data == execute_tool(PloidyTool(), p).data

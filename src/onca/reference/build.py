@@ -1,0 +1,117 @@
+"""Compute reference values for every case in a raw ASCAT release."""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Iterable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, cast
+
+import pandas as pd
+
+from onca import __version__
+from onca.errors import InputError
+from onca.genome import GenomeBuild
+from onca.ingest.formats import load_profile
+from onca.models import TumourProfile
+from onca.reference.sources import ASCAT_COHORT, ASCAT_TCGA_HG19, ASCAT_VERSION
+from onca.reference.store import ReferenceManifest
+from onca.tools.base import ToolStatus, execute_tool
+from onca.tools.cin_signatures import MIN_CN_EVENTS, CinBackend, count_cn_events
+from onca.tools.genome_state import PloidyTool, WgdTool
+
+CIN_BATCH = 200
+
+log = logging.getLogger(__name__)
+
+
+def _parse_ascat_wgd(raw: object) -> float:
+    """ASCAT's WGD column is '0', '1', or '1+' (WGD with further rounds); collapse to 0/1."""
+    return 1.0 if str(raw).strip().startswith("1") else 0.0
+
+
+def build_reference(
+    raw_dir: Path, out_dir: Path, cin_backend: CinBackend | None, limit: int | None = None
+) -> ReferenceManifest:
+    summary = pd.read_csv(raw_dir / "summary.tsv", sep="\t")
+    if limit is not None:
+        summary = summary.head(limit)
+    rows: list[dict[str, object]] = []
+    profiles: list[tuple[TumourProfile, str]] = []
+
+    for rec in cast("Iterable[Any]", summary.itertuples(index=False)):
+        name, cancer = str(rec.name), str(rec.cancer_type)
+        seg_file = raw_dir / "segments" / f"{name}.segments.txt"
+        if not seg_file.exists():
+            continue
+        try:
+            profile = load_profile(
+                seg_file, GenomeBuild.GRCH37, purity=float(rec.purity), ploidy=float(rec.ploidy)
+            )
+        except InputError as exc:
+            log.warning("Skipping reference case %s: %s %s", name, exc, exc.problems)
+            continue
+        rows.append(
+            {
+                "case": name,
+                "cancer_type": cancer,
+                "feature": "ascat.wgd",
+                "value": _parse_ascat_wgd(rec.WGD),
+            }
+        )
+        rows.append(
+            {
+                "case": name,
+                "cancer_type": cancer,
+                "feature": "ascat.ploidy",
+                "value": float(rec.ploidy),
+            }
+        )
+        for tool, keys in (
+            (PloidyTool(), ("ploidy", "segment_weighted_ploidy", "fraction_genome_altered")),
+            (WgdTool(), ("fraction_major_cn_ge_2", "wgd")),
+        ):
+            r = execute_tool(tool, profile)
+            if r.status is ToolStatus.OK:
+                for k in keys:
+                    rows.append(
+                        {
+                            "case": name,
+                            "cancer_type": cancer,
+                            "feature": f"{tool.name}.{k}",
+                            "value": float(r.data[k]),
+                        }
+                    )
+        if count_cn_events(profile) >= MIN_CN_EVENTS:
+            profiles.append((profile, cancer))
+
+    if cin_backend is not None:
+        for i in range(0, len(profiles), CIN_BATCH):
+            batch = profiles[i : i + CIN_BATCH]
+            result = cin_backend.quantify_many([p for p, _ in batch])
+            for p, cancer in batch:
+                for sig, val in (result.activities.get(p.sample_label) or {}).items():
+                    rows.append(
+                        {
+                            "case": p.sample_label,
+                            "cancer_type": cancer,
+                            "feature": f"cin_signatures.{sig}",
+                            "value": float(val),
+                        }
+                    )
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    values = pd.DataFrame(rows, columns=["case", "cancer_type", "feature", "value"])
+    values.to_parquet(out_dir / "values.parquet", index=False)
+    manifest = ReferenceManifest(
+        cohort=ASCAT_COHORT,
+        version=ASCAT_VERSION,
+        onca_version=__version__,
+        built_at=datetime.now(UTC).isoformat(timespec="seconds"),
+        sources={s.filename: s.sha256 for s in ASCAT_TCGA_HG19},
+        n_cases=int(values["case"].nunique()),
+    )
+    (out_dir / "manifest.json").write_text(json.dumps(manifest.model_dump(), indent=2))
+    return manifest

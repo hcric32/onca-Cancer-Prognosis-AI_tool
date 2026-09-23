@@ -12,8 +12,11 @@ from onca.config import data_dir, data_dir_warnings
 from onca.errors import InputError
 from onca.genome import parse_build
 from onca.ingest.formats import load_profile
+from onca.reference.build import build_reference
 from onca.reference.fetch import fetch_ascat
+from onca.reference.store import ReferenceStore
 from onca.results import write_results
+from onca.tools.cin_signatures import DrewsBackend
 from onca.tools.registry import default_tools
 
 app = typer.Typer(help="Onca — genome instability and tumour evolution (research use only).")
@@ -24,6 +27,10 @@ app.add_typer(reference_app, name="reference")
 @app.callback()
 def main() -> None:
     """Onca command-line interface."""
+
+
+def reference_dir() -> Path:
+    return data_dir() / "reference" / "ascat_tcga_hg19"
 
 
 @app.command()
@@ -48,7 +55,11 @@ def analyse(
         raise typer.Exit(code=2) from exc
 
     tools = default_tools()
-    results = run_analysis(profile, tools, cancer_type=cancer_type)
+    ref_dir = reference_dir()
+    store = ReferenceStore.load(ref_dir) if (ref_dir / "manifest.json").exists() else None
+    if store is None:
+        typer.echo("Note: no reference cohort built; run `onca reference build` for comparisons.")
+    results = run_analysis(profile, tools, cancer_type=cancer_type, reference=store)
     out.mkdir(parents=True, exist_ok=True)
     write_results(results, out / "results.json")
 
@@ -56,6 +67,11 @@ def analyse(
         typer.echo(("✓ " if item.available else "✗ ") + item.message)
     for r in results.tool_results.values():
         typer.echo(f"[{r.status.value}] {r.title}: {r.summary or r.reason}")
+    for c in results.reference_comparisons:
+        typer.echo(
+            f"  {c.feature} = {c.value:g}: {c.percentile:.0f}th percentile of "
+            f"{c.cancer_type} (n={c.cohort_size})"
+        )
     typer.echo(f"Results written to {out / 'results.json'}")
 
 
@@ -67,3 +83,14 @@ def reference_fetch() -> None:
         typer.echo(f"WARNING: {warning}")
     dest = fetch_ascat(root / "reference" / "raw" / "ascat_tcga_hg19")
     typer.echo(f"Reference data ready in {dest}")
+
+
+@reference_app.command("build")
+def reference_build(
+    limit: Annotated[int | None, typer.Option(help="Only the first N cases (for testing)")] = None,
+    skip_cin: Annotated[bool, typer.Option(help="Skip CIN signatures (no R needed)")] = False,
+) -> None:
+    """Compute reference distributions from the downloaded release."""
+    raw = data_dir() / "reference" / "raw" / "ascat_tcga_hg19"
+    manifest = build_reference(raw, reference_dir(), None if skip_cin else DrewsBackend(), limit)
+    typer.echo(f"Built reference for {manifest.n_cases} cases in {reference_dir()}")

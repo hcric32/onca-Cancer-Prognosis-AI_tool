@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from onca import __version__
 from onca.capability import assess_capabilities
 from onca.models import TumourProfile
+from onca.reference.store import ReferenceStore, compare_results
 from onca.results import AnalysisResults
 from onca.tools.base import Tool, execute_tool
 
@@ -17,8 +18,9 @@ def run_analysis(
     tools: Sequence[Tool],
     cancer_type: str | None = None,
     created_at: str | None = None,
+    reference: ReferenceStore | None = None,
 ) -> AnalysisResults:
-    return AnalysisResults(
+    results = AnalysisResults(
         onca_version=__version__,
         created_at=created_at or datetime.now(UTC).isoformat(timespec="seconds"),
         sample_label=profile.sample_label,
@@ -29,3 +31,8 @@ def run_analysis(
         capability=assess_capabilities(profile, tools),
         tool_results={t.name: execute_tool(t, profile) for t in tools},
     )
+    if reference is not None:
+        results = results.model_copy(
+            update={"reference_comparisons": compare_results(results, reference)}
+        )
+    return results

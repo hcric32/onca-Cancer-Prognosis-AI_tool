@@ -14,12 +14,29 @@ def _other(build: GenomeBuild) -> GenomeBuild:
     return GenomeBuild.GRCH38 if build is GenomeBuild.GRCH37 else GenomeBuild.GRCH37
 
 
+def _resolve_shared_boundaries(
+    ordered: Sequence[CopyNumberSegment],
+) -> list[CopyNumberSegment]:
+    """Some callers (e.g. ASCAT) emit adjacent segments that share a single base position:
+    one segment's end equals the next segment's start. Treat that shared position as
+    belonging to the earlier segment, unless doing so would leave the next segment empty."""
+    resolved: list[CopyNumberSegment] = []
+    for s in ordered:
+        if resolved:
+            prev = resolved[-1]
+            if prev.chromosome == s.chromosome and s.start == prev.end and prev.end + 1 <= s.end:
+                s = s.model_copy(update={"start": prev.end + 1})
+        resolved.append(s)
+    return resolved
+
+
 def validate_segments(
     segments: Sequence[CopyNumberSegment], build: GenomeBuild
 ) -> tuple[CopyNumberSegment, ...]:
     if not segments:
         raise InputError("The file contains no copy-number segments.")
     ordered = sorted(segments, key=lambda s: (CHROMOSOMES.index(s.chromosome), s.start))
+    ordered = _resolve_shared_boundaries(ordered)
     problems: list[str] = []
     for s in ordered:
         limit = chromosome_length(build, s.chromosome)

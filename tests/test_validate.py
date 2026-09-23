@@ -28,6 +28,17 @@ def test_rejects_overlaps() -> None:
     assert any("overlap" in p for p in exc.value.problems)
 
 
+def test_accepts_shared_one_bp_boundary() -> None:
+    out = validate_segments([seg("1", 1, 100), seg("1", 100, 200)], GenomeBuild.GRCH38)
+    assert [(s.start, s.end) for s in out] == [(1, 100), (101, 200)]
+
+
+def test_rejects_shared_boundary_that_would_empty_segment() -> None:
+    with pytest.raises(InputError) as exc:
+        validate_segments([seg("1", 1, 100), seg("1", 100, 100)], GenomeBuild.GRCH38)
+    assert any("overlap" in p for p in exc.value.problems)
+
+
 def test_build_mismatch_names_chromosome_and_suggests_other_build() -> None:
     # 249,000,000 is valid on GRCh37 chr1 (249,250,621) but past the end of GRCh38 chr1.
     with pytest.raises(InputError) as exc:

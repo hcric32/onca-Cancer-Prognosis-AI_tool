@@ -45,6 +45,7 @@ def build_reference(
         name, cancer = str(rec.name), str(rec.cancer_type)
         seg_file = raw_dir / "segments" / f"{name}.segments.txt"
         if not seg_file.exists():
+            log.warning("Skipping reference case %s: no segments file", name)
             continue
         try:
             profile = load_profile(
@@ -91,8 +92,24 @@ def build_reference(
         for i in range(0, len(profiles), CIN_BATCH):
             batch = profiles[i : i + CIN_BATCH]
             result = cin_backend.quantify_many([p for p, _ in batch])
+            excluded = set(result.excluded)
+            for label in result.excluded:
+                log.warning(
+                    "CIN signatures excluded reference case %s "
+                    "(too few copy-number events after smoothing)",
+                    label,
+                )
             for p, cancer in batch:
-                for sig, val in (result.activities.get(p.sample_label) or {}).items():
+                activities = result.activities.get(p.sample_label)
+                if activities is None:
+                    if p.sample_label not in excluded:
+                        log.warning(
+                            "CIN signatures produced no result for reference case %s "
+                            "(not marked excluded)",
+                            p.sample_label,
+                        )
+                    continue
+                for sig, val in activities.items():
                     rows.append(
                         {
                             "case": p.sample_label,

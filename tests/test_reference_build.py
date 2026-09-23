@@ -1,7 +1,9 @@
+import logging
 from collections.abc import Sequence
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from onca.models import TumourProfile
 from onca.reference.build import build_reference
@@ -18,6 +20,37 @@ class FakeBackend:
         return BatchResult(
             package_version="0",
             activities={p.sample_label: {"CX1": 0.7, "CX2": 0.3} for p in profiles},
+            excluded=[],
+        )
+
+
+class ExcludingBackend:
+    """Excludes the first profile in the batch, as a real backend would for a quiet sample."""
+
+    name = "excluding"
+    citation = "-"
+    licence_notice = "-"
+
+    def quantify_many(self, profiles: Sequence[TumourProfile]) -> BatchResult:
+        excluded = [profiles[0].sample_label] if profiles else []
+        return BatchResult(
+            package_version="0",
+            activities={p.sample_label: {"CX1": 0.7} for p in profiles[1:]},
+            excluded=excluded,
+        )
+
+
+class SilentlyDroppingBackend:
+    """Buggy backend: drops a profile from activities without listing it as excluded."""
+
+    name = "silent"
+    citation = "-"
+    licence_notice = "-"
+
+    def quantify_many(self, profiles: Sequence[TumourProfile]) -> BatchResult:
+        return BatchResult(
+            package_version="0",
+            activities={p.sample_label: {"CX1": 0.7} for p in profiles[1:]},
             excluded=[],
         )
 
@@ -39,6 +72,24 @@ def write_raw(root: Path) -> None:
         (root / "segments" / f"{name}.segments.txt").write_text("\n".join(lines) + "\n")
 
 
+def write_raw_two_cin_eligible(root: Path) -> None:
+    """Two cases that both clear MIN_CN_EVENTS, so a batch CIN backend sees both."""
+    (root / "segments").mkdir(parents=True)
+    pd.DataFrame(
+        {
+            "name": ["TCGA-X", "TCGA-Y"],
+            "cancer_type": ["BRCA", "OV"],
+            "purity": [0.5, 0.7],
+            "ploidy": [3.0, 4.0],
+            "WGD": [0, 1],
+        }
+    ).to_csv(root / "summary.tsv", sep="\t", index=False)
+    for name, (ma, mi) in {"TCGA-X": (2, 1), "TCGA-Y": (2, 2)}.items():
+        lines = ["sample\tchr\tstartpos\tendpos\tnMajor\tnMinor"]
+        lines += [f"{name}\t{c}\t1\t40000000\t{ma}\t{mi}" for c in range(1, 23)]
+        (root / "segments" / f"{name}.segments.txt").write_text("\n".join(lines) + "\n")
+
+
 def test_build_writes_values_and_manifest(tmp_path: Path) -> None:
     raw, out = tmp_path / "raw", tmp_path / "ref"
     write_raw(raw)
@@ -52,3 +103,57 @@ def test_build_writes_values_and_manifest(tmp_path: Path) -> None:
     is_wgd_frac = store.values.feature == "wgd.fraction_major_cn_ge_2"
     b = store.values[is_b & is_wgd_frac]
     assert float(b.value.iloc[0]) == 1.0
+
+
+def test_missing_segments_file_logs_warning_and_is_skipped(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    raw, out = tmp_path / "raw", tmp_path / "ref"
+    write_raw(raw)
+    summary_path = raw / "summary.tsv"
+    df = pd.read_csv(summary_path, sep="\t")
+    missing_row = pd.DataFrame(
+        [{"name": "TCGA-C", "cancer_type": "LUAD", "purity": 0.6, "ploidy": 2.0, "WGD": 0}]
+    )
+    pd.concat([df, missing_row], ignore_index=True).to_csv(summary_path, sep="\t", index=False)
+
+    with caplog.at_level(logging.WARNING):
+        manifest = build_reference(raw, out, FakeBackend())
+
+    assert manifest.n_cases == 2  # TCGA-C skipped, TCGA-A and TCGA-B unaffected
+    warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("TCGA-C" in m and "no segments file" in m for m in warnings)
+    store = ReferenceStore.load(out)
+    assert "TCGA-C" not in set(store.values["case"])
+    assert {"TCGA-A", "TCGA-B"} <= set(store.values["case"])
+
+
+def test_cin_exclusion_is_logged_and_other_case_unaffected(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    raw, out = tmp_path / "raw", tmp_path / "ref"
+    write_raw_two_cin_eligible(raw)
+
+    with caplog.at_level(logging.WARNING):
+        build_reference(raw, out, ExcludingBackend())
+
+    warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("TCGA-X" in m and "excluded" in m for m in warnings)
+    store = ReferenceStore.load(out)
+    cin_cases = set(store.values[store.values["feature"] == "cin_signatures.CX1"]["case"])
+    assert cin_cases == {"TCGA-Y"}
+    # Non-CIN features for the excluded case are unaffected by the exclusion.
+    assert "TCGA-X" in set(store.values[store.values["feature"] == "ploidy.ploidy"]["case"])
+
+
+def test_backend_dropping_case_without_marking_excluded_is_logged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    raw, out = tmp_path / "raw", tmp_path / "ref"
+    write_raw_two_cin_eligible(raw)
+
+    with caplog.at_level(logging.WARNING):
+        build_reference(raw, out, SilentlyDroppingBackend())
+
+    warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("TCGA-X" in m and "not marked excluded" in m for m in warnings)

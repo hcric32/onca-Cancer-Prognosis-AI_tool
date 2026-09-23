@@ -114,7 +114,7 @@ Tools are deterministic: identical inputs and versions produce identical outputs
 | Tool | Method | Requires | Key outputs |
 |---|---|---|---|
 | Purity / ploidy / WGD | Caller-provided purity/ploidy where present; WGD by Bielski 2018 criterion (major CN ≥2 over >50% of autosomal genome) | Allele-specific CN | purity, ploidy, WGD status, fraction genome altered |
-| CIN signatures | CINSignatureQuantification (Drews 2022) | Absolute CN segments | 17 CX signature activities, putative aetiologies, drug-response associations |
+| CIN signatures | Pluggable back-ends behind one contract: **Drews 2022** (CINSignatureQuantification; academic non-commercial licence — not bundled, installed onto the user's machine for academic users) and **Steele 2022 / COSMIC CN signatures** via SigProfilerAssignment (BSD; commercially safe; M2) | Absolute CN segments | signature activities, putative aetiologies (from evidence store), drug-response associations |
 | HRD score | scarHRD (LOH + TAI + LST) | Allele-specific CN | HRD sum score and components |
 | SV complexity / chromothripsis | ShatterSeek | SVs + CN | per-chromosome chromothripsis calls with confidence tier |
 | ecDNA candidates | Rule-based: focal high-level amplification relative to ploidy, segment size, SV support pattern | CN (+ SVs) | candidate regions/genes; always labelled “candidate — confirmation requires BAM-level analysis” |
@@ -262,7 +262,7 @@ Copy-number segments only, end to end:
 - **Exit criteria:** concordance thresholds met; 100% grounding and numeric accuracy on the M1 gold subset; canary tests pass; a non-expert can go from files to report unaided.
 
 ### M2 — Full analysis core
-SNV/indel and SV inputs; HRD, ShatterSeek, ecDNA candidates, SigProfilerAssignment, MutationTimeR, driver annotation; remaining concordance tests; genome-build liftover.
+SNV/indel and SV inputs; Steele/COSMIC CN-signature back-end (commercially licensable path); HRD, ShatterSeek, ecDNA candidates, SigProfilerAssignment, MutationTimeR, driver annotation; remaining concordance tests; genome-build liftover.
 
 ### M3 — Knowledge and learning
 Evidence store with CIViC ingestion, PubMed candidate pipeline, curator mode, freshness rules; memory system with proposal/approval flow; LLM verification pass; full agent and chat evaluation suites; ancestry flag.
@@ -294,7 +294,8 @@ Methods/provenance export, teach-me mode polish, PDF export, installer, offline 
 - Formal certifications when commercially necessary.
 
 ## 13. Open questions (to resolve during M1)
-1. Open-access source for TCGA allele-specific CN (GDC) vs PCAWG consensus fallback.
+1. ~~Open-access source for TCGA allele-specific CN~~ — resolved: VanLoo-lab/ascat `ReleasedData` (TCGA SNP6, ASCAT v3, ~10.7k QC-passed cases; hg19 native, hg38 lifted over). Confirm data terms before shipping derived distributions.
+5. Commercial licence for CINSignatureQuantification — Harrison to contact Cambridge Enterprise early.
 2. Exact concordance thresholds per tool (set before running tests).
 3. Packaging: pixi bundle vs Docker as the default installer on institutional Windows machines.
 4. Offline-mode local model choice (deferred to M4).

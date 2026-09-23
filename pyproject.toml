@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "onca"
+version = "0.1.0"
+description = "Genome instability and tumour evolution analyst (research use only)"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+onca = "onca.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/onca"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = [
+    "r: requires the R environment with CINSignatureQuantification installed",
+    "reference: requires the downloaded and built TCGA reference data",
+]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["pyarrow.*"]
+ignore_missing_imports = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]

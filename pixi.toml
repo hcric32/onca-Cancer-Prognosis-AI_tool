@@ -1,0 +1,45 @@
+[workspace]
+name = "onca"
+channels = ["conda-forge", "bioconda"]
+platforms = ["linux-64"]
+
+[dependencies]
+python = "3.12.*"
+pydantic = ">=2.8"
+pandas = ">=2.2"
+numpy = ">=2.0"
+pyarrow = ">=17"
+httpx = ">=0.27"
+typer = ">=0.12"
+scipy = ">=1.13"
+
+[feature.dev.dependencies]
+pytest = ">=8"
+pytest-cov = "*"
+mypy = ">=1.11"
+ruff = ">=0.6"
+pandas-stubs = "*"
+
+[feature.r.dependencies]
+r-base = "4.4.*"
+r-remotes = "*"
+r-jsonlite = "*"
+"r-data.table" = "*"
+r-stringr = "*"
+r-limsolve = "*"
+bioconductor-biobase = "*"
+
+[pypi-dependencies]
+onca = { path = ".", editable = true }
+
+[environments]
+default = { features = ["dev", "r"], solve-group = "main" }
+
+[tasks]
+test = "pytest -m 'not r and not reference'"
+test-r = "pytest -m 'r and not reference'"
+test-reference = "pytest -m reference"
+lint = "ruff check src tests scripts && ruff format --check src tests scripts"
+typecheck = "mypy src"
+check-files = "python scripts/check_forbidden_files.py"
+install-drews = "Rscript scripts/install_drews.R"

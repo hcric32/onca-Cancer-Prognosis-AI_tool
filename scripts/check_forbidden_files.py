@@ -1,0 +1,43 @@
+"""Fail if any genomic/patient data file is tracked by git (spec §5.2)."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from collections.abc import Iterable
+
+FORBIDDEN_SUFFIXES: tuple[str, ...] = (
+    ".vcf",
+    ".vcf.gz",
+    ".bcf",
+    ".bam",
+    ".bai",
+    ".cram",
+    ".crai",
+    ".fastq",
+    ".fastq.gz",
+    ".fq",
+    ".fq.gz",
+    ".seg",
+    ".bedpe",
+    ".maf",
+    ".segments.txt",
+)
+
+
+def find_forbidden(paths: Iterable[str]) -> list[str]:
+    return [p for p in paths if p.lower().endswith(FORBIDDEN_SUFFIXES)]
+
+
+def main() -> int:
+    tracked = subprocess.run(
+        ["git", "ls-files"], capture_output=True, text=True, check=True
+    ).stdout.splitlines()
+    bad = find_forbidden(tracked)
+    for path in bad:
+        print(f"FORBIDDEN: genomic data file is tracked by git: {path}", file=sys.stderr)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

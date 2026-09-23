@@ -14,6 +14,8 @@
 *.seg
 *.bedpe
 *.maf
+*.segments.txt
+*.parquet
 data/
 onca-data/
 

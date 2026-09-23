@@ -127,3 +127,15 @@ def test_bad_rows_are_reported_with_row_numbers(tmp_path: Path) -> None:
     with pytest.raises(InputError) as exc:
         load_profile(write(tmp_path, "bad.tsv", text), GenomeBuild.GRCH38)
     assert any("row 3" in p for p in exc.value.problems)
+
+
+# Review fix round 1: pydantic ValidationError text must not leak to users
+def test_pydantic_validation_errors_are_plain_english(tmp_path: Path) -> None:
+    text = "chromosome\tstart\tend\ttotal_cn\n1\t1000\t1\t2\n"
+    with pytest.raises(InputError) as exc:
+        load_profile(write(tmp_path, "endbeforestart.tsv", text), GenomeBuild.GRCH38)
+    problem = next(p for p in exc.value.problems if "row 2" in p)
+    assert "end" in problem and "start" in problem
+    assert "pydantic" not in problem.lower()
+    assert "errors.pydantic.dev" not in problem
+    assert "\n" not in problem

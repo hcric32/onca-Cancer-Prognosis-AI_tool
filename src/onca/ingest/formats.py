@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import cast
 
 import pandas as pd
+from pydantic import ValidationError
 
 from onca.errors import InputError
 from onca.genome import GenomeBuild, normalise_chromosome
@@ -140,6 +141,20 @@ def _clamp(value: float | None) -> float | None:
     return value
 
 
+_PYDANTIC_VALUE_ERROR_PREFIX = "Value error, "
+
+
+def _plain_message(exc: ValidationError) -> str:
+    """Reduce pydantic's developer-facing ValidationError text to one plain sentence."""
+    messages = []
+    for error in exc.errors():
+        msg = error["msg"]
+        if msg.startswith(_PYDANTIC_VALUE_ERROR_PREFIX):
+            msg = msg[len(_PYDANTIC_VALUE_ERROR_PREFIX) :]
+        messages.append(msg)
+    return "; ".join(messages)
+
+
 def _alleles(
     fmt: SegmentFormat, row: pd.Series[str]
 ) -> tuple[float | None, float | None, float | None]:
@@ -227,6 +242,8 @@ def load_profile(
                     minor_cn=mi,
                 )
             )
+        except ValidationError as exc:
+            problems.append(f"row {line}: {_plain_message(exc)}")
         except ValueError as exc:
             problems.append(f"row {line}: {exc}")
     if problems:

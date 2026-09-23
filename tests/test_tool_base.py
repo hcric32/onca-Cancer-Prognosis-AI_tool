@@ -1,8 +1,17 @@
 from collections.abc import Mapping
 
+import pytest
+
 from onca.errors import InsufficientDataError, ToolError
 from onca.models import InputField, TumourProfile
-from onca.tools.base import MISSING_FIELD_REMEDIES, Param, ToolOutput, ToolStatus, execute_tool
+from onca.tools.base import (
+    MISSING_FIELD_REMEDIES,
+    Param,
+    ToolOutput,
+    ToolStatus,
+    describe_missing,
+    execute_tool,
+)
 from tests.helpers import make_profile
 
 PROFILE = make_profile([("1", 1, 1000, 2.0, None, None)])
@@ -71,3 +80,34 @@ def test_missing_field_remedies_complete() -> None:
         assert isinstance(remedy, str) and len(remedy) > 0, (
             f"Remedy for {field} must be a non-empty string"
         )
+
+
+def test_describe_missing_one_field() -> None:
+    result = describe_missing([InputField.ABSOLUTE_CN])
+    assert result == MISSING_FIELD_REMEDIES[InputField.ABSOLUTE_CN]
+
+
+def test_describe_missing_two_fields() -> None:
+    result = describe_missing([InputField.ABSOLUTE_CN, InputField.PURITY])
+    expected = (
+        f"{MISSING_FIELD_REMEDIES[InputField.ABSOLUTE_CN]}; "
+        f"and {MISSING_FIELD_REMEDIES[InputField.PURITY]}"
+    )
+    assert result == expected
+
+
+def test_describe_missing_three_fields() -> None:
+    result = describe_missing(
+        [InputField.ABSOLUTE_CN, InputField.ALLELE_SPECIFIC_CN, InputField.PURITY]
+    )
+    expected = (
+        f"{MISSING_FIELD_REMEDIES[InputField.ABSOLUTE_CN]}; "
+        f"{MISSING_FIELD_REMEDIES[InputField.ALLELE_SPECIFIC_CN]}; "
+        f"and {MISSING_FIELD_REMEDIES[InputField.PURITY]}"
+    )
+    assert result == expected
+
+
+def test_describe_missing_empty_raises() -> None:
+    with pytest.raises(ValueError):
+        describe_missing([])

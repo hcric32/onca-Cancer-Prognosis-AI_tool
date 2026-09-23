@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -26,6 +26,34 @@ MISSING_FIELD_REMEDIES: dict[InputField, str] = {
     ),
     InputField.PURITY: "tumour purity (from your copy-number caller or a pathology estimate)",
 }
+
+
+def describe_missing(fields: Sequence[InputField]) -> str:
+    """Format missing field remedies with proper English punctuation.
+
+    Examples:
+    - [ABSOLUTE_CN] -> "absolute copy-number segments"
+    - [ABSOLUTE_CN, PURITY] -> "absolute copy-number segments; and tumour purity..."
+    - [A, B, C] -> "...; ...; and ..."
+
+    Args:
+        fields: Non-empty sequence of missing InputField values.
+
+    Returns:
+        Human-readable description with semicolons between items and "and" before the last.
+
+    Raises:
+        ValueError: If fields is empty.
+    """
+    if not fields:
+        raise ValueError("describe_missing requires at least one field")
+
+    remedies = [MISSING_FIELD_REMEDIES[f] for f in fields]
+
+    if len(remedies) == 1:
+        return remedies[0]
+
+    return "; ".join(remedies[:-1]) + "; and " + remedies[-1]
 
 
 class ToolStatus(StrEnum):
@@ -87,7 +115,7 @@ def execute_tool(
     missing = sorted(tool.requires - profile.available_fields())
     if missing:
         status = ToolStatus.SKIPPED
-        reason = "Requires " + "; ".join(MISSING_FIELD_REMEDIES[f] for f in missing) + "."
+        reason = "Requires " + describe_missing(missing) + "."
     else:
         try:
             output = tool.run(profile, params)

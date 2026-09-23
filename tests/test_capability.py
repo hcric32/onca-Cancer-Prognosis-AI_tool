@@ -31,3 +31,19 @@ def test_reports_available_and_unlockable_tools() -> None:
     assert wgd.message.startswith("To unlock Wgd, provide allele-specific copy number")
     ploidy = next(i for i in report.items if i.tool_name == "ploidy")
     assert ploidy.message == "Ploidy can run with the files provided."
+
+
+def test_missing_multiple_fields_formats_with_and() -> None:
+    # Profile with only absolute CN (no allele-specific CN or purity)
+    profile = make_profile([("1", 1, 1000, 2.0, None, None)])
+    # Tool requiring both allele-specific CN and purity
+    report = assess_capabilities(
+        profile,
+        [Needs("sig", {InputField.ALLELE_SPECIFIC_CN, InputField.PURITY})],
+    )
+    sig = next(i for i in report.items if i.tool_name == "sig")
+    assert not sig.available
+    # Should have exactly one "; and " and end with "."
+    assert sig.message.count("; and ") == 1
+    assert sig.message.endswith(".")
+    assert sig.message.startswith("To unlock Sig, provide")

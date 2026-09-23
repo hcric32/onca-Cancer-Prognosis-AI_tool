@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from pydantic import BaseModel
 
 from onca.models import InputField, TumourProfile
-from onca.tools.base import MISSING_FIELD_REMEDIES, Tool
+from onca.tools.base import Tool, describe_missing
 
 
 class CapabilityItem(BaseModel):
@@ -31,7 +31,7 @@ def assess_capabilities(profile: TumourProfile, tools: Sequence[Tool]) -> Capabi
     for tool in tools:
         missing = sorted(tool.requires - have)
         if missing:
-            needs = "; and ".join(MISSING_FIELD_REMEDIES[f] for f in missing)
+            needs = describe_missing(missing)
             message = f"To unlock {tool.title}, provide {needs}."
         else:
             message = f"{tool.title} can run with the files provided."

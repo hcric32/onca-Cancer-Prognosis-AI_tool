@@ -8,13 +8,17 @@ from typing import Annotated
 import typer
 
 from onca.analysis import run_analysis
+from onca.config import data_dir, data_dir_warnings
 from onca.errors import InputError
 from onca.genome import parse_build
 from onca.ingest.formats import load_profile
+from onca.reference.fetch import fetch_ascat
 from onca.results import write_results
 from onca.tools.registry import default_tools
 
 app = typer.Typer(help="Onca — genome instability and tumour evolution (research use only).")
+reference_app = typer.Typer(help="Reference cohort data.")
+app.add_typer(reference_app, name="reference")
 
 
 @app.callback()
@@ -53,3 +57,13 @@ def analyse(
     for r in results.tool_results.values():
         typer.echo(f"[{r.status.value}] {r.title}: {r.summary or r.reason}")
     typer.echo(f"Results written to {out / 'results.json'}")
+
+
+@reference_app.command("fetch")
+def reference_fetch() -> None:
+    """Download and verify the ASCAT TCGA reference release."""
+    root = data_dir()
+    for warning in data_dir_warnings(root):
+        typer.echo(f"WARNING: {warning}")
+    dest = fetch_ascat(root / "reference" / "raw" / "ascat_tcga_hg19")
+    typer.echo(f"Reference data ready in {dest}")

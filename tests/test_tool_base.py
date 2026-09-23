@@ -2,7 +2,7 @@ from collections.abc import Mapping
 
 from onca.errors import InsufficientDataError, ToolError
 from onca.models import InputField, TumourProfile
-from onca.tools.base import Param, ToolOutput, ToolStatus, execute_tool
+from onca.tools.base import MISSING_FIELD_REMEDIES, Param, ToolOutput, ToolStatus, execute_tool
 from tests.helpers import make_profile
 
 PROFILE = make_profile([("1", 1, 1000, 2.0, None, None)])
@@ -58,3 +58,16 @@ def test_unexpected_exception_never_escapes() -> None:
     r = execute_tool(FakeTool(frozenset({InputField.ABSOLUTE_CN}), "bug"), PROFILE)
     assert r.status is ToolStatus.FAILED
     assert r.reason is not None and "ZeroDivisionError" in r.reason
+
+
+def test_missing_field_remedies_complete() -> None:
+    """Every InputField member must have a non-empty remedy.
+
+    Guards against KeyError in execute_tool when processing missing fields.
+    If InputField gains a new member without a remedy, this test will fail.
+    """
+    assert set(MISSING_FIELD_REMEDIES) == set(InputField)
+    for field, remedy in MISSING_FIELD_REMEDIES.items():
+        assert isinstance(remedy, str) and len(remedy) > 0, (
+            f"Remedy for {field} must be a non-empty string"
+        )

@@ -203,6 +203,14 @@ Controls:
 ### 6.12 Installation
 Single-step install that provisions Python and R together (pixi-based bundle preferred; Docker offered as an alternative where institutional policy permits). Users never install R packages manually.
 
+### 6.13 Improvement loop (how Onca gets better without collecting data)
+The LLM's weights are never trained; improvement accrues in Onca's own layers, which are detached from user data:
+- **Lesson contributions (opt-in):** a “contribute lesson” action lets a lab send a *method-level, de-identified* lesson (text only, e.g. “PURPLE ploidy unreliable below 20% purity”). The user previews exactly what is sent; it passes the egress gate; the curator reviews before it enters shared memory. No genomic data, results, or identifiers are ever included.
+- **Failures become tests:** every confirmed mistake (from curator review, user corrections, or contributed lessons) is added to the evaluation suite so it can never silently recur.
+- **Curated growth:** evidence store, agent rules/instructions, and reference cohorts are updated each release.
+- **Release notes of learning:** each release lists what Onca learned (new lessons, evidence, tests), supporting the “gets smarter without seeing your data” proposition.
+- Improvement is effort-driven (curation + opt-in contributions), not passive; this is the product's defensible, hard-to-replicate asset.
+
 ## 7. Data model (core types)
 - `TumourProfile` — canonical inputs (segments, SVs, variants, purity/ploidy, metadata), genome build, pseudonymous sample ID, input hashes.
 - `CapabilityReport` — per-tool feasible/infeasible with reason and remedy.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from onca.errors import InsufficientDataError
 from onca.genome import AUTOSOMES, autosomal_length
@@ -26,6 +26,20 @@ def autosomal_segments(profile: TumourProfile) -> list[CopyNumberSegment]:
     return segs
 
 
+def autosomal_coverage(profile: TumourProfile, segs: Sequence[CopyNumberSegment]) -> float:
+    """Compute fraction of autosomal genome covered by segments.
+
+    Args:
+        profile: Tumour profile with build information.
+        segs: Autosomal segments.
+
+    Returns:
+        Fraction of autosomal genome covered (0 to 1).
+    """
+    covered = sum(s.length for s in segs)
+    return covered / autosomal_length(profile.build)
+
+
 class PloidyTool:
     name = "ploidy"
     title = "Ploidy and genome alteration"
@@ -44,7 +58,7 @@ class PloidyTool:
         source = "caller" if profile.ploidy is not None else "segments"
         baseline = round(ploidy)
         altered = sum(s.length for s in segs if round(s.total_cn) != baseline) / covered
-        coverage = covered / autosomal_length(profile.build)
+        coverage = autosomal_coverage(profile, segs)
 
         flags: list[str] = []
         if coverage < LOW_COVERAGE:
@@ -87,7 +101,14 @@ class WgdTool:
         )
         fraction = doubled / covered
         wgd = fraction > WGD_THRESHOLD
-        flags = ["wgd_borderline"] if abs(fraction - WGD_THRESHOLD) <= WGD_BORDERLINE else []
+        coverage = autosomal_coverage(profile, segs)
+
+        flags: list[str] = []
+        if coverage < LOW_COVERAGE:
+            flags.append("low_genome_coverage")
+        if abs(fraction - WGD_THRESHOLD) <= WGD_BORDERLINE:
+            flags.append("wgd_borderline")
+
         verdict = "has likely undergone" if wgd else "shows no evidence of"
         return ToolOutput(
             data={

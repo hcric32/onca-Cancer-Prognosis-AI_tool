@@ -56,3 +56,15 @@ def test_wgd_skipped_without_allele_specific_data() -> None:
 def test_deterministic() -> None:
     p = uniform_profile(2, 1)
     assert execute_tool(PloidyTool(), p).data == execute_tool(PloidyTool(), p).data
+
+
+def test_wgd_partial_coverage_flagged() -> None:
+    profile = make_profile([("1", 1, 50_000_000, 4.0, 2.0, 2.0)])
+    r = execute_tool(WgdTool(), profile)
+    assert "low_genome_coverage" in r.qc_flags
+
+
+def test_wgd_full_coverage_not_flagged() -> None:
+    profile = uniform_profile(2, 2)
+    r = execute_tool(WgdTool(), profile)
+    assert "low_genome_coverage" not in r.qc_flags

@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 from onca.errors import InputError
+from onca.genome import GenomeBuild, chromosome_length
 from onca.models import TumourProfile
 from onca.reference.build import build_reference
 from onca.reference.store import ReferenceStore
@@ -78,11 +79,17 @@ def write_raw(root: Path) -> None:
             "ploidy": [2.0, 4.0],
             "WGD": [0, 1],
             "QC": ["Pass", "Pass"],
+            "LOH": [0.05, 0.12],
+            "homdel_fraction": [0.0, 0.01],
+            "GI": [0.2, 0.4],
         }
     ).to_csv(root / "summary.tsv", sep="\t", index=False)
     for name, (ma, mi) in {"TCGA-A": (1, 1), "TCGA-B": (2, 2)}.items():
         lines = ["sample\tchr\tstartpos\tendpos\tnMajor\tnMinor"]
-        lines += [f"{name}\t{c}\t1\t40000000\t{ma}\t{mi}" for c in range(1, 23)]
+        lines += [
+            f"{name}\t{c}\t1\t{chromosome_length(GenomeBuild.GRCH37, str(c))}\t{ma}\t{mi}"
+            for c in range(1, 23)
+        ]
         (root / "segments" / f"{name}.segments.txt").write_text("\n".join(lines) + "\n")
 
 
@@ -115,8 +122,23 @@ def test_build_writes_values_and_manifest(tmp_path: Path) -> None:
     store = ReferenceStore.load(out)
     assert store.manifest == manifest
     features = set(store.values["feature"])
-    expected = {"ploidy.ploidy", "wgd.fraction_major_cn_ge_2", "ascat.wgd", "cin_signatures.CX1"}
+    expected = {
+        "ploidy.ploidy",
+        "wgd.fraction_major_cn_ge_2",
+        "ascat.wgd",
+        "ascat.ploidy",
+        "ascat.LOH",
+        "ascat.homdel_fraction",
+        "ascat.GI",
+        "cin_signatures.CX1",
+        "aneuploidy.score",
+        "aneuploidy.arm_call.1p",
+        "wgii.wgii",
+        "loh.loh_fraction",
+        "loh.homdel_fraction",
+    }
     assert expected <= features
+    assert any(f.startswith("gene_cn.state.") for f in features)
     is_b = store.values.case == "TCGA-B"
     is_wgd_frac = store.values.feature == "wgd.fraction_major_cn_ge_2"
     b = store.values[is_b & is_wgd_frac]

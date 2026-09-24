@@ -8,12 +8,14 @@ from onca.errors import ReferenceDataError
 from onca.reference.store import (
     ReferenceManifest,
     ReferenceStore,
+    comparable_features,
     compare_results,
     suggest_cancer_type,
     unknown_cancer_type_warning,
 )
+from onca.tools.aneuploidy import AneuploidyTool
 from onca.tools.genome_state import PloidyTool, WgdTool
-from tests.helpers import uniform_profile
+from tests.helpers import busy_profile, uniform_profile
 
 
 def make_store() -> ReferenceStore:
@@ -151,6 +153,13 @@ def test_pancan_requested_directly_is_not_duplicated() -> None:
 def test_suggest_cancer_type(raw: str, expected: str | None) -> None:
     codes = ["BRCA", "OV", "PRAD", "LUAD", "LUSC", "KIRC"]
     assert suggest_cancer_type(raw, codes) == expected
+
+
+def test_comparable_features_includes_aneuploidy_score_but_not_arm_calls() -> None:
+    res = run_analysis(busy_profile(), [AneuploidyTool()], cancer_type="BRCA")
+    features = comparable_features(res)
+    assert "aneuploidy.score" in features
+    assert not any(f.startswith("aneuploidy.arm_call.") for f in features)
 
 
 def test_unknown_cancer_type_warning_lists_codes_and_suggestion() -> None:

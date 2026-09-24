@@ -18,12 +18,19 @@ from onca.ingest.formats import load_profile
 from onca.models import TumourProfile
 from onca.reference.manifest import ReferenceManifest
 from onca.reference.sources import ASCAT_COHORT, ASCAT_TCGA_HG19, ASCAT_VERSION
+from onca.tools.aneuploidy import AneuploidyTool
 from onca.tools.base import ToolStatus, execute_tool
 from onca.tools.cin_signatures import MIN_CN_EVENTS, CinBackend, count_cn_events
+from onca.tools.gene_cn import STATE_CODE, GeneCnTool
 from onca.tools.genome_state import PloidyTool, WgdTool
+from onca.tools.loh import LohTool
+from onca.tools.wgii import WgiiTool
 
 CIN_BATCH = 200
 QC_PASS = "Pass"
+ARM_CALL_CODE = {"gain": 1, "neutral": 0, "loss": -1}
+# ASCAT summary columns to carry through verbatim, when present, under an "ascat." prefix.
+ASCAT_PASSTHROUGH_COLUMNS = ("LOH", "homdel_fraction", "GI")
 
 log = logging.getLogger(__name__)
 
@@ -80,9 +87,23 @@ def build_reference(
                 "value": float(rec.ploidy),
             }
         )
+        for column in ASCAT_PASSTHROUGH_COLUMNS:
+            if column in summary.columns:
+                raw = getattr(rec, column)
+                if pd.notna(raw):
+                    rows.append(
+                        {
+                            "case": name,
+                            "cancer_type": cancer,
+                            "feature": f"ascat.{column}",
+                            "value": float(raw),
+                        }
+                    )
         for tool, keys in (
             (PloidyTool(), ("ploidy", "segment_weighted_ploidy", "fraction_genome_altered")),
             (WgdTool(), ("fraction_major_cn_ge_2", "wgd")),
+            (WgiiTool(), ("wgii",)),
+            (LohTool(), ("loh_fraction", "homdel_fraction")),
         ):
             r = execute_tool(tool, profile)
             if r.status is ToolStatus.OK:
@@ -95,6 +116,45 @@ def build_reference(
                             "value": float(r.data[k]),
                         }
                     )
+
+        aneuploidy = execute_tool(AneuploidyTool(), profile)
+        if aneuploidy.status is ToolStatus.OK:
+            rows.append(
+                {
+                    "case": name,
+                    "cancer_type": cancer,
+                    "feature": "aneuploidy.score",
+                    "value": float(aneuploidy.data["score"]),
+                }
+            )
+            for arm, call in cast("dict[str, str]", aneuploidy.data["calls"]).items():
+                code = ARM_CALL_CODE.get(call)
+                if code is not None:
+                    rows.append(
+                        {
+                            "case": name,
+                            "cancer_type": cancer,
+                            "feature": f"aneuploidy.arm_call.{arm}",
+                            "value": float(code),
+                        }
+                    )
+
+        gene_cn = execute_tool(GeneCnTool(), profile)
+        if gene_cn.status is ToolStatus.OK:
+            genes = cast("dict[str, dict[str, object]]", gene_cn.data["genes"])
+            for gene, info in genes.items():
+                state = cast("str", info["state"])
+                code = STATE_CODE.get(state)
+                if code is not None:
+                    rows.append(
+                        {
+                            "case": name,
+                            "cancer_type": cancer,
+                            "feature": f"gene_cn.state.{gene}",
+                            "value": float(code),
+                        }
+                    )
+
         if count_cn_events(profile) >= MIN_CN_EVENTS:
             profiles.append((profile, cancer))
 

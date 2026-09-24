@@ -3,10 +3,11 @@
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.stats import pearsonr, spearmanr
+from scipy.stats import pearsonr
 
 from onca.config import data_dir
 from onca.reference.store import ReferenceStore
+from tests.concordance.metrics import signature_concordance
 
 pytestmark = pytest.mark.reference
 
@@ -44,14 +45,15 @@ def test_cin_signatures_match_published(wide: pd.DataFrame) -> None:
     published = pd.read_csv(DREWS, sep="\t").set_index("case")
     ours = wide[[c for c in wide.columns if c.startswith("cin_signatures.")]]
     ours.columns = [c.removeprefix("cin_signatures.") for c in ours.columns]
-    shared = ours.index.intersection(published.index)
-    rhos = []
-    for sig in sorted(set(ours.columns) & set(published.columns)):
-        pair = pd.concat([ours.loc[shared, sig], published.loc[shared, sig]], axis=1).dropna()
-        rhos.append(float(spearmanr(pair.iloc[:, 0], pair.iloc[:, 1]).statistic))
-    median_rho = float(np.median(rhos))
+    result = signature_concordance(ours, published)
+    for line in result.report_lines():
+        print(f"  {line}")
     print(
-        f"CX median Spearman rho={median_rho:.3f} over {len(shared)} cases, {len(rhos)} signatures"
+        f"CX median Spearman rho={result.median_rho:.3f} over {result.n_cases} cases, "
+        f"{len(result.rhos)} correlatable signatures ({len(result.constant)} constant)"
     )
-    assert len(shared) >= 1000
-    assert median_rho >= 0.80
+    assert result.n_cases >= 1000
+    # A signature constant in Onca's output while the published values vary is a failure
+    # in its own right, even though it is excluded from the median.
+    assert not result.collapsed, f"constant in Onca output only: {result.collapsed}"
+    assert result.median_rho >= 0.80

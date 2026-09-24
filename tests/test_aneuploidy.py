@@ -1,0 +1,65 @@
+"""Tests for arm-level aneuploidy tool."""
+
+from onca.annotation import arms
+from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
+from onca.tools.aneuploidy import AneuploidyTool, overlap
+from onca.tools.base import ToolStatus, execute_tool
+from tests.helpers import SegmentSpec, make_profile, uniform_profile
+
+B = GenomeBuild.GRCH38
+
+
+def arm_profile(cn_by_arm: dict[str, float], default: float = 2.0, ploidy: float | None = None):
+    specs: list[SegmentSpec] = []
+    for a in arms(B):
+        cn = cn_by_arm.get(a.name, default)
+        specs.append((a.chromosome, a.start, a.end, cn, None, None))
+    return make_profile(specs, ploidy=ploidy)
+
+
+def test_overlap() -> None:
+    assert overlap(1, 100, 50, 60) == 11 and overlap(1, 10, 11, 20) == 0
+
+
+def test_diploid_genome_scores_zero() -> None:
+    r = execute_tool(AneuploidyTool(), uniform_profile(1, 1))
+    assert r.status is ToolStatus.OK
+    assert r.data["score"] == 0 and r.data["arms_called"] == 39
+    assert set(r.data["calls"].values()) == {"neutral"}
+
+
+def test_gains_and_losses_are_called() -> None:
+    r = execute_tool(AneuploidyTool(), arm_profile({"8q": 3, "13q": 1, "20q": 4}))
+    assert r.data["calls"]["8q"] == "gain" and r.data["calls"]["13q"] == "loss"
+    assert r.data["score"] == 3
+    assert r.data["gained_arms"] == ["8q", "20q"] and r.data["lost_arms"] == ["13q"]
+    assert "8q" in r.summary and "13q" in r.summary
+
+
+# Review Focus 1: relative to a WGD baseline
+def test_tetraploid_baseline() -> None:
+    r = execute_tool(AneuploidyTool(), arm_profile({"8q": 6, "13q": 2}, default=4.0))
+    assert r.data["calls"]["1p"] == "neutral"
+    assert r.data["calls"]["8q"] == "gain" and r.data["calls"]["13q"] == "loss"
+
+
+def test_partial_arm_alteration_is_not_called() -> None:
+    a = next(x for x in arms(B) if x.name == "5p")
+    mid = a.start + a.length // 2
+    specs: list[SegmentSpec] = [
+        (x.chromosome, x.start, x.end, 2.0, None, None) for x in arms(B) if x.name != "5p"
+    ] + [("5", a.start, mid, 3.0, None, None), ("5", mid + 1, a.end, 2.0, None, None)]
+    r = execute_tool(AneuploidyTool(), make_profile(specs))
+    assert r.data["calls"]["5p"] == "not_called"
+
+
+# Review Focus 2: sparse coverage
+def test_low_coverage_arm_is_not_called_and_flagged() -> None:
+    specs: list[SegmentSpec] = [("1", 1, 1_000_000, 3.0, None, None)] + [
+        (c, 1, chromosome_length(B, c), 2.0, None, None) for c in AUTOSOMES if c != "1"
+    ]
+    r = execute_tool(AneuploidyTool(), make_profile(specs))
+    assert r.data["calls"]["1p"] == "not_called" and r.data["calls"]["1q"] == "not_called"
+    only_chr1 = make_profile([("1", 1, 50_000_000, 3.0, None, None)])
+    r2 = execute_tool(AneuploidyTool(), only_chr1)
+    assert "few_arms_called" in r2.qc_flags

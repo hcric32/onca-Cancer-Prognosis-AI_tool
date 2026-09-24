@@ -26,6 +26,14 @@ def autosomal_segments(profile: TumourProfile) -> list[CopyNumberSegment]:
     return segs
 
 
+def ploidy_and_baseline(profile: TumourProfile) -> tuple[float, int]:
+    """Caller ploidy if supplied, else length-weighted autosomal mean; baseline = round()."""
+    segs = autosomal_segments(profile)
+    estimated = sum(s.length * s.total_cn for s in segs) / sum(s.length for s in segs)
+    ploidy = profile.ploidy if profile.ploidy is not None else estimated
+    return ploidy, round(ploidy)
+
+
 def autosomal_coverage(profile: TumourProfile, segs: Sequence[CopyNumberSegment]) -> float:
     """Compute fraction of autosomal genome covered by segments.
 

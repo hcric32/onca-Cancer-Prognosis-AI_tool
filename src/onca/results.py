@@ -21,6 +21,13 @@ class ReferenceComparison(BaseModel):
     percentile: float
     cohort_size: int
     small_cohort: bool
+    validated: bool = Field(
+        description=(
+            "False when the method behind this feature has not passed its pre-registered "
+            "concordance check (currently all cin_signatures.* features)."
+        )
+    )
+    source_result_id: str = Field(description="result_id of the tool result this value is from.")
 
 
 class AnalysisResults(BaseModel):

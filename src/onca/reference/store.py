@@ -12,6 +12,13 @@ from onca.tools.base import ToolStatus
 
 SMALL_COHORT = 30
 PANCAN = "PANCAN"
+# Features whose method has not passed its pre-registered concordance check
+# (docs/validation/concordance-thresholds.md).
+UNVALIDATED_FEATURE_PREFIXES: tuple[str, ...] = ("cin_signatures.",)
+
+
+def is_validated_feature(feature: str) -> bool:
+    return not feature.startswith(UNVALIDATED_FEATURE_PREFIXES)
 
 
 class ReferenceManifest(BaseModel):
@@ -34,14 +41,19 @@ class ReferenceStore:
         return cls(pd.read_parquet(directory / "values.parquet"), manifest)
 
     def percentile(
-        self, feature: str, value: float, cancer_type: str
+        self, feature: str, value: float, cancer_type: str, source_result_id: str
     ) -> ReferenceComparison | None:
+        """Mid-rank percentile of `value` in the cohort, or None when there is nothing to
+        compare against: no reference values, or a zero-variance distribution (e.g. a
+        signature that is 0 for every reference case), whose percentiles are artefacts."""
         rows = self.values[self.values["feature"] == feature]
         if cancer_type != PANCAN:
             rows = rows[rows["cancer_type"] == cancer_type]
         if rows.empty:
             return None
         v = rows["value"].to_numpy(dtype=float)
+        if float(v.max()) == float(v.min()):
+            return None
         n = len(v)
         pct = 100.0 * (float((v < value).sum()) + 0.5 * float((v == value).sum())) / n
         return ReferenceComparison(
@@ -53,28 +65,34 @@ class ReferenceStore:
             percentile=round(pct, 1),
             cohort_size=n,
             small_cohort=n < SMALL_COHORT,
+            validated=is_validated_feature(feature),
+            source_result_id=source_result_id,
         )
 
 
-def comparable_features(results: AnalysisResults) -> dict[str, float]:
-    out: dict[str, float] = {}
+def comparable_features(results: AnalysisResults) -> dict[str, tuple[float, str]]:
+    """Feature name -> (value, result_id of the tool result it came from)."""
+    out: dict[str, tuple[float, str]] = {}
     tr = results.tool_results
     if (p := tr.get("ploidy")) and p.status is ToolStatus.OK:
-        out["ploidy.ploidy"] = float(p.data["ploidy"])
-        out["ploidy.fraction_genome_altered"] = float(p.data["fraction_genome_altered"])
+        out["ploidy.ploidy"] = (float(p.data["ploidy"]), p.result_id)
+        out["ploidy.fraction_genome_altered"] = (
+            float(p.data["fraction_genome_altered"]),
+            p.result_id,
+        )
     if (w := tr.get("wgd")) and w.status is ToolStatus.OK:
-        out["wgd.fraction_major_cn_ge_2"] = float(w.data["fraction_major_cn_ge_2"])
+        out["wgd.fraction_major_cn_ge_2"] = (float(w.data["fraction_major_cn_ge_2"]), w.result_id)
     if (c := tr.get("cin_signatures")) and c.status is ToolStatus.OK:
         for sig, val in sorted(c.data["activities"].items()):
-            out[f"cin_signatures.{sig}"] = float(val)
+            out[f"cin_signatures.{sig}"] = (float(val), c.result_id)
     return out
 
 
 def compare_results(results: AnalysisResults, store: ReferenceStore) -> list[ReferenceComparison]:
     cohorts = [results.cancer_type, PANCAN] if results.cancer_type else [PANCAN]
     comps: list[ReferenceComparison] = []
-    for feature, value in comparable_features(results).items():
+    for feature, (value, result_id) in comparable_features(results).items():
         for cohort in cohorts:
-            if cohort and (c := store.percentile(feature, value, cohort)):
+            if cohort and (c := store.percentile(feature, value, cohort, result_id)):
                 comps.append(c)
     return comps

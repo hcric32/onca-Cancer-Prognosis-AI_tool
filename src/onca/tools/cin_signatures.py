@@ -19,6 +19,13 @@ from onca.tools.r_runner import r_package_installed, r_script, run_rscript
 MIN_CN_EVENTS = 20
 TOP_N = 3
 DREWS_PACKAGE = "CINSignatureQuantification"
+NOT_VALIDATED_NOTE = (
+    " These signatures have not yet been validated against published TCGA activities "
+    "(see docs/validation/concordance-thresholds.md)."
+)
+ROUNDED_INPUT_NOTE = (
+    " Copy number was supplied as whole numbers, which the method was not designed for."
+)
 DREWS_UNAVAILABLE = (
     "The CIN signature package (academic, non-commercial licence) is not installed. "
     "Academic users: `ONCA_ACCEPT_DREWS_LICENCE=academic pixi run install-drews`."
@@ -60,6 +67,16 @@ def count_cn_events(profile: TumourProfile) -> int:
         for s in profile.segments
         if s.chromosome in EVENT_CHROMOSOMES and abs(s.total_cn - 2) >= EVENT_DEVIATION
     )
+
+
+def has_rounded_copy_number(profile: TumourProfile) -> bool:
+    """True when every autosomal total copy number is a whole number.
+
+    Drews et al. defined the signatures on unrounded absolute copy number; the package warns
+    that rounded input may not be comparable.
+    """
+    autosomal = [s.total_cn for s in profile.segments if s.chromosome in AUTOSOMES]
+    return bool(autosomal) and all(float(v).is_integer() for v in autosomal)
 
 
 class DrewsBackend:
@@ -142,15 +159,20 @@ class CinSignatureTool:
                 "copy-number events after segment smoothing."
             )
         top = sorted(activities.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_N]
+        summary = "Strongest CIN signatures: " + ", ".join(f"{k} ({v:.2f})" for k, v in top) + "."
+        flags = ["method_not_validated"]
+        if has_rounded_copy_number(profile):
+            flags.append("rounded_copy_number_input")
+            summary += ROUNDED_INPUT_NOTE
+        summary += NOT_VALIDATED_NOTE
         return ToolOutput(
             data={
                 "backend": self.backend.name,
                 "activities": activities,
                 "licence_notice": self.backend.licence_notice,
             },
-            summary="Strongest CIN signatures: "
-            + ", ".join(f"{k} ({v:.2f})" for k, v in top)
-            + ".",
+            summary=summary,
+            qc_flags=flags,
             dependencies={"CINSignatureQuantification": batch.package_version},
             backend=self.backend.name,
         )

@@ -22,7 +22,7 @@
 *.cnv.somatic.tsv
 results.json
 *.parquet
-data/
+/data/
 onca-data/
 
 # Environments and secrets

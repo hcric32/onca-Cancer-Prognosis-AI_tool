@@ -1,28 +1,37 @@
-"""Command-line interface. Research use only."""
+"""Command-line interface. Research use only.
+
+Exit codes: 0 success (skipped tools are fine), 1 a tool FAILED or a command could not run,
+2 the user's input cannot be used as supplied.
+"""
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
+from onca import __version__
 from onca.analysis import run_analysis
 from onca.config import data_dir, location_warnings
 from onca.demo import demo_profile
-from onca.errors import InputError
+from onca.errors import InputError, ReferenceDataError
 from onca.genome import parse_build
 from onca.ingest.formats import load_profile
 from onca.reference.build import build_reference
 from onca.reference.fetch import fetch_ascat
 from onca.reference.store import ReferenceStore, unknown_cancer_type_warning
-from onca.results import write_results
-from onca.tools.cin_signatures import DrewsBackend
+from onca.results import AnalysisResults, write_results
+from onca.tools.base import ToolStatus
+from onca.tools.cin_signatures import NOT_VALIDATED_NOTE, DrewsBackend
 from onca.tools.registry import default_tools
 
 app = typer.Typer(help="Onca — genome instability and tumour evolution (research use only).")
 reference_app = typer.Typer(help="Reference cohort data.")
 app.add_typer(reference_app, name="reference")
+
+PERCENT_SCALE = 100.0
 
 
 def warn_about_location(path: Path) -> None:
@@ -30,14 +39,87 @@ def warn_about_location(path: Path) -> None:
         typer.echo(f"WARNING: {warning}", err=True)
 
 
+def _version_callback(value: bool) -> None:
+    if value:
+        typer.echo(f"onca {__version__}")
+        raise typer.Exit()
+
+
 @app.callback()
-def main() -> None:
+def main(
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            help="Show the Onca version and exit.",
+            callback=_version_callback,
+            is_eager=True,
+        ),
+    ] = False,
+) -> None:
     """Onca command-line interface."""
     warn_about_location(data_dir())
 
 
 def reference_dir() -> Path:
     return data_dir() / "reference" / "ascat_tcga_hg19"
+
+
+def _input_problem(message: str, problems: list[str] | None = None) -> typer.Exit:
+    typer.echo(f"Input problem: {message}", err=True)
+    for problem in problems or []:
+        typer.echo(f"  - {problem}", err=True)
+    return typer.Exit(code=2)
+
+
+def _check_purity(purity: float | None) -> None:
+    if purity is None or 0 < purity <= 1:
+        return
+    message = "purity is a fraction between 0 and 1"
+    if 1 < purity <= PERCENT_SCALE:
+        message += f"; did you mean {purity / PERCENT_SCALE:g}?"
+    else:
+        message += f" (got {purity:g})."
+    raise _input_problem(message)
+
+
+def _load_reference() -> ReferenceStore | None:
+    ref_dir = reference_dir()
+    if not (ref_dir / "manifest.json").exists():
+        return None
+    try:
+        return ReferenceStore.load(ref_dir)
+    except ReferenceDataError as exc:
+        typer.echo(f"Reference problem: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+
+def _report(results: AnalysisResults, show_capability: bool) -> None:
+    for note in results.ingest_notes:
+        typer.echo(f"Note: {note}")
+    if show_capability:
+        for item in results.capability.items:
+            typer.echo(("✓ " if item.available else "✗ ") + item.message)
+    for r in results.tool_results.values():
+        typer.echo(f"[{r.status.value}] {r.title}: {r.summary or r.reason}")
+    cin = results.tool_results.get("cin_signatures")
+    if cin is not None and cin.status is ToolStatus.OK:
+        typer.echo("CIN signatures:" + NOT_VALIDATED_NOTE)
+        if notice := cin.data.get("licence_notice"):
+            typer.echo(f"Licence: {notice}")
+    for c in results.reference_comparisons:
+        typer.echo(
+            f"  {c.feature} = {c.value:g}: {c.percentile:.0f}th percentile of "
+            f"{c.cancer_type} (n={c.cohort_size})" + ("" if c.validated else " (unvalidated)")
+        )
+
+
+def _finish(results: AnalysisResults, out: Path) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    write_results(results, out / "results.json")
+    typer.echo(f"Results written to {out / 'results.json'}")
+    if any(r.status is ToolStatus.FAILED for r in results.tool_results.values()):
+        raise typer.Exit(code=1)
 
 
 @app.command()
@@ -55,35 +137,22 @@ def analyse(
     """Analyse one tumour's copy-number segments."""
     warn_about_location(segments)
     warn_about_location(out)
+    _check_purity(purity)
     try:
         profile = load_profile(segments, parse_build(build), sample, purity, ploidy)
-    except (InputError, ValueError) as exc:
-        typer.echo(f"Input problem: {exc}", err=False)
-        for problem in getattr(exc, "problems", []):
-            typer.echo(f"  - {problem}")
-        raise typer.Exit(code=2) from exc
+    except InputError as exc:
+        raise _input_problem(str(exc), exc.problems) from exc
+    except ValueError as exc:
+        raise _input_problem(str(exc)) from exc
 
-    tools = default_tools()
-    ref_dir = reference_dir()
-    store = ReferenceStore.load(ref_dir) if (ref_dir / "manifest.json").exists() else None
+    store = _load_reference()
     if store is None:
         typer.echo("Note: no reference cohort built; run `onca reference build` for comparisons.")
-    results = run_analysis(profile, tools, cancer_type=cancer_type, reference=store)
+    results = run_analysis(profile, default_tools(), cancer_type=cancer_type, reference=store)
     if store is not None and results.cancer_type_in_reference is False:
         typer.echo(f"WARNING: {unknown_cancer_type_warning(cancer_type, store)}", err=True)
-    out.mkdir(parents=True, exist_ok=True)
-    write_results(results, out / "results.json")
-
-    for item in results.capability.items:
-        typer.echo(("✓ " if item.available else "✗ ") + item.message)
-    for r in results.tool_results.values():
-        typer.echo(f"[{r.status.value}] {r.title}: {r.summary or r.reason}")
-    for c in results.reference_comparisons:
-        typer.echo(
-            f"  {c.feature} = {c.value:g}: {c.percentile:.0f}th percentile of "
-            f"{c.cancer_type} (n={c.cohort_size})"
-        )
-    typer.echo(f"Results written to {out / 'results.json'}")
+    _report(results, show_capability=True)
+    _finish(results, out)
 
 
 @reference_app.command("fetch")
@@ -100,9 +169,17 @@ def reference_build(
     skip_cin: Annotated[bool, typer.Option(help="Skip CIN signatures (no R needed)")] = False,
 ) -> None:
     """Compute reference distributions from the downloaded release."""
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    backend = None if skip_cin else DrewsBackend()
+    if backend is not None and not backend.available():
+        typer.echo(f"{backend.unavailable_reason} Or pass --skip-cin.", err=True)
+        raise typer.Exit(code=1)
     raw = data_dir() / "reference" / "raw" / "ascat_tcga_hg19"
-    manifest = build_reference(raw, reference_dir(), None if skip_cin else DrewsBackend(), limit)
-    typer.echo(f"Built reference for {manifest.n_cases} cases in {reference_dir()}")
+    manifest = build_reference(raw, reference_dir(), backend, limit)
+    typer.echo(
+        f"Built reference for {manifest.n_cases} cases in {reference_dir()} "
+        f"({manifest.n_dropped_qc} cases excluded by QC)"
+    )
 
 
 @app.command()
@@ -111,15 +188,15 @@ def demo(out: Annotated[Path, typer.Option(help="Output directory")]) -> None:
     warn_about_location(out)
     raw = data_dir() / "reference" / "raw" / "ascat_tcga_hg19"
     if not (raw / "summary.tsv").exists():
-        typer.echo("Run `onca reference fetch` first.")
+        typer.echo("Run `onca reference fetch` first.", err=True)
         raise typer.Exit(code=1)
-    profile, cancer = demo_profile(raw)
-    ref_dir = reference_dir()
-    store = ReferenceStore.load(ref_dir) if (ref_dir / "manifest.json").exists() else None
+    try:
+        profile, cancer = demo_profile(raw)
+    except InputError as exc:
+        typer.echo(f"Cannot run the demo: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    store = _load_reference()
     results = run_analysis(profile, default_tools(), cancer_type=cancer, reference=store)
-    out.mkdir(parents=True, exist_ok=True)
-    write_results(results, out / "results.json")
     typer.echo(f"Demo tumour {profile.sample_label} ({cancer})")
-    for r in results.tool_results.values():
-        typer.echo(f"[{r.status.value}] {r.title}: {r.summary or r.reason}")
-    typer.echo(f"Results written to {out / 'results.json'}")
+    _report(results, show_capability=False)
+    _finish(results, out)

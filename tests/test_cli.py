@@ -5,8 +5,15 @@ import pandas as pd
 import pytest
 from typer.testing import CliRunner
 
+from onca import __version__, cli
 from onca.cli import app
+from onca.models import InputField, TumourProfile
 from onca.reference.manifest import ReferenceManifest
+from onca.tools.base import Param, Tool, ToolOutput
+from onca.tools.cin_signatures import CinSignatureTool
+from onca.tools.genome_state import PloidyTool, WgdTool
+from tests.helpers import busy_profile
+from tests.test_cin_signatures import FakeBackend
 
 runner = CliRunner()
 
@@ -37,7 +44,8 @@ def test_analyse_input_error_exit_code(tmp_path: Path) -> None:
         ["analyse", str(seg), "--build", "hg38", "--cancer-type", "BRCA", "--out", str(tmp_path)],
     )
     assert result.exit_code == 2
-    assert "absolute copy number" in result.output
+    assert "absolute copy number" in result.stderr
+    assert "absolute copy number" not in result.stdout
 
 
 def write_reference(data_dir: Path) -> None:
@@ -96,3 +104,132 @@ def test_warns_when_data_input_or_output_are_inside_the_repository(
     assert (out / "results.json").exists()  # warned, not refused
     for path in (repo / "data", seg, out):
         assert f"{path} is inside the Onca source repository" in result.stderr
+
+
+def write_segments(path: Path, profile: TumourProfile) -> Path:
+    lines = ["chromosome\tstart\tend\ttotal_cn\tmajor_cn\tminor_cn"]
+    lines += [
+        f"{s.chromosome}\t{s.start}\t{s.end}\t{s.total_cn}\t{s.major_cn}\t{s.minor_cn}"
+        for s in profile.segments
+    ]
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
+def analyse_args(seg: Path, out: Path) -> list[str]:
+    return ["analyse", str(seg), "--build", "hg38", "--cancer-type", "BRCA", "--out", str(out)]
+
+
+@pytest.mark.parametrize(
+    ("value", "hint"),
+    [("45", "did you mean 0.45?"), ("0", None), ("150", None), ("-0.2", None)],
+)
+def test_purity_outside_unit_interval_exits_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str, hint: str | None
+) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    seg = write_segments(tmp_path / "t.tsv", busy_profile())
+    result = runner.invoke(app, [*analyse_args(seg, tmp_path / "out"), "--purity", value])
+    assert result.exit_code == 2
+    assert "purity is a fraction between 0 and 1" in result.stderr
+    if hint:
+        assert hint in result.stderr
+    else:
+        assert "did you mean" not in result.stderr
+    assert not (tmp_path / "out" / "results.json").exists()
+
+
+def test_invalid_build_exits_2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    seg = write_segments(tmp_path / "t.tsv", busy_profile())
+    args = ["analyse", str(seg), "--build", "hg18", "--cancer-type", "BRCA", "--out", str(tmp_path)]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 2
+    assert "Unknown genome build" in result.stderr
+
+
+def test_version_flag() -> None:
+    result = runner.invoke(app, ["--version"])
+    assert result.exit_code == 0
+    assert result.stdout.strip() == f"onca {__version__}"
+
+
+class BrokenTool:
+    name = "broken"
+    title = "Broken tool"
+    version = "1.0.0"
+    citation = "-"
+    requires = frozenset[InputField]()
+
+    def run(self, profile: TumourProfile, params: dict[str, Param]) -> ToolOutput:
+        raise RuntimeError("boom")
+
+
+def test_failed_tool_gives_exit_code_1_but_results_are_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    tools: list[Tool] = [PloidyTool(), BrokenTool()]
+    monkeypatch.setattr(cli, "default_tools", lambda: tools)
+    seg = write_segments(tmp_path / "t.tsv", busy_profile())
+    result = runner.invoke(app, analyse_args(seg, tmp_path / "out"))
+    assert result.exit_code == 1
+    data = json.loads((tmp_path / "out" / "results.json").read_text())
+    assert data["tool_results"]["broken"]["status"] == "failed"
+
+
+def test_skipped_tools_still_exit_0(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    tools: list[Tool] = [PloidyTool(), CinSignatureTool(FakeBackend(installed=False))]
+    monkeypatch.setattr(cli, "default_tools", lambda: tools)
+    seg = write_segments(tmp_path / "t.tsv", busy_profile())
+    result = runner.invoke(app, analyse_args(seg, tmp_path / "out"))
+    assert result.exit_code == 0, result.output
+    assert "install-drews" in result.stdout or "not installed" in result.stdout
+
+
+def test_cin_caveat_licence_and_unvalidated_percentiles_are_printed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = tmp_path / "data"
+    monkeypatch.setenv("ONCA_DATA_DIR", str(data_dir))
+    ref = data_dir / "reference" / "ascat_tcga_hg19"
+    ref.mkdir(parents=True)
+    rows = [
+        {"case": f"B{i}", "cancer_type": "BRCA", "feature": f, "value": v}
+        for i, v in enumerate([0.1, 0.2, 2.5, 3.5])
+        for f in ("ploidy.ploidy", "cin_signatures.CX1")
+    ]
+    pd.DataFrame(rows).to_parquet(ref / "values.parquet", index=False)
+    manifest = ReferenceManifest(
+        cohort="test", version="1", onca_version="0", built_at="x", sources={}, n_cases=4
+    )
+    (ref / "manifest.json").write_text(manifest.model_dump_json())
+    backend = FakeBackend()
+    tools: list[Tool] = [PloidyTool(), WgdTool(), CinSignatureTool(backend)]
+    monkeypatch.setattr(cli, "default_tools", lambda: tools)
+    seg = write_segments(tmp_path / "t.tsv", busy_profile())
+    result = runner.invoke(app, analyse_args(seg, tmp_path / "out"))
+    assert result.exit_code == 0, result.output
+    assert "not yet been validated" in result.stdout
+    assert backend.licence_notice in result.stdout
+    cx1 = [line for line in result.stdout.splitlines() if "cin_signatures.CX1" in line]
+    ploidy = [line for line in result.stdout.splitlines() if "ploidy.ploidy" in line]
+    assert cx1 and all(line.endswith("(unvalidated)") for line in cx1)
+    assert ploidy and not any("(unvalidated)" in line for line in ploidy)
+
+
+def test_demo_without_qualifying_case_exits_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = tmp_path / "data"
+    monkeypatch.setenv("ONCA_DATA_DIR", str(data_dir))
+    raw = data_dir / "reference" / "raw" / "ascat_tcga_hg19"
+    raw.mkdir(parents=True)
+    pd.DataFrame({"name": ["TCGA-A"], "cancer_type": ["OV"], "QC": ["Pass"], "WGD": [1]}).to_csv(
+        raw / "summary.tsv", sep="\t", index=False
+    )
+    result = runner.invoke(app, ["demo", "--out", str(tmp_path / "out")])
+    assert result.exit_code == 1
+    assert "demo" in result.stderr.lower()
+    assert "Traceback" not in result.output

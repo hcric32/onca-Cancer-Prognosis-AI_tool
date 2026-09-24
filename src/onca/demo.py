@@ -7,6 +7,7 @@ from typing import cast
 
 import pandas as pd
 
+from onca.errors import InputError
 from onca.genome import GenomeBuild
 from onca.ingest.formats import load_profile
 from onca.models import TumourProfile
@@ -26,6 +27,12 @@ def pick_demo_case(summary: pd.DataFrame) -> str:
         & (summary["QC"] == "Pass")
         & (summary["WGD"].astype(str).str.startswith("1"))
     ]
+    if pool.empty:
+        raise InputError(
+            f"No {DEMO_CANCER_TYPE} tumour in the downloaded reference release passes QC with "
+            "whole-genome doubling, so the demo cannot run. The release may be incomplete or "
+            "corrupted; re-run `onca reference fetch`."
+        )
     return str(sorted(pool["name"])[0])
 
 

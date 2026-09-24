@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
 from onca.demo import pick_demo_case
+from onca.errors import InputError
 
 
 def test_pick_is_deterministic_and_prefers_wgd_brca() -> None:
@@ -30,3 +32,16 @@ def test_pick_handles_wgd_as_string() -> None:
         }
     )
     assert pick_demo_case(summary) == "TCGA-B"
+
+
+def test_pick_raises_clear_error_when_no_case_qualifies() -> None:
+    summary = pd.DataFrame(
+        {
+            "name": ["TCGA-A", "TCGA-B"],
+            "cancer_type": ["OV", "BRCA"],
+            "QC": ["Pass", "Likely normal"],
+            "WGD": [1, 1],
+        }
+    )
+    with pytest.raises(InputError, match="demo"):
+        pick_demo_case(summary)

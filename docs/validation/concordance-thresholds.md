@@ -102,3 +102,69 @@ the published TCGA activities, since a signature-definition or feature-formula u
 between versions could also explain the broader ~0.76 median shortfall; (3) re-run this
 pre-registered test (unchanged thresholds) once a fix is attempted, and record the new
 result as a new dated entry below rather than editing this one.
+
+### 2026-09-24 — Onca 0.1.0, final-review fix wave (code at commit 3f596b1)
+
+Re-run after the M1a final-review fixes. Thresholds unchanged. Changes relevant to this run:
+the reference now keeps only ASCAT `QC == "Pass"` cases (708 "Likely normal" cases dropped);
+the CIN quiet-sample criterion counts chr1–22 and X with |total_cn − 2| ≥ 0.5 (no rounding);
+the concordance test now prints per-signature ρ and reports constant signatures explicitly
+(excluded from the median, but a signature constant in Onca's output while the published
+values vary fails the test).
+
+Reference: `ascat_tcga_hg19`, penalty70-hg19, rebuilt with `pixi run onca reference build`
+(2m 40s approx.). `manifest.json`:
+
+```json
+{
+  "cohort": "ascat_v3_tcga_snp6",
+  "version": "penalty70-hg19",
+  "onca_version": "0.1.0",
+  "built_at": "2026-09-24T02:44:38+00:00",
+  "sources": {
+    "summary.tsv": "4e0cc0c8948dc70b41c6301badc581d1829fa23aa11e7c3803295c862a126d4b",
+    "segments.tar.gz": "49ac0584423a16d246a597fab6db7e62e0a424a399ab0b555d8274df4d500c47"
+  },
+  "n_cases": 9966,
+  "qc_filter": "Pass",
+  "n_dropped_qc": 708
+}
+```
+
+9,966 cases (all QC-Pass cases; none skipped for missing or invalid segments); 7,112 cases with
+CIN activities (22 excluded by the package as quiet after smoothing). Published Drews
+activities: same file as the previous entry (sha256 `6f21f4f6…d27ad`). None of the published
+cases is a "Likely normal" case, so the CIN comparison set is unchanged.
+
+**Test run** — `pixi run pytest -m reference -v -s`:
+
+| Test | Metric | Threshold | Result |
+|---|---|---|---|
+| `test_wgd_agreement` | agreement = 0.996 over 9,966 cases | ≥ 0.90 | **PASS** |
+| `test_ploidy_concordance` | Pearson r = 0.999; median \|diff\| = 0.043 over 9,966 cases | r ≥ 0.95, MAD ≤ 0.10 | **PASS** |
+| `test_cin_signatures_match_published` | median Spearman ρ = 0.764 over 15 correlatable signatures (5,819 shared cases; 5,114 with values on both sides); CX7 and CX14 constant (0) in Onca's output only | ≥ 0.80, and no signature constant in Onca's output | **FAIL** |
+
+Per-signature Spearman ρ (n = 5,114 each):
+
+| Sig | ρ | Sig | ρ | Sig | ρ |
+|---|---|---|---|---|---|
+| CX1 | 0.929 | CX7 | constant — cannot correlate | CX13 | 0.897 |
+| CX2 | 0.840 | CX8 | 0.814 | CX14 | constant — cannot correlate |
+| CX3 | 0.869 | CX9 | 0.725 | CX15 | 0.036 |
+| CX4 | 0.832 | CX10 | 0.693 | CX16 | 0.581 |
+| CX5 | 0.840 | CX11 | 0.604 | CX17 | 0.444 |
+| CX6 | 0.764 | CX12 | 0.413 | | |
+
+**Verdict:** WGD PASS, ploidy PASS, CIN signatures **FAIL** (unchanged from the previous
+entry; cause and next actions as recorded there). Onca therefore presents CIN signatures as
+*not yet validated*: every CIN result carries the `method_not_validated` QC flag and a caveat in
+its summary, CIN percentile comparisons are marked `validated: false` (and "(unvalidated)" in
+the CLI), and comparisons against zero-variance reference distributions (CX7, CX14, and any
+signature constant within one cancer type) are omitted.
+
+**Note on what the WGD and ploidy checks show.** Onca's WGD call and segment-weighted ploidy
+are computed from ASCAT's own segments, and they are compared with ASCAT's own summary `WGD`
+and `ploidy`. The agreement is therefore partly circular: it verifies that Onca implements the
+Bielski criterion and the length-weighted ploidy correctly on ASCAT output, not that the
+methods are accurate against an independent ground truth. Independent validation (e.g. against
+another caller or orthogonal WGD calls) remains future work.

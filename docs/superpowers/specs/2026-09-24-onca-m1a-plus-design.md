@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft for review |
+| Status | Approved 2026-09-24 |
 | Date | 2026-09-24 |
 | Parent spec | `2026-09-24-onca-design.md` (this addendum extends §6.3–§6.4 and §8) |
 | Builds on | M1a analysis core (merged to `main`, commit 0060a24) |
@@ -12,7 +12,7 @@
 M1a validated ploidy and whole-genome doubling (WGD) and added CIN signatures, which are not yet validated. That set overlapped the author's thesis and did not describe a tumour's genome state fully. M1a+ adds the standard copy-number metrics a professional report contains, before the agent (M1b) begins interpreting results:
 
 1. arm-level aneuploidy score and arm calls;
-2. gene-level copy-number states for a curated panel of copy-number driver genes;
+2. gene-level copy-number states for a database-derived panel of copy-number driver genes (OncoKB + TCGA recurrence + CIViC);
 3. loss of heterozygosity (LOH) fraction and homozygous deletions;
 4. weighted genome instability index (wGII).
 

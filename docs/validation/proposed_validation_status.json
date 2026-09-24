@@ -1,0 +1,9 @@
+{
+  "ploidy": {"validated": false, "evidence": "M1a+ run 2026-09-25: ploidy vs ABSOLUTE FAIL (Pearson r=0.504, n=8500; caller solution disagreement, ASCAT itself r=0.502); M1a ASCAT ploidy check PASS (r=0.999, MAD 0.043). docs/validation/concordance-thresholds.md, entry 2026-09-25", "date": "2026-09-25"},
+  "wgd": {"validated": false, "evidence": "M1a+ run 2026-09-25: WGD vs ABSOLUTE genome doublings >= 1 FAIL (agreement 0.826, n=8500); M1a ASCAT WGD check PASS (agreement 0.996). docs/validation/concordance-thresholds.md, entry 2026-09-25", "date": "2026-09-25"},
+  "cin_signatures": {"validated": false, "evidence": "M1a Drews 2022 check FAIL (median rho 0.764; CX7/CX14 constant)", "date": "2026-09-24"},
+  "aneuploidy": {"validated": true, "evidence": "M1a+ run 2026-09-25: aneuploidy score vs Taylor PASS (Spearman rho=0.910, median |diff|=1, n=9079); arm calls vs Taylor PASS (agreement 0.926, kappa 0.845, 299167 pairs). docs/validation/concordance-thresholds.md, entry 2026-09-25", "date": "2026-09-25"},
+  "gene_cn": {"validated": false, "evidence": "M1a+ run 2026-09-25: amplification vs GISTIC +2 PASS (kappa 0.531); deep deletion vs GISTIC -2 FAIL (kappa 0.291). docs/validation/concordance-thresholds.md, entry 2026-09-25", "date": "2026-09-25"},
+  "loh": {"validated": true, "evidence": "M1a+ run 2026-09-25: LOH fraction vs ASCAT LOH PASS (r=1.000, median |diff|=0.0000); homdel fraction vs ASCAT PASS (r=0.952), n=9966. docs/validation/concordance-thresholds.md, entry 2026-09-25", "date": "2026-09-25"},
+  "wgii": {"validated": false, "evidence": "M1a+ run 2026-09-25: wGII vs ASCAT GI FAIL (Pearson r=0.885, n=9966; GI is a different definition). docs/validation/concordance-thresholds.md, entry 2026-09-25", "date": "2026-09-25"}
+}

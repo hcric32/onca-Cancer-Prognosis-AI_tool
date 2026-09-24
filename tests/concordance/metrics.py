@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Hashable, Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -70,3 +71,27 @@ def signature_concordance(ours: pd.DataFrame, published: pd.DataFrame) -> Signat
         result.rhos[sig] = float(spearmanr(pair.iloc[:, 0], pair.iloc[:, 1]).statistic)
         result.n_pairs[sig] = len(pair)
     return result
+
+
+def cohen_kappa(a: Sequence[Hashable], b: Sequence[Hashable]) -> float:
+    """Cohen's kappa between two equal-length label sequences: (p_o - p_e) / (1 - p_e).
+
+    Returns `nan` when the chance agreement p_e is 1 (both raters use a single, identical label).
+    """
+    if len(a) != len(b):
+        raise ValueError(f"label sequences differ in length: {len(a)} vs {len(b)}")
+    if len(a) == 0:
+        return float("nan")
+    n = len(a)
+    p_o = sum(x == y for x, y in zip(a, b, strict=True)) / n
+    labels = set(a) | set(b)
+    count_a = {k: 0 for k in labels}
+    count_b = {k: 0 for k in labels}
+    for x in a:
+        count_a[x] += 1
+    for y in b:
+        count_b[y] += 1
+    p_e = sum(count_a[k] * count_b[k] for k in labels) / (n * n)
+    if p_e == 1:
+        return float("nan")
+    return (p_o - p_e) / (1 - p_e)

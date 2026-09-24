@@ -220,3 +220,84 @@ aneuploidy publication page (<https://gdc.cancer.gov/about-data/publications/pan
 - Thresholds are never changed after results are seen. Failures are investigated and
   documented as new dated log entries. A failure leads to `validated: false` for the affected
   features.
+
+### 2026-09-25 — Onca 0.1.0, M1a+ pre-registered validation (code at commit 03a1150; thresholds registered in 8e97151)
+
+First run of the M1a+ checks, made after the pre-registration commit `8e97151`. Thresholds
+unchanged. Tests: `tests/concordance/test_pancanatlas_concordance.py` (new) and
+`tests/concordance/test_ascat_concordance.py` (M1a, re-run unchanged), via
+`pixi run pytest -m reference -v -s`.
+
+Reference: `ascat_tcga_hg19`, penalty70-hg19, rebuilt at `03a1150` with the M1a+ tools
+(`manifest.json` `built_at` 2026-09-24T20:44:08+00:00; 9,966 QC-Pass cases; source checksums as
+in the previous entry). PanCanAtlas files from `onca validation fetch` in
+`~/onca-data/validation/pancanatlas/` (checksum-pinned in `onca.reference.sources`). Gene panel
+v1 (598 genes present in both Onca output and GISTIC).
+
+Join: independent checks use the 9,497 primary-tumour (`01`) reference cases, joined on the
+patient barcode. Implementation checks (same ASCAT segments) use all 9,966 reference cases, as
+the M1a ASCAT checks do.
+
+| Check | Metric | n | Threshold | Result |
+|---|---|---|---|---|
+| Aneuploidy score vs Taylor | Spearman ρ = 0.910; median \|diff\| = 1.00 | 9,079 cases | ρ ≥ 0.80, ≤ 3 arms | **PASS** |
+| Arm calls vs Taylor | agreement = 0.926; κ = 0.845 | 299,167 (case, arm) pairs, 9,079 cases | ≥ 0.85, κ ≥ 0.70 | **PASS** |
+| WGD vs ABSOLUTE doublings ≥ 1 | agreement = 0.826 | 8,500 cases | ≥ 0.85 | **FAIL** |
+| Ploidy vs ABSOLUTE | Pearson r = 0.504 | 8,500 cases | ≥ 0.85 | **FAIL** |
+| Gene amplification vs GISTIC +2 | κ = 0.531 (Onca 72,266 amp; GISTIC 64,325) | 5,265,509 (case, gene) pairs, 9,140 cases | κ ≥ 0.50 | **PASS** |
+| Gene deep deletion vs GISTIC −2 | κ = 0.291 (Onca 5,835; GISTIC 27,067) | 5,265,509 pairs | κ ≥ 0.40 | **FAIL** |
+| LOH fraction vs ASCAT `LOH` | Pearson r = 1.000; median \|diff\| = 0.0000 | 9,966 cases | r ≥ 0.95, ≤ 0.02 | **PASS** |
+| Homdel fraction vs ASCAT `homdel_fraction` | Pearson r = 0.952 | 9,966 cases | r ≥ 0.95 | **PASS** |
+| wGII vs ASCAT `GI` | Pearson r = 0.885 | 9,966 cases | r ≥ 0.90 | **FAIL** |
+| (M1a) WGD vs ASCAT | agreement = 0.996 | 9,966 | ≥ 0.90 | PASS |
+| (M1a) Ploidy vs ASCAT | r = 0.999; median \|diff\| = 0.043 | 9,966 | r ≥ 0.95, ≤ 0.10 | PASS |
+| (M1a) CIN signatures vs Drews | median ρ = 0.764; CX7, CX14 constant | 5,114 | ≥ 0.80 | FAIL (unchanged) |
+
+**Investigation of failures** (scratch analysis, not committed; no threshold changed).
+
+- **Ploidy vs ABSOLUTE (r = 0.504) and WGD vs ABSOLUTE (0.826).** The disagreement is between
+  the two *callers*, not in Onca's computation. ASCAT's own summary ploidy correlates with
+  ABSOLUTE ploidy at r = 0.502 over the same 8,500 cases (Onca: 0.504), and Onca still matches
+  ASCAT at r = 0.999 / WGD agreement 0.996. The Onca/ABSOLUTE ploidy ratio is ≈ 1 (0.85–1.15)
+  for 78.2% of cases, ≈ 2 for 12.6% and ≈ 0.5 for 3.5%: ASCAT and ABSOLUTE chose different
+  genome-doubling solutions (the known ploidy/purity ambiguity). Excluding the ≈ 2 / ≈ 0.5
+  cases, r = 0.951 (n = 7,011); within cases whose WGD calls agree, r = 0.892 (n = 7,025). The
+  WGD confusion table is Onca WGD & ABSOLUTE none 1,098; Onca none & ABSOLUTE doubled 377, i.e.
+  ASCAT's segments favour doubled solutions more often than ABSOLUTE. Cause: caller solution
+  choice on the ASCAT input segments; Onca's methods (Bielski WGD, length-weighted ploidy) are
+  inherited from those segments. **Next action:** these methods cannot be independently
+  validated on ASCAT input against ABSOLUTE; options for Harrison: (a) keep ploidy/WGD
+  unvalidated with a caveat that they inherit the upstream caller's solution; (b) pre-register
+  a new check on an independent orthogonal WGD source (e.g. sequencing-based calls) in a
+  future entry. No threshold is changed.
+- **Gene deep deletion (κ = 0.291).** GISTIC calls −2 about 4.6× as often as Onca. Onca deep
+  deletions are precise (82.3% are GISTIC −2), but 73.4% of GISTIC −2 pairs are an Onca
+  single-copy *loss* (−1). Purity does not explain it: κ is 0.264 / 0.289 / 0.269 / 0.330 for
+  ABSOLUTE purity ≤ 0.4 / 0.4–0.6 / 0.6–0.8 / > 0.8. Ploidy does: κ = 0.338 when ABSOLUTE
+  ploidy < 2.5 vs 0.228 when ≥ 2.5, where 81.3% of GISTIC −2 are Onca losses. GISTIC's −2 is a
+  sample-relative log-ratio threshold that, without purity/ploidy correction, labels deep
+  single-copy losses in high-ploidy tumours as "high-level" deletions; Onca's rule
+  (`total_cn < 0.5`, i.e. homozygous loss) is stricter by definition. Canonical focal
+  homozygous deletions agree well (CDKN2A κ = 0.817, CDKN2B 0.832, MTAP 0.814); agreement is
+  poor in large fragile-site genes (WWOX 0.350, LRP1B 0.461). Tumour-suppressor genes only:
+  κ = 0.370. Cause: a definitional mismatch between absolute homozygous deletion and GISTIC's
+  relative −2. **Next action:** keep `gene_cn` unvalidated; Harrison to decide whether to
+  pre-register a check against an absolute homozygous-deletion ground truth (e.g. ABSOLUTE
+  allelic calls) rather than GISTIC −2. No threshold is changed.
+- **wGII vs ASCAT `GI` (r = 0.885).** ASCAT's `GI` is not the Burrell wGII. On a random sample
+  of 800 cases recomputed from the raw segments, `GI` is reproduced by *the fraction of the
+  autosomal genome not in the modal allelic state (`mode_majA`, `mode_minA`)* (median
+  |diff| = 0.0000, r = 0.934), whereas a wGII recomputed independently from the raw segments
+  (per-chromosome fraction with total ≠ round(ploidy), unweighted mean) gives r = 0.884 vs
+  `GI` — the same as Onca's output on that sample (0.881). The gap is concentrated in WGD
+  tumours (r = 0.948 non-WGD vs 0.675 WGD), where the modal allelic state differs from
+  round(ploidy). Cause: the pre-registered comparator measures a different quantity, so this
+  "implementation" check cannot reach r ≥ 0.90 even for a correct wGII. **Next action:** keep
+  `wgii` unvalidated; Harrison to decide whether to pre-register a new implementation check
+  against an independent wGII recomputation or a published wGII set. No threshold is changed.
+
+**Verdict:** aneuploidy (score + arm calls) PASS; LOH (LOH + homdel) PASS; gene_cn FAIL
+(amplification passes, deep deletion fails); wGII FAIL; independent ploidy and WGD FAIL
+(M1a ASCAT checks still pass); CIN unchanged (FAIL). Proposed status:
+`docs/validation/proposed_validation_status.json` (not applied; applying it is Harrison's
+decision under spec §5).

@@ -5,7 +5,7 @@ import math
 import pandas as pd
 import pytest
 
-from tests.concordance.metrics import signature_concordance
+from tests.concordance.metrics import cohen_kappa, signature_concordance
 
 
 def frame(**cols: list[float]) -> pd.DataFrame:
@@ -47,3 +47,23 @@ def test_only_shared_cases_and_signatures_are_compared() -> None:
     result = signature_concordance(ours, published)
     assert result.n_cases == 3
     assert set(result.rhos) == {"CX1"}
+
+
+def test_cohen_kappa_hand_computed_2x2() -> None:
+    # p_o = 3/4; p_e = (2/4)(1/4) + (2/4)(3/4) = 1/2; kappa = (0.75 - 0.5) / 0.5 = 0.5
+    assert cohen_kappa([1, 1, 0, 0], [1, 0, 0, 0]) == pytest.approx(0.5)
+
+
+def test_cohen_kappa_perfect_and_three_class() -> None:
+    assert cohen_kappa([-1, 0, 1, 1], [-1, 0, 1, 1]) == pytest.approx(1.0)
+    # p_o = 5/6; marginals a=(2,2,2), b=(1,3,2) -> p_e = (2+6+4)/36 = 1/3; kappa = 0.75
+    assert cohen_kappa([-1, -1, 0, 0, 1, 1], [-1, 0, 0, 0, 1, 1]) == pytest.approx(0.75)
+
+
+def test_cohen_kappa_nan_when_chance_agreement_is_one() -> None:
+    assert math.isnan(cohen_kappa([0, 0, 0], [0, 0, 0]))
+
+
+def test_cohen_kappa_rejects_unequal_lengths() -> None:
+    with pytest.raises(ValueError, match="differ in length"):
+        cohen_kappa([0, 1], [0])

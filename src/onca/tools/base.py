@@ -8,12 +8,12 @@ import logging
 import time
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
 
 from onca import __version__
-from onca.errors import InsufficientDataError, ToolError
+from onca.errors import BackendUnavailableError, InsufficientDataError, ToolError
 from onca.models import InputField, TumourProfile
 
 log = logging.getLogger(__name__)
@@ -106,6 +106,15 @@ class Tool(Protocol):
     def run(self, profile: TumourProfile, params: Mapping[str, Param]) -> ToolOutput: ...
 
 
+@runtime_checkable
+class BackendTool(Protocol):
+    """A tool that depends on an optionally installed back-end."""
+
+    def backend_unavailable_reason(self) -> str | None:
+        """None when the back-end is installed; otherwise a plain-language remedy."""
+        ...
+
+
 def _reason(exc: BaseException) -> str:
     """The exception's message, or its type name when the message is empty."""
     return str(exc) or type(exc).__name__
@@ -134,7 +143,7 @@ def execute_tool(
     else:
         try:
             output = tool.run(profile, params)
-        except InsufficientDataError as exc:
+        except (InsufficientDataError, BackendUnavailableError) as exc:
             status, reason = ToolStatus.SKIPPED, _reason(exc)
         except ToolError as exc:
             status, reason = ToolStatus.FAILED, _reason(exc)

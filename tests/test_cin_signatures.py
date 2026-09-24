@@ -1,16 +1,23 @@
+import json
+import subprocess
 from collections.abc import Sequence
+from pathlib import Path
 
 import pytest
 
+from onca.capability import assess_capabilities
 from onca.models import TumourProfile
+from onca.tools import r_runner
 from onca.tools.base import ToolStatus, execute_tool
 from onca.tools.cin_signatures import (
+    DREWS_UNAVAILABLE,
     MIN_CN_EVENTS,
     BatchResult,
     CinSignatureTool,
     DrewsBackend,
     count_cn_events,
 )
+from onca.tools.genome_state import PloidyTool
 from tests.helpers import busy_profile, uniform_profile
 
 
@@ -18,9 +25,14 @@ class FakeBackend:
     name = "fake"
     citation = "Fake 2024"
     licence_notice = "test only"
+    unavailable_reason = "The fake package is not installed."
 
-    def __init__(self, exclude: bool = False) -> None:
+    def __init__(self, exclude: bool = False, installed: bool = True) -> None:
         self.exclude = exclude
+        self.installed = installed
+
+    def available(self) -> bool:
+        return self.installed
 
     def quantify_many(self, profiles: Sequence[TumourProfile]) -> BatchResult:
         label = profiles[0].sample_label
@@ -53,6 +65,67 @@ def test_quiet_tumour_is_skipped_with_explanation() -> None:
 def test_backend_exclusion_is_skipped() -> None:
     r = execute_tool(CinSignatureTool(FakeBackend(exclude=True)), busy_profile())
     assert r.status is ToolStatus.SKIPPED
+
+
+def test_missing_backend_package_is_skipped_with_remedy() -> None:
+    backend = FakeBackend(installed=False)
+    r = execute_tool(CinSignatureTool(backend), busy_profile())
+    assert r.status is ToolStatus.SKIPPED
+    assert r.reason == backend.unavailable_reason
+
+
+def test_capability_report_marks_missing_backend_unavailable() -> None:
+    backend = FakeBackend(installed=False)
+    report = assess_capabilities(busy_profile(), [PloidyTool(), CinSignatureTool(backend)])
+    assert report.available_tool_names() == {"ploidy"}
+    cin = next(i for i in report.items if i.tool_name == "cin_signatures")
+    assert cin.message == backend.unavailable_reason
+    assert cin.missing == []
+
+
+def test_drews_unavailable_message_names_licence_and_install_command() -> None:
+    assert DrewsBackend.unavailable_reason == DREWS_UNAVAILABLE
+    assert "academic, non-commercial licence" in DREWS_UNAVAILABLE
+    assert "ONCA_ACCEPT_DREWS_LICENCE=academic pixi run install-drews" in DREWS_UNAVAILABLE
+
+
+def test_drews_available_false_without_rscript(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(r_runner.shutil, "which", lambda _name: None)
+    assert DrewsBackend().available() is False
+
+
+def test_drews_available_probes_package_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess[str]:
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, returncode=1, stdout="", stderr="")
+
+    monkeypatch.setattr(r_runner.shutil, "which", lambda _name: "/usr/bin/Rscript")
+    monkeypatch.setattr(r_runner.subprocess, "run", fake_run)
+    backend = DrewsBackend()
+    assert backend.available() is False
+    assert backend.available() is False
+    assert len(calls) == 1  # cached
+    assert any("CINSignatureQuantification" in part for part in calls[0])
+
+
+@pytest.mark.r
+def test_drews_backend_available_in_r_environment() -> None:
+    assert DrewsBackend().available() is True
+
+
+@pytest.mark.r
+def test_r_script_reports_missing_package_as_json(tmp_path: Path) -> None:
+    source = r_runner.r_script("cin_signatures_drews.R").read_text()
+    broken = tmp_path / "broken.R"
+    broken.write_text(source.replace("CINSignatureQuantification", "OncaNoSuchPackage"))
+    seg = tmp_path / "segments.tsv"
+    seg.write_text("chromosome\tstart\tend\tsegVal\tsample\n1\t1\t1000\t2\tS\n")
+    out = tmp_path / "result.json"
+    r_runner.run_rscript(broken, [str(seg), str(out), "hg38"], timeout_s=120)
+    payload = json.loads(out.read_text())
+    assert "OncaNoSuchPackage" in payload["error"]
 
 
 @pytest.mark.r

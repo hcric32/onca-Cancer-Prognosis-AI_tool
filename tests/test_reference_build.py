@@ -15,6 +15,10 @@ class FakeBackend:
     name = "fake"
     citation = "-"
     licence_notice = "-"
+    unavailable_reason = "-"
+
+    def available(self) -> bool:
+        return True
 
     def quantify_many(self, profiles: Sequence[TumourProfile]) -> BatchResult:
         return BatchResult(
@@ -30,6 +34,10 @@ class ExcludingBackend:
     name = "excluding"
     citation = "-"
     licence_notice = "-"
+    unavailable_reason = "-"
+
+    def available(self) -> bool:
+        return True
 
     def quantify_many(self, profiles: Sequence[TumourProfile]) -> BatchResult:
         excluded = [profiles[0].sample_label] if profiles else []
@@ -46,6 +54,10 @@ class SilentlyDroppingBackend:
     name = "silent"
     citation = "-"
     licence_notice = "-"
+    unavailable_reason = "-"
+
+    def available(self) -> bool:
+        return True
 
     def quantify_many(self, profiles: Sequence[TumourProfile]) -> BatchResult:
         return BatchResult(

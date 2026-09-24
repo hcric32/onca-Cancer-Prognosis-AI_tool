@@ -17,3 +17,7 @@ class ToolError(Exception):
 
 class InsufficientDataError(ToolError):
     """The input is valid but does not contain enough information for this analysis."""
+
+
+class BackendUnavailableError(ToolError):
+    """A tool's optional back-end (e.g. an R package) is not installed; the tool is skipped."""

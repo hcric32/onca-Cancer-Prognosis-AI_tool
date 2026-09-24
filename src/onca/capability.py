@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from pydantic import BaseModel
 
 from onca.models import InputField, TumourProfile
-from onca.tools.base import Tool, describe_missing
+from onca.tools.base import BackendTool, Tool, describe_missing
 
 
 class CapabilityItem(BaseModel):
@@ -30,16 +30,21 @@ def assess_capabilities(profile: TumourProfile, tools: Sequence[Tool]) -> Capabi
     items: list[CapabilityItem] = []
     for tool in tools:
         missing = sorted(tool.requires - have)
+        backend_problem = (
+            tool.backend_unavailable_reason() if isinstance(tool, BackendTool) else None
+        )
         if missing:
             needs = describe_missing(missing)
             message = f"To unlock {tool.title}, provide {needs}."
+        elif backend_problem is not None:
+            message = backend_problem
         else:
             message = f"{tool.title} can run with the files provided."
         items.append(
             CapabilityItem(
                 tool_name=tool.name,
                 title=tool.title,
-                available=not missing,
+                available=not missing and backend_problem is None,
                 missing=missing,
                 message=message,
             )

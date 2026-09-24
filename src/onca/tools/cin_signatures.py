@@ -10,14 +10,19 @@ from typing import Protocol
 
 from pydantic import BaseModel
 
-from onca.errors import InsufficientDataError, ToolError
+from onca.errors import BackendUnavailableError, InsufficientDataError, ToolError
 from onca.genome import to_ucsc
 from onca.models import InputField, TumourProfile
 from onca.tools.base import Param, ToolOutput
-from onca.tools.r_runner import r_script, run_rscript
+from onca.tools.r_runner import r_package_installed, r_script, run_rscript
 
 MIN_CN_EVENTS = 20
 TOP_N = 3
+DREWS_PACKAGE = "CINSignatureQuantification"
+DREWS_UNAVAILABLE = (
+    "The CIN signature package (academic, non-commercial licence) is not installed. "
+    "Academic users: `ONCA_ACCEPT_DREWS_LICENCE=academic pixi run install-drews`."
+)
 
 
 class BatchResult(BaseModel):
@@ -30,6 +35,11 @@ class CinBackend(Protocol):
     name: str
     citation: str
     licence_notice: str
+    unavailable_reason: str
+
+    def available(self) -> bool:
+        """Whether the back-end can run on this machine."""
+        ...
 
     def quantify_many(self, profiles: Sequence[TumourProfile]) -> BatchResult: ...
 
@@ -47,8 +57,17 @@ class DrewsBackend:
         "licence; commercial use requires a licence from the copyright holders)."
     )
 
+    unavailable_reason = DREWS_UNAVAILABLE
+
     def __init__(self, timeout_s: int = 1800) -> None:
         self.timeout_s = timeout_s
+        self._available: bool | None = None
+
+    def available(self) -> bool:
+        """Probe (once per instance) whether R can load the Drews package."""
+        if self._available is None:
+            self._available = r_package_installed(DREWS_PACKAGE)
+        return self._available
 
     def quantify_many(self, profiles: Sequence[TumourProfile]) -> BatchResult:
         builds = {p.build for p in profiles}
@@ -89,7 +108,12 @@ class CinSignatureTool:
         self.backend = backend
         self.citation = backend.citation
 
+    def backend_unavailable_reason(self) -> str | None:
+        return None if self.backend.available() else self.backend.unavailable_reason
+
     def run(self, profile: TumourProfile, params: Mapping[str, Param]) -> ToolOutput:
+        if (why := self.backend_unavailable_reason()) is not None:
+            raise BackendUnavailableError(why)
         events = count_cn_events(profile)
         if events < MIN_CN_EVENTS:
             raise InsufficientDataError(

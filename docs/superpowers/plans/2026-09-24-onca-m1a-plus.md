@@ -296,7 +296,7 @@ PANCANATLAS: tuple[Source, ...] = (
     ),
 )
 ```
-The controller replaces `f430a975433d82e0098d7405619d4f12a0c765fcd97e7d63cc9b1de7f2d763cd` and `2385dbf568458ae943c51b6f29b1e933ebb5b83acb03e783cb89ccaf241abfb1` with the verified values before dispatch.
+These checksums were verified by the controller on 2026-09-24 (the GISTIC file is 589 MB, 10,713 tumours).
 
 - [ ] **Step 2: Write failing tests** — `tests/test_pancanatlas.py`
 

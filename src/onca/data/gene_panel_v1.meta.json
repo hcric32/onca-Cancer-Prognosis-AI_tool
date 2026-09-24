@@ -168,6 +168,7 @@
     "OncoKB genes are matched to GISTIC rows by Entrez ID (OncoKB 'Entrez Gene ID' = GISTIC 'Locus ID'), falling back to the symbol, because GISTIC uses older symbols (see inputs.gistic_symbol_matches).",
     "Raw OncoKB and CIViC inputs are archived locally at <data_dir>/panel_sources/archive/<sha256>/<filename> (outside the repo).",
     "v1 used the CIViC nightly VariantSummaries file (later builds pin a dated monthly release); v1's OncoKB and CIViC inputs are archived locally by sha256.",
-    "The counts.recurrence_genes, counts.recurrence_genes_meeting_pancan_threshold, counts.by_role_and_inclusion and notes fields were added after generation (2026-09-25 AEST, see amended_at in UTC) under a controller ruling; panel content, sources and generated_at are unchanged."
+    "The counts.recurrence_genes, counts.recurrence_genes_meeting_pancan_threshold, counts.by_role_and_inclusion and notes fields were added after generation (2026-09-25 AEST, see amended_at in UTC) under a controller ruling; panel content, sources and generated_at are unchanged.",
+    "Panel v1 has 620 genes, above the design's ~100-200 estimate; the approved inclusion rule was applied unchanged and the size accepted by controller ruling 2026-09-25 (test sanity bound 60-700); a stricter v2 threshold is pending the domain expert's decision."
   ]
 }

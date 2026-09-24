@@ -99,3 +99,15 @@ def select_panel(
     return (
         pd.DataFrame(rows, columns=list(PANEL_COLUMNS)).sort_values("gene").reset_index(drop=True)
     )
+
+
+def count_pancan_qualified(panel: pd.DataFrame, rec: pd.DataFrame) -> int:
+    """Recurrence-included panel genes whose UNROUNDED pan-cancer frequency, in the chosen
+    direction, meets PANCAN_MIN_FREQ (the TSV's tcga_pancan_freq is rounded to 4 dp)."""
+    n = 0
+    for gene, role, inclusion in zip(panel["gene"], panel["role"], panel["inclusion"], strict=True):
+        if inclusion == "civic_evidence" or gene not in rec.index:
+            continue
+        col = "amp_pancan" if role == "oncogene" else "del_pancan"
+        n += float(rec.loc[gene, col]) >= PANCAN_MIN_FREQ
+    return n

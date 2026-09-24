@@ -1,6 +1,6 @@
 import pandas as pd
 
-from onca.panel import civic_cn_genes, recurrence, select_panel
+from onca.panel import civic_cn_genes, count_pancan_qualified, recurrence, select_panel
 
 
 def _gistic() -> tuple[pd.DataFrame, pd.Series]:
@@ -60,3 +60,22 @@ def test_select_panel_applies_rule() -> None:
     assert panel.loc["KRAS", "inclusion"] == "civic_evidence"
     assert "TP53" not in panel.index  # no deletions, no CIViC evidence
     assert "GENEX" not in panel.index  # not an OncoKB oncogene/TSG
+
+
+def test_pancan_count_uses_unrounded_frequencies() -> None:
+    rec = pd.DataFrame(
+        {
+            "amp_pancan": [0.00496, 0.02, 0.0],
+            "del_pancan": [0.0, 0.0, 0.006],
+            "amp_by_type": [{"BRCA": 0.03}, {"BRCA": 0.05}, {}],
+            "del_by_type": [{}, {}, {"GBM": 0.01}],
+        },
+        index=["NEAR", "HIGH", "TSGX"],
+    )
+    oncokb = pd.DataFrame(
+        {"Hugo Symbol": ["NEAR", "HIGH", "TSGX"], "Gene Type": ["ONCOGENE", "ONCOGENE", "TSG"]}
+    )
+    panel = select_panel(oncokb, rec, {})
+    near = panel.set_index("gene").loc["NEAR", "tcga_pancan_freq"]
+    assert near == 0.005  # rounded display value sits exactly at the threshold...
+    assert count_pancan_qualified(panel, rec) == 2  # ...but NEAR (0.00496) is not counted

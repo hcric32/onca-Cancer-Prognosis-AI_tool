@@ -17,6 +17,7 @@ import gzip
 import hashlib
 import json
 import re
+import shutil
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -34,6 +35,7 @@ from onca.panel import (
     PANCAN_MIN_FREQ,
     PER_TYPE_MIN_FREQ,
     civic_cn_genes,
+    count_pancan_qualified,
     recurrence,
     select_panel,
 )
@@ -41,9 +43,13 @@ from onca.reference.pancanatlas import read_gistic_thresholded, read_taylor
 
 VERSION = "v1"
 _GENCODE = "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human"
+_CIVIC = "https://civicdb.org/downloads"
+_CIVIC_RELEASE = "01-Sep-2026"
+ARCHIVED = ("oncokb_cancer_gene_list", "civic_variant_summaries")  # mutable upstream inputs
 SOURCES = {
     "oncokb_cancer_gene_list": "https://www.oncokb.org/api/v1/utils/cancerGeneList.txt",
-    "civic_variant_summaries": "https://civicdb.org/downloads/nightly/nightly-VariantSummaries.tsv",
+    # Dated monthly CIViC release (pinned); update deliberately for a new panel version.
+    "civic_variant_summaries": f"{_CIVIC}/{_CIVIC_RELEASE}/{_CIVIC_RELEASE}-VariantSummaries.tsv",
     "gencode_v19_GRCh37": f"{_GENCODE}/release_19/gencode.v19.annotation.gtf.gz",
     "gencode_v46_basic_GRCh38": f"{_GENCODE}/release_46/gencode.v46.basic.annotation.gtf.gz",
 }
@@ -111,6 +117,36 @@ def download(url: str, dest: Path, client: httpx.Client, reuse: bool) -> dict[st
     return {"url": url, "sha256": sha256(dest), "downloaded_at": _utc()}
 
 
+def archive(path: Path, digest: str, src_dir: Path) -> Path:
+    """Keep an immutable copy at <src_dir>/archive/<sha256>/<filename> (outside the repo)."""
+    if sha256(path) != digest:
+        raise SystemExit(f"{path}: sha256 does not match {digest}")
+    dest = src_dir / "archive" / digest / path.name
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, dest)
+    return dest
+
+
+def generic_notes(n_pancan: int, n_recur: int) -> list[str]:
+    return [
+        f"{n_pancan} of {n_recur} recurrence-included genes (inclusion tcga_recurrence or "
+        f"both) qualify via the {PANCAN_MIN_FREQ:.1%} pan-cancer threshold alone (computed from "
+        f"unrounded frequencies); the other {n_recur - n_pancan} qualify only via >= "
+        f"{PER_TYPE_MIN_FREQ:.0%} in a cancer type with >= {MIN_TYPE_SIZE} tumours.",
+        "tcga_pancan_freq in the TSV is rounded to 4 dp (tcga_top_cancer_types to 3 dp); a "
+        "rounded value equal to a threshold does not imply the unrounded value meets it.",
+        "OncoKB genes with a blank Gene Type (and INSUFFICIENT_EVIDENCE / NEITHER) are "
+        "ineligible; only ONCOGENE, TSG and ONCOGENE_AND_TSG enter the rule "
+        "(see inputs.oncokb_gene_type_counts).",
+        "OncoKB genes are matched to GISTIC rows by Entrez ID (OncoKB 'Entrez Gene ID' = "
+        "GISTIC 'Locus ID'), falling back to the symbol, because GISTIC uses older symbols "
+        "(see inputs.gistic_symbol_matches).",
+        "Raw OncoKB and CIViC inputs are archived locally at "
+        "<data_dir>/panel_sources/archive/<sha256>/<filename> (outside the repo).",
+    ]
+
+
 def gtf_gene_spans(path: Path) -> dict[str, Span]:
     """gene_name -> (chromosome, start, end) from `gene` lines on chr1-22/X/Y; longest span wins."""
     spans: dict[str, Span] = {}
@@ -175,6 +211,8 @@ def main() -> None:
         }
         for name, info in sources.items():
             print(f"downloaded {name}: {info['sha256']}")
+    for name in ARCHIVED:
+        print(f"archived {name}: {archive(paths[name], sources[name]['sha256'], src_dir)}")
 
     tcga_dir = data_dir() / "validation" / "pancanatlas"
     for name, fname in TCGA.items():
@@ -257,9 +295,8 @@ def main() -> None:
     panel[cols].to_csv(tsv, sep="\t", index=False, lineterminator="\n")
 
     roles = panel["role"].value_counts()
-    recur = panel[panel["inclusion"] != "civic_evidence"]
-    n_recur = len(recur)
-    n_pancan = int((recur["tcga_pancan_freq"] >= PANCAN_MIN_FREQ).sum())
+    n_recur = int((panel["inclusion"] != "civic_evidence").sum())
+    n_pancan = count_pancan_qualified(panel, rec)  # unrounded frequencies
     inclusion = {
         f"{r}/{i}": int(n) for (r, i), n in panel.groupby(["role", "inclusion"]).size().items()
     }
@@ -292,20 +329,7 @@ def main() -> None:
             "gistic_symbol_matches": {h: g for h, g in sorted(to_gistic.items()) if h != g},
             "coordinate_symbol_fallbacks": fallbacks,
         },
-        "notes": [
-            f"{n_pancan} of {n_recur} recurrence-included genes (inclusion tcga_recurrence or "
-            f"both) qualify via the {PANCAN_MIN_FREQ:.1%} pan-cancer threshold alone; the other "
-            f"{n_recur - n_pancan} qualify only via >= {PER_TYPE_MIN_FREQ:.0%} in a cancer type "
-            f"with >= {MIN_TYPE_SIZE} tumours.",
-            "OncoKB genes with a blank Gene Type (and INSUFFICIENT_EVIDENCE / NEITHER) are "
-            "ineligible; only ONCOGENE, TSG and ONCOGENE_AND_TSG enter the rule "
-            "(see inputs.oncokb_gene_type_counts).",
-            "OncoKB genes are matched to GISTIC rows by Entrez ID (OncoKB 'Entrez Gene ID' = "
-            "GISTIC 'Locus ID'), falling back to the symbol, because GISTIC uses older symbols "
-            "(see inputs.gistic_symbol_matches).",
-            "Panel size exceeds the spec's ~100-200 estimate; the approved inclusion rule is "
-            "applied unchanged (controller ruling 2026-09-25: size sanity bound 60-700).",
-        ],
+        "notes": generic_notes(n_pancan, n_recur),
     }
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
 

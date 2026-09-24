@@ -286,17 +286,17 @@ PANCANATLAS: tuple[Source, ...] = (
         "absolute",
         f"{_GDC}/4f277128-f793-4354-a13d-30cc7fe9f6b5",
         "TCGA_mastercalls.abs_tables_JSedit.fixed.txt",
-        "__ABSOLUTE_SHA256__",
+        "f430a975433d82e0098d7405619d4f12a0c765fcd97e7d63cc9b1de7f2d763cd",
     ),
     Source(
         "gistic_thresholded",
         f"{_GDC}/7d64377f-2cea-4ee3-917f-8fcfbcd999e7",
         "all_thresholded.by_genes_whitelisted.tsv",
-        "__GISTIC_SHA256__",
+        "2385dbf568458ae943c51b6f29b1e933ebb5b83acb03e783cb89ccaf241abfb1",
     ),
 )
 ```
-The controller replaces `__ABSOLUTE_SHA256__` and `__GISTIC_SHA256__` with the verified values before dispatch.
+The controller replaces `f430a975433d82e0098d7405619d4f12a0c765fcd97e7d63cc9b1de7f2d763cd` and `2385dbf568458ae943c51b6f29b1e933ebb5b83acb03e783cb89ccaf241abfb1` with the verified values before dispatch.
 
 - [ ] **Step 2: Write failing tests** — `tests/test_pancanatlas.py`
 

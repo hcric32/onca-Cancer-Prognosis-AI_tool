@@ -104,3 +104,13 @@ def test_wgd_skip_reason_states_missing_fraction() -> None:
     assert "allele-specific values are missing for 35% of the autosomal genome" in (
         report.items[0].message
     )
+
+
+@pytest.mark.parametrize(("doubled_bp", "borderline"), [(520, True), (480, True), (600, False)])
+def test_wgd_borderline_flag(doubled_bp: int, borderline: bool) -> None:
+    profile = make_profile(
+        [("1", 1, doubled_bp, 2.0, 2.0, 0.0), ("1", doubled_bp + 1, 1000, 2.0, 1.0, 1.0)]
+    )
+    r = execute_tool(WgdTool(), profile)
+    assert r.data["fraction_major_cn_ge_2"] == pytest.approx(doubled_bp / 1000)
+    assert ("wgd_borderline" in r.qc_flags) is borderline

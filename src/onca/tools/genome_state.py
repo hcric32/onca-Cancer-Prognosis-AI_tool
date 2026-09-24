@@ -41,6 +41,16 @@ def autosomal_coverage(profile: TumourProfile, segs: Sequence[CopyNumberSegment]
 
 
 class PloidyTool:
+    """Ploidy and fraction of the genome altered.
+
+    Notes:
+        - ``data["purity"]`` is the caller- or user-supplied purity echoed back unchanged;
+          Onca does not estimate purity.
+        - The baseline copy number is ``round(ploidy)`` and each segment is compared as
+          ``round(total_cn)``. Both use Python's ``round``, which rounds halves to even
+          (2.5 -> 2, 3.5 -> 4).
+    """
+
     name = "ploidy"
     title = "Ploidy and genome alteration"
     version = "1.0.0"

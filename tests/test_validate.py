@@ -46,3 +46,21 @@ def test_build_mismatch_names_chromosome_and_suggests_other_build() -> None:
     msg = " ".join(exc.value.problems)
     assert "chromosome 1" in msg
     assert "GRCh37" in msg
+
+
+def test_rejects_two_bp_overlap() -> None:
+    with pytest.raises(InputError) as exc:
+        validate_segments([seg("1", 1, 100), seg("1", 99, 200)], GenomeBuild.GRCH38)
+    assert any("overlap" in p for p in exc.value.problems)
+
+
+def test_shared_boundary_chain_of_three_segments() -> None:
+    out = validate_segments(
+        [seg("1", 1, 100), seg("1", 100, 200), seg("1", 200, 300)], GenomeBuild.GRCH38
+    )
+    assert [(s.start, s.end) for s in out] == [(1, 100), (101, 200), (201, 300)]
+
+
+def test_adjacent_positions_on_different_chromosomes_are_not_shifted() -> None:
+    out = validate_segments([seg("1", 1, 100), seg("2", 100, 200)], GenomeBuild.GRCH38)
+    assert [(s.chromosome, s.start, s.end) for s in out] == [("1", 1, 100), ("2", 100, 200)]

@@ -18,7 +18,7 @@ from onca.tools.cin_signatures import (
     count_cn_events,
 )
 from onca.tools.genome_state import PloidyTool
-from tests.helpers import busy_profile, uniform_profile
+from tests.helpers import busy_profile, make_profile, uniform_profile
 
 
 class FakeBackend:
@@ -137,3 +137,19 @@ def test_drews_backend_end_to_end() -> None:
     assert r.provenance.dependencies["CINSignatureQuantification"] == "1.2.0"
     again = execute_tool(CinSignatureTool(DrewsBackend()), busy_profile())
     assert again.data == r.data
+
+
+def test_count_cn_events_uses_autosomes_and_x_only() -> None:
+    y_only = make_profile([("Y", i * 1000 + 1, i * 1000 + 500, 0.0, None, None) for i in range(30)])
+    assert count_cn_events(y_only) == 0
+    x_only = make_profile([("X", i * 1000 + 1, i * 1000 + 500, 1.0, None, None) for i in range(30)])
+    assert count_cn_events(x_only) == 30
+
+
+def test_count_cn_events_fractional_purple_like_values() -> None:
+    values = [2.0, 2.49, 1.51, 2.5, 1.5, 3.2, 0.9]
+    profile = make_profile(
+        [("1", i * 1000 + 1, i * 1000 + 500, v, None, None) for i, v in enumerate(values)]
+    )
+    # |total_cn - 2| >= 0.5: 2.5, 1.5, 3.2 and 0.9 are events; 2.0, 2.49, 1.51 are not.
+    assert count_cn_events(profile) == 4

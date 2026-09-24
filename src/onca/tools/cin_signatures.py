@@ -11,7 +11,7 @@ from typing import Protocol
 from pydantic import BaseModel
 
 from onca.errors import BackendUnavailableError, InsufficientDataError, ToolError
-from onca.genome import to_ucsc
+from onca.genome import AUTOSOMES, to_ucsc
 from onca.models import InputField, TumourProfile
 from onca.tools.base import Param, ToolOutput
 from onca.tools.r_runner import r_package_installed, r_script, run_rscript
@@ -44,9 +44,22 @@ class CinBackend(Protocol):
     def quantify_many(self, profiles: Sequence[TumourProfile]) -> BatchResult: ...
 
 
+EVENT_CHROMOSOMES = frozenset((*AUTOSOMES, "X"))
+EVENT_DEVIATION = 0.5
+
+
 def count_cn_events(profile: TumourProfile) -> int:
-    """Segments whose copy number differs from 2 -- the Drews 'quiet sample' criterion."""
-    return sum(1 for s in profile.segments if round(s.total_cn) != 2)
+    """Copy-number events for the Drews 'quiet sample' criterion.
+
+    An event is a segment on chromosomes 1-22 or X whose total copy number differs from 2
+    by at least 0.5 (``abs(total_cn - 2) >= 0.5``). No rounding is applied, so fractional
+    values from callers such as PURPLE are handled consistently; chrY is never counted.
+    """
+    return sum(
+        1
+        for s in profile.segments
+        if s.chromosome in EVENT_CHROMOSOMES and abs(s.total_cn - 2) >= EVENT_DEVIATION
+    )
 
 
 class DrewsBackend:

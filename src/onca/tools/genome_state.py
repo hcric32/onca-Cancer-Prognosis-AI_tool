@@ -94,7 +94,12 @@ class WgdTool:
     requires = frozenset({InputField.ALLELE_SPECIFIC_CN})
 
     def run(self, profile: TumourProfile, params: Mapping[str, Param]) -> ToolOutput:
-        segs = autosomal_segments(profile)
+        # Only autosomal segments with known alleles count; the denominator is their length.
+        segs = [s for s in autosomal_segments(profile) if s.major_cn is not None]
+        if not segs:
+            raise InsufficientDataError(
+                "No autosomal segment has allele-specific (major/minor) copy number."
+            )
         covered = sum(s.length for s in segs)
         doubled = sum(
             s.length for s in segs if s.major_cn is not None and s.major_cn >= COUNTED_MAJOR_CN
@@ -106,6 +111,8 @@ class WgdTool:
         flags: list[str] = []
         if coverage < LOW_COVERAGE:
             flags.append("low_genome_coverage")
+        if profile.allele_specific_fraction < 1.0:
+            flags.append("partial_allele_specific_coverage")
         if abs(fraction - WGD_THRESHOLD) <= WGD_BORDERLINE:
             flags.append("wgd_borderline")
 

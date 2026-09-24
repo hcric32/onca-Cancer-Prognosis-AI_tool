@@ -60,7 +60,8 @@ def test_parses_facets_with_missing_minor(tmp_path: Path) -> None:
     first, second = prof.segments
     assert (first.total_cn, first.major_cn, first.minor_cn) == (3.0, 2.0, 1.0)
     assert (second.chromosome, second.major_cn, second.minor_cn) == ("X", None, None)
-    assert not prof.has_allele_specific
+    # A missing minor allele on chrX only does not matter: autosomes are fully allele-specific.
+    assert prof.has_allele_specific
 
 
 def test_parses_purple_and_clamps_tiny_negatives(tmp_path: Path) -> None:

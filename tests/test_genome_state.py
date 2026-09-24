@@ -1,5 +1,6 @@
 import pytest
 
+from onca.capability import assess_capabilities
 from onca.tools.base import ToolStatus, execute_tool
 from onca.tools.genome_state import PloidyTool, WgdTool
 from tests.helpers import make_profile, uniform_profile
@@ -68,3 +69,38 @@ def test_wgd_full_coverage_not_flagged() -> None:
     profile = uniform_profile(2, 2)
     r = execute_tool(WgdTool(), profile)
     assert "low_genome_coverage" not in r.qc_flags
+
+
+def test_wgd_uses_only_segments_with_known_alleles() -> None:
+    doubled = uniform_profile(2, 2)
+    first = doubled.segments[0]  # chr1, ~8% of the autosomal genome
+    partial = doubled.model_copy(
+        update={
+            "segments": (
+                first.model_copy(update={"major_cn": None, "minor_cn": None}),
+                *doubled.segments[1:],
+            )
+        }
+    )
+    assert partial.has_allele_specific
+    r = execute_tool(WgdTool(), partial)
+    assert r.status is ToolStatus.OK
+    assert r.data["fraction_major_cn_ge_2"] == pytest.approx(1.0)  # denominator = known only
+    assert "partial_allele_specific_coverage" in r.qc_flags
+
+
+def test_wgd_full_allele_data_not_flagged_partial() -> None:
+    r = execute_tool(WgdTool(), uniform_profile(2, 2))
+    assert "partial_allele_specific_coverage" not in r.qc_flags
+
+
+def test_wgd_skip_reason_states_missing_fraction() -> None:
+    profile = make_profile([("1", 1, 650, 4.0, 2.0, 2.0), ("1", 651, 1000, 4.0, None, None)])
+    r = execute_tool(WgdTool(), profile)
+    assert r.status is ToolStatus.SKIPPED
+    assert r.reason is not None
+    assert "allele-specific values are missing for 35% of the autosomal genome" in r.reason
+    report = assess_capabilities(profile, [WgdTool()])
+    assert "allele-specific values are missing for 35% of the autosomal genome" in (
+        report.items[0].message
+    )

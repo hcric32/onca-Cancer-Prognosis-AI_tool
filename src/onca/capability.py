@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from pydantic import BaseModel
 
 from onca.models import InputField, TumourProfile
-from onca.tools.base import BackendTool, Tool, describe_missing
+from onca.tools.base import BackendTool, Tool, describe_missing, missing_inputs_note
 
 
 class CapabilityItem(BaseModel):
@@ -35,7 +35,9 @@ def assess_capabilities(profile: TumourProfile, tools: Sequence[Tool]) -> Capabi
         )
         if missing:
             needs = describe_missing(missing)
-            message = f"To unlock {tool.title}, provide {needs}."
+            message = f"To unlock {tool.title}, provide {needs}." + missing_inputs_note(
+                profile, missing
+            )
         elif backend_problem is not None:
             message = backend_problem
         else:

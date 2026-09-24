@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from onca.models import CopyNumberSegment, InputField
+from onca.models import ALLELE_SPECIFIC_MIN_FRACTION, CopyNumberSegment, InputField
 from tests.helpers import make_profile
 
 
@@ -31,3 +31,23 @@ def test_available_fields() -> None:
     assert full.available_fields() == frozenset(
         {InputField.ABSOLUTE_CN, InputField.ALLELE_SPECIFIC_CN, InputField.PURITY}
     )
+
+
+def test_allele_specific_threshold_is_80_percent() -> None:
+    assert ALLELE_SPECIFIC_MIN_FRACTION == 0.8
+
+
+def test_partial_allele_specific_coverage() -> None:
+    mostly = make_profile([("1", 1, 900, 2.0, 1.0, 1.0), ("1", 901, 1000, 2.0, None, None)])
+    assert mostly.allele_specific_fraction == 0.9
+    assert mostly.has_allele_specific
+    half = make_profile([("1", 1, 500, 2.0, 1.0, 1.0), ("1", 501, 1000, 2.0, None, None)])
+    assert half.allele_specific_fraction == 0.5
+    assert not half.has_allele_specific
+    assert InputField.ALLELE_SPECIFIC_CN not in half.available_fields()
+
+
+def test_sex_chromosome_missing_alleles_are_irrelevant() -> None:
+    profile = make_profile([("1", 1, 1000, 2.0, 1.0, 1.0), ("X", 1, 10_000, 1.0, None, None)])
+    assert profile.allele_specific_fraction == 1.0
+    assert profile.has_allele_specific

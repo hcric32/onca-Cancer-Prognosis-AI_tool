@@ -6,9 +6,12 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from onca.genome import GenomeBuild
+from onca.genome import AUTOSOMES, GenomeBuild
 
 ALLELE_SUM_TOLERANCE = 0.5
+# Allele-specific analyses run when segments with known major/minor copy number cover at
+# least this fraction of the covered autosomal genome (sex chromosomes are ignored).
+ALLELE_SPECIFIC_MIN_FRACTION = 0.8
 
 
 class InputField(StrEnum):
@@ -61,8 +64,17 @@ class TumourProfile(BaseModel):
     ploidy: float | None = Field(default=None, gt=0)
 
     @property
+    def allele_specific_fraction(self) -> float:
+        """Fraction of the covered autosomal length whose major/minor copy number is known."""
+        autosomal = [s for s in self.segments if s.chromosome in AUTOSOMES]
+        covered = sum(s.length for s in autosomal)
+        if covered == 0:
+            return 0.0
+        return sum(s.length for s in autosomal if s.major_cn is not None) / covered
+
+    @property
     def has_allele_specific(self) -> bool:
-        return bool(self.segments) and all(s.major_cn is not None for s in self.segments)
+        return self.allele_specific_fraction >= ALLELE_SPECIFIC_MIN_FRACTION
 
     def available_fields(self) -> frozenset[InputField]:
         fields = {InputField.ABSOLUTE_CN}

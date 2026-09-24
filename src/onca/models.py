@@ -62,6 +62,7 @@ class TumourProfile(BaseModel):
     input_sha256: str
     purity: float | None = Field(default=None, gt=0, le=1)
     ploidy: float | None = Field(default=None, gt=0)
+    ingest_notes: tuple[str, ...] = ()
 
     @property
     def allele_specific_fraction(self) -> float:

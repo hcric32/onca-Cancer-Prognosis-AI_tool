@@ -13,11 +13,12 @@ import pandas as pd
 from pydantic import ValidationError
 
 from onca.errors import InputError
-from onca.genome import GenomeBuild, normalise_chromosome
+from onca.genome import GenomeBuild, is_nonstandard_contig, normalise_chromosome
 from onca.ingest.validate import validate_segments
 from onca.models import CopyNumberSegment, TumourProfile
 
 NEGATIVE_CLAMP_LIMIT = -0.5
+MAX_LISTED_CONTIGS = 10
 
 
 class SegmentFormat(StrEnum):
@@ -209,6 +210,18 @@ def _select_sample(
     return df[df[column] == sample], sample
 
 
+def _dropped_contigs_note(dropped: list[str]) -> str:
+    names = list(dict.fromkeys(dropped))
+    listed = ", ".join(names[:MAX_LISTED_CONTIGS])
+    if len(names) > MAX_LISTED_CONTIGS:
+        listed += f" and {len(names) - MAX_LISTED_CONTIGS} more"
+    noun = "segment" if len(dropped) == 1 else "segments"
+    return (
+        f"Ignored {len(dropped)} {noun} on non-standard contigs ({listed}); Onca analyses "
+        "chromosomes 1-22, X and Y only."
+    )
+
+
 def load_profile(
     path: Path,
     build: GenomeBuild,
@@ -224,9 +237,14 @@ def load_profile(
 
     segments: list[CopyNumberSegment] = []
     problems: list[str] = []
-    for i, (_, row) in enumerate(df.iterrows()):
+    dropped: list[str] = []
+    positions = cast("list[int]", df.index.tolist())  # original row positions survive filtering
+    for pos, (_, row) in zip(positions, df.iterrows(), strict=True):
         typed_row = cast("pd.Series[str]", row)
-        line = i + 2  # header is row 1
+        line = pos + 2  # header is row 1
+        if is_nonstandard_contig(typed_row[spec.chrom]):
+            dropped.append(str(typed_row[spec.chrom]).strip())
+            continue
         try:
             total, ma, mi = _alleles(fmt, typed_row)
             if total is None:
@@ -257,4 +275,5 @@ def load_profile(
         input_sha256=hashlib.sha256(raw).hexdigest(),
         purity=purity,
         ploidy=ploidy,
+        ingest_notes=(_dropped_contigs_note(dropped),) if dropped else (),
     )

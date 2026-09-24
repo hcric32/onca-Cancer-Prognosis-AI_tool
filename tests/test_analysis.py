@@ -19,3 +19,9 @@ def test_runs_all_tools_and_round_trips(tmp_path: Path) -> None:
     path = tmp_path / "results.json"
     write_results(res, path)
     assert read_results(path) == res
+
+
+def test_ingest_notes_are_carried_into_results() -> None:
+    profile = busy_profile().model_copy(update={"ingest_notes": ("Ignored 2 segments.",)})
+    res = run_analysis(profile, [PloidyTool()])
+    assert res.ingest_notes == ["Ignored 2 segments."]

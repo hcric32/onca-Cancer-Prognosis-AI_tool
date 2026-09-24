@@ -28,6 +28,7 @@ def run_analysis(
         build=profile.build,
         source_format=profile.source_format,
         input_sha256=profile.input_sha256,
+        ingest_notes=list(profile.ingest_notes),
         capability=assess_capabilities(profile, tools),
         tool_results={t.name: execute_tool(t, profile) for t in tools},
     )

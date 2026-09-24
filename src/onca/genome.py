@@ -96,6 +96,25 @@ def autosomal_length(build: GenomeBuild) -> int:
     return sum(_LENGTHS[build][c] for c in AUTOSOMES)
 
 
+_NON_STANDARD_NAMES = frozenset({"M", "MT", "HS37D5", "EBV"})
+_NON_STANDARD_PREFIXES = ("GL", "KI", "UN")
+_NON_STANDARD_SUFFIXES = ("_RANDOM", "_ALT")
+
+
+def is_nonstandard_contig(raw: object) -> bool:
+    """Mitochondrial, unplaced, unlocalised, alternate and decoy contigs (e.g. chrM, GL*,
+    KI*, *_random, *_alt, chrUn*, hs37d5, EBV). These are ignored rather than rejected."""
+    text = str(raw).strip()
+    if text.lower().startswith("chr"):
+        text = text[3:]
+    upper = text.upper()
+    return (
+        upper in _NON_STANDARD_NAMES
+        or upper.startswith(_NON_STANDARD_PREFIXES)
+        or upper.endswith(_NON_STANDARD_SUFFIXES)
+    )
+
+
 def normalise_chromosome(raw: object) -> str:
     text = str(raw).strip()
     if text.lower().startswith("chr"):

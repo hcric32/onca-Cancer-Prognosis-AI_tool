@@ -42,6 +42,9 @@ class AnalysisResults(BaseModel):
     capability: CapabilityReport
     tool_results: dict[str, ToolResult]
     reference_comparisons: list[ReferenceComparison] = Field(default_factory=list)
+    ingest_notes: list[str] = Field(
+        default_factory=list, description="Notices about rows ignored while reading the input."
+    )
 
 
 def write_results(results: AnalysisResults, path: Path) -> None:

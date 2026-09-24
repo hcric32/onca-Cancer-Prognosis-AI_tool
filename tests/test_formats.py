@@ -124,7 +124,7 @@ def test_unrecognised_columns_list_supported_formats(tmp_path: Path) -> None:
 
 
 def test_bad_rows_are_reported_with_row_numbers(tmp_path: Path) -> None:
-    text = "chromosome\tstart\tend\ttotal_cn\n1\t1\t1000\t2\nchrM\t1\t100\t2\n"
+    text = "chromosome\tstart\tend\ttotal_cn\n1\t1\t1000\t2\nchr25\t1\t100\t2\n"
     with pytest.raises(InputError) as exc:
         load_profile(write(tmp_path, "bad.tsv", text), GenomeBuild.GRCH38)
     assert any("row 3" in p for p in exc.value.problems)
@@ -140,3 +140,47 @@ def test_pydantic_validation_errors_are_plain_english(tmp_path: Path) -> None:
     assert "pydantic" not in problem.lower()
     assert "errors.pydantic.dev" not in problem
     assert "\n" not in problem
+
+
+def test_row_numbers_refer_to_the_file_after_sample_filtering(tmp_path: Path) -> None:
+    text = ASCAT + "T2\t1\t1\t1000\t1\t1\nT2\tchr25\t1\t1000\t1\t1\n"
+    with pytest.raises(InputError) as exc:
+        load_profile(write(tmp_path, "multi.txt", text), GenomeBuild.GRCH38, sample="T2")
+    # Header is row 1; T1 occupies rows 2-3; T2's bad row is row 5 of the file.
+    assert any(p.startswith("row 5:") for p in exc.value.problems), exc.value.problems
+
+
+NON_STANDARD = [
+    "chrM",
+    "MT",
+    "GL000192.1",
+    "KI270728.1",
+    "chr1_KI270706v1_random",
+    "chr7_KI270803v1_alt",
+    "chrUn_gl000220",
+    "hs37d5",
+    "chrEBV",
+]
+
+
+def test_non_standard_contigs_are_dropped_with_one_notice(tmp_path: Path) -> None:
+    rows = ["chromosome\tstart\tend\ttotal_cn", "1\t1\t1000\t2"]
+    rows += [f"{name}\t1\t100\t2" for name in NON_STANDARD]
+    prof = load_profile(write(tmp_path, "contigs.tsv", "\n".join(rows) + "\n"), GenomeBuild.GRCH38)
+    assert [s.chromosome for s in prof.segments] == ["1"]
+    assert len(prof.ingest_notes) == 1
+    note = prof.ingest_notes[0]
+    assert f"{len(NON_STANDARD)} segments" in note
+    for name in NON_STANDARD:
+        assert name in note
+
+
+def test_other_unknown_chromosome_names_still_error(tmp_path: Path) -> None:
+    text = "chromosome\tstart\tend\ttotal_cn\n1\t1\t1000\t2\nchrQ\t1\t100\t2\n"
+    with pytest.raises(InputError) as exc:
+        load_profile(write(tmp_path, "q.tsv", text), GenomeBuild.GRCH38)
+    assert any("row 3" in p and "chrQ" in p for p in exc.value.problems)
+
+
+def test_no_notes_for_standard_file(tmp_path: Path) -> None:
+    assert load_profile(write(tmp_path, "a.txt", ASCAT), GenomeBuild.GRCH38).ingest_notes == ()

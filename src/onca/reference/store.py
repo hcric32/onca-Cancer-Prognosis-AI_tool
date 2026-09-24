@@ -5,8 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import pandas as pd
-from pydantic import BaseModel
 
+from onca.errors import ReferenceDataError
+from onca.reference.manifest import ReferenceManifest
 from onca.results import AnalysisResults, ReferenceComparison
 from onca.tools.base import ToolStatus
 
@@ -21,15 +22,6 @@ def is_validated_feature(feature: str) -> bool:
     return not feature.startswith(UNVALIDATED_FEATURE_PREFIXES)
 
 
-class ReferenceManifest(BaseModel):
-    cohort: str
-    version: str
-    onca_version: str
-    built_at: str
-    sources: dict[str, str]
-    n_cases: int
-
-
 class ReferenceStore:
     def __init__(self, values: pd.DataFrame, manifest: ReferenceManifest) -> None:
         self.values = values
@@ -38,7 +30,13 @@ class ReferenceStore:
     @classmethod
     def load(cls, directory: Path) -> ReferenceStore:
         manifest = ReferenceManifest.model_validate_json((directory / "manifest.json").read_text())
-        return cls(pd.read_parquet(directory / "values.parquet"), manifest)
+        values = directory / "values.parquet"
+        if not values.exists():
+            raise ReferenceDataError(
+                f"The reference cohort in {directory} is incomplete: manifest.json is present "
+                "but values.parquet is missing. Rebuild it with `onca reference build`."
+            )
+        return cls(pd.read_parquet(values), manifest)
 
     def percentile(
         self, feature: str, value: float, cancer_type: str, source_result_id: str

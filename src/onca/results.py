@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from onca.capability import CapabilityReport
 from onca.genome import GenomeBuild
+from onca.reference.manifest import ReferenceManifest
 from onca.tools.base import ToolResult
 
 
@@ -41,6 +42,9 @@ class AnalysisResults(BaseModel):
     input_sha256: str
     capability: CapabilityReport
     tool_results: dict[str, ToolResult]
+    reference: ReferenceManifest | None = Field(
+        default=None, description="The reference cohort build used for comparisons, if any."
+    )
     reference_comparisons: list[ReferenceComparison] = Field(default_factory=list)
     ingest_notes: list[str] = Field(
         default_factory=list, description="Notices about rows ignored while reading the input."

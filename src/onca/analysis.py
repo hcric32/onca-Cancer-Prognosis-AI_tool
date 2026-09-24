@@ -34,6 +34,9 @@ def run_analysis(
     )
     if reference is not None:
         results = results.model_copy(
-            update={"reference_comparisons": compare_results(results, reference)}
+            update={
+                "reference": reference.manifest,
+                "reference_comparisons": compare_results(results, reference),
+            }
         )
     return results

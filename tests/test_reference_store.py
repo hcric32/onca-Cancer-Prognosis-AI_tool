@@ -1,7 +1,10 @@
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
 from onca.analysis import run_analysis
+from onca.errors import ReferenceDataError
 from onca.reference.store import ReferenceManifest, ReferenceStore, compare_results
 from onca.tools.genome_state import PloidyTool, WgdTool
 from tests.helpers import uniform_profile
@@ -77,3 +80,17 @@ def test_compare_results_orders_cancer_type_then_pancan() -> None:
         ("ploidy.ploidy", "PANCAN"),
     ]
     assert {c.source_result_id for c in comps} == {res.tool_results["ploidy"].result_id}
+
+
+def test_load_with_manifest_but_no_values_is_a_clear_error(tmp_path: Path) -> None:
+    store = make_store()
+    (tmp_path / "manifest.json").write_text(store.manifest.model_dump_json())
+    with pytest.raises(ReferenceDataError, match=r"values\.parquet"):
+        ReferenceStore.load(tmp_path)
+
+
+def test_results_record_reference_manifest() -> None:
+    store = make_store()
+    res = run_analysis(uniform_profile(1, 1), [PloidyTool()], cancer_type="BRCA", reference=store)
+    assert res.reference == store.manifest
+    assert run_analysis(uniform_profile(1, 1), [PloidyTool()]).reference is None

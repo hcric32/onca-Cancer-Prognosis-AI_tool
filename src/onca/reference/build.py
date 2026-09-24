@@ -16,13 +16,14 @@ from onca.errors import InputError
 from onca.genome import GenomeBuild
 from onca.ingest.formats import load_profile
 from onca.models import TumourProfile
+from onca.reference.manifest import ReferenceManifest
 from onca.reference.sources import ASCAT_COHORT, ASCAT_TCGA_HG19, ASCAT_VERSION
-from onca.reference.store import ReferenceManifest
 from onca.tools.base import ToolStatus, execute_tool
 from onca.tools.cin_signatures import MIN_CN_EVENTS, CinBackend, count_cn_events
 from onca.tools.genome_state import PloidyTool, WgdTool
 
 CIN_BATCH = 200
+QC_PASS = "Pass"
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +37,15 @@ def build_reference(
     raw_dir: Path, out_dir: Path, cin_backend: CinBackend | None, limit: int | None = None
 ) -> ReferenceManifest:
     summary = pd.read_csv(raw_dir / "summary.tsv", sep="\t")
+    if "QC" not in summary.columns:
+        raise InputError(
+            "The reference summary has no QC column, so failed or likely-normal cases cannot "
+            "be excluded. Re-run `onca reference fetch`."
+        )
+    passed = summary["QC"].astype(str).str.strip() == QC_PASS
+    n_dropped_qc = int((~passed).sum())
+    summary = summary[passed]
+    log.info("Excluded %d reference cases whose QC is not %r", n_dropped_qc, QC_PASS)
     if limit is not None:
         summary = summary.head(limit)
     rows: list[dict[str, object]] = []
@@ -129,6 +139,8 @@ def build_reference(
         built_at=datetime.now(UTC).isoformat(timespec="seconds"),
         sources={s.filename: s.sha256 for s in ASCAT_TCGA_HG19},
         n_cases=int(values["case"].nunique()),
+        qc_filter=QC_PASS,
+        n_dropped_qc=n_dropped_qc,
     )
     (out_dir / "manifest.json").write_text(json.dumps(manifest.model_dump(), indent=2))
     return manifest

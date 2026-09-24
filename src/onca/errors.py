@@ -11,6 +11,10 @@ class InputError(Exception):
         self.problems: list[str] = problems or []
 
 
+class ReferenceDataError(Exception):
+    """The locally built reference cohort is missing or incomplete."""
+
+
 class ToolError(Exception):
     """A tool could not complete."""
 

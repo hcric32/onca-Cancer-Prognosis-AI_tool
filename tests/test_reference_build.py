@@ -5,6 +5,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from onca.errors import InputError
 from onca.models import TumourProfile
 from onca.reference.build import build_reference
 from onca.reference.store import ReferenceStore
@@ -76,6 +77,7 @@ def write_raw(root: Path) -> None:
             "purity": [0.5, 0.7],
             "ploidy": [2.0, 4.0],
             "WGD": [0, 1],
+            "QC": ["Pass", "Pass"],
         }
     ).to_csv(root / "summary.tsv", sep="\t", index=False)
     for name, (ma, mi) in {"TCGA-A": (1, 1), "TCGA-B": (2, 2)}.items():
@@ -94,6 +96,7 @@ def write_raw_two_cin_eligible(root: Path) -> None:
             "purity": [0.5, 0.7],
             "ploidy": [3.0, 4.0],
             "WGD": [0, 1],
+            "QC": ["Pass", "Pass"],
         }
     ).to_csv(root / "summary.tsv", sep="\t", index=False)
     for name, (ma, mi) in {"TCGA-X": (2, 1), "TCGA-Y": (2, 2)}.items():
@@ -107,7 +110,10 @@ def test_build_writes_values_and_manifest(tmp_path: Path) -> None:
     write_raw(raw)
     manifest = build_reference(raw, out, FakeBackend())
     assert manifest.n_cases == 2
+    assert manifest.qc_filter == "Pass"
+    assert manifest.n_dropped_qc == 0
     store = ReferenceStore.load(out)
+    assert store.manifest == manifest
     features = set(store.values["feature"])
     expected = {"ploidy.ploidy", "wgd.fraction_major_cn_ge_2", "ascat.wgd", "cin_signatures.CX1"}
     assert expected <= features
@@ -125,7 +131,16 @@ def test_missing_segments_file_logs_warning_and_is_skipped(
     summary_path = raw / "summary.tsv"
     df = pd.read_csv(summary_path, sep="\t")
     missing_row = pd.DataFrame(
-        [{"name": "TCGA-C", "cancer_type": "LUAD", "purity": 0.6, "ploidy": 2.0, "WGD": 0}]
+        [
+            {
+                "name": "TCGA-C",
+                "cancer_type": "LUAD",
+                "purity": 0.6,
+                "ploidy": 2.0,
+                "WGD": 0,
+                "QC": "Pass",
+            }
+        ]
     )
     pd.concat([df, missing_row], ignore_index=True).to_csv(summary_path, sep="\t", index=False)
 
@@ -169,3 +184,34 @@ def test_backend_dropping_case_without_marking_excluded_is_logged(
 
     warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
     assert any("TCGA-X" in m and "not marked excluded" in m for m in warnings)
+
+
+def test_only_qc_pass_cases_enter_the_reference(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    raw, out = tmp_path / "raw", tmp_path / "ref"
+    write_raw(raw)
+    summary_path = raw / "summary.tsv"
+    df = pd.read_csv(summary_path, sep="\t")
+    df.loc[df["name"] == "TCGA-B", "QC"] = "Likely normal"
+    df.to_csv(summary_path, sep="\t", index=False)
+
+    with caplog.at_level(logging.INFO):
+        manifest = build_reference(raw, out, FakeBackend())
+
+    assert manifest.qc_filter == "Pass"
+    assert manifest.n_dropped_qc == 1
+    assert manifest.n_cases == 1
+    assert set(ReferenceStore.load(out).values["case"]) == {"TCGA-A"}
+    assert any("1" in r.getMessage() and "QC" in r.getMessage() for r in caplog.records)
+
+
+def test_summary_without_qc_column_is_rejected(tmp_path: Path) -> None:
+    raw, out = tmp_path / "raw", tmp_path / "ref"
+    write_raw(raw)
+    summary_path = raw / "summary.tsv"
+    pd.read_csv(summary_path, sep="\t").drop(columns="QC").to_csv(
+        summary_path, sep="\t", index=False
+    )
+    with pytest.raises(InputError, match="QC"):
+        build_reference(raw, out, FakeBackend())

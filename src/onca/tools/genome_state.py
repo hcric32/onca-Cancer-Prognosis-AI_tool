@@ -26,10 +26,22 @@ def autosomal_segments(profile: TumourProfile) -> list[CopyNumberSegment]:
     return segs
 
 
+def segment_weighted_ploidy(segs: Sequence[CopyNumberSegment]) -> float:
+    """Length-weighted mean copy number of autosomal segments.
+
+    Args:
+        segs: Autosomal segments (from autosomal_segments()).
+
+    Returns:
+        Length-weighted mean copy number.
+    """
+    return sum(s.length * s.total_cn for s in segs) / sum(s.length for s in segs)
+
+
 def ploidy_and_baseline(profile: TumourProfile) -> tuple[float, int]:
     """Caller ploidy if supplied, else length-weighted autosomal mean; baseline = round()."""
     segs = autosomal_segments(profile)
-    estimated = sum(s.length * s.total_cn for s in segs) / sum(s.length for s in segs)
+    estimated = segment_weighted_ploidy(segs)
     ploidy = profile.ploidy if profile.ploidy is not None else estimated
     return ploidy, round(ploidy)
 
@@ -71,10 +83,9 @@ class PloidyTool:
     def run(self, profile: TumourProfile, params: Mapping[str, Param]) -> ToolOutput:
         segs = autosomal_segments(profile)
         covered = sum(s.length for s in segs)
-        estimated = sum(s.length * s.total_cn for s in segs) / covered
-        ploidy = profile.ploidy if profile.ploidy is not None else estimated
+        estimated = segment_weighted_ploidy(segs)
+        ploidy, baseline = ploidy_and_baseline(profile)
         source = "caller" if profile.ploidy is not None else "segments"
-        baseline = round(ploidy)
         altered = sum(s.length for s in segs if round(s.total_cn) != baseline) / covered
         coverage = autosomal_coverage(profile, segs)
 

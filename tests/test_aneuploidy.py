@@ -63,3 +63,18 @@ def test_low_coverage_arm_is_not_called_and_flagged() -> None:
     only_chr1 = make_profile([("1", 1, 50_000_000, 3.0, None, None)])
     r2 = execute_tool(AneuploidyTool(), only_chr1)
     assert "few_arms_called" in r2.qc_flags
+
+
+def test_caller_ploidy_overrides_segment_estimate() -> None:
+    # All arms at CN=3, so segment-estimated baseline would be 3 (all neutral).
+    # But caller supplies ploidy=2.0, so baseline=2, making all arms gains.
+    r_with_ploidy = execute_tool(AneuploidyTool(), arm_profile({}, default=3.0, ploidy=2.0))
+    assert r_with_ploidy.data["calls"]["1p"] == "gain"
+    assert all(c == "gain" for c in r_with_ploidy.data["calls"].values())
+    assert r_with_ploidy.data["score"] == 39
+
+    # Same profile without caller ploidy: segments estimate baseline=3, all neutral.
+    r_without_ploidy = execute_tool(AneuploidyTool(), arm_profile({}, default=3.0))
+    assert r_without_ploidy.data["calls"]["1p"] == "neutral"
+    assert all(c == "neutral" for c in r_without_ploidy.data["calls"].values())
+    assert r_without_ploidy.data["score"] == 0

@@ -1,0 +1,88 @@
+"""LOH fraction and homozygous deletions from allele-specific copy number (M1a+ spec §4.3)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TypedDict
+
+from onca.annotation import gene_panel
+from onca.errors import InsufficientDataError
+from onca.models import InputField, TumourProfile
+from onca.tools.aneuploidy import overlap
+from onca.tools.base import Param, ToolOutput
+from onca.tools.genome_state import autosomal_segments
+
+ZERO_CN = 0.5
+
+
+class HomdelRegion(TypedDict):
+    """A homozygous deletion region with overlapping genes."""
+
+    chromosome: str
+    start: int
+    end: int
+    genes: list[str]
+
+
+class LohTool:
+    name = "loh"
+    title = "Loss of heterozygosity and homozygous deletions"
+    version = "1.0.0"
+    citation = (
+        "LOH: minor-allele copy number 0 with total ≥ 0.5, as a fraction of the autosomal "
+        "genome with known alleles; homozygous deletion: total copy number < 0.5."
+    )
+    requires = frozenset({InputField.ALLELE_SPECIFIC_CN})
+
+    def run(self, profile: TumourProfile, params: Mapping[str, Param]) -> ToolOutput:
+        segs = autosomal_segments(profile)
+        known = [s for s in segs if s.minor_cn is not None]
+        if not known:
+            raise InsufficientDataError("No autosomal segment has allele-specific copy number.")
+        known_len = sum(s.length for s in known)
+        loh_len = sum(
+            s.length
+            for s in known
+            if s.minor_cn is not None and s.minor_cn < ZERO_CN and s.total_cn >= ZERO_CN
+        )
+        panel = gene_panel(profile.build)
+        regions: list[HomdelRegion] = [
+            {
+                "chromosome": s.chromosome,
+                "start": s.start,
+                "end": s.end,
+                "genes": [
+                    g.gene
+                    for g in panel
+                    if g.chromosome == s.chromosome and overlap(s.start, s.end, g.start, g.end) > 0
+                ],
+            }
+            for s in segs
+            if s.total_cn < ZERO_CN
+        ]
+        homdel_bp = sum(r["end"] - r["start"] + 1 for r in regions)
+        covered = sum(s.length for s in segs)
+        loh_fraction = loh_len / known_len
+        genes = sorted({g for r in regions for g in r["genes"]})
+        hd = (
+            f"{len(regions)} homozygous deletion(s) totalling {homdel_bp / 1e6:.1f} Mb"
+            + (f" (affecting {', '.join(genes)})" if genes else "")
+            if regions
+            else "no homozygous deletions"
+        )
+        return ToolOutput(
+            data={
+                "loh_fraction": round(loh_fraction, 4),
+                "homdel_regions": regions,
+                "homdel_size_bp": homdel_bp,
+                "homdel_fraction": round(homdel_bp / covered, 6),
+            },
+            summary=(
+                f"{loh_fraction:.0%} of the autosomal genome shows loss of heterozygosity; {hd}."
+            ),
+            qc_flags=(
+                ["partial_allele_specific_coverage"]
+                if profile.allele_specific_fraction < 1.0
+                else []
+            ),
+        )

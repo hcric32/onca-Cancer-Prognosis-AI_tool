@@ -15,7 +15,7 @@ from onca.genome import parse_build
 from onca.ingest.formats import load_profile
 from onca.reference.build import build_reference
 from onca.reference.fetch import fetch_ascat
-from onca.reference.store import ReferenceStore
+from onca.reference.store import ReferenceStore, unknown_cancer_type_warning
 from onca.results import write_results
 from onca.tools.cin_signatures import DrewsBackend
 from onca.tools.registry import default_tools
@@ -61,6 +61,8 @@ def analyse(
     if store is None:
         typer.echo("Note: no reference cohort built; run `onca reference build` for comparisons.")
     results = run_analysis(profile, tools, cancer_type=cancer_type, reference=store)
+    if store is not None and results.cancer_type_in_reference is False:
+        typer.echo(f"WARNING: {unknown_cancer_type_warning(cancer_type, store)}", err=True)
     out.mkdir(parents=True, exist_ok=True)
     write_results(results, out / "results.json")
 

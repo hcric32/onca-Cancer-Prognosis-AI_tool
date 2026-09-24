@@ -37,6 +37,13 @@ class AnalysisResults(BaseModel):
     created_at: str
     sample_label: str
     cancer_type: str | None
+    cancer_type_in_reference: bool | None = Field(
+        default=None,
+        description=(
+            "Whether cancer_type has a cancer-specific reference cohort; None when no "
+            "reference (or no cancer type) was used. False means only pan-cancer comparisons."
+        ),
+    )
     build: GenomeBuild
     source_format: str
     input_sha256: str

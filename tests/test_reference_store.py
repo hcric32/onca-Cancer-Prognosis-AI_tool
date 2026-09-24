@@ -5,7 +5,13 @@ import pytest
 
 from onca.analysis import run_analysis
 from onca.errors import ReferenceDataError
-from onca.reference.store import ReferenceManifest, ReferenceStore, compare_results
+from onca.reference.store import (
+    ReferenceManifest,
+    ReferenceStore,
+    compare_results,
+    suggest_cancer_type,
+    unknown_cancer_type_warning,
+)
 from onca.tools.genome_state import PloidyTool, WgdTool
 from tests.helpers import uniform_profile
 
@@ -94,3 +100,62 @@ def test_results_record_reference_manifest() -> None:
     res = run_analysis(uniform_profile(1, 1), [PloidyTool()], cancer_type="BRCA", reference=store)
     assert res.reference == store.manifest
     assert run_analysis(uniform_profile(1, 1), [PloidyTool()]).reference is None
+
+
+def test_run_analysis_with_reference_populates_comparisons() -> None:
+    res = run_analysis(
+        uniform_profile(1, 1), [PloidyTool(), WgdTool()], cancer_type="brca", reference=make_store()
+    )
+    assert res.cancer_type_in_reference is True
+    assert [(c.feature, c.cancer_type) for c in res.reference_comparisons] == [
+        ("ploidy.ploidy", "BRCA"),
+        ("ploidy.ploidy", "PANCAN"),
+    ]
+
+
+def test_unknown_cancer_type_falls_back_to_pancancer() -> None:
+    res = run_analysis(
+        uniform_profile(1, 1), [PloidyTool()], cancer_type="breast", reference=make_store()
+    )
+    assert res.cancer_type == "BREAST"
+    assert res.cancer_type_in_reference is False
+    assert [c.cancer_type for c in res.reference_comparisons] == ["PANCAN"]
+
+
+def test_cancer_type_in_reference_is_none_without_reference() -> None:
+    res = run_analysis(uniform_profile(1, 1), [PloidyTool()], cancer_type="BRCA")
+    assert res.cancer_type_in_reference is None
+
+
+def test_pancan_requested_directly_is_not_duplicated() -> None:
+    res = run_analysis(
+        uniform_profile(1, 1), [PloidyTool()], cancer_type="pancan", reference=make_store()
+    )
+    assert res.cancer_type_in_reference is True
+    assert [c.cancer_type for c in res.reference_comparisons] == ["PANCAN"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("breast", "BRCA"),
+        ("Breast cancer", "BRCA"),
+        ("prostate", "PRAD"),
+        ("lung adenocarcinoma", "LUAD"),
+        ("kidney clear cell", "KIRC"),
+        ("BRAC", "BRCA"),
+        ("ov ", "OV"),
+        ("zzzz", None),
+    ],
+)
+def test_suggest_cancer_type(raw: str, expected: str | None) -> None:
+    codes = ["BRCA", "OV", "PRAD", "LUAD", "LUSC", "KIRC"]
+    assert suggest_cancer_type(raw, codes) == expected
+
+
+def test_unknown_cancer_type_warning_lists_codes_and_suggestion() -> None:
+    message = unknown_cancer_type_warning("breast", make_store())
+    assert "BREAST" in message
+    assert "did you mean BRCA?" in message
+    assert "BRCA, OV" in message
+    assert "pan-cancer" in message

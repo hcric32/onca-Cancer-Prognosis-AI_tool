@@ -24,7 +24,7 @@ def run_analysis(
         onca_version=__version__,
         created_at=created_at or datetime.now(UTC).isoformat(timespec="seconds"),
         sample_label=profile.sample_label,
-        cancer_type=cancer_type.upper() if cancer_type else None,
+        cancer_type=cancer_type.strip().upper() if cancer_type else None,
         build=profile.build,
         source_format=profile.source_format,
         input_sha256=profile.input_sha256,
@@ -36,6 +36,9 @@ def run_analysis(
         results = results.model_copy(
             update={
                 "reference": reference.manifest,
+                "cancer_type_in_reference": (
+                    reference.has_cancer_type(results.cancer_type) if results.cancer_type else None
+                ),
                 "reference_comparisons": compare_results(results, reference),
             }
         )

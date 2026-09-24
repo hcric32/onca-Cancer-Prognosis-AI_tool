@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import difflib
+from collections.abc import Iterable
 from pathlib import Path
 
 import pandas as pd
@@ -22,6 +24,50 @@ def is_validated_feature(feature: str) -> bool:
     return not feature.startswith(UNVALIDATED_FEATURE_PREFIXES)
 
 
+# Plain-language names users commonly type instead of a TCGA study code.
+CANCER_TYPE_ALIASES: dict[str, str] = {
+    "breast": "BRCA",
+    "prostate": "PRAD",
+    "ovarian": "OV",
+    "lung adenocarcinoma": "LUAD",
+    "lung squamous": "LUSC",
+    "colorectal": "COAD",
+    "glioblastoma": "GBM",
+    "pancreatic": "PAAD",
+    "melanoma": "SKCM",
+    "kidney clear cell": "KIRC",
+}
+_FILLER_WORDS = frozenset({"cancer", "carcinoma", "tumour", "tumor"})
+
+
+def suggest_cancer_type(raw: str, codes: Iterable[str]) -> str | None:
+    """Best guess at the reference code the user meant, or None."""
+    valid = sorted(set(codes))
+    upper = raw.strip().upper()
+    if upper in valid:
+        return upper
+    words = raw.lower().replace("_", " ").replace("-", " ").split()
+    key = " ".join(w for w in words if w not in _FILLER_WORDS)
+    alias = CANCER_TYPE_ALIASES.get(key)
+    if alias is None:
+        close = difflib.get_close_matches(key, list(CANCER_TYPE_ALIASES), n=1, cutoff=0.8)
+        alias = CANCER_TYPE_ALIASES[close[0]] if close else None
+    if alias is not None and alias in valid:
+        return alias
+    matches = difflib.get_close_matches(upper, valid, n=1, cutoff=0.6)
+    return matches[0] if matches else None
+
+
+def unknown_cancer_type_warning(raw: str, store: ReferenceStore) -> str:
+    codes = store.cancer_types()
+    suggestion = suggest_cancer_type(raw, codes)
+    hint = f" — did you mean {suggestion}?" if suggestion else "."
+    return (
+        f"Cancer type {raw.strip().upper()!r} is not in the reference cohort{hint} "
+        f"Valid codes: {', '.join(codes)}. Continuing with the pan-cancer comparison only."
+    )
+
+
 class ReferenceStore:
     def __init__(self, values: pd.DataFrame, manifest: ReferenceManifest) -> None:
         self.values = values
@@ -37,6 +83,13 @@ class ReferenceStore:
                 "but values.parquet is missing. Rebuild it with `onca reference build`."
             )
         return cls(pd.read_parquet(values), manifest)
+
+    def cancer_types(self) -> list[str]:
+        """Cancer type codes present in the reference (sorted)."""
+        return sorted(str(c) for c in self.values["cancer_type"].unique())
+
+    def has_cancer_type(self, cancer_type: str) -> bool:
+        return cancer_type == PANCAN or cancer_type in self.cancer_types()
 
     def percentile(
         self, feature: str, value: float, cancer_type: str, source_result_id: str
@@ -87,7 +140,9 @@ def comparable_features(results: AnalysisResults) -> dict[str, tuple[float, str]
 
 
 def compare_results(results: AnalysisResults, store: ReferenceStore) -> list[ReferenceComparison]:
-    cohorts = [results.cancer_type, PANCAN] if results.cancer_type else [PANCAN]
+    cohorts = [PANCAN]
+    if results.cancer_type and results.cancer_type != PANCAN:
+        cohorts.insert(0, results.cancer_type)
     comps: list[ReferenceComparison] = []
     for feature, (value, result_id) in comparable_features(results).items():
         for cohort in cohorts:

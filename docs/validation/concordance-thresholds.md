@@ -168,3 +168,55 @@ and `ploidy`. The agreement is therefore partly circular: it verifies that Onca 
 Bielski criterion and the length-weighted ploidy correctly on ASCAT output, not that the
 methods are accurate against an independent ground truth. Independent validation (e.g. against
 another caller or orthogonal WGD calls) remains future work.
+
+## M1a+ pre-registered thresholds (registered 2026-09-25, before any run)
+
+Registered 2026-09-25, before any M1a+ concordance test was run. Thresholds copied verbatim
+from the M1a+ design spec §6 (`docs/superpowers/specs/2026-09-24-onca-m1a-plus-design.md`).
+The M1a thresholds above and every earlier log entry are unchanged; the independent WGD and
+ploidy checks below are added alongside the M1a ASCAT checks.
+
+**Independent validation (different caller and segmentation).** Source: TCGA PanCanAtlas
+aneuploidy publication page (<https://gdc.cancer.gov/about-data/publications/pancan-aneuploidy>):
+`PANCAN_ArmCallsAndAneuploidyScore_092817.txt` (Taylor 2018),
+`TCGA_mastercalls.abs_tables_JSedit.fixed.txt` (ABSOLUTE purity, ploidy and genome doublings),
+`all_thresholded.by_genes_whitelisted.tsv` (GISTIC2 thresholded −2…+2).
+
+| Check | Onca | Ground truth | Pass threshold |
+|---|---|---|---|
+| Aneuploidy score | `aneuploidy.score` | Taylor Aneuploidy Score | Spearman ρ ≥ 0.80 **and** median \|diff\| ≤ 3 arms |
+| Arm calls | per-arm gain/neutral/loss | Taylor arm calls (both called) | agreement ≥ 0.85 **and** Cohen's κ ≥ 0.70 |
+| WGD (independent) | `wgd.wgd` | ABSOLUTE genome doublings ≥ 1 | agreement ≥ 0.85 |
+| Ploidy (independent) | `ploidy.segment_weighted_ploidy` | ABSOLUTE ploidy | Pearson r ≥ 0.85 |
+| Gene amplification | `gene_cn` amplification | GISTIC = +2 (panel genes) | Cohen's κ ≥ 0.50 |
+| Gene deep deletion | `gene_cn` deep deletion | GISTIC = −2 (panel genes) | Cohen's κ ≥ 0.40 |
+
+**Implementation checks (same ASCAT segments; these test the code, not the method):**
+
+| Check | Pass threshold |
+|---|---|
+| LOH fraction vs ASCAT `LOH` | Pearson ≥ 0.95 **and** median \|diff\| ≤ 0.02 |
+| Homozygous-deletion fraction vs ASCAT `homdel_fraction` | Pearson ≥ 0.95 |
+| wGII vs ASCAT `GI` | Pearson ≥ 0.90 |
+
+**Rules.**
+
+- **Join:** cases are joined on the 12-character TCGA patient barcode, using primary tumours
+  (sample type `01`) only — on the Onca side, the ASCAT `barcodeTumour` sample type; on the
+  PanCanAtlas side, the Taylor `Sample`, ABSOLUTE `array` and GISTIC column barcodes (first
+  primary sample per patient). ABSOLUTE rows are restricted to `call status == "called"`.
+- **Arm calls:** agreement and Cohen's κ (3-class: gain / neutral / loss) are computed over the
+  (case, arm) pairs called by **both** Onca and Taylor (Onca "not called" and Taylor blank are
+  excluded).
+- **Gene calls:** κ is computed over the (case, panel gene) pairs present in **both** Onca's
+  `gene_cn` output (genes `not_covered` or `not_assessed` are absent) and the GISTIC table.
+  Amplification is binary: Onca `amplification` vs GISTIC = +2. Deep deletion is binary: Onca
+  `deep_deletion` vs GISTIC = −2.
+- **WGD:** agreement between Onca `wgd.wgd` and ABSOLUTE `Genome doublings ≥ 1`.
+- **Panel selection / validation overlap (disclosure):** the gene panel (v1) was *selected*
+  using TCGA GISTIC2 recurrence frequencies from the same `all_thresholded.by_genes_whitelisted.tsv`
+  file used here to *validate* per-tumour gene calls. Selection uses cohort-level frequencies
+  and does not bias the per-tumour call agreement, but the overlap is stated here.
+- Thresholds are never changed after results are seen. Failures are investigated and
+  documented as new dated log entries. A failure leads to `validated: false` for the affected
+  features.

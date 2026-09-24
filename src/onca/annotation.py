@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
 
-from onca.genome import GenomeBuild
+from onca.genome import CHROMOSOMES, GenomeBuild
 
 TAYLOR_ARMS: tuple[str, ...] = (
     *(f"{c}{a}" for c in range(1, 13) for a in "pq"),
@@ -48,3 +49,46 @@ def arms(build: GenomeBuild) -> tuple[Arm, ...]:
     ]
     by_name = {f"{c}{a}": Arm(c, a, int(s), int(e)) for c, a, s, e in rows}
     return tuple(by_name[n] for n in TAYLOR_ARMS)
+
+
+PANEL_VERSION_FILE = "gene_panel_v1"
+
+
+@dataclass(frozen=True)
+class PanelGene:
+    gene: str
+    role: str
+    chromosome: str
+    start: int
+    end: int
+    inclusion: str
+
+
+@cache
+def gene_panel(build: GenomeBuild) -> tuple[PanelGene, ...]:
+    """Panel genes with `build` coordinates, sorted by chromosome order then start."""
+    lines = [ln for ln in _data_text(f"{PANEL_VERSION_FILE}.tsv").splitlines() if ln]
+    header = lines[0].split("\t")
+    col = {name: header.index(name) for name in header}
+    start_col, end_col = col[f"start_{build.value}"], col[f"end_{build.value}"]
+    genes = []
+    for line in lines[1:]:
+        f = line.split("\t")
+        genes.append(
+            PanelGene(
+                gene=f[col["gene"]],
+                role=f[col["role"]],
+                chromosome=f[col["chromosome"]],
+                start=int(f[start_col]),
+                end=int(f[end_col]),
+                inclusion=f[col["inclusion"]],
+            )
+        )
+    order = {c: i for i, c in enumerate(CHROMOSOMES)}
+    return tuple(sorted(genes, key=lambda g: (order[g.chromosome], g.start, g.gene)))
+
+
+@cache
+def panel_version() -> str:
+    meta = json.loads(_data_text(f"{PANEL_VERSION_FILE}.meta.json"))
+    return str(meta["version"])

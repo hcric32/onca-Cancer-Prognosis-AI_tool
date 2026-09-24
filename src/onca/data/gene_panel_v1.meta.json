@@ -1,0 +1,169 @@
+{
+  "version": "v1",
+  "generated_at": "2026-09-24T17:03:15Z",
+  "sources": {
+    "oncokb_cancer_gene_list": {
+      "url": "https://www.oncokb.org/api/v1/utils/cancerGeneList.txt",
+      "sha256": "180f927bc5295d7316104aac4a164c98b152cf6fc842a3238f860230a9b60bfb",
+      "downloaded_at": "2026-09-24T15:42:01Z"
+    },
+    "civic_variant_summaries": {
+      "url": "https://civicdb.org/downloads/nightly/nightly-VariantSummaries.tsv",
+      "sha256": "d477c47f0c780e857c9b6d1d26e99854293e1916f7196574ea20fdbbb6ce7856",
+      "downloaded_at": "2026-09-24T15:42:03Z"
+    },
+    "gencode_v19_GRCh37": {
+      "url": "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_19/gencode.v19.annotation.gtf.gz",
+      "sha256": "9909e8123a40eca090c3f8e501633f7cc65cd6c4adb83b95009745eca3564d70",
+      "downloaded_at": "2026-09-24T15:36:34Z"
+    },
+    "gencode_v46_basic_GRCh38": {
+      "url": "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_46/gencode.v46.basic.annotation.gtf.gz",
+      "sha256": "d620d548ad23dad6c2d67486b7679d12f00f02f66dd5787183d8e6678dceb9b4",
+      "downloaded_at": "2026-09-24T17:02:46Z"
+    },
+    "gistic_thresholded": {
+      "url": "all_thresholded.by_genes_whitelisted.tsv",
+      "sha256": "2385dbf568458ae943c51b6f29b1e933ebb5b83acb03e783cb89ccaf241abfb1",
+      "downloaded_at": ""
+    },
+    "taylor_arm_calls": {
+      "url": "PANCAN_ArmCallsAndAneuploidyScore_092817.txt",
+      "sha256": "c8a7f3dd059a5dc3b66b85ba53c0a6d0cd6c20be71e72b843b0eff7318e8a23c",
+      "downloaded_at": ""
+    }
+  },
+  "thresholds": {
+    "per_type_min_freq": 0.02,
+    "pancan_min_freq": 0.005,
+    "min_type_size": 50
+  },
+  "counts": {
+    "oncogene": 424,
+    "tumour_suppressor": 196,
+    "total": 620,
+    "by_role_and_inclusion": {
+      "oncogene/both": 36,
+      "oncogene/tcga_recurrence": 388,
+      "tumour_suppressor/both": 17,
+      "tumour_suppressor/civic_evidence": 5,
+      "tumour_suppressor/tcga_recurrence": 174
+    },
+    "recurrence_genes": 615,
+    "recurrence_genes_meeting_pancan_threshold": 500,
+    "dropped_no_coordinates": []
+  },
+  "inputs": {
+    "oncokb_gene_type_counts": {
+      "ONCOGENE": 445,
+      "TSG": 340,
+      "": 220,
+      "INSUFFICIENT_EVIDENCE": 151,
+      "ONCOGENE_AND_TSG": 68,
+      "NEITHER": 22
+    },
+    "oncokb_eligible_genes": 853,
+    "oncokb_genes_without_gistic_row": [
+      "EZHIP",
+      "KDM5D",
+      "TRA",
+      "TRB",
+      "TRD",
+      "TRG"
+    ],
+    "tcga_patients_with_cancer_type": 9872,
+    "tcga_cancer_types_used": [
+      "ACC",
+      "BLCA",
+      "BRCA",
+      "CESC",
+      "COAD",
+      "ESCA",
+      "GBM",
+      "HNSC",
+      "KICH",
+      "KIRC",
+      "KIRP",
+      "LGG",
+      "LIHC",
+      "LUAD",
+      "LUSC",
+      "MESO",
+      "OV",
+      "PAAD",
+      "PCPG",
+      "PRAD",
+      "READ",
+      "SARC",
+      "STAD",
+      "TGCT",
+      "THCA",
+      "THYM",
+      "UCEC",
+      "UCS",
+      "UVM"
+    ],
+    "gistic_symbol_matches": {
+      "ABRAXAS1": "FAM175A",
+      "ACP3": "ACPP",
+      "ADGRA2": "GPR124",
+      "AFDN": "MLLT4",
+      "CCN6": "WISP3",
+      "CCNQ": "FAM58A",
+      "CEP43": "FGFR1OP",
+      "CILK1": "ICK",
+      "COP1": "RFWD2",
+      "CRLF2": "CRLF2|chrX",
+      "EMSY": "C11orf30",
+      "H1-3": "HIST1H1D",
+      "H1-4": "HIST1H1E",
+      "H1-5": "HIST1H1B",
+      "H2AC17": "HIST1H2AM",
+      "H3-3A": "H3F3A",
+      "H3C2": "HIST1H3B",
+      "H3C3": "HIST1H3C",
+      "MAP3K21": "KIAA1804",
+      "MIDEAS": "ELMSAN1",
+      "MRE11": "MRE11A",
+      "NHERF1": "SLC9A3R1",
+      "NSD2": "WHSC1",
+      "OGA": "MGEA5",
+      "P2RY8": "P2RY8|chrX",
+      "PAK5": "PAK7",
+      "PRKN": "PARK2",
+      "TENT5C": "FAM46C",
+      "TIGAR": "C12orf5"
+    },
+    "coordinate_symbol_fallbacks": {
+      "GRCh37": {
+        "ADGRA2": "GPR124",
+        "AFDN": "MLLT4",
+        "CCN6": "WISP3",
+        "CEP43": "FGFR1OP",
+        "CILK1": "ICK",
+        "COP1": "RFWD2",
+        "EMSY": "C11orf30",
+        "H1-4": "HIST1H1E",
+        "H2AC17": "HIST1H2AM",
+        "H3-3A": "H3F3A",
+        "H3C2": "HIST1H3B",
+        "H3C3": "HIST1H3C",
+        "MAP3K21": "MLK4",
+        "MRE11": "MRE11A",
+        "NHERF1": "SLC9A3R1",
+        "NSD2": "WHSC1",
+        "PAK5": "PAK7",
+        "PRKN": "PARK2",
+        "TENT5C": "FAM46C",
+        "TIGAR": "C12orf5"
+      },
+      "GRCh38": {}
+    }
+  },
+  "notes": [
+    "500 of 615 recurrence-included genes (inclusion tcga_recurrence or both) qualify via the 0.5% pan-cancer threshold alone; the other 115 qualify only via >= 2% in a cancer type with >= 50 tumours.",
+    "OncoKB genes with a blank Gene Type (and INSUFFICIENT_EVIDENCE / NEITHER) are ineligible; only ONCOGENE, TSG and ONCOGENE_AND_TSG enter the rule (see inputs.oncokb_gene_type_counts).",
+    "OncoKB genes are matched to GISTIC rows by Entrez ID (OncoKB 'Entrez Gene ID' = GISTIC 'Locus ID'), falling back to the symbol, because GISTIC uses older symbols (see inputs.gistic_symbol_matches).",
+    "Panel size exceeds the spec's ~100-200 estimate; the approved inclusion rule is applied unchanged (controller ruling 2026-09-25: size sanity bound 60-700)."
+  ]
+}

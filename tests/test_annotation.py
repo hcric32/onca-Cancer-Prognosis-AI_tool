@@ -1,7 +1,7 @@
 import pytest
 
-from onca.annotation import TAYLOR_ARMS, arms
-from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
+from onca.annotation import TAYLOR_ARMS, arms, gene_panel, panel_version
+from onca.genome import AUTOSOMES, CHROMOSOMES, GenomeBuild, chromosome_length
 
 
 def test_taylor_arms_are_39() -> None:
@@ -31,3 +31,31 @@ def test_grch37_chr1_matches_ucsc() -> None:
 
 def test_builds_differ() -> None:
     assert arms(GenomeBuild.GRCH37)[0].end != arms(GenomeBuild.GRCH38)[0].end
+
+
+@pytest.mark.parametrize("build", list(GenomeBuild))
+def test_panel_invariants(build: GenomeBuild) -> None:
+    panel = gene_panel(build)
+    assert 60 <= len(panel) <= 700  # controller ruling: v1 = 620 genes under the approved rule
+    assert {g.role for g in panel} == {"oncogene", "tumour_suppressor"}
+    for g in panel:
+        assert 1 <= g.start <= g.end <= chromosome_length(build, g.chromosome)
+        assert g.inclusion in {"tcga_recurrence", "civic_evidence", "both"}
+    by = {g.gene: g for g in panel}
+    assert by["ERBB2"].role == "oncogene" and by["MYC"].role == "oncogene"
+    assert by["CDKN2A"].role == "tumour_suppressor" and by["PTEN"].role == "tumour_suppressor"
+    assert panel_version() == "v1"
+
+
+@pytest.mark.parametrize("build", list(GenomeBuild))
+def test_panel_sorted_by_chromosome_then_start(build: GenomeBuild) -> None:
+    order = {c: i for i, c in enumerate(CHROMOSOMES)}
+    keys = [(order[g.chromosome], g.start) for g in gene_panel(build)]
+    assert keys == sorted(keys)
+
+
+def test_panel_coordinates_differ_between_builds() -> None:
+    b37 = {g.gene: g.start for g in gene_panel(GenomeBuild.GRCH37)}
+    b38 = {g.gene: g.start for g in gene_panel(GenomeBuild.GRCH38)}
+    assert b37.keys() == b38.keys()
+    assert b37["ERBB2"] != b38["ERBB2"]

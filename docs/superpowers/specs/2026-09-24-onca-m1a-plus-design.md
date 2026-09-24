@@ -29,10 +29,15 @@ One tool per analysis, reusing M1a's tool contract (status/reason/data/summary/q
 Small, versioned, committed data files under `src/onca/data/`:
 
 - **Arm boundaries** `arms_GRCh37.tsv`, `arms_GRCh38.tsv`: columns `chromosome, arm, start, end`, derived from UCSC `cytoBand` centromere (`acen`) bands. p arm = 1 … centromere start − 1; q arm = centromere end + 1 … chromosome end. The acrocentric chromosomes 13, 14, 15, 21 and 22 contribute **q arms only**, giving **39 autosomal arms**, as in Taylor et al. 2018. A generator script under `scripts/` records the source URLs and checksums used.
-- **Gene panel** `gene_panel_v1.tsv`: columns `gene, role (oncogene|tumour_suppressor), chromosome, start_GRCh37, end_GRCh37, start_GRCh38, end_GRCh38, source`. Coordinates are GENCODE basic gene spans (hg19: GENCODE v19; hg38: the GENCODE release pinned in the generator script).
-- **Panel v1 (curated; Harrison to review the list during spec review).** About 70 genes recurrently altered by copy number in pan-cancer studies (PanCanAtlas GISTIC peaks; IntOGen roles):
-  - *Amplified oncogenes:* MYC, MYCN, MYCL, ERBB2, EGFR, MET, CCND1, CCND2, CCND3, CCNE1, CDK4, CDK6, MDM2, MDM4, AR, KRAS, PIK3CA, AKT1, AKT2, AKT3, FGFR1, FGFR2, FGFR3, PDGFRA, KIT, KDR, SOX2, TERT, NKX2-1, YAP1, ESR1, IGF1R, BCL2L1, MCL1, ZNF217, CDK12, RICTOR, FOXA1, BRD4, MAP3K1.
-  - *Deleted tumour suppressors:* CDKN2A, CDKN2B, PTEN, RB1, TP53, SMAD4, NF1, NF2, WWOX, FHIT, PTPRD, LRP1B, PRKN, BRCA1, BRCA2, PALB2, ATM, CHD1, NKX3-1, ARID1A, STK11, KEAP1, APC, WT1, FAT1, KDM6A, CDKN1B, MAP2K4, LATS2.
+- **Gene panel** `gene_panel_v1.tsv` is **derived reproducibly from databases, not hand-curated**. A generator script `scripts/build_gene_panel.py` builds it from pinned, checksummed downloads and records every source version.
+  - **Columns:** `gene, role (oncogene|tumour_suppressor), chromosome, start_GRCh37, end_GRCh37, start_GRCh38, end_GRCh38, inclusion (tcga_recurrence|civic_evidence|both), tcga_pancan_freq, tcga_top_cancer_types (types ≥ 2% with frequencies), civic_ids`.
+  - **Coordinates:** GENCODE basic gene spans (hg19: GENCODE v19; hg38: a GENCODE release pinned in the script).
+- **Inclusion rule (Harrison approved 2026-09-24).** A gene enters the panel if it is in the **OncoKB Cancer Gene List** with a role of ONCOGENE or TSG. Genes labelled both use the direction supported by the evidence. It must also meet **either** condition:
+  1. **TCGA recurrence in the matching direction.** Oncogenes are amplified (GISTIC2 thresholded +2), and tumour suppressors are deeply deleted (−2). The event must appear in **≥ 2% of primary tumours in at least one TCGA cancer type with ≥ 50 tumours**, or in **≥ 0.5% pan-cancer**. Source: PanCanAtlas `all_thresholded.by_genes_whitelisted.tsv`.
+  2. **CIViC clinical evidence** (CC0) for an amplification (oncogene) or deletion/loss (tumour suppressor) variant of the gene, taken from the CIViC variant summaries at a pinned release.
+- **Expected size:** about 100–200 genes. The panel is versioned (`panel_version` in results). Regenerating it with newer database releases creates a new version and never edits an old one.
+- **Transparency:** the panel is *selected* using TCGA GISTIC frequencies, and gene calls are *validated* against GISTIC per tumour (§6). Selection does not bias the per-tumour call agreement, but this is stated in the validation log.
+- **Licensing:** OncoKB's gene list is freely downloadable. Its terms for commercial redistribution must be confirmed before any paid release, as with OncoKB and COSMIC in the parent spec. When COSMIC CGC is licensed, its amplification/deletion annotations become an additional cross-check column.
 - API: `arms(build) -> list[Arm]`, `gene_panel(build) -> list[PanelGene]`, `panel_version() -> str`.
 
 ## 4. Tools
@@ -144,5 +149,5 @@ All data is open-access, checksum-pinned, stored in `~/onca-data/validation/`, a
 |---|---|
 | ASCAT vs ABSOLUTE baseline differences depress arm-call agreement | Pre-registered, caller-appropriate thresholds; investigate before any change |
 | GISTIC is not purity-corrected, so deep deletions are missed at low purity | Lower κ threshold for deletions; stratify by purity in the investigation if it fails |
-| Panel curation bias | Versioned panel file, sources recorded, domain-expert review |
+| Panel selection bias | Data-driven rule from OncoKB + TCGA recurrence + CIViC; versioned, per-gene evidence recorded |
 | Coordinate-build mismatch in annotation | Separate per-build files; tests confirm genes and arms fall within chromosome lengths |

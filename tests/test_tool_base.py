@@ -34,6 +34,12 @@ class FakeTool:
             raise ToolError("R crashed")
         if self.behaviour == "bug":
             raise ZeroDivisionError("division by zero")
+        if self.behaviour == "empty_insufficient":
+            raise InsufficientDataError()
+        if self.behaviour == "empty_tool_error":
+            raise ToolError()
+        if self.behaviour == "empty_bug":
+            raise RuntimeError()
         return ToolOutput(data={"x": 1, "p": params.get("p")}, summary="Fine.")
 
 
@@ -41,9 +47,38 @@ def test_ok_result_has_provenance() -> None:
     r = execute_tool(FakeTool(frozenset({InputField.ABSOLUTE_CN})), PROFILE, {"p": 3})
     assert r.status is ToolStatus.OK
     assert r.data == {"x": 1, "p": 3}
-    assert r.result_id == "fake:" + PROFILE.input_sha256[:12]
+    assert r.result_id.startswith("fake:" + PROFILE.input_sha256[:12] + ":1.0.0:")
     assert r.provenance.params == {"p": 3}
     assert r.provenance.tool_version == "1.0.0"
+    assert r.provenance.citation == "none"
+
+
+def test_result_id_depends_on_tool_input_version_and_params() -> None:
+    tool = FakeTool(frozenset({InputField.ABSOLUTE_CN}))
+    base = execute_tool(tool, PROFILE, {"p": 3, "q": "a"}).result_id
+    # Stable, and independent of parameter order.
+    assert execute_tool(tool, PROFILE, {"q": "a", "p": 3}).result_id == base
+    assert execute_tool(tool, PROFILE, {"p": 4, "q": "a"}).result_id != base
+    other_input = PROFILE.model_copy(update={"input_sha256": "1" * 64})
+    assert execute_tool(tool, other_input, {"p": 3, "q": "a"}).result_id != base
+    newer = FakeTool(frozenset({InputField.ABSOLUTE_CN}))
+    newer.version = "2.0.0"
+    assert execute_tool(newer, PROFILE, {"p": 3, "q": "a"}).result_id != base
+
+
+@pytest.mark.parametrize(
+    ("behaviour", "status", "reason"),
+    [
+        ("empty_insufficient", ToolStatus.SKIPPED, "InsufficientDataError"),
+        ("empty_tool_error", ToolStatus.FAILED, "ToolError"),
+        ("empty_bug", ToolStatus.FAILED, "Unexpected error in fake: RuntimeError"),
+    ],
+)
+def test_empty_exception_message_uses_exception_type(
+    behaviour: str, status: ToolStatus, reason: str
+) -> None:
+    r = execute_tool(FakeTool(frozenset({InputField.ABSOLUTE_CN}), behaviour), PROFILE)
+    assert (r.status, r.reason) == (status, reason)
 
 
 def test_missing_inputs_skip_with_remedy() -> None:

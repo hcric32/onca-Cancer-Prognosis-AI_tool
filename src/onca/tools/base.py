@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import time
 from collections.abc import Mapping, Sequence
@@ -73,6 +75,7 @@ class ToolOutput(BaseModel):
 class Provenance(BaseModel):
     tool_name: str
     tool_version: str
+    citation: str
     backend: str | None
     dependencies: dict[str, str]
     params: dict[str, Param]
@@ -103,6 +106,18 @@ class Tool(Protocol):
     def run(self, profile: TumourProfile, params: Mapping[str, Param]) -> ToolOutput: ...
 
 
+def _reason(exc: BaseException) -> str:
+    """The exception's message, or its type name when the message is empty."""
+    return str(exc) or type(exc).__name__
+
+
+def result_id_for(tool: Tool, input_sha256: str, params: Mapping[str, Param]) -> str:
+    """Stable identifier: tool name, input hash, tool version and a hash of the params."""
+    params_json = json.dumps(dict(params), sort_keys=True, separators=(",", ":"))
+    params_hash = hashlib.sha256(params_json.encode()).hexdigest()[:12]
+    return f"{tool.name}:{input_sha256[:12]}:{tool.version}:{params_hash}"
+
+
 def execute_tool(
     tool: Tool, profile: TumourProfile, params: Mapping[str, Param] | None = None
 ) -> ToolResult:
@@ -120,16 +135,18 @@ def execute_tool(
         try:
             output = tool.run(profile, params)
         except InsufficientDataError as exc:
-            status, reason = ToolStatus.SKIPPED, str(exc)
+            status, reason = ToolStatus.SKIPPED, _reason(exc)
         except ToolError as exc:
-            status, reason = ToolStatus.FAILED, str(exc)
+            status, reason = ToolStatus.FAILED, _reason(exc)
         except Exception as exc:  # A tool bug must never crash an analysis
             log.exception("Unexpected error in tool %s", tool.name)
             status = ToolStatus.FAILED
-            reason = f"Unexpected error in {tool.name}: {type(exc).__name__}: {exc}"
+            reason = f"Unexpected error in {tool.name}: {type(exc).__name__}"
+            if str(exc):
+                reason += f": {exc}"
 
     return ToolResult(
-        result_id=f"{tool.name}:{profile.input_sha256[:12]}",
+        result_id=result_id_for(tool, profile.input_sha256, params),
         tool_name=tool.name,
         title=tool.title,
         status=status,
@@ -140,6 +157,7 @@ def execute_tool(
         provenance=Provenance(
             tool_name=tool.name,
             tool_version=tool.version,
+            citation=tool.citation,
             backend=output.backend if output else None,
             dependencies=output.dependencies if output else {},
             params=params,

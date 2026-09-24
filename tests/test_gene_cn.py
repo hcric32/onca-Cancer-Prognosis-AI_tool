@@ -72,6 +72,31 @@ def test_quiet_genome_summary() -> None:
     assert r.summary.startswith("No amplifications or deep deletions")
 
 
+# Review fix round 1, Important finding: amplification must come from the gene's MINIMUM
+# copy number across overlapping segments, never from the weighted average. Half the gene
+# at CN 6 and half at CN 3 (ploidy 2): the min (3) fails the amplification gate (needs >=4),
+# but the weighted average (~4.5) would wrongly pass it under the old (buggy) logic.
+def test_heterogeneous_gene_below_min_amplification_gate_is_gain() -> None:
+    g = PANEL["MYC"]
+    mid = (g.start + g.end) // 2
+    length = chromosome_length(B, g.chromosome)
+    specs: list[SegmentSpec] = [
+        (c, 1, chromosome_length(B, c), 2.0, None, None) for c in AUTOSOMES if c != g.chromosome
+    ]
+    if g.start > 1:
+        specs.append((g.chromosome, 1, g.start - 1, 2.0, None, None))
+    specs.append((g.chromosome, g.start, mid, 6.0, None, None))
+    specs.append((g.chromosome, mid + 1, g.end, 3.0, None, None))
+    if g.end < length:
+        specs.append((g.chromosome, g.end + 1, length, 2.0, None, None))
+    prof = make_profile(specs)
+    r = execute_tool(GeneCnTool(), prof)
+    d = r.data["genes"][g.gene]
+    assert d["state"] == "gain"
+    assert d["partial"] is True
+    assert g.gene not in r.data["amplified"]
+
+
 # Controller ruling: chrX/chrY panel genes get amplification/deep_deletion when the same
 # thresholds are met, otherwise "not_assessed" -- never an autosomal-baseline "loss" call,
 # since Onca does not know the patient's sex and a normal hemizygous male X would otherwise

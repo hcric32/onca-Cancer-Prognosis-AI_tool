@@ -6,11 +6,20 @@ comparing a chrX segment to the autosomal baseline would call a normal hemizygou
 that do not depend on baseline ploidy -- "amplification" and "deep_deletion" -- are ever
 made; anything else is reported as "not_assessed" (copy_number is still reported, and
 "partial" reflects any heterogeneity across the overlapping segments).
+
+Amplification and deep deletion are whole-gene calls, not calls on the gene's weighted-
+average copy number: amplification requires the gene's MINIMUM copy number across all
+overlapping segments to be >= 2 x ploidy, and deep deletion requires ANY overlapping
+segment to be < 0.5 copies. A gene that is heterogeneous but whose weighted average
+happens to cross one of these thresholds without any single segment doing so is called
+gain/loss/neutral (or not_assessed on X/Y) instead, with `partial` set to True.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from itertools import groupby
+from operator import attrgetter
 
 from onca.annotation import gene_panel, panel_version
 from onca.models import CopyNumberSegment, InputField, TumourProfile
@@ -25,18 +34,14 @@ STATE_CODE = {"deep_deletion": -2, "loss": -1, "neutral": 0, "gain": 1, "amplifi
 SEX_CHROMOSOMES = frozenset({"X", "Y"})
 
 
-def _classify(cn: float, ploidy: float, baseline: int, sex_chrom: bool) -> str:
-    """Per-value copy-number state.
+def _gain_loss_neutral(cn: float, baseline: int, sex_chrom: bool) -> str:
+    """Gain/loss/neutral (or "not_assessed" on X/Y) -- never amplification or deep_deletion.
 
-    Deep deletion and amplification are sex-independent (they compare against absolute
-    thresholds or ploidy, never the autosomal baseline), so they apply the same way on X/Y.
-    Gain/loss/neutral require the autosomal baseline and are only meaningful on autosomes;
-    on X/Y they fall back to "not_assessed".
+    Amplification and deep deletion are whole-gene calls derived from the individual
+    overlapping segments (see run()), never from a weighted average: averaging can push a
+    heterogeneous gene's mean over a threshold that no single segment actually crosses.
+    This helper is only ever used once those two whole-gene calls have been ruled out.
     """
-    if cn < DEEP_DELETION_CN:
-        return "deep_deletion"
-    if cn >= AMP_PLOIDY_FACTOR * ploidy:
-        return "amplification"
     if sex_chrom:
         return "not_assessed"
     if cn >= baseline + 0.5:
@@ -46,33 +51,51 @@ def _classify(cn: float, ploidy: float, baseline: int, sex_chrom: bool) -> str:
     return "neutral"
 
 
+def _classify(cn: float, ploidy: float, baseline: int, sex_chrom: bool) -> str:
+    """Per-segment copy-number state, used only for the `partial` heterogeneity flag.
+
+    Unlike the whole-gene call in run(), this looks at a single segment's own copy number,
+    so it may legitimately call "amplification" or "deep_deletion" for one segment even
+    when the gene as a whole does not qualify (that divergence is exactly what makes the
+    gene `partial`).
+    """
+    if cn < DEEP_DELETION_CN:
+        return "deep_deletion"
+    if cn >= AMP_PLOIDY_FACTOR * ploidy:
+        return "amplification"
+    return _gain_loss_neutral(cn, baseline, sex_chrom)
+
+
 class GeneCnTool:
     name = "gene_cn"
     title = "Gene-level copy number"
     version = "1.0.0"
     citation = (
         "Onca gene panel (OncoKB + TCGA PanCanAtlas GISTIC recurrence + CIViC); deep deletion "
-        "< 0.5 copies, amplification >= 2 x ploidy, GISTIC-style five-level states. Panel genes "
-        "on chrX/chrY are only ever called amplification or deep_deletion (sex-independent "
-        "thresholds); otherwise they are reported as not_assessed because Onca does not know "
-        "the patient's sex and cannot pick an autosomal-style baseline for them."
+        "when any overlapping segment is < 0.5 copies, amplification when the gene's MINIMUM "
+        "copy number across all overlapping segments is >= 2 x ploidy, GISTIC-style five-level "
+        "states. Panel genes on chrX/chrY are only ever called amplification or deep_deletion "
+        "(sex-independent thresholds); otherwise they are reported as not_assessed because Onca "
+        "does not know the patient's sex and cannot pick an autosomal-style baseline for them."
     )
     requires = frozenset({InputField.ABSOLUTE_CN})
 
     def run(self, profile: TumourProfile, params: Mapping[str, Param]) -> ToolOutput:
         ploidy, baseline = ploidy_and_baseline(profile)
+        segs_by_chrom = _group_by_chromosome(profile.segments)
         genes: dict[str, dict[str, object]] = {}
         amplified: list[str] = []
         deep: list[str] = []
         uncovered: list[str] = []
         for g in gene_panel(profile.build):
             sex_chrom = g.chromosome in SEX_CHROMOSOMES
-            hits: list[tuple[CopyNumberSegment, int]] = [
-                (s, ov)
-                for s in profile.segments
-                if s.chromosome == g.chromosome
-                and (ov := overlap(s.start, s.end, g.start, g.end)) > 0
-            ]
+            hits: list[tuple[CopyNumberSegment, int]] = []
+            for s in segs_by_chrom.get(g.chromosome, ()):
+                if s.start > g.end:
+                    break  # sorted by start: no later segment can overlap either
+                ov = overlap(s.start, s.end, g.start, g.end)
+                if ov > 0:
+                    hits.append((s, ov))
             if not hits:
                 genes[g.gene] = {
                     "state": "not_covered",
@@ -89,7 +112,7 @@ class GeneCnTool:
             elif min(s.total_cn for s, _ in hits) >= AMP_PLOIDY_FACTOR * ploidy:
                 state = "amplification"
             else:
-                state = _classify(weighted, ploidy, baseline, sex_chrom)
+                state = _gain_loss_neutral(weighted, baseline, sex_chrom)
             genes[g.gene] = {
                 "state": state,
                 "copy_number": round(weighted, 2),
@@ -111,6 +134,19 @@ class GeneCnTool:
             summary=_summary(genes, amplified, deep, len(genes)),
             qc_flags=["genes_not_covered"] if uncovered else [],
         )
+
+
+def _group_by_chromosome(
+    segments: tuple[CopyNumberSegment, ...],
+) -> dict[str, list[CopyNumberSegment]]:
+    """Segments grouped by chromosome, each list sorted by start.
+
+    Lets run() scan only the segments on a gene's own chromosome, and break out of that
+    scan as soon as a segment's start passes the gene's end -- important at panel scale
+    (620 genes) across a large reference cohort.
+    """
+    ordered = sorted(segments, key=attrgetter("chromosome", "start"))
+    return {chrom: list(group) for chrom, group in groupby(ordered, key=attrgetter("chromosome"))}
 
 
 def _summary(genes: dict[str, dict[str, object]], amp: list[str], deep: list[str], n: int) -> str:

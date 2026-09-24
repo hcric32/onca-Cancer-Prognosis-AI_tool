@@ -4,7 +4,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from onca.reference.fetch import download
+import onca.reference.fetch as fetch_module
+from onca.reference.fetch import download, fetch_pancanatlas
 from onca.reference.sources import Source
 
 BODY = b"hello"
@@ -34,3 +35,33 @@ def test_download_skips_when_already_verified(tmp_path: Path) -> None:
     (tmp_path / "f.txt").write_bytes(BODY)
     failing = httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(500)))
     assert download(src, tmp_path, failing).read_bytes() == BODY
+
+
+def test_fetch_pancanatlas_downloads_all_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bodies = {"a.txt": b"alpha", "b.txt": b"bravo"}
+    sources = (
+        Source(
+            "one",
+            "https://example.org/a.txt",
+            "a.txt",
+            hashlib.sha256(bodies["a.txt"]).hexdigest(),
+        ),
+        Source(
+            "two",
+            "https://example.org/b.txt",
+            "b.txt",
+            hashlib.sha256(bodies["b.txt"]).hexdigest(),
+        ),
+    )
+    monkeypatch.setattr(fetch_module, "PANCANATLAS", sources)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        name = request.url.path.rsplit("/", 1)[-1]
+        return httpx.Response(200, content=bodies[name])
+
+    fake_client = httpx.Client(transport=httpx.MockTransport(handler))
+    dest = fetch_pancanatlas(tmp_path, fake_client)
+    assert (dest / "a.txt").read_bytes() == bodies["a.txt"]
+    assert (dest / "b.txt").read_bytes() == bodies["b.txt"]

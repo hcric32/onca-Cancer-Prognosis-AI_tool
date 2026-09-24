@@ -20,7 +20,7 @@ from onca.errors import InputError, ReferenceDataError
 from onca.genome import parse_build
 from onca.ingest.formats import load_profile
 from onca.reference.build import build_reference
-from onca.reference.fetch import fetch_ascat
+from onca.reference.fetch import fetch_ascat, fetch_pancanatlas
 from onca.reference.store import ReferenceStore, unknown_cancer_type_warning
 from onca.results import AnalysisResults, write_results
 from onca.tools.base import ToolStatus
@@ -30,6 +30,8 @@ from onca.tools.registry import default_tools
 app = typer.Typer(help="Onca — genome instability and tumour evolution (research use only).")
 reference_app = typer.Typer(help="Reference cohort data.")
 app.add_typer(reference_app, name="reference")
+validation_app = typer.Typer(help="Validation data (TCGA PanCanAtlas).")
+app.add_typer(validation_app, name="validation")
 
 PERCENT_SCALE = 100.0
 
@@ -161,6 +163,13 @@ def reference_fetch() -> None:
     root = data_dir()
     dest = fetch_ascat(root / "reference" / "raw" / "ascat_tcga_hg19")
     typer.echo(f"Reference data ready in {dest}")
+
+
+@validation_app.command("fetch")
+def validation_fetch() -> None:
+    """Download and verify the TCGA PanCanAtlas validation files."""
+    dest = fetch_pancanatlas(data_dir() / "validation" / "pancanatlas")
+    typer.echo(f"Validation data ready in {dest}")
 
 
 @reference_app.command("build")

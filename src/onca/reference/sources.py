@@ -31,3 +31,26 @@ ASCAT_TCGA_HG19: tuple[Source, ...] = (
         "49ac0584423a16d246a597fab6db7e62e0a424a399ab0b555d8274df4d500c47",
     ),
 )
+
+_GDC = "https://api.gdc.cancer.gov/data"
+
+PANCANATLAS: tuple[Source, ...] = (
+    Source(
+        "taylor_arms",
+        f"{_GDC}/4c35f34f-b0f3-4891-8794-4840dd748aad",
+        "PANCAN_ArmCallsAndAneuploidyScore_092817.txt",
+        "c8a7f3dd059a5dc3b66b85ba53c0a6d0cd6c20be71e72b843b0eff7318e8a23c",
+    ),
+    Source(
+        "absolute",
+        f"{_GDC}/4f277128-f793-4354-a13d-30cc7fe9f6b5",
+        "TCGA_mastercalls.abs_tables_JSedit.fixed.txt",
+        "f430a975433d82e0098d7405619d4f12a0c765fcd97e7d63cc9b1de7f2d763cd",
+    ),
+    Source(
+        "gistic_thresholded",
+        f"{_GDC}/7d64377f-2cea-4ee3-917f-8fcfbcd999e7",
+        "all_thresholded.by_genes_whitelisted.tsv",
+        "2385dbf568458ae943c51b6f29b1e933ebb5b83acb03e783cb89ccaf241abfb1",
+    ),
+)

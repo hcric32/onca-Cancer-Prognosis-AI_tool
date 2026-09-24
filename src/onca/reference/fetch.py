@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx
 
-from onca.reference.sources import ASCAT_TCGA_HG19, Source
+from onca.reference.sources import ASCAT_TCGA_HG19, PANCANATLAS, Source
 
 CHUNK = 1 << 20
 
@@ -54,4 +54,16 @@ def fetch_ascat(dest_dir: Path, client: httpx.Client | None = None) -> Path:
     if not (dest_dir / "segments").is_dir():
         with tarfile.open(paths["segments"]) as tar:
             tar.extractall(dest_dir, filter="data")
+    return dest_dir
+
+
+def fetch_pancanatlas(dest_dir: Path, client: httpx.Client | None = None) -> Path:
+    own = client is None
+    http = client or httpx.Client()
+    try:
+        for s in PANCANATLAS:
+            download(s, dest_dir, http)
+    finally:
+        if own:
+            http.close()
     return dest_dir

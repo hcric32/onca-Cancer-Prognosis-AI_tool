@@ -1,0 +1,9 @@
+{
+  "ploidy": {"validated": true, "evidence": "M1a ASCAT ploidy check PASS (r=0.999, MAD 0.043), docs/validation/concordance-thresholds.md", "date": "2026-09-24"},
+  "wgd": {"validated": true, "evidence": "M1a ASCAT WGD check PASS (agreement 0.996), docs/validation/concordance-thresholds.md", "date": "2026-09-24"},
+  "cin_signatures": {"validated": false, "evidence": "M1a Drews 2022 check FAIL (median rho 0.764; CX7/CX14 constant)", "date": "2026-09-24"},
+  "aneuploidy": {"validated": false, "evidence": "Pending M1a+ validation", "date": "2026-09-24"},
+  "gene_cn": {"validated": false, "evidence": "Pending M1a+ validation", "date": "2026-09-24"},
+  "loh": {"validated": false, "evidence": "Pending M1a+ validation", "date": "2026-09-24"},
+  "wgii": {"validated": false, "evidence": "Pending M1a+ validation", "date": "2026-09-24"}
+}

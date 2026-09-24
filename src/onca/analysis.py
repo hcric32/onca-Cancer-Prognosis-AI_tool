@@ -5,12 +5,19 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from onca import __version__
+from onca import __version__, validation_status
 from onca.capability import assess_capabilities
 from onca.models import TumourProfile
 from onca.reference.store import ReferenceStore, compare_results
 from onca.results import AnalysisResults
-from onca.tools.base import Tool, execute_tool
+from onca.tools.base import Tool, ToolResult, execute_tool
+
+
+def _run_tool(tool: Tool, profile: TumourProfile) -> ToolResult:
+    result = execute_tool(tool, profile)
+    if validation_status.tool_validated(tool.name):
+        return result
+    return validation_status.mark_unvalidated(result)
 
 
 def run_analysis(
@@ -30,7 +37,7 @@ def run_analysis(
         input_sha256=profile.input_sha256,
         ingest_notes=list(profile.ingest_notes),
         capability=assess_capabilities(profile, tools),
-        tool_results={t.name: execute_tool(t, profile) for t in tools},
+        tool_results={t.name: _run_tool(t, profile) for t in tools},
     )
     if reference is not None:
         results = results.model_copy(

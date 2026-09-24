@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from onca import validation_status
 from onca.errors import ReferenceDataError
 from onca.reference.manifest import ReferenceManifest
 from onca.results import AnalysisResults, ReferenceComparison
@@ -15,13 +16,6 @@ from onca.tools.base import ToolStatus
 
 SMALL_COHORT = 30
 PANCAN = "PANCAN"
-# Features whose method has not passed its pre-registered concordance check
-# (docs/validation/concordance-thresholds.md).
-UNVALIDATED_FEATURE_PREFIXES: tuple[str, ...] = ("cin_signatures.",)
-
-
-def is_validated_feature(feature: str) -> bool:
-    return not feature.startswith(UNVALIDATED_FEATURE_PREFIXES)
 
 
 # Plain-language names users commonly type instead of a TCGA study code.
@@ -116,7 +110,7 @@ class ReferenceStore:
             percentile=round(pct, 1),
             cohort_size=n,
             small_cohort=n < SMALL_COHORT,
-            validated=is_validated_feature(feature),
+            validated=validation_status.feature_validated(feature),
             source_result_id=source_result_id,
         )
 

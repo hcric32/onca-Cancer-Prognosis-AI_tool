@@ -184,7 +184,7 @@
           "type": "string"
         },
         "validated": {
-          "description": "False when the method behind this feature has not passed its pre-registered concordance check (currently all cin_signatures.* features).",
+          "description": "False when the method behind this feature has not passed its pre-registered concordance check, per src/onca/data/validation_status.json.",
           "title": "Validated",
           "type": "boolean"
         },

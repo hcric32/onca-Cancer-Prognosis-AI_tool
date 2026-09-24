@@ -211,7 +211,10 @@ def test_cin_caveat_licence_and_unvalidated_percentiles_are_printed(
     seg = write_segments(tmp_path / "t.tsv", busy_profile())
     result = runner.invoke(app, analyse_args(seg, tmp_path / "out"))
     assert result.exit_code == 0, result.output
-    assert "not yet been validated" in result.stdout
+    assert (
+        "Not yet validated: Chromosomal instability (CIN) signatures "
+        "(see docs/validation/concordance-thresholds.md)" in result.stdout
+    )
     assert backend.licence_notice in result.stdout
     cx1 = [line for line in result.stdout.splitlines() if "cin_signatures.CX1" in line]
     ploidy = [line for line in result.stdout.splitlines() if "ploidy.ploidy" in line]

@@ -19,10 +19,6 @@ from onca.tools.r_runner import r_package_installed, r_script, run_rscript
 MIN_CN_EVENTS = 20
 TOP_N = 3
 DREWS_PACKAGE = "CINSignatureQuantification"
-NOT_VALIDATED_NOTE = (
-    " These signatures have not yet been validated against published TCGA activities "
-    "(see docs/validation/concordance-thresholds.md)."
-)
 ROUNDED_INPUT_NOTE = (
     " Copy number was supplied as whole numbers, which the method was not designed for."
 )
@@ -160,11 +156,10 @@ class CinSignatureTool:
             )
         top = sorted(activities.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_N]
         summary = "Strongest CIN signatures: " + ", ".join(f"{k} ({v:.2f})" for k, v in top) + "."
-        flags = ["method_not_validated"]
+        flags: list[str] = []
         if has_rounded_copy_number(profile):
             flags.append("rounded_copy_number_input")
             summary += ROUNDED_INPUT_NOTE
-        summary += NOT_VALIDATED_NOTE
         return ToolOutput(
             data={
                 "backend": self.backend.name,

@@ -45,10 +45,6 @@ class FakeBackend:
         )
 
 
-UNVALIDATED_NOTE = (
-    " These signatures have not yet been validated against published TCGA activities "
-    "(see docs/validation/concordance-thresholds.md)."
-)
 ROUNDED_NOTE = " Copy number was supplied as whole numbers, which the method was not designed for."
 
 
@@ -57,11 +53,9 @@ def test_top_signatures_summarised_with_caveats() -> None:
     assert r.status is ToolStatus.OK
     assert r.data["activities"]["CX1"] == 0.5
     assert r.summary == (
-        "Strongest CIN signatures: CX1 (0.50), CX3 (0.30), CX2 (0.10)."
-        + ROUNDED_NOTE
-        + UNVALIDATED_NOTE
+        "Strongest CIN signatures: CX1 (0.50), CX3 (0.30), CX2 (0.10)." + ROUNDED_NOTE
     )
-    assert r.qc_flags == ["method_not_validated", "rounded_copy_number_input"]
+    assert r.qc_flags == ["rounded_copy_number_input"]
     assert r.provenance.backend == "fake"
 
 
@@ -77,10 +71,9 @@ def test_unrounded_input_is_not_flagged_as_rounded() -> None:
         }
     )
     r = execute_tool(CinSignatureTool(FakeBackend()), fractional)
-    assert r.qc_flags == ["method_not_validated"]
+    assert r.qc_flags == []
     assert r.summary is not None
     assert ROUNDED_NOTE not in r.summary
-    assert r.summary.endswith(UNVALIDATED_NOTE)
 
 
 # Review Focus 5: quiet near-diploid tumour

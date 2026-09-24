@@ -26,7 +26,7 @@ class ReferenceComparison(BaseModel):
     validated: bool = Field(
         description=(
             "False when the method behind this feature has not passed its pre-registered "
-            "concordance check (currently all cin_signatures.* features)."
+            "concordance check, per src/onca/data/validation_status.json."
         )
     )
     source_result_id: str = Field(description="result_id of the tool result this value is from.")

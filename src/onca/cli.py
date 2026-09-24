@@ -24,7 +24,7 @@ from onca.reference.fetch import fetch_ascat, fetch_pancanatlas
 from onca.reference.store import ReferenceStore, unknown_cancer_type_warning
 from onca.results import AnalysisResults, write_results
 from onca.tools.base import ToolStatus
-from onca.tools.cin_signatures import NOT_VALIDATED_NOTE, DrewsBackend
+from onca.tools.cin_signatures import DrewsBackend
 from onca.tools.registry import default_tools
 
 app = typer.Typer(help="Onca — genome instability and tumour evolution (research use only).")
@@ -104,11 +104,18 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
             typer.echo(("✓ " if item.available else "✗ ") + item.message)
     for r in results.tool_results.values():
         typer.echo(f"[{r.status.value}] {r.title}: {r.summary or r.reason}")
+    for r in results.tool_results.values():
+        if r.status is ToolStatus.OK and "method_not_validated" in r.qc_flags:
+            typer.echo(
+                f"Not yet validated: {r.title} (see docs/validation/concordance-thresholds.md)"
+            )
     cin = results.tool_results.get("cin_signatures")
-    if cin is not None and cin.status is ToolStatus.OK:
-        typer.echo("CIN signatures:" + NOT_VALIDATED_NOTE)
-        if notice := cin.data.get("licence_notice"):
-            typer.echo(f"Licence: {notice}")
+    if (
+        cin is not None
+        and cin.status is ToolStatus.OK
+        and (notice := cin.data.get("licence_notice"))
+    ):
+        typer.echo(f"Licence: {notice}")
     for c in results.reference_comparisons:
         typer.echo(
             f"  {c.feature} = {c.value:g}: {c.percentile:.0f}th percentile of "

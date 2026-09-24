@@ -1,0 +1,148 @@
+# Onca M1a+ — Extended Genome-State Analyses (Design Addendum)
+
+| | |
+|---|---|
+| Status | Draft for review |
+| Date | 2026-09-24 |
+| Parent spec | `2026-09-24-onca-design.md` (this addendum extends §6.3–§6.4 and §8) |
+| Builds on | M1a analysis core (merged to `main`, commit 0060a24) |
+
+## 1. Purpose
+
+M1a validated ploidy and whole-genome doubling (WGD) and added CIN signatures, which are not yet validated. That set overlapped the author's thesis and did not describe a tumour's genome state fully. M1a+ adds the standard copy-number metrics a professional report contains, before the agent (M1b) begins interpreting results:
+
+1. arm-level aneuploidy score and arm calls;
+2. gene-level copy-number states for a curated panel of copy-number driver genes;
+3. loss of heterozygosity (LOH) fraction and homozygous deletions;
+4. weighted genome instability index (wGII).
+
+M1a+ also adds **independent** validation, using ABSOLUTE and GISTIC from TCGA PanCanAtlas, for new and existing metrics. It also makes each result's `validated` status depend on validation outcomes rather than hard-coded values.
+
+Non-goals: new input types (SNV/SV), the Steele CN-signature back-end, liftover, X-chromosome arm calls, genome-wide (all-gene) calls, agent or UI work.
+
+## 2. Approach
+
+One tool per analysis, reusing M1a's tool contract (status/reason/data/summary/qc_flags/provenance) and a shared **genome-annotation** module. A single combined tool was rejected because one missing input, such as allele data for LOH, would hide unrelated results. Computing these metrics in the agent was rejected because scientific computation stays deterministic and outside the LLM.
+
+## 3. Genome annotation module (`onca.annotation`)
+
+Small, versioned, committed data files under `src/onca/data/`:
+
+- **Arm boundaries** `arms_GRCh37.tsv`, `arms_GRCh38.tsv`: columns `chromosome, arm, start, end`, derived from UCSC `cytoBand` centromere (`acen`) bands. p arm = 1 … centromere start − 1; q arm = centromere end + 1 … chromosome end. The acrocentric chromosomes 13, 14, 15, 21 and 22 contribute **q arms only**, giving **39 autosomal arms**, as in Taylor et al. 2018. A generator script under `scripts/` records the source URLs and checksums used.
+- **Gene panel** `gene_panel_v1.tsv`: columns `gene, role (oncogene|tumour_suppressor), chromosome, start_GRCh37, end_GRCh37, start_GRCh38, end_GRCh38, source`. Coordinates are GENCODE basic gene spans (hg19: GENCODE v19; hg38: the GENCODE release pinned in the generator script).
+- **Panel v1 (curated; Harrison to review the list during spec review).** About 70 genes recurrently altered by copy number in pan-cancer studies (PanCanAtlas GISTIC peaks; IntOGen roles):
+  - *Amplified oncogenes:* MYC, MYCN, MYCL, ERBB2, EGFR, MET, CCND1, CCND2, CCND3, CCNE1, CDK4, CDK6, MDM2, MDM4, AR, KRAS, PIK3CA, AKT1, AKT2, AKT3, FGFR1, FGFR2, FGFR3, PDGFRA, KIT, KDR, SOX2, TERT, NKX2-1, YAP1, ESR1, IGF1R, BCL2L1, MCL1, ZNF217, CDK12, RICTOR, FOXA1, BRD4, MAP3K1.
+  - *Deleted tumour suppressors:* CDKN2A, CDKN2B, PTEN, RB1, TP53, SMAD4, NF1, NF2, WWOX, FHIT, PTPRD, LRP1B, PRKN, BRCA1, BRCA2, PALB2, ATM, CHD1, NKX3-1, ARID1A, STK11, KEAP1, APC, WT1, FAT1, KDM6A, CDKN1B, MAP2K4, LATS2.
+- API: `arms(build) -> list[Arm]`, `gene_panel(build) -> list[PanelGene]`, `panel_version() -> str`.
+
+## 4. Tools
+
+All four tools use the baseline `round(ploidy)`. Ploidy comes from the caller if the user supplied it, otherwise from the segments, exactly as in `PloidyTool`. Segment lengths are inclusive.
+
+### 4.1 `aneuploidy` — arm calls and aneuploidy score
+- Requires: absolute copy number.
+- For each of the 39 arms, compute the fraction of the arm's length that is (a) above baseline (`total_cn ≥ baseline + 0.5`) and (b) below baseline (`total_cn ≤ baseline − 0.5`). Coverage is the fraction of the arm with any segment.
+- **Calls, per Taylor et al. 2018:**
+  - **gain** if ≥ 80% of the arm is gained;
+  - **loss** if ≥ 80% is lost;
+  - **neutral** if the altered fraction in either direction is < 20%;
+  - otherwise **not called**.
+  - An arm with coverage < 50% is **not called**.
+- Data: `score` (number of gain + loss arms), `arms_called` (count), `calls` (arm → `gain|loss|neutral|not_called`), `gained_arms`, `lost_arms`.
+- QC flag `few_arms_called` when `arms_called < 30`.
+- Summary example: "23 of 39 chromosome arms are altered (aneuploidy score 23), including gains of 8q and 20q and loss of 13q."
+
+### 4.2 `gene_cn` — gene-level states for the panel
+- Requires: absolute copy number.
+- For each panel gene, find the overlapping segments.
+  - **No overlap:** the gene is `not_covered`.
+  - **Deep deletion:** any overlapping segment has `total_cn < 0.5`.
+  - **Amplification:** the minimum copy number across the gene is ≥ 2 × ploidy.
+  - **Otherwise,** use the length-weighted copy number across the gene: **gain** if ≥ baseline + 0.5; **loss** if ≤ baseline − 0.5; else **neutral**.
+  - Flag `partial` when the gene spans more than one segment with different states.
+- Data: `panel_version`, `genes` (gene → `{state, copy_number, role, partial}`), `amplified`, `deep_deleted` (lists), `not_covered`.
+- Summary lists amplified oncogenes and deep-deleted tumour suppressors first. Example: "MYC is amplified (9.1 copies); CDKN2A is deeply deleted."
+
+### 4.3 `loh` — LOH fraction and homozygous deletions
+- Requires: allele-specific copy number (with M1a's ≥ 80% availability rule).
+- **LOH fraction:** autosomal length with `minor_cn < 0.5` and `total_cn ≥ 0.5`, divided by autosomal length with known alleles.
+- **Homozygous deletions:** segments with `total_cn < 0.5`.
+- Data: `loh_fraction`, `homdel_regions` (chromosome, start, end, panel genes inside), `homdel_size_bp`, `homdel_fraction` (of covered autosomal length).
+- QC flag `partial_allele_specific_coverage`, inherited from the M1a rule.
+
+### 4.4 `wgii` — weighted genome instability index
+- Requires: absolute copy number.
+- Following Burrell et al. 2013: for each autosome with coverage, the fraction of its covered length with `round(total_cn) ≠ baseline`; wGII is the unweighted mean across those autosomes.
+- Data: `wgii`, `chromosomes_used`.
+- QC flag `low_genome_coverage` when fewer than 20 autosomes are covered.
+
+### 4.5 Reference and results
+- Reference build adds these features:
+  - `aneuploidy.score`
+  - `wgii.wgii`
+  - `loh.loh_fraction`
+  - `loh.homdel_fraction`
+  - the raw validation columns from the ASCAT summary: `ascat.LOH`, `ascat.homdel_fraction`, `ascat.GI`
+- The zero-variance suppression from M1a applies.
+- `results.json`: the new tool data keys are pinned by the golden key-set test, and `docs/contracts/results.schema.json` is regenerated.
+
+## 5. Validation-status mechanism
+- A committed `src/onca/data/validation_status.json` maps feature → `{validated: bool, evidence: str, date: str}`.
+  - `validated` is true only when **every** pre-registered check covering that feature passed in the latest logged run.
+  - `evidence` points to the results-log entry.
+- `ReferenceComparison.validated` and a tool-level `method_not_validated` flag are derived from this file. This replaces M1a's hard-coded rule that CIN is unvalidated; CIN stays unvalidated because its check failed.
+- A failing future check automatically marks its feature unvalidated in user-facing output.
+- The concordance run writes a proposed update, and a human commits it.
+
+## 6. Validation plan (pre-registered; thresholds committed before any run)
+
+All data is open-access, checksum-pinned, stored in `~/onca-data/validation/`, and never committed. Cases are joined on the 12-character TCGA patient barcode, using primary tumours (sample type `01`) only.
+
+**Independent validation (different caller and segmentation).** Source: [TCGA PanCanAtlas aneuploidy publication page](https://gdc.cancer.gov/about-data/publications/pancan-aneuploidy):
+- `PANCAN_ArmCallsAndAneuploidyScore_092817.txt` (Taylor 2018; `\r` line endings; arm calls −1/0/1/blank)
+- `TCGA_mastercalls.abs_tables_JSedit.fixed.txt` (ABSOLUTE purity, ploidy and genome doublings)
+- `all_thresholded.by_genes_whitelisted.tsv` (GISTIC2 thresholded −2…+2)
+
+| Check | Onca | Ground truth | Pass threshold |
+|---|---|---|---|
+| Aneuploidy score | `aneuploidy.score` | Taylor Aneuploidy Score | Spearman ρ ≥ 0.80 **and** median \|diff\| ≤ 3 arms |
+| Arm calls | per-arm gain/neutral/loss | Taylor arm calls (both called) | agreement ≥ 0.85 **and** Cohen's κ ≥ 0.70 |
+| WGD (independent) | `wgd.wgd` | ABSOLUTE genome doublings ≥ 1 | agreement ≥ 0.85 |
+| Ploidy (independent) | `ploidy.segment_weighted_ploidy` | ABSOLUTE ploidy | Pearson r ≥ 0.85 |
+| Gene amplification | `gene_cn` amplification | GISTIC = +2 (panel genes) | Cohen's κ ≥ 0.50 |
+| Gene deep deletion | `gene_cn` deep deletion | GISTIC = −2 (panel genes) | Cohen's κ ≥ 0.40 |
+
+**Implementation checks (same ASCAT segments; these test the code, not the method):**
+
+| Check | Pass threshold |
+|---|---|
+| LOH fraction vs ASCAT `LOH` | Pearson ≥ 0.95 **and** median \|diff\| ≤ 0.02 |
+| Homozygous-deletion fraction vs ASCAT `homdel_fraction` | Pearson ≥ 0.95 |
+| wGII vs ASCAT `GI` | Pearson ≥ 0.90 |
+
+**Rules** are the same as M1a:
+- Thresholds are never changed after results are seen.
+- Failures are investigated and documented as new dated log entries.
+- A failure leads to `validated: false` for the affected features.
+- Existing M1a checks and log entries are untouched; the new independent WGD and ploidy checks are added alongside them.
+
+## 7. Testing
+- TDD unit tests per tool with synthetic profiles, including:
+  - arm calls at the 80% and 20% boundaries; acrocentric arms; low-coverage arms;
+  - gene not covered / partial / deep deletion inside an otherwise gained region;
+  - amplification relative to a WGD ploidy;
+  - LOH with missing alleles; wGII with missing chromosomes.
+- Annotation data tests:
+  - 39 arms per build;
+  - arms tile each chromosome without overlap;
+  - every panel gene lies within its chromosome in both builds.
+- Validation-status tests: the `validated` flag follows the file.
+- The concordance tests are marked `reference`; per-check metrics are printed.
+
+## 8. Risks
+| Risk | Mitigation |
+|---|---|
+| ASCAT vs ABSOLUTE baseline differences depress arm-call agreement | Pre-registered, caller-appropriate thresholds; investigate before any change |
+| GISTIC is not purity-corrected, so deep deletions are missed at low purity | Lower κ threshold for deletions; stratify by purity in the investigation if it fails |
+| Panel curation bias | Versioned panel file, sources recorded, domain-expert review |
+| Coordinate-build mismatch in annotation | Separate per-build files; tests confirm genes and arms fall within chromosome lengths |

@@ -9,6 +9,7 @@ import typer
 
 from onca.analysis import run_analysis
 from onca.config import data_dir, data_dir_warnings
+from onca.demo import demo_profile
 from onca.errors import InputError
 from onca.genome import parse_build
 from onca.ingest.formats import load_profile
@@ -94,3 +95,22 @@ def reference_build(
     raw = data_dir() / "reference" / "raw" / "ascat_tcga_hg19"
     manifest = build_reference(raw, reference_dir(), None if skip_cin else DrewsBackend(), limit)
     typer.echo(f"Built reference for {manifest.n_cases} cases in {reference_dir()}")
+
+
+@app.command()
+def demo(out: Annotated[Path, typer.Option(help="Output directory")]) -> None:
+    """Analyse a public TCGA breast tumour to see what Onca produces."""
+    raw = data_dir() / "reference" / "raw" / "ascat_tcga_hg19"
+    if not (raw / "summary.tsv").exists():
+        typer.echo("Run `onca reference fetch` first.")
+        raise typer.Exit(code=1)
+    profile, cancer = demo_profile(raw)
+    ref_dir = reference_dir()
+    store = ReferenceStore.load(ref_dir) if (ref_dir / "manifest.json").exists() else None
+    results = run_analysis(profile, default_tools(), cancer_type=cancer, reference=store)
+    out.mkdir(parents=True, exist_ok=True)
+    write_results(results, out / "results.json")
+    typer.echo(f"Demo tumour {profile.sample_label} ({cancer})")
+    for r in results.tool_results.values():
+        typer.echo(f"[{r.status.value}] {r.title}: {r.summary or r.reason}")
+    typer.echo(f"Results written to {out / 'results.json'}")

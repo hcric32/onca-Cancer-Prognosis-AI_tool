@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Literal
 
@@ -32,10 +33,21 @@ class ReferenceComparison(BaseModel):
 
 
 class AnalysisResults(BaseModel):
+    """One tumour's analysis. The JSON schema is committed at docs/contracts/results.schema.json.
+
+    ``sample_label`` is sensitive: it can be a patient or specimen identifier. It stays on the
+    user's machine; M1b must pseudonymise it before anything leaves the machine.
+    """
+
     schema_version: Literal["1"] = "1"
     onca_version: str
     created_at: str
-    sample_label: str
+    sample_label: str = Field(
+        description=(
+            "Sensitive: the sample name from the user's file, which may identify a patient or "
+            "specimen. Local only; any egress (M1b) must pseudonymise it first."
+        )
+    )
     cancer_type: str | None
     cancer_type_in_reference: bool | None = Field(
         default=None,
@@ -56,6 +68,11 @@ class AnalysisResults(BaseModel):
     ingest_notes: list[str] = Field(
         default_factory=list, description="Notices about rows ignored while reading the input."
     )
+
+
+def results_json_schema() -> str:
+    """The committed JSON schema text for AnalysisResults (docs/contracts/results.schema.json)."""
+    return json.dumps(AnalysisResults.model_json_schema(), indent=2, sort_keys=True) + "\n"
 
 
 def write_results(results: AnalysisResults, path: Path) -> None:

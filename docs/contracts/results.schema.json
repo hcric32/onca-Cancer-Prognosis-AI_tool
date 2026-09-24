@@ -1,0 +1,464 @@
+{
+  "$defs": {
+    "CapabilityItem": {
+      "properties": {
+        "available": {
+          "title": "Available",
+          "type": "boolean"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "missing": {
+          "items": {
+            "$ref": "#/$defs/InputField"
+          },
+          "title": "Missing",
+          "type": "array"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "tool_name": {
+          "title": "Tool Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_name",
+        "title",
+        "available",
+        "missing",
+        "message"
+      ],
+      "title": "CapabilityItem",
+      "type": "object"
+    },
+    "CapabilityReport": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/CapabilityItem"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "CapabilityReport",
+      "type": "object"
+    },
+    "GenomeBuild": {
+      "enum": [
+        "GRCh37",
+        "GRCh38"
+      ],
+      "title": "GenomeBuild",
+      "type": "string"
+    },
+    "InputField": {
+      "enum": [
+        "absolute_copy_number",
+        "allele_specific_copy_number",
+        "purity"
+      ],
+      "title": "InputField",
+      "type": "string"
+    },
+    "Provenance": {
+      "properties": {
+        "backend": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Backend"
+        },
+        "citation": {
+          "title": "Citation",
+          "type": "string"
+        },
+        "dependencies": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Dependencies",
+          "type": "object"
+        },
+        "input_sha256": {
+          "title": "Input Sha256",
+          "type": "string"
+        },
+        "onca_version": {
+          "title": "Onca Version",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "title": "Params",
+          "type": "object"
+        },
+        "runtime_seconds": {
+          "title": "Runtime Seconds",
+          "type": "number"
+        },
+        "tool_name": {
+          "title": "Tool Name",
+          "type": "string"
+        },
+        "tool_version": {
+          "title": "Tool Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_name",
+        "tool_version",
+        "citation",
+        "backend",
+        "dependencies",
+        "params",
+        "input_sha256",
+        "onca_version",
+        "runtime_seconds"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    },
+    "ReferenceComparison": {
+      "properties": {
+        "cancer_type": {
+          "title": "Cancer Type",
+          "type": "string"
+        },
+        "cohort": {
+          "title": "Cohort",
+          "type": "string"
+        },
+        "cohort_size": {
+          "title": "Cohort Size",
+          "type": "integer"
+        },
+        "cohort_version": {
+          "title": "Cohort Version",
+          "type": "string"
+        },
+        "feature": {
+          "title": "Feature",
+          "type": "string"
+        },
+        "percentile": {
+          "title": "Percentile",
+          "type": "number"
+        },
+        "small_cohort": {
+          "title": "Small Cohort",
+          "type": "boolean"
+        },
+        "source_result_id": {
+          "description": "result_id of the tool result this value is from.",
+          "title": "Source Result Id",
+          "type": "string"
+        },
+        "validated": {
+          "description": "False when the method behind this feature has not passed its pre-registered concordance check (currently all cin_signatures.* features).",
+          "title": "Validated",
+          "type": "boolean"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "feature",
+        "value",
+        "cohort",
+        "cohort_version",
+        "cancer_type",
+        "percentile",
+        "cohort_size",
+        "small_cohort",
+        "validated",
+        "source_result_id"
+      ],
+      "title": "ReferenceComparison",
+      "type": "object"
+    },
+    "ReferenceManifest": {
+      "properties": {
+        "built_at": {
+          "title": "Built At",
+          "type": "string"
+        },
+        "cohort": {
+          "title": "Cohort",
+          "type": "string"
+        },
+        "n_cases": {
+          "title": "N Cases",
+          "type": "integer"
+        },
+        "n_dropped_qc": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Cases excluded by the QC filter (None: not recorded).",
+          "title": "N Dropped Qc"
+        },
+        "onca_version": {
+          "title": "Onca Version",
+          "type": "string"
+        },
+        "qc_filter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Value of the release's QC column that cases had to have (None: unfiltered).",
+          "title": "Qc Filter"
+        },
+        "sources": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Sources",
+          "type": "object"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cohort",
+        "version",
+        "onca_version",
+        "built_at",
+        "sources",
+        "n_cases"
+      ],
+      "title": "ReferenceManifest",
+      "type": "object"
+    },
+    "ToolResult": {
+      "properties": {
+        "data": {
+          "additionalProperties": true,
+          "title": "Data",
+          "type": "object"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "qc_flags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Qc Flags",
+          "type": "array"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "result_id": {
+          "title": "Result Id",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ToolStatus"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Summary"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "tool_name": {
+          "title": "Tool Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "result_id",
+        "tool_name",
+        "title",
+        "status",
+        "reason",
+        "data",
+        "summary",
+        "qc_flags",
+        "provenance"
+      ],
+      "title": "ToolResult",
+      "type": "object"
+    },
+    "ToolStatus": {
+      "enum": [
+        "ok",
+        "skipped",
+        "failed"
+      ],
+      "title": "ToolStatus",
+      "type": "string"
+    }
+  },
+  "description": "One tumour's analysis. The JSON schema is committed at docs/contracts/results.schema.json.\n\n``sample_label`` is sensitive: it can be a patient or specimen identifier. It stays on the\nuser's machine; M1b must pseudonymise it before anything leaves the machine.",
+  "properties": {
+    "build": {
+      "$ref": "#/$defs/GenomeBuild"
+    },
+    "cancer_type": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Cancer Type"
+    },
+    "cancer_type_in_reference": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Whether cancer_type has a cancer-specific reference cohort; None when no reference (or no cancer type) was used. False means only pan-cancer comparisons.",
+      "title": "Cancer Type In Reference"
+    },
+    "capability": {
+      "$ref": "#/$defs/CapabilityReport"
+    },
+    "created_at": {
+      "title": "Created At",
+      "type": "string"
+    },
+    "ingest_notes": {
+      "description": "Notices about rows ignored while reading the input.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Ingest Notes",
+      "type": "array"
+    },
+    "input_sha256": {
+      "title": "Input Sha256",
+      "type": "string"
+    },
+    "onca_version": {
+      "title": "Onca Version",
+      "type": "string"
+    },
+    "reference": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReferenceManifest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The reference cohort build used for comparisons, if any."
+    },
+    "reference_comparisons": {
+      "items": {
+        "$ref": "#/$defs/ReferenceComparison"
+      },
+      "title": "Reference Comparisons",
+      "type": "array"
+    },
+    "sample_label": {
+      "description": "Sensitive: the sample name from the user's file, which may identify a patient or specimen. Local only; any egress (M1b) must pseudonymise it first.",
+      "title": "Sample Label",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "1",
+      "default": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "source_format": {
+      "title": "Source Format",
+      "type": "string"
+    },
+    "tool_results": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ToolResult"
+      },
+      "title": "Tool Results",
+      "type": "object"
+    }
+  },
+  "required": [
+    "onca_version",
+    "created_at",
+    "sample_label",
+    "cancer_type",
+    "build",
+    "source_format",
+    "input_sha256",
+    "capability",
+    "tool_results"
+  ],
+  "title": "AnalysisResults",
+  "type": "object"
+}

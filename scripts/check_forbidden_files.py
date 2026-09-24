@@ -22,6 +22,13 @@ FORBIDDEN_SUFFIXES: tuple[str, ...] = (
     ".bedpe",
     ".maf",
     ".segments.txt",
+    # Copy-number caller outputs (CNVkit, FACETS, PURPLE) and Onca's own results
+    ".cns",
+    ".cnr",
+    ".cncf",
+    ".cncf.txt",
+    ".cnv.somatic.tsv",
+    "results.json",
 )
 
 

@@ -15,6 +15,12 @@
 *.bedpe
 *.maf
 *.segments.txt
+*.cns
+*.cnr
+*.cncf
+*.cncf.txt
+*.cnv.somatic.tsv
+results.json
 *.parquet
 data/
 onca-data/

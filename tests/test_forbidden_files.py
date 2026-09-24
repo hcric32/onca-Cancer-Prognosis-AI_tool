@@ -16,3 +16,27 @@ def test_flags_genomic_files() -> None:
 
 def test_allows_code_and_docs() -> None:
     assert cff.find_forbidden(["README.md", "tests/helpers.py", "pixi.lock"]) == []
+
+
+CALLER_OUTPUTS = [
+    "x/tumour.cns",
+    "x/tumour.cnr",
+    "x/tumour.cncf",
+    "x/tumour.cncf.txt",
+    "x/tumour.purple.cnv.somatic.tsv",
+    "out/results.json",
+]
+
+
+def test_flags_caller_outputs_and_results() -> None:
+    assert cff.find_forbidden(CALLER_OUTPUTS) == CALLER_OUTPUTS
+
+
+def test_allows_results_schema_and_generic_tsv() -> None:
+    assert cff.find_forbidden(["docs/contracts/results.schema.json", "docs/table.tsv"]) == []
+
+
+def test_gitignore_blocks_caller_outputs_and_results() -> None:
+    patterns = set((Path(__file__).parents[1] / ".gitignore").read_text().splitlines())
+    expected = {"*.cns", "*.cnr", "*.cncf", "*.cncf.txt", "*.cnv.somatic.tsv", "results.json"}
+    assert expected <= patterns

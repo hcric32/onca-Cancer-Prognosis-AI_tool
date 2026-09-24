@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 
 from onca.analysis import run_analysis
-from onca.config import data_dir, data_dir_warnings
+from onca.config import data_dir, location_warnings
 from onca.demo import demo_profile
 from onca.errors import InputError
 from onca.genome import parse_build
@@ -25,9 +25,15 @@ reference_app = typer.Typer(help="Reference cohort data.")
 app.add_typer(reference_app, name="reference")
 
 
+def warn_about_location(path: Path) -> None:
+    for warning in location_warnings(path):
+        typer.echo(f"WARNING: {warning}", err=True)
+
+
 @app.callback()
 def main() -> None:
     """Onca command-line interface."""
+    warn_about_location(data_dir())
 
 
 def reference_dir() -> Path:
@@ -47,6 +53,8 @@ def analyse(
     ploidy: Annotated[float | None, typer.Option(help="Ploidy reported by your caller")] = None,
 ) -> None:
     """Analyse one tumour's copy-number segments."""
+    warn_about_location(segments)
+    warn_about_location(out)
     try:
         profile = load_profile(segments, parse_build(build), sample, purity, ploidy)
     except (InputError, ValueError) as exc:
@@ -82,8 +90,6 @@ def analyse(
 def reference_fetch() -> None:
     """Download and verify the ASCAT TCGA reference release."""
     root = data_dir()
-    for warning in data_dir_warnings(root):
-        typer.echo(f"WARNING: {warning}")
     dest = fetch_ascat(root / "reference" / "raw" / "ascat_tcga_hg19")
     typer.echo(f"Reference data ready in {dest}")
 
@@ -102,6 +108,7 @@ def reference_build(
 @app.command()
 def demo(out: Annotated[Path, typer.Option(help="Output directory")]) -> None:
     """Analyse a public TCGA breast tumour to see what Onca produces."""
+    warn_about_location(out)
     raw = data_dir() / "reference" / "raw" / "ascat_tcga_hg19"
     if not (raw / "summary.tsv").exists():
         typer.echo("Run `onca reference fetch` first.")

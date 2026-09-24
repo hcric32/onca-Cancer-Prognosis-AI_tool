@@ -113,7 +113,7 @@ the concordance test now prints per-signature ρ and reports constant signatures
 values vary fails the test).
 
 Reference: `ascat_tcga_hg19`, penalty70-hg19, rebuilt with `pixi run onca reference build`
-(2m 40s approx.). `manifest.json`:
+(run time not recorded). `manifest.json`:
 
 ```json
 {

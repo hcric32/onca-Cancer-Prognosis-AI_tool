@@ -15,11 +15,12 @@ from onca.tools.base import INPUT_OUTSIDE_VALIDATION, Tool, ToolResult, execute_
 
 def _run_tool(tool: Tool, profile: TumourProfile) -> ToolResult:
     result = execute_tool(tool, profile)
-    if (
-        not validation_status.tool_validated(tool.name)
-        or INPUT_OUTSIDE_VALIDATION in result.qc_flags
-    ):
+    if not validation_status.tool_validated(tool.name):
         result = validation_status.mark_unvalidated(result)
+    elif INPUT_OUTSIDE_VALIDATION in result.qc_flags:
+        result = validation_status.mark_unvalidated(
+            result, validation_status.OUTSIDE_VALIDATED_INPUT_NOTE
+        )
     if caveat := validation_status.tool_caveat(tool.name):
         result = validation_status.add_caveat(result, caveat)
     return result

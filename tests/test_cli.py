@@ -213,7 +213,9 @@ def test_cin_caveat_licence_and_unvalidated_percentiles_are_printed(
     result = runner.invoke(app, analyse_args(seg, tmp_path / "out"))
     assert result.exit_code == 0, result.output
     assert "Not yet validated:" not in result.stdout  # the notice is printed once (summary)
-    assert result.stdout.count(vs.NOT_VALIDATED_NOTE.strip()) == 1
+    # CIN is validated, but this whole-number input is outside its validated input.
+    assert result.stdout.count(vs.OUTSIDE_VALIDATED_INPUT_NOTE.strip()) == 1
+    assert vs.NOT_VALIDATED_NOTE.strip() not in result.stdout
     assert backend.licence_notice in result.stdout
     cx1 = [line for line in result.stdout.splitlines() if "cin_signatures.CX1" in line]
     ploidy = [line for line in result.stdout.splitlines() if "ploidy.ploidy" in line]

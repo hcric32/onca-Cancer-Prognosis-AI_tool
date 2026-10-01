@@ -77,7 +77,8 @@ def test_rounded_input_is_marked_unvalidated_even_when_cin_is_validated(
     rounded = run_analysis(busy_profile(), [CinSignatureTool(FakeBackend())])
     r = rounded.tool_results["cin_signatures"]
     assert "method_not_validated" in r.qc_flags
-    assert r.summary is not None and r.summary.endswith(vs.NOT_VALIDATED_NOTE)
+    assert r.summary is not None and r.summary.endswith(vs.OUTSIDE_VALIDATED_INPUT_NOTE)
+    assert vs.NOT_VALIDATED_NOTE not in r.summary  # the method itself is validated
     unrounded = run_analysis(_fractional(busy_profile()), [CinSignatureTool(FakeBackend())])
     u = unrounded.tool_results["cin_signatures"]
     assert "method_not_validated" not in u.qc_flags

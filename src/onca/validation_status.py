@@ -14,6 +14,10 @@ NOT_VALIDATED_NOTE = (
     " This method has not yet passed its pre-registered validation "
     "(see docs/validation/concordance-thresholds.md)."
 )
+OUTSIDE_VALIDATED_INPUT_NOTE = (
+    " This result is not validated: the input is outside what the method was validated on "
+    "(see the caveat and docs/validation/concordance-thresholds.md)."
+)
 
 
 class FeatureStatus(BaseModel):
@@ -81,7 +85,7 @@ def add_caveat(result: ToolResult, caveat: str) -> ToolResult:
     return result.model_copy(update={"summary": summary + note})
 
 
-def mark_unvalidated(result: ToolResult) -> ToolResult:
+def mark_unvalidated(result: ToolResult, note: str = NOT_VALIDATED_NOTE) -> ToolResult:
     if result.status is not ToolStatus.OK:
         return result
     flags = (
@@ -90,6 +94,6 @@ def mark_unvalidated(result: ToolResult) -> ToolResult:
         else ["method_not_validated", *result.qc_flags]
     )
     summary = result.summary or ""
-    if not summary.endswith(NOT_VALIDATED_NOTE):
-        summary += NOT_VALIDATED_NOTE
+    if not summary.endswith(note):
+        summary += note
     return result.model_copy(update={"qc_flags": flags, "summary": summary})

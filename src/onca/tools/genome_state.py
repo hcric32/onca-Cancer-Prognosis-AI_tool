@@ -39,7 +39,22 @@ def segment_weighted_ploidy(segs: Sequence[CopyNumberSegment]) -> float:
 
 
 def ploidy_and_baseline(profile: TumourProfile) -> tuple[float, int]:
-    """Caller ploidy if supplied, else length-weighted autosomal mean; baseline = round()."""
+    """Caller ploidy if supplied, else length-weighted autosomal mean; baseline = round().
+
+    This is the single source of ploidy and baseline for every tool. Python's ``round`` rounds
+    halves to even, so a ploidy of 2.5 gives baseline 2 and 3.5 gives baseline 4.
+
+    Tools then use one of two "altered" tests against the baseline:
+
+    - ``round(total_cn) != baseline`` (fraction genome altered in PloidyTool, and wGII), where
+      ``round`` is also half-to-even (CN 2.5 rounds to 2, CN 3.5 to 4);
+    - ``total_cn >= baseline + 0.5`` for a gain and ``total_cn <= baseline - 0.5`` for a loss
+      (aneuploidy arm calls and gene_cn gain/loss).
+
+    The two agree for integer copy numbers (such as ASCAT's) and differ only for fractional
+    values at exactly .5: CN 2.5 at baseline 2 is a gain for aneuploidy and gene_cn but
+    unaltered for fraction genome altered and wGII.
+    """
     segs = autosomal_segments(profile)
     estimated = segment_weighted_ploidy(segs)
     ploidy = profile.ploidy if profile.ploidy is not None else estimated

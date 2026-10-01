@@ -485,3 +485,51 @@ At least 1,000 shared cases.
   from whole-number ASCAT copy number.
 - This scoping of a feature's validation by input type is a dated amendment to spec §5.
 - If this check fails, `cin_signatures` stays `validated: false`.
+
+### 2026-10-01 — CIN rounding investigation and unrounded-input check (code at branch `cin-unrounded`; check registered in a2eb4a7)
+
+**Investigation** (`scripts/validation/cin_rounding_spike.R`; inputs in
+`ONCA_DATA_DIR/validation/drews_inputs`, from `markowetzlab/Drews2022_CIN_Compendium`, `main`,
+`Section 10 Supplementary figures/input/`):
+
+| File | sha256 |
+|---|---|
+| `0_TCGA_Segments_dCIN.rds` | `1ef2035c…4ff78` |
+| `…_Activities_THRESH95_NAMESAPRIL21.rds` | `13a7d7e8…c329` (same as M1a) |
+| `…_Activities_raw_THRESH95_NAMESAPRIL21.rds` | `3633b1f7…a9be` |
+| `TCGA_SxC_uninfPrior_Input_Matrix.rds` | `4ce75ca6…ca6e` |
+| `…_Signatures_NAMESAPRIL21.rds` | `05683c21…293e` |
+
+- **E1: package 1.2.0 on the authors' unrounded segments (6,335 samples).**
+  - Thresholded activities match the published values: ρ = 1.000 for all 17 signatures, max |diff| 5.2e-6.
+  - The sample-by-component matrix matches exactly (max |diff| 2.8e-14).
+  - The package version and method therefore reproduce the publication.
+- **E2: the same segments rounded to whole numbers.**
+  - 5,567 samples are scored; 768 lose features because rounding merges segments.
+  - CX7 and CX14 are constant 0. Median ρ = 0.809. The weakest signatures are CX15 0.044, CX12 0.510 and CX17 0.481. This is the same pattern as Onca's M1a failure on ASCAT whole-number input (CX15 0.036, CX12 0.413, CX17 0.444).
+  - Mechanism: CX7 is 99% `changepoint1` + `changepoint2` (copy-number changes smaller than one copy), and CX14 is about 41%. Rounding removes those changes (E2 vs published, `changepoint1` ρ = 0.221).
+- **Onca on ASCAT whole-number input vs E2** over 5,046 shared cases: median ρ = 0.877. The residual difference reflects the public ASCAT segmentation differing from the authors' segments.
+- **Cause of the M1a failure:** whole-number copy-number input, which the method was not designed for. It is not an Onca or package defect.
+
+**Pre-registered check run** (`tests/concordance/test_cin_unrounded_concordance.py`; segments
+converted with `scripts/validation/convert_drews_segments.R`; TSV sha256 `8f04354c…04fbf`):
+
+| Check | Result | n | Threshold | Verdict |
+|---|---|---|---|---|
+| Onca Drews back-end (batches of 200) on unrounded authors' segments vs published activities | median ρ = 1.000; every signature ρ = 1.000; 0 constant; 0 excluded | 6,335 | median ρ ≥ 0.80, no collapsed signature, ≥ 1,000 cases | **PASS** |
+
+**Full reference suite after the change** (reference rebuilt 2026-10-01T05:28:39Z, 9,966 cases; CX7
+and CX14 are no longer written for whole-number reference cases):
+- 8 passed, 4 failed, 1 xfailed.
+- The 4 failures are unchanged: WGD vs ABSOLUTE, ploidy vs ABSOLUTE, deep deletion vs GISTIC, and wGII vs GI.
+- The M1a CIN check (ASCAT whole-number input) still fails, at median ρ = 0.764 over the 15 signatures now emitted. It is marked `xfail(strict=True)` with this entry as the reason. Its threshold is unchanged, and it would report if it ever passed.
+
+**Status applied (per the rule registered before the run, and spec §5 amendment
+2026-10-01):**
+- `cin_signatures`: `validated: true`, with the caveat "validated for unrounded absolute copy number only".
+- Whole-number input: always `method_not_validated` (QC flag `input_outside_validation`), and CX7 and CX14 are withheld.
+- `cin_signatures.CX1`–`CX17` reference percentiles: `validated: false`, because the reference is built from whole-number ASCAT copy number.
+
+**Follow-on:** an unrounded CIN reference cohort, so that percentiles are validated. Option 3 of
+the investigation, building it from the authors' segments, was not chosen because the source
+licence is NOASSERTION.

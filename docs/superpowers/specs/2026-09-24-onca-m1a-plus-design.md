@@ -105,6 +105,13 @@ All four tools use the baseline `round(ploidy)`. Ploidy comes from the caller if
     - a mandatory user-visible `caveat` on the status entry. Onca appends it to the tool's summary, carries it on every `ReferenceComparison` (`caveat` field) and flags it on CLI percentile lines.
   - Thresholds are still never changed after results are seen, and the failed check stays in the log as a failure.
   - **Feature-level keys.** Status entries may also use a full feature key (`tool.feature`, e.g. `ploidy.fraction_genome_altered`), which takes precedence over the tool key for that feature. A comparable feature that no pre-registered check covers is marked `validated: false`.
+- *Amendment 2026-10-01 (CIN unrounded-input check; registered before its run).*
+  - **Input-scoped validation.** A tool may be `validated: true` for a stated input domain only. Two conditions apply:
+    - its `caveat` must state the domain;
+    - the tool must set the `input_outside_validation` QC flag for inputs outside that domain.
+  - Onca then marks those results `method_not_validated`, whatever the status file says.
+  - The pre-registered checks on out-of-domain input stay in the log, with their thresholds unchanged, as failures that document the boundary.
+  - First use: `cin_signatures` is validated on unrounded absolute copy number. Whole-number input gets the flag, and CX7 and CX14 are withheld for it.
 
 ## 6. Validation plan (pre-registered; thresholds committed before any run)
 

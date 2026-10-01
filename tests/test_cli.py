@@ -217,7 +217,8 @@ def test_cin_caveat_licence_and_unvalidated_percentiles_are_printed(
     assert backend.licence_notice in result.stdout
     cx1 = [line for line in result.stdout.splitlines() if "cin_signatures.CX1" in line]
     ploidy = [line for line in result.stdout.splitlines() if "ploidy.ploidy" in line]
-    assert cx1 and all(line.endswith("(unvalidated)") for line in cx1)
+    assert cx1 and all("(unvalidated)" in line for line in cx1)
+    assert vs.tool_caveat("cin_signatures") in result.stdout
     assert ploidy and not any("(unvalidated)" in line for line in ploidy)
 
 

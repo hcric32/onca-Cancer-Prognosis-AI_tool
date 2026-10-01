@@ -179,6 +179,9 @@ def test_comparison_carries_validation_caveat(monkeypatch: pytest.MonkeyPatch) -
     status["ploidy"] = validation_status.FeatureStatus(
         validated=True, evidence="test", date="2026-01-01", caveat="Callers disagree."
     )
+    status["cin_signatures.CX1"] = validation_status.FeatureStatus(
+        validated=False, evidence="test", date="2026-01-01"
+    )
     monkeypatch.setattr(validation_status, "load_validation_status", lambda: status)
     s = make_store()
     c = s.percentile("ploidy.ploidy", 2.0, "BRCA", source_result_id="r")

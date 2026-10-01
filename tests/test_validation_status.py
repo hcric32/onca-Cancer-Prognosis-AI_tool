@@ -8,7 +8,7 @@ from tests.helpers import uniform_profile
 
 
 def test_status_file_drives_flags(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert vs.tool_validated("ploidy") and not vs.tool_validated("cin_signatures")
+    assert vs.tool_validated("ploidy") and not vs.tool_validated("gene_cn")
     assert not vs.tool_validated("no_such_tool")
     assert vs.feature_validated("wgd.wgd")
     res = run_analysis(uniform_profile(2, 2), [PloidyTool(), WgdTool()])
@@ -81,15 +81,27 @@ DOUBLING_CAVEAT = (
 def test_shipped_status_matches_owner_decision_2026_10_01() -> None:
     status = vs.load_validation_status()
     validated = {name for name, entry in status.items() if entry.validated}
-    assert validated == {"ploidy", "wgd", "aneuploidy", "loh"}
+    assert validated == {"ploidy", "wgd", "aneuploidy", "loh", "cin_signatures"}
     assert {"gene_cn", "wgii", "cin_signatures"} <= set(status)
     for name in ("ploidy", "wgd"):
         entry = status[name]
         assert entry.caveat == DOUBLING_CAVEAT
         assert "ASCAT" in entry.evidence and "ABSOLUTE" in entry.evidence
         assert "PASS" in entry.evidence and "FAIL" in entry.evidence
-    uncaveated = [n for n in status if n.split(".")[0] not in ("ploidy", "wgd")]
+    uncaveated = [n for n in status if n.split(".")[0] not in ("ploidy", "wgd", "cin_signatures")]
     assert all(status[n].caveat is None for n in uncaveated)
+
+
+def test_cin_validated_for_unrounded_input_only_2026_10_01() -> None:
+    status = vs.load_validation_status()
+    cin = status["cin_signatures"]
+    assert cin.validated and cin.caveat is not None and "unrounded" in cin.caveat
+    assert "PASS" in cin.evidence and "FAIL" in cin.evidence
+    # Reference percentiles come from whole-number ASCAT input: never validated.
+    for i in range(1, 18):
+        feature = f"cin_signatures.CX{i}"
+        assert not vs.feature_validated(feature)
+        assert vs.feature_caveat(feature) == cin.caveat
 
 
 def test_feature_key_is_checked_before_tool_key(monkeypatch: pytest.MonkeyPatch) -> None:

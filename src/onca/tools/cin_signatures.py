@@ -13,15 +13,21 @@ from pydantic import BaseModel
 from onca.errors import BackendUnavailableError, InsufficientDataError, ToolError
 from onca.genome import AUTOSOMES, to_ucsc
 from onca.models import InputField, TumourProfile
-from onca.tools.base import Param, ToolOutput
+from onca.tools.base import INPUT_OUTSIDE_VALIDATION, Param, ToolOutput
 from onca.tools.r_runner import r_package_installed, r_script, run_rscript
 
 MIN_CN_EVENTS = 20
 TOP_N = 3
 DREWS_PACKAGE = "CINSignatureQuantification"
 ROUNDED_INPUT_NOTE = (
-    " Copy number was supplied as whole numbers, which the method was not designed for."
+    " Copy number was supplied as whole numbers, which the method was not designed for: "
+    "CX7 and CX14 depend on copy-number changes smaller than one copy, so they cannot be "
+    "detected and are withheld, and the other signatures are approximate."
 )
+# Signatures driven by sub-integer copy-number changes (changepoint components 1-2): always
+# exactly zero on whole-number input (validation log, 2026-10-01).
+WITHHELD_ON_ROUNDED_INPUT = ("CX7", "CX14")
+WITHHELD_REASON = "cannot be detected from whole-number copy number"
 DREWS_UNAVAILABLE = (
     "The CIN signature package (academic, non-commercial licence) is not installed. "
     "Academic users: `ONCA_ACCEPT_DREWS_LICENCE=academic pixi run install-drews`."
@@ -154,18 +160,25 @@ class CinSignatureTool:
                 "The CIN signature method excluded this sample because it has too few "
                 "copy-number events after segment smoothing."
             )
+        rounded = has_rounded_copy_number(profile)
+        withheld: dict[str, str] = {}
+        if rounded:
+            withheld = {s: WITHHELD_REASON for s in WITHHELD_ON_ROUNDED_INPUT if s in activities}
+            activities = {k: v for k, v in activities.items() if k not in withheld}
         top = sorted(activities.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_N]
         summary = "Strongest CIN signatures: " + ", ".join(f"{k} ({v:.2f})" for k, v in top) + "."
         flags: list[str] = []
-        if has_rounded_copy_number(profile):
-            flags.append("rounded_copy_number_input")
+        data: dict[str, object] = {
+            "backend": self.backend.name,
+            "activities": activities,
+            "licence_notice": self.backend.licence_notice,
+        }
+        if rounded:
+            flags += ["rounded_copy_number_input", INPUT_OUTSIDE_VALIDATION]
             summary += ROUNDED_INPUT_NOTE
+            data["withheld"] = withheld
         return ToolOutput(
-            data={
-                "backend": self.backend.name,
-                "activities": activities,
-                "licence_notice": self.backend.licence_notice,
-            },
+            data=data,
             summary=summary,
             qc_flags=flags,
             dependencies={"CINSignatureQuantification": batch.package_version},

@@ -5,10 +5,12 @@ from pathlib import Path
 
 import pytest
 
+from onca import validation_status as vs
+from onca.analysis import run_analysis
 from onca.capability import assess_capabilities
 from onca.models import TumourProfile
 from onca.tools import r_runner
-from onca.tools.base import ToolStatus, execute_tool
+from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus, execute_tool
 from onca.tools.cin_signatures import (
     DREWS_UNAVAILABLE,
     MIN_CN_EVENTS,
@@ -40,37 +42,62 @@ class FakeBackend:
             return BatchResult(package_version="0", activities={}, excluded=[label])
         return BatchResult(
             package_version="0",
-            activities={label: {"CX1": 0.5, "CX2": 0.1, "CX3": 0.3, "CX4": 0.1}},
+            activities={
+                label: {"CX1": 0.5, "CX2": 0.1, "CX3": 0.3, "CX4": 0.1, "CX7": 0.0, "CX14": 0.0}
+            },
             excluded=[],
         )
 
 
-ROUNDED_NOTE = " Copy number was supplied as whole numbers, which the method was not designed for."
+ROUNDED_NOTE = (
+    " Copy number was supplied as whole numbers, which the method was not designed for: "
+    "CX7 and CX14 depend on copy-number changes smaller than one copy, so they cannot be "
+    "detected and are withheld, and the other signatures are approximate."
+)
 
 
-def test_top_signatures_summarised_with_caveats() -> None:
+def test_rounded_input_withholds_cx7_cx14_and_is_outside_validated_input() -> None:
     r = execute_tool(CinSignatureTool(FakeBackend()), busy_profile())
     assert r.status is ToolStatus.OK
-    assert r.data["activities"]["CX1"] == 0.5
+    assert r.data["activities"] == {"CX1": 0.5, "CX2": 0.1, "CX3": 0.3, "CX4": 0.1}
+    assert set(r.data["withheld"]) == {"CX7", "CX14"}
     assert r.summary == (
         "Strongest CIN signatures: CX1 (0.50), CX3 (0.30), CX2 (0.10)." + ROUNDED_NOTE
     )
-    assert r.qc_flags == ["rounded_copy_number_input"]
+    assert r.qc_flags == ["rounded_copy_number_input", INPUT_OUTSIDE_VALIDATION]
     assert r.provenance.backend == "fake"
 
 
-def test_unrounded_input_is_not_flagged_as_rounded() -> None:
-    busy = busy_profile()
-    first = busy.segments[0]
-    fractional = busy.model_copy(
+def test_rounded_input_is_marked_unvalidated_even_when_cin_is_validated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    status = dict(vs.load_validation_status())
+    status["cin_signatures"] = vs.FeatureStatus(validated=True, evidence="t", date="2026-01-01")
+    monkeypatch.setattr(vs, "load_validation_status", lambda: status)
+    rounded = run_analysis(busy_profile(), [CinSignatureTool(FakeBackend())])
+    r = rounded.tool_results["cin_signatures"]
+    assert "method_not_validated" in r.qc_flags
+    assert r.summary is not None and r.summary.endswith(vs.NOT_VALIDATED_NOTE)
+    unrounded = run_analysis(_fractional(busy_profile()), [CinSignatureTool(FakeBackend())])
+    u = unrounded.tool_results["cin_signatures"]
+    assert "method_not_validated" not in u.qc_flags
+    assert u.data["activities"]["CX7"] == 0.0 and "withheld" not in u.data
+
+
+def _fractional(profile: TumourProfile) -> TumourProfile:
+    first = profile.segments[0]
+    return profile.model_copy(
         update={
             "segments": (
                 first.model_copy(update={"total_cn": 2.3, "major_cn": 1.3, "minor_cn": 1.0}),
-                *busy.segments[1:],
+                *profile.segments[1:],
             )
         }
     )
-    r = execute_tool(CinSignatureTool(FakeBackend()), fractional)
+
+
+def test_unrounded_input_is_not_flagged_as_rounded() -> None:
+    r = execute_tool(CinSignatureTool(FakeBackend()), _fractional(busy_profile()))
     assert r.qc_flags == []
     assert r.summary is not None
     assert ROUNDED_NOTE not in r.summary
@@ -153,13 +180,18 @@ def test_r_script_reports_missing_package_as_json(tmp_path: Path) -> None:
 
 @pytest.mark.r
 def test_drews_backend_end_to_end() -> None:
-    r = execute_tool(CinSignatureTool(DrewsBackend()), busy_profile())
+    all_sigs = {f"CX{i}" for i in range(1, 18)}
+    r = execute_tool(CinSignatureTool(DrewsBackend()), busy_profile())  # whole-number input
     assert r.status is ToolStatus.OK, r.reason
-    assert set(r.data["activities"]) == {f"CX{i}" for i in range(1, 18)}
+    assert set(r.data["activities"]) == all_sigs - {"CX7", "CX14"}
+    assert set(r.data["withheld"]) == {"CX7", "CX14"}
     assert all(v >= 0 for v in r.data["activities"].values())
     assert r.provenance.dependencies["CINSignatureQuantification"] == "1.2.0"
     again = execute_tool(CinSignatureTool(DrewsBackend()), busy_profile())
     assert again.data == r.data
+    unrounded = execute_tool(CinSignatureTool(DrewsBackend()), _fractional(busy_profile()))
+    assert unrounded.status is ToolStatus.OK, unrounded.reason
+    assert set(unrounded.data["activities"]) == all_sigs and "withheld" not in unrounded.data
 
 
 def test_count_cn_events_uses_autosomes_and_x_only() -> None:

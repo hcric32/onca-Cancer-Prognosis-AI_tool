@@ -25,7 +25,9 @@ class FakeBackend:
     def quantify_many(self, profiles: Sequence[TumourProfile]) -> BatchResult:
         return BatchResult(
             package_version="0",
-            activities={p.sample_label: {"CX1": 0.7, "CX2": 0.3} for p in profiles},
+            activities={
+                p.sample_label: {"CX1": 0.7, "CX2": 0.3, "CX7": 0.0, "CX14": 0.0} for p in profiles
+            },
             excluded=[],
         )
 
@@ -138,6 +140,8 @@ def test_build_writes_values_and_manifest(tmp_path: Path) -> None:
         "loh.homdel_fraction",
     }
     assert expected <= features
+    # ASCAT reference copy number is whole-number: CX7/CX14 are withheld, as for user input.
+    assert not features & {"cin_signatures.CX7", "cin_signatures.CX14"}
     assert any(f.startswith("gene_cn.state.") for f in features)
     is_b = store.values.case == "TCGA-B"
     is_wgd_frac = store.values.feature == "wgd.fraction_major_cn_ge_2"

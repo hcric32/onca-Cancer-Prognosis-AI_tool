@@ -75,6 +75,11 @@ class ToolStatus(StrEnum):
     FAILED = "failed"
 
 
+# QC flag a tool sets when this input lies outside the input its method was validated on; the
+# result is then marked not validated even if the tool's method is validated (spec §5).
+INPUT_OUTSIDE_VALIDATION = "input_outside_validation"
+
+
 class ToolOutput(BaseModel):
     data: dict[str, Any]
     summary: str

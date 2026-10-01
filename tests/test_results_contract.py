@@ -29,7 +29,8 @@ GOLDEN_DATA_KEYS = {
     "gene_cn": {"panel_version", "genes", "amplified", "deep_deleted", "not_covered"},
     "loh": {"loh_fraction", "homdel_regions", "homdel_size_bp", "homdel_fraction"},
     "wgii": {"wgii", "chromosomes_used"},
-    "cin_signatures": {"backend", "activities", "licence_notice"},
+    # "withheld" is present because the golden profile's copy number is whole-number.
+    "cin_signatures": {"backend", "activities", "licence_notice", "withheld"},
 }
 
 

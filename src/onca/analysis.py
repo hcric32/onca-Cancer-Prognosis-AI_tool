@@ -10,12 +10,15 @@ from onca.capability import assess_capabilities
 from onca.models import TumourProfile
 from onca.reference.store import ReferenceStore, compare_results
 from onca.results import AnalysisResults
-from onca.tools.base import Tool, ToolResult, execute_tool
+from onca.tools.base import INPUT_OUTSIDE_VALIDATION, Tool, ToolResult, execute_tool
 
 
 def _run_tool(tool: Tool, profile: TumourProfile) -> ToolResult:
     result = execute_tool(tool, profile)
-    if not validation_status.tool_validated(tool.name):
+    if (
+        not validation_status.tool_validated(tool.name)
+        or INPUT_OUTSIDE_VALIDATION in result.qc_flags
+    ):
         result = validation_status.mark_unvalidated(result)
     if caveat := validation_status.tool_caveat(tool.name):
         result = validation_status.add_caveat(result, caveat)

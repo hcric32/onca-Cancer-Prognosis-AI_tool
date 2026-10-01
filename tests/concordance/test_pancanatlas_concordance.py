@@ -48,7 +48,7 @@ def _require(path: Path, what: str) -> None:
 def values() -> pd.DataFrame:
     if not (REF_DIR / "manifest.json").exists():
         pytest.skip("Reference not built; run `pixi run onca reference build`.")
-    return ReferenceStore.load(REF_DIR).values
+    return ReferenceStore.load(REF_DIR, all_features=True).values
 
 
 @pytest.fixture(scope="module")

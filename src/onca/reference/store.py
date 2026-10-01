@@ -7,6 +7,8 @@ from collections.abc import Iterable
 from pathlib import Path
 
 import pandas as pd
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 
 from onca import validation_status
 from onca.errors import ReferenceDataError
@@ -16,6 +18,25 @@ from onca.tools.base import ToolStatus
 
 SMALL_COHORT = 30
 PANCAN = "PANCAN"
+
+# Reference features a user's result can be compared against (see comparable_features()).
+# Everything else in values.parquet (per-gene and per-arm calls, ascat.* passthrough columns,
+# segment-weighted ploidy, the binary WGD call) is used only by the validation tests, so
+# ReferenceStore.load skips it unless asked: ~6M of the ~6.5M reference rows.
+COMPARABLE_SCALARS = (
+    "ploidy.ploidy",
+    "ploidy.fraction_genome_altered",
+    "wgd.fraction_major_cn_ge_2",
+    "aneuploidy.score",
+    "wgii.wgii",
+    "loh.loh_fraction",
+    "loh.homdel_fraction",
+)
+COMPARABLE_PREFIXES = ("cin_signatures.",)
+
+
+def is_comparable_feature(feature: str) -> bool:
+    return feature in COMPARABLE_SCALARS or feature.startswith(COMPARABLE_PREFIXES)
 
 
 # Plain-language names users commonly type instead of a TCGA study code.
@@ -68,7 +89,9 @@ class ReferenceStore:
         self.manifest = manifest
 
     @classmethod
-    def load(cls, directory: Path) -> ReferenceStore:
+    def load(cls, directory: Path, all_features: bool = False) -> ReferenceStore:
+        """Load a built reference. Only comparable features are read (a parquet filter)
+        unless `all_features` is set, as the validation tests need."""
         manifest = ReferenceManifest.model_validate_json((directory / "manifest.json").read_text())
         values = directory / "values.parquet"
         if not values.exists():
@@ -76,7 +99,14 @@ class ReferenceStore:
                 f"The reference cohort in {directory} is incomplete: manifest.json is present "
                 "but values.parquet is missing. Rebuild it with `onca reference build`."
             )
-        return cls(pd.read_parquet(values), manifest)
+        if all_features:
+            return cls(pd.read_parquet(values), manifest)
+        feature = pc.field("feature")
+        wanted = feature.isin(list(COMPARABLE_SCALARS))
+        for prefix in COMPARABLE_PREFIXES:
+            wanted = wanted | pc.starts_with(feature, prefix)
+        table = pq.read_table(values, filters=wanted)
+        return cls(table.to_pandas().reset_index(drop=True), manifest)
 
     def cancer_types(self) -> list[str]:
         """Cancer type codes present in the reference (sorted)."""

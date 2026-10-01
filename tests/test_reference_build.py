@@ -119,7 +119,7 @@ def test_build_writes_values_and_manifest(tmp_path: Path) -> None:
     assert manifest.n_cases == 2
     assert manifest.qc_filter == "Pass"
     assert manifest.n_dropped_qc == 0
-    store = ReferenceStore.load(out)
+    store = ReferenceStore.load(out, all_features=True)
     assert store.manifest == manifest
     features = set(store.values["feature"])
     expected = {

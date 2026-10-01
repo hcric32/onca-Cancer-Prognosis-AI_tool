@@ -19,7 +19,7 @@ DREWS = data_dir() / "validation" / "drews2022_tcga_activities.tsv"
 def wide() -> pd.DataFrame:
     if not (REF_DIR / "manifest.json").exists():
         pytest.skip("Reference not built; run `pixi run onca reference build`.")
-    values = ReferenceStore.load(REF_DIR).values
+    values = ReferenceStore.load(REF_DIR, all_features=True).values
     return values.pivot_table(index="case", columns="feature", values="value")
 
 

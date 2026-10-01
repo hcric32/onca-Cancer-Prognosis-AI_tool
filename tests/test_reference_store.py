@@ -11,12 +11,15 @@ from onca.reference.store import (
     ReferenceStore,
     comparable_features,
     compare_results,
+    is_comparable_feature,
     suggest_cancer_type,
     unknown_cancer_type_warning,
 )
 from onca.tools.aneuploidy import AneuploidyTool
 from onca.tools.genome_state import PloidyTool, WgdTool
+from onca.tools.registry import default_tools
 from tests.helpers import busy_profile, uniform_profile
+from tests.test_cin_signatures import FakeBackend
 
 
 def make_store() -> ReferenceStore:
@@ -192,3 +195,39 @@ def test_feature_level_status_reaches_comparison(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(validation_status, "load_validation_status", lambda: status)
     c = make_store().percentile("ploidy.ploidy", 2.0, "BRCA", source_result_id="r")
     assert c is not None and c.validated is False
+
+
+def test_load_reads_only_comparable_features_unless_asked(tmp_path: Path) -> None:
+    store = make_store()
+    extra = pd.DataFrame(
+        [
+            {"case": "B0", "cancer_type": "BRCA", "feature": f, "value": 1.0}
+            for f in (
+                "gene_cn.state.ERBB2",
+                "aneuploidy.arm_call.1p",
+                "ascat.LOH",
+                "ploidy.segment_weighted_ploidy",
+                "aneuploidy.score",
+            )
+        ]
+    )
+    pd.concat([store.values, extra]).to_parquet(tmp_path / "values.parquet", index=False)
+    (tmp_path / "manifest.json").write_text(store.manifest.model_dump_json())
+    loaded = set(ReferenceStore.load(tmp_path).values["feature"])
+    assert loaded == {
+        "ploidy.ploidy",
+        "cin_signatures.CX1",
+        "cin_signatures.CX7",
+        "aneuploidy.score",
+    }
+    everything = set(ReferenceStore.load(tmp_path, all_features=True).values["feature"])
+    assert "gene_cn.state.ERBB2" in everything and "ascat.LOH" in everything
+
+
+def test_every_comparable_feature_survives_the_load_filter() -> None:
+    res = run_analysis(busy_profile(), default_tools(FakeBackend()), cancer_type="BRCA")
+    features = comparable_features(res)
+    assert any(f.startswith("cin_signatures.") for f in features)
+    assert all(is_comparable_feature(f) for f in features)
+    assert is_comparable_feature("cin_signatures.CX3")
+    assert not is_comparable_feature("gene_cn.state.ERBB2")

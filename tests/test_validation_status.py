@@ -70,3 +70,22 @@ def test_add_caveat_is_idempotent_and_ignores_skipped_results() -> None:
     skipped = run_analysis(uniform_profile(1, 1), [WgdTool()]).tool_results["wgd"]
     skipped = skipped.model_copy(update={"status": ToolStatus.SKIPPED, "summary": None})
     assert vs.add_caveat(skipped, CAVEAT) == skipped
+
+
+DOUBLING_CAVEAT = (
+    "ASCAT and ABSOLUTE disagree on genome-doubling solutions for a minority of TCGA tumours; "
+    "Onca follows ASCAT-style solutions."
+)
+
+
+def test_shipped_status_matches_owner_decision_2026_10_01() -> None:
+    status = vs.load_validation_status()
+    validated = {name for name, entry in status.items() if entry.validated}
+    assert validated == {"ploidy", "wgd", "aneuploidy", "loh"}
+    assert {"gene_cn", "wgii", "cin_signatures"} <= set(status)
+    for name in ("ploidy", "wgd"):
+        entry = status[name]
+        assert entry.caveat == DOUBLING_CAVEAT
+        assert "ASCAT" in entry.evidence and "ABSOLUTE" in entry.evidence
+        assert "PASS" in entry.evidence and "FAIL" in entry.evidence
+    assert all(status[n].caveat is None for n in status if n not in ("ploidy", "wgd"))

@@ -44,7 +44,7 @@ def test_panel_invariants(build: GenomeBuild) -> None:
     by = {g.gene: g for g in panel}
     assert by["ERBB2"].role == "oncogene" and by["MYC"].role == "oncogene"
     assert by["CDKN2A"].role == "tumour_suppressor" and by["PTEN"].role == "tumour_suppressor"
-    assert panel_version() == "v1"
+    assert panel_version() == "v1.1"
 
 
 @pytest.mark.parametrize("build", list(GenomeBuild))
@@ -59,3 +59,20 @@ def test_panel_coordinates_differ_between_builds() -> None:
     b38 = {g.gene: g.start for g in gene_panel(GenomeBuild.GRCH38)}
     assert b37.keys() == b38.keys()
     assert b37["ERBB2"] != b38["ERBB2"]
+
+
+def test_both_builds_use_one_gene_model() -> None:
+    """Panel v1.1: GRCh37 spans are the GENCODE v46 (lift37) spans of the same Ensembl genes
+    as GRCh38, so a gene's length does not depend on the build (review M5)."""
+    b37 = {g.gene: g for g in gene_panel(GenomeBuild.GRCH37)}
+    b38 = {g.gene: g for g in gene_panel(GenomeBuild.GRCH38)}
+    assert len(b37) == len(b38) == 620  # same gene list as v1
+    rb1_37, rb1_38 = b37["RB1"], b38["RB1"]
+    assert rb1_37.end - rb1_37.start == rb1_38.end - rb1_38.start  # 178 kb in GENCODE v19
+    close = sum(
+        b37[g].chromosome == b38[g].chromosome
+        and abs((b37[g].end - b37[g].start) - (b38[g].end - b38[g].start))
+        <= 0.01 * (b38[g].end - b38[g].start + 1)
+        for g in b38
+    )
+    assert close >= 0.99 * len(b38)  # a few genes map only partially in the liftover

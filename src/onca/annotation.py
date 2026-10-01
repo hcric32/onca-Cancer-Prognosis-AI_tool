@@ -51,7 +51,7 @@ def arms(build: GenomeBuild) -> tuple[Arm, ...]:
     return tuple(by_name[n] for n in TAYLOR_ARMS)
 
 
-PANEL_VERSION_FILE = "gene_panel_v1"
+PANEL_VERSION_FILE = "gene_panel_v1.1"
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,341 @@
+{
+  "version": "v1.1",
+  "derived_from": "v1",
+  "generated_at": "2026-10-01T03:50:17Z",
+  "sources": {
+    "oncokb_cancer_gene_list": {
+      "url": "https://www.oncokb.org/api/v1/utils/cancerGeneList.txt",
+      "sha256": "180f927bc5295d7316104aac4a164c98b152cf6fc842a3238f860230a9b60bfb",
+      "downloaded_at": "2026-09-24T15:42:01Z"
+    },
+    "civic_variant_summaries": {
+      "url": "https://civicdb.org/downloads/nightly/nightly-VariantSummaries.tsv",
+      "sha256": "d477c47f0c780e857c9b6d1d26e99854293e1916f7196574ea20fdbbb6ce7856",
+      "downloaded_at": "2026-09-24T15:42:03Z"
+    },
+    "gistic_thresholded": {
+      "url": "all_thresholded.by_genes_whitelisted.tsv",
+      "sha256": "2385dbf568458ae943c51b6f29b1e933ebb5b83acb03e783cb89ccaf241abfb1",
+      "downloaded_at": ""
+    },
+    "taylor_arm_calls": {
+      "url": "PANCAN_ArmCallsAndAneuploidyScore_092817.txt",
+      "sha256": "c8a7f3dd059a5dc3b66b85ba53c0a6d0cd6c20be71e72b843b0eff7318e8a23c",
+      "downloaded_at": ""
+    },
+    "gencode_v46_basic_GRCh38": {
+      "url": "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_46/gencode.v46.basic.annotation.gtf.gz",
+      "sha256": "d620d548ad23dad6c2d67486b7679d12f00f02f66dd5787183d8e6678dceb9b4",
+      "downloaded_at": "2026-09-24T17:02:46Z",
+      "release": "46"
+    },
+    "gencode_v46lift37_basic_GRCh37": {
+      "url": "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_46/GRCh37_mapping/gencode.v46lift37.basic.annotation.gtf.gz",
+      "sha256": "a571ece748093596305eae00426cf0672ceedd97592f63b3cb1cd6159e45c7dc",
+      "downloaded_at": "2026-10-01T03:47:18Z",
+      "release": "46"
+    }
+  },
+  "coordinates": {
+    "gene_model": "GENCODE release 46 basic",
+    "GRCh38": "gencode_v46_basic_GRCh38: gene span by symbol (longest span wins)",
+    "GRCh37": "gencode_v46lift37_basic_GRCh37: span of the same Ensembl gene ID as the GRCh38 span, same chromosome"
+  },
+  "coordinate_changes": {
+    "from_version": "v1",
+    "from_GRCh37_source": "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_19/gencode.v19.annotation.gtf.gz",
+    "genes_with_changed_GRCh37_span": 493,
+    "length_differs_between_builds": {
+      "FUBP1": {
+        "length_GRCh37": 35055,
+        "length_GRCh38": 35056
+      },
+      "NOTCH2": {
+        "length_GRCh37": 189191,
+        "length_GRCh38": 189227
+      },
+      "BCL9": {
+        "length_GRCh37": 84747,
+        "length_GRCh38": 84716
+      },
+      "IKBKE": {
+        "length_GRCh37": 26404,
+        "length_GRCh38": 26414
+      },
+      "ERBB4": {
+        "length_GRCh37": 1163124,
+        "length_GRCh38": 1163125
+      },
+      "SP140": {
+        "length_GRCh37": 110105,
+        "length_GRCh38": 110106
+      },
+      "HDAC4": {
+        "length_GRCh37": 353485,
+        "length_GRCh38": 353487
+      },
+      "ATRIP": {
+        "length_GRCh37": 20931,
+        "length_GRCh38": 20936
+      },
+      "FHIT": {
+        "length_GRCh37": 1504131,
+        "length_GRCh38": 1504183
+      },
+      "KIT": {
+        "length_GRCh37": 83516,
+        "length_GRCh38": 83517
+      },
+      "GTF2I": {
+        "length_GRCh37": 110452,
+        "length_GRCh38": 110462
+      },
+      "HIP1": {
+        "length_GRCh37": 205662,
+        "length_GRCh38": 205665
+      },
+      "KIAA1549": {
+        "length_GRCh37": 150010,
+        "length_GRCh38": 150009
+      },
+      "NRG1": {
+        "length_GRCh37": 1216447,
+        "length_GRCh38": 1216445
+      },
+      "ANK1": {
+        "length_GRCh37": 243521,
+        "length_GRCh38": 243522
+      },
+      "PRKDC": {
+        "length_GRCh37": 187067,
+        "length_GRCh38": 187068
+      },
+      "MLLT3": {
+        "length_GRCh37": 280832,
+        "length_GRCh38": 280831
+      },
+      "ADARB2": {
+        "length_GRCh37": 556467,
+        "length_GRCh38": 560213
+      },
+      "FAS": {
+        "length_GRCh37": 25129,
+        "length_GRCh38": 75793
+      },
+      "LMO2": {
+        "length_GRCh37": 33502,
+        "length_GRCh38": 33501
+      },
+      "PICALM": {
+        "length_GRCh37": 112707,
+        "length_GRCh38": 112708
+      },
+      "SDHD": {
+        "length_GRCh37": 33192,
+        "length_GRCh38": 33193
+      },
+      "PDS5B": {
+        "length_GRCh37": 191569,
+        "length_GRCh38": 191568
+      },
+      "ACACA": {
+        "length_GRCh37": 325001,
+        "length_GRCh38": 321845
+      },
+      "MAP3K14": {
+        "length_GRCh37": 53910,
+        "length_GRCh38": 53911
+      },
+      "YES1": {
+        "length_GRCh37": 90960,
+        "length_GRCh38": 90959
+      },
+      "GATA6": {
+        "length_GRCh37": 32942,
+        "length_GRCh38": 32940
+      },
+      "MAP2K2": {
+        "length_GRCh37": 33801,
+        "length_GRCh38": 33802
+      },
+      "CD79A": {
+        "length_GRCh37": 4091,
+        "length_GRCh38": 4094
+      },
+      "PAK5": {
+        "length_GRCh37": 301708,
+        "length_GRCh38": 301707
+      },
+      "NFATC2": {
+        "length_GRCh37": 175877,
+        "length_GRCh38": 175875
+      },
+      "BACH1": {
+        "length_GRCh37": 436680,
+        "length_GRCh38": 436681
+      },
+      "RUNX1": {
+        "length_GRCh37": 1216868,
+        "length_GRCh38": 1216867
+      },
+      "MAPK1": {
+        "length_GRCh37": 108025,
+        "length_GRCh38": 108024
+      },
+      "EWSR1": {
+        "length_GRCh37": 32518,
+        "length_GRCh38": 32517
+      },
+      "CRLF2": {
+        "length_GRCh37": 16723,
+        "length_GRCh38": 22234
+      },
+      "KDM6A": {
+        "length_GRCh37": 239591,
+        "length_GRCh38": 239592
+      },
+      "TFE3": {
+        "length_GRCh37": 14700,
+        "length_GRCh38": 14685
+      },
+      "CCNB3": {
+        "length_GRCh37": 127550,
+        "length_GRCh38": 149202
+      },
+      "SMC1A": {
+        "length_GRCh37": 48608,
+        "length_GRCh38": 48580
+      },
+      "ATRX": {
+        "length_GRCh37": 281362,
+        "length_GRCh38": 281354
+      },
+      "GPC3": {
+        "length_GRCh37": 451355,
+        "length_GRCh38": 451356
+      },
+      "DUSP9": {
+        "length_GRCh37": 8836,
+        "length_GRCh38": 8835
+      }
+    }
+  },
+  "thresholds": {
+    "per_type_min_freq": 0.02,
+    "pancan_min_freq": 0.005,
+    "min_type_size": 50
+  },
+  "counts": {
+    "oncogene": 424,
+    "tumour_suppressor": 196,
+    "total": 620,
+    "by_role_and_inclusion": {
+      "oncogene/both": 36,
+      "oncogene/tcga_recurrence": 388,
+      "tumour_suppressor/both": 17,
+      "tumour_suppressor/civic_evidence": 5,
+      "tumour_suppressor/tcga_recurrence": 174
+    },
+    "recurrence_genes": 615,
+    "recurrence_genes_meeting_pancan_threshold": 495,
+    "dropped_no_coordinates": []
+  },
+  "inputs": {
+    "oncokb_gene_type_counts": {
+      "ONCOGENE": 445,
+      "TSG": 340,
+      "": 220,
+      "INSUFFICIENT_EVIDENCE": 151,
+      "ONCOGENE_AND_TSG": 68,
+      "NEITHER": 22
+    },
+    "oncokb_eligible_genes": 853,
+    "oncokb_genes_without_gistic_row": [
+      "EZHIP",
+      "KDM5D",
+      "TRA",
+      "TRB",
+      "TRD",
+      "TRG"
+    ],
+    "tcga_patients_with_cancer_type": 9872,
+    "tcga_cancer_types_used": [
+      "ACC",
+      "BLCA",
+      "BRCA",
+      "CESC",
+      "COAD",
+      "ESCA",
+      "GBM",
+      "HNSC",
+      "KICH",
+      "KIRC",
+      "KIRP",
+      "LGG",
+      "LIHC",
+      "LUAD",
+      "LUSC",
+      "MESO",
+      "OV",
+      "PAAD",
+      "PCPG",
+      "PRAD",
+      "READ",
+      "SARC",
+      "STAD",
+      "TGCT",
+      "THCA",
+      "THYM",
+      "UCEC",
+      "UCS",
+      "UVM"
+    ],
+    "gistic_symbol_matches": {
+      "ABRAXAS1": "FAM175A",
+      "ACP3": "ACPP",
+      "ADGRA2": "GPR124",
+      "AFDN": "MLLT4",
+      "CCN6": "WISP3",
+      "CCNQ": "FAM58A",
+      "CEP43": "FGFR1OP",
+      "CILK1": "ICK",
+      "COP1": "RFWD2",
+      "CRLF2": "CRLF2|chrX",
+      "EMSY": "C11orf30",
+      "H1-3": "HIST1H1D",
+      "H1-4": "HIST1H1E",
+      "H1-5": "HIST1H1B",
+      "H2AC17": "HIST1H2AM",
+      "H3-3A": "H3F3A",
+      "H3C2": "HIST1H3B",
+      "H3C3": "HIST1H3C",
+      "MAP3K21": "KIAA1804",
+      "MIDEAS": "ELMSAN1",
+      "MRE11": "MRE11A",
+      "NHERF1": "SLC9A3R1",
+      "NSD2": "WHSC1",
+      "OGA": "MGEA5",
+      "P2RY8": "P2RY8|chrX",
+      "PAK5": "PAK7",
+      "PRKN": "PARK2",
+      "TENT5C": "FAM46C",
+      "TIGAR": "C12orf5"
+    },
+    "coordinate_symbol_fallbacks": {
+      "GRCh38": {}
+    }
+  },
+  "notes": [
+    "v1.1 is v1 with only the GRCh37 coordinates re-derived (same 620 genes, roles, inclusion and TCGA/CIViC fields; GRCh38 spans unchanged): both builds now use one gene model, GENCODE release 46 basic (GRCh37 via the official lift37 mapping of the same Ensembl gene ID).",
+    "493 of 620 GRCh37 spans changed relative to v1 (GENCODE v19).",
+    "coordinate_changes.length_differs_between_builds lists genes whose lift37 span length differs from GRCh38 (partial liftover).",
+    "495 of 615 recurrence-included genes (inclusion tcga_recurrence or both) qualify via the 0.5% pan-cancer threshold alone (computed from unrounded frequencies); the other 120 qualify only via >= 2% in a cancer type with >= 50 tumours.",
+    "tcga_pancan_freq in the TSV is rounded to 4 dp (tcga_top_cancer_types to 3 dp); a rounded value equal to a threshold does not imply the unrounded value meets it.",
+    "OncoKB genes with a blank Gene Type (and INSUFFICIENT_EVIDENCE / NEITHER) are ineligible; only ONCOGENE, TSG and ONCOGENE_AND_TSG enter the rule (see inputs.oncokb_gene_type_counts).",
+    "OncoKB genes are matched to GISTIC rows by Entrez ID (OncoKB 'Entrez Gene ID' = GISTIC 'Locus ID'), falling back to the symbol, because GISTIC uses older symbols (see inputs.gistic_symbol_matches).",
+    "Raw OncoKB and CIViC inputs are archived locally at <data_dir>/panel_sources/archive/<sha256>/<filename> (outside the repo).",
+    "v1 used the CIViC nightly VariantSummaries file (later builds pin a dated monthly release); v1's OncoKB and CIViC inputs are archived locally by sha256.",
+    "The counts.recurrence_genes, counts.recurrence_genes_meeting_pancan_threshold, counts.by_role_and_inclusion and notes fields were added after generation (2026-09-25 AEST, see amended_at in UTC) under a controller ruling; panel content, sources and generated_at are unchanged.",
+    "Panel v1 has 620 genes, above the design's ~100-200 estimate; the approved inclusion rule was applied unchanged and the size accepted by controller ruling 2026-09-25 (test sanity bound 60-700); a stricter v2 threshold is pending the domain expert's decision."
+  ]
+}

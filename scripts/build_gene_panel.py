@@ -1,8 +1,15 @@
-"""Generate src/onca/data/gene_panel_v1.{tsv,meta.json} from OncoKB + TCGA GISTIC + CIViC (spec §3).
+"""Generate src/onca/data/gene_panel_<version>.{tsv,meta.json} from OncoKB + TCGA GISTIC + CIViC
+(spec §3).
 
 Downloads the source databases into <data_dir>/panel_sources/ (never into the repo), records
 URL, sha256 and UTC download time for each, applies the inclusion rule in `onca.panel`, adds
-GENCODE gene spans for GRCh37 (v19) and GRCh38 (v46 basic) and writes the versioned panel.
+gene spans from ONE gene model (GENCODE release 46 basic) for both builds and writes the
+versioned panel: GRCh38 spans from the v46 basic GTF, GRCh37 spans from the v46 lift37 basic GTF
+for the same Ensembl gene ID, so a gene's span does not depend on the build (panel v1 used
+GENCODE v19 for GRCh37; see review M5).
+
+`--from-panel v1 --version v1.1` re-derives only the coordinates of an existing panel (same gene
+list, roles and inclusion data) without re-downloading the mutable OncoKB / CIViC inputs.
 
 TCGA inputs come from <data_dir>/validation/pancanatlas/ (`onca validation fetch`).
 OncoKB genes are matched to GISTIC rows by Entrez ID (GISTIC uses 2015-era symbols, e.g. WHSC1
@@ -41,7 +48,8 @@ from onca.panel import (
 )
 from onca.reference.pancanatlas import read_gistic_thresholded, read_taylor
 
-VERSION = "v1"
+VERSION = "v2"  # default for a full regeneration; v1 and v1.1 are published
+GENCODE_RELEASE = "46"
 _GENCODE = "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human"
 _CIVIC = "https://civicdb.org/downloads"
 _CIVIC_RELEASE = "01-Sep-2026"
@@ -50,21 +58,30 @@ SOURCES = {
     "oncokb_cancer_gene_list": "https://www.oncokb.org/api/v1/utils/cancerGeneList.txt",
     # Dated monthly CIViC release (pinned); update deliberately for a new panel version.
     "civic_variant_summaries": f"{_CIVIC}/{_CIVIC_RELEASE}/{_CIVIC_RELEASE}-VariantSummaries.tsv",
-    "gencode_v19_GRCh37": f"{_GENCODE}/release_19/gencode.v19.annotation.gtf.gz",
-    "gencode_v46_basic_GRCh38": f"{_GENCODE}/release_46/gencode.v46.basic.annotation.gtf.gz",
+    "gencode_v46_basic_GRCh38": (
+        f"{_GENCODE}/release_{GENCODE_RELEASE}/gencode.v{GENCODE_RELEASE}.basic.annotation.gtf.gz"
+    ),
+    "gencode_v46lift37_basic_GRCh37": (
+        f"{_GENCODE}/release_{GENCODE_RELEASE}/GRCh37_mapping/"
+        f"gencode.v{GENCODE_RELEASE}lift37.basic.annotation.gtf.gz"
+    ),
 }
-GTF = {
-    GenomeBuild.GRCH37: "gencode_v19_GRCh37",
-    GenomeBuild.GRCH38: "gencode_v46_basic_GRCh38",
-}
+GTF38, GTF37 = "gencode_v46_basic_GRCh38", "gencode_v46lift37_basic_GRCh37"
+GENCODE_SOURCES = (GTF38, GTF37)
 TCGA = {
     "gistic_thresholded": "all_thresholded.by_genes_whitelisted.tsv",
     "taylor_arm_calls": "PANCAN_ArmCallsAndAneuploidyScore_092817.txt",
+}
+COORDINATES = {
+    "gene_model": f"GENCODE release {GENCODE_RELEASE} basic",
+    "GRCh38": f"{GTF38}: gene span by symbol (longest span wins)",
+    "GRCh37": f"{GTF37}: span of the same Ensembl gene ID as the GRCh38 span, same chromosome",
 }
 OUT = Path(__file__).parents[1] / "src" / "onca" / "data"
 CHUNK = 1 << 20
 RETRIES = 20
 _GENE_NAME = re.compile(r'gene_name "([^"]+)"')
+_GENE_ID = re.compile(r'gene_id "(ENSG\d+)')
 
 Span = tuple[str, int, int]
 
@@ -147,9 +164,9 @@ def generic_notes(n_pancan: int, n_recur: int) -> list[str]:
     ]
 
 
-def gtf_gene_spans(path: Path) -> dict[str, Span]:
-    """gene_name -> (chromosome, start, end) from `gene` lines on chr1-22/X/Y; longest span wins."""
-    spans: dict[str, Span] = {}
+def gtf_gene_records(path: Path) -> list[tuple[str, str, Span]]:
+    """(unversioned Ensembl gene ID, gene_name, span) for `gene` lines on chr1-22/X/Y."""
+    out: list[tuple[str, str, Span]] = []
     with gzip.open(path, "rt") as fh:
         for line in fh:
             if "\tgene\t" not in line:
@@ -158,14 +175,35 @@ def gtf_gene_spans(path: Path) -> dict[str, Span]:
             chrom = f[0].removeprefix("chr")
             if f[2] != "gene" or chrom not in CHROMOSOMES:
                 continue
-            m = _GENE_NAME.search(f[8])
-            if m is None:
+            name, gid = _GENE_NAME.search(f[8]), _GENE_ID.search(f[8])
+            if name is None or gid is None:
                 continue
-            start, end = int(f[3]), int(f[4])
-            old = spans.get(m.group(1))
-            if old is None or end - start > old[2] - old[1]:
-                spans[m.group(1)] = (chrom, start, end)
-    return spans
+            out.append((gid.group(1), name.group(1), (chrom, int(f[3]), int(f[4]))))
+    return out
+
+
+def gene_spans(records: list[tuple[str, str, Span]]) -> tuple[dict[str, Span], dict[str, str]]:
+    """gene_name -> span (longest span wins) and gene_name -> Ensembl ID of that span."""
+    spans: dict[str, Span] = {}
+    ids: dict[str, str] = {}
+    for gid, name, span in records:
+        old = spans.get(name)
+        if old is None or span[2] - span[1] > old[2] - old[1]:
+            spans[name], ids[name] = span, gid
+    return spans, ids
+
+
+def spans_by_id(records: list[tuple[str, str, Span]]) -> dict[str, list[Span]]:
+    out: dict[str, list[Span]] = {}
+    for gid, _, span in records:
+        out.setdefault(gid, []).append(span)
+    return out
+
+
+def lift_span(gid: str, chrom: str, lifted: dict[str, list[Span]]) -> Span | None:
+    """The GRCh37 (lift37) span of Ensembl gene `gid` on `chrom`; longest if several."""
+    cands = [s for s in lifted.get(gid, []) if s[0] == chrom]
+    return max(cands, key=lambda s: s[2] - s[1]) if cands else None
 
 
 def gistic_symbols(path: Path, oncokb: pd.DataFrame) -> dict[str, str]:
@@ -194,13 +232,95 @@ def resolve_span(
     return None, None
 
 
+def _outputs(version: str, force: bool) -> tuple[Path, Path]:
+    tsv, meta_path = OUT / f"gene_panel_{version}.tsv", OUT / f"gene_panel_{version}.meta.json"
+    if (tsv.exists() or meta_path.exists()) and not force:
+        raise SystemExit(f"{tsv.name} exists; published panel versions are never edited (--force)")
+    return tsv, meta_path
+
+
+def recoordinate(from_version: str, version: str, force: bool) -> None:
+    """Write panel `version`: panel `from_version` with GRCh37 spans re-derived from GENCODE
+    v46 lift37 for the Ensembl gene of each GRCh38 span. Gene list, roles, inclusion data and
+    GRCh38 spans are unchanged (asserted); only the GENCODE GTFs are downloaded."""
+    tsv, meta_path = _outputs(version, force)
+    old = pd.read_csv(
+        OUT / f"gene_panel_{from_version}.tsv", sep="\t", dtype=str, keep_default_na=False
+    )
+    old_meta = json.loads((OUT / f"gene_panel_{from_version}.meta.json").read_text())
+    src_dir = data_dir() / "panel_sources"
+    paths = {n: src_dir / SOURCES[n].rsplit("/", 1)[-1] for n in GENCODE_SOURCES}
+    with httpx.Client() as client:
+        gencode = {n: download(SOURCES[n], paths[n], client, reuse=True) for n in GENCODE_SOURCES}
+    spans38, ids38 = gene_spans(gtf_gene_records(paths[GTF38]))
+    lifted = spans_by_id(gtf_gene_records(paths[GTF37]))
+    used38: dict[str, str] = old_meta["inputs"]["coordinate_symbol_fallbacks"].get("GRCh38", {})
+    new = old.copy()
+    partial: dict[str, dict[str, int]] = {}
+    for i, row in old.iterrows():
+        gene, chrom = str(row["gene"]), str(row["chromosome"])
+        name = used38.get(gene, gene)
+        span38 = (chrom, int(row["start_GRCh38"]), int(row["end_GRCh38"]))
+        if spans38.get(name) != span38:
+            raise SystemExit(f"{gene}: GRCh38 span {spans38.get(name)} != published {span38}")
+        span37 = lift_span(ids38[name], chrom, lifted)
+        if span37 is None or span37[2] > chromosome_length(GenomeBuild.GRCH37, chrom):
+            raise SystemExit(f"{gene}: no usable GRCh37 lift37 span for {ids38[name]}")
+        new.loc[i, "start_GRCh37"], new.loc[i, "end_GRCh37"] = str(span37[1]), str(span37[2])
+        len37, len38 = span37[2] - span37[1] + 1, span38[2] - span38[1] + 1
+        if len37 != len38:
+            partial[gene] = {"length_GRCh37": len37, "length_GRCh38": len38}
+    moved = (new["start_GRCh37"] != old["start_GRCh37"]) | (new["end_GRCh37"] != old["end_GRCh37"])
+    changed = int(moved.sum())
+    new.to_csv(tsv, sep="\t", index=False, lineterminator="\n")
+    sources = {k: v for k, v in old_meta["sources"].items() if not k.startswith("gencode_")}
+    sources.update({n: {**gencode[n], "release": GENCODE_RELEASE} for n in GENCODE_SOURCES})
+    old37 = [v["url"] for k, v in old_meta["sources"].items() if k.endswith("GRCh37")]
+    meta = {
+        "version": version,
+        "derived_from": from_version,
+        "generated_at": _utc(),
+        "sources": sources,
+        "coordinates": COORDINATES,
+        "coordinate_changes": {
+            "from_version": from_version,
+            "from_GRCh37_source": old37[0] if old37 else None,
+            "genes_with_changed_GRCh37_span": changed,
+            "length_differs_between_builds": partial,
+        },
+        "thresholds": old_meta["thresholds"],
+        "counts": old_meta["counts"],
+        "inputs": {**old_meta["inputs"], "coordinate_symbol_fallbacks": {"GRCh38": used38}},
+        "notes": [
+            f"{version} is {from_version} with only the GRCh37 coordinates re-derived (same "
+            f"{len(new)} genes, roles, inclusion and TCGA/CIViC fields; GRCh38 spans unchanged): "
+            f"both builds now use one gene model, GENCODE release {GENCODE_RELEASE} basic "
+            "(GRCh37 via the official lift37 mapping of the same Ensembl gene ID).",
+            f"{changed} of {len(new)} GRCh37 spans changed relative to {from_version} "
+            "(GENCODE v19).",
+            "coordinate_changes.length_differs_between_builds lists genes whose lift37 span "
+            "length differs from GRCh38 (partial liftover).",
+            *old_meta["notes"],
+        ],
+    }
+    meta_path.write_text(json.dumps(meta, indent=2) + "\n")
+    print(f"panel {version}: {len(new)} genes; {changed} GRCh37 spans changed; partial {partial}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--force", action="store_true", help="overwrite an existing panel version")
+    ap.add_argument("--version", default=VERSION, help=f"panel version to write ({VERSION})")
+    ap.add_argument(
+        "--from-panel",
+        metavar="VERSION",
+        help="only re-derive the coordinates of this published panel (v1 -> --version v1.1)",
+    )
     args = ap.parse_args()
-    tsv, meta_path = OUT / f"gene_panel_{VERSION}.tsv", OUT / f"gene_panel_{VERSION}.meta.json"
-    if (tsv.exists() or meta_path.exists()) and not args.force:
-        raise SystemExit(f"{tsv.name} exists; published panel versions are never edited (--force)")
+    if args.from_panel:
+        recoordinate(args.from_panel, args.version, args.force)
+        return
+    tsv, meta_path = _outputs(args.version, args.force)
 
     src_dir = data_dir() / "panel_sources"
     paths = {name: src_dir / url.rsplit("/", 1)[-1] for name, url in SOURCES.items()}
@@ -247,18 +367,21 @@ def main() -> None:
         for h, al in zip(oncokb["Hugo Symbol"], oncokb["Gene Aliases"], strict=True)
     }
     taken = set(oncokb["Hugo Symbol"])
-    coords: dict[GenomeBuild, dict[str, Span]] = {b: {} for b in GTF}
-    fallbacks: dict[str, dict[str, str]] = {b.value: {} for b in GTF}
-    for build, key in GTF.items():
-        spans = gtf_gene_spans(paths[key])
-        for gene in panel["gene"]:
-            era = to_gistic.get(gene, gene).split("|")[0]
-            names = list(dict.fromkeys([gene, era, *aliases.get(gene, [])]))
-            span, used = resolve_span(gene, names, spans, taken)
-            if span is not None and used is not None:
-                coords[build][gene] = span
-                if used != gene:
-                    fallbacks[build.value][gene] = used
+    spans38, ids38 = gene_spans(gtf_gene_records(paths[GTF38]))
+    lifted = spans_by_id(gtf_gene_records(paths[GTF37]))
+    coords: dict[GenomeBuild, dict[str, Span]] = {b: {} for b in GenomeBuild}
+    fallbacks: dict[str, str] = {}
+    for gene in panel["gene"]:
+        era = to_gistic.get(gene, gene).split("|")[0]
+        names = list(dict.fromkeys([gene, era, *aliases.get(gene, [])]))
+        span, used = resolve_span(gene, names, spans38, taken)
+        if span is None or used is None:
+            continue
+        coords[GenomeBuild.GRCH38][gene] = span
+        if used != gene:
+            fallbacks[gene] = used
+        if (span37 := lift_span(ids38[used], span[0], lifted)) is not None:
+            coords[GenomeBuild.GRCH37][gene] = span37
     dropped: list[dict[str, str]] = []
     keep = []
     for gene in panel["gene"]:
@@ -280,7 +403,7 @@ def main() -> None:
         else:
             keep.append(gene)
     panel = panel[panel["gene"].isin(keep)].copy()
-    for build in GTF:
+    for build in GenomeBuild:
         panel[f"start_{build.value}"] = [coords[build][g][1] for g in panel["gene"]]
         panel[f"end_{build.value}"] = [coords[build][g][2] for g in panel["gene"]]
     panel["chromosome"] = [coords[GenomeBuild.GRCH38][g][0] for g in panel["gene"]]
@@ -301,9 +424,10 @@ def main() -> None:
         f"{r}/{i}": int(n) for (r, i), n in panel.groupby(["role", "inclusion"]).size().items()
     }
     meta = {
-        "version": VERSION,
+        "version": args.version,
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "sources": sources,
+        "coordinates": COORDINATES,
         "thresholds": {
             "per_type_min_freq": PER_TYPE_MIN_FREQ,
             "pancan_min_freq": PANCAN_MIN_FREQ,
@@ -327,13 +451,13 @@ def main() -> None:
             "tcga_patients_with_cancer_type": len(typed),
             "tcga_cancer_types_used": sorted(next(iter(rec["amp_by_type"]), {})),
             "gistic_symbol_matches": {h: g for h, g in sorted(to_gistic.items()) if h != g},
-            "coordinate_symbol_fallbacks": fallbacks,
+            "coordinate_symbol_fallbacks": {"GRCh38": fallbacks},
         },
         "notes": generic_notes(n_pancan, n_recur),
     }
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
 
-    print(f"panel {VERSION}: {len(panel)} genes {dict(roles)}; dropped {len(dropped)}")
+    print(f"panel {args.version}: {len(panel)} genes {dict(roles)}; dropped {len(dropped)}")
     print(json.dumps(inclusion))
     for gene, direction, ctype in (("ERBB2", "amp", "BRCA"), ("CDKN2A", "del", "GBM")):
         freq = rec.loc[gene, f"{direction}_by_type"][ctype]

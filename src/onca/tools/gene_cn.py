@@ -71,7 +71,9 @@ class GeneCnTool:
     title = "Gene-level copy number"
     version = "1.0.0"
     citation = (
-        "Onca gene panel (OncoKB + TCGA PanCanAtlas GISTIC recurrence + CIViC); deep deletion "
+        "Onca gene panel v1.1 (OncoKB + TCGA PanCanAtlas GISTIC recurrence + CIViC; gene spans "
+        "from one gene model, GENCODE release 46 basic, on both builds -- v1.1 replaced v1's "
+        "GENCODE v19 GRCh37 spans, same genes); deep deletion "
         "when any overlapping segment is < 0.5 copies, amplification when the gene's MINIMUM "
         "copy number across all overlapping segments is >= 2 x ploidy, GISTIC-style five-level "
         "states. Panel genes on chrX/chrY are only ever called amplification or deep_deletion "

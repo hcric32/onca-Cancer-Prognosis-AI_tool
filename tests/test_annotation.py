@@ -1,6 +1,6 @@
 import pytest
 
-from onca.annotation import TAYLOR_ARMS, arms, gene_panel, panel_version
+from onca.annotation import TAYLOR_ARMS, arms, gene_panel, gistic_symbol_matches, panel_version
 from onca.genome import AUTOSOMES, CHROMOSOMES, GenomeBuild, chromosome_length
 
 
@@ -76,3 +76,12 @@ def test_both_builds_use_one_gene_model() -> None:
         for g in b38
     )
     assert close >= 0.99 * len(b38)  # a few genes map only partially in the liftover
+
+
+def test_gistic_symbol_matches_map_panel_genes_to_gistic_rows() -> None:
+    matches = gistic_symbol_matches()
+    panel = {g.gene for g in gene_panel(GenomeBuild.GRCH37)}
+    assert matches["NSD2"] == "WHSC1" and matches["PRKN"] == "PARK2"
+    assert matches["EMSY"] == "C11orf30"
+    assert len(set(matches.values())) == len(matches)  # one GISTIC row per panel gene
+    assert sum(g in matches for g in panel) == 22  # final review I2: 22 panel genes renamed

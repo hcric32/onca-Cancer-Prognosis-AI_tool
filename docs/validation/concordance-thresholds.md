@@ -301,3 +301,51 @@ the M1a ASCAT checks do.
 (M1a ASCAT checks still pass); CIN unchanged (FAIL). Proposed status:
 `docs/validation/proposed_validation_status.json` (not applied; applying it is Harrison's
 decision under spec §5).
+
+### 2026-10-01 — Gene-check join correction and re-run on gene panel v1.1 (thresholds unchanged)
+
+**Join correction (final review I2).** The 2026-09-25 gene checks joined Onca's `gene_cn`
+output to the GISTIC table on the panel gene symbol only. GISTIC rows use 2015-era symbols, so
+the 22 panel genes whose GISTIC row has a different symbol were silently dropped: ADGRA2, AFDN,
+CCN6, CEP43, CILK1, COP1, CRLF2, EMSY, H1-4, H2AC17, H3-3A, H3C2, H3C3, MAP3K21, MRE11, NHERF1,
+NSD2, P2RY8, PAK5, PRKN, TENT5C, TIGAR. The "598 genes present in both" in that entry was a join
+artefact, not a property of the data: the pre-registered rule is every (case, panel gene) pair
+present in **both** Onca's output and the GISTIC table, and these genes are in GISTIC. The test
+(`tests/concordance/test_pancanatlas_concordance.py`, fixture `gene_pairs`) now maps panel
+symbols to GISTIC rows through the panel generator's Entrez-ID matches
+(`inputs.gistic_symbol_matches` in the panel meta, read by
+`onca.annotation.gistic_symbol_matches()`). Thresholds are unchanged. The 2026-09-25 gene-check
+numbers (κ 0.531 and 0.291 over 598 genes) are superseded by the numbers below.
+
+**Gene panel v1.1 (owner decision 2026-10-01; final review M5).** Panel v1 took GRCh37 spans from
+GENCODE v19 and GRCh38 spans from GENCODE v46 basic, so a gene's span depended on the build
+(e.g. RB1 178 kb on GRCh37 vs 296 kb on GRCh38). Panel v1.1 has the same 620 genes, roles and
+inclusion data; its GRCh37 spans are the GENCODE v46 lift37 basic spans of the same Ensembl gene
+as each GRCh38 span (`scripts/build_gene_panel.py --from-panel v1 --version v1.1`; sources, release
+and dates in `src/onca/data/gene_panel_v1.1.meta.json`). 493 of 620 GRCh37 spans changed (RB1 is
+now 296 kb on both builds). 43 genes map only partially in the liftover, so their GRCh37 length
+differs from GRCh38 (40 of them by less than 1%; FAS, CRLF2 and CCNB3 by more); they are listed
+in the meta. GRCh38 spans are unchanged. The reference was rebuilt with panel v1.1 at commit
+`91daa5e` (`manifest.json` `built_at` 2026-10-01T03:54:36+00:00; 9,966 QC-Pass cases; source
+checksums as in the 2026-09-24 entry).
+
+**Re-run** — `pixi run pytest -m reference -v -s` (corrected join). To separate the two changes,
+the gene checks were also run with the corrected join against the previous reference (panel v1
+spans, built at `03a1150`, kept outside the repo).
+
+| Check | Reference | Metric | n | Threshold | Result |
+|---|---|---|---|---|---|
+| Gene amplification vs GISTIC +2 | panel v1 spans | κ = 0.529 (Onca 75,187 amp; GISTIC 66,714) | 5,448,517 (case, gene) pairs, 620 genes, 9,140 cases | κ ≥ 0.50 | PASS |
+| Gene deep deletion vs GISTIC −2 | panel v1 spans | κ = 0.286 (Onca 5,976; GISTIC 27,924) | 5,448,517 pairs | κ ≥ 0.40 | FAIL |
+| Gene amplification vs GISTIC +2 | **panel v1.1** | κ = **0.529** (Onca 75,202 amp; GISTIC 66,718) | 5,448,524 pairs, 620 genes, 9,140 cases | κ ≥ 0.50 | **PASS** |
+| Gene deep deletion vs GISTIC −2 | **panel v1.1** | κ = **0.286** (Onca 5,993; GISTIC 27,925) | 5,448,524 pairs | κ ≥ 0.40 | **FAIL** |
+
+Every other check on the panel v1.1 reference reproduced the previous entries exactly:
+aneuploidy score ρ = 0.910, median |diff| 1.00 (9,079); arm calls agreement 0.926, κ 0.845
+(299,167 pairs); WGD vs ABSOLUTE 0.826 (8,500); ploidy vs ABSOLUTE r = 0.504 (8,500); LOH
+r = 1.000, median |diff| 0.0000; homdel r = 0.952; wGII vs GI r = 0.885 (9,966); M1a WGD vs ASCAT
+0.996, ploidy r = 0.999 / median |diff| 0.043; CIN median ρ 0.764 with CX7, CX14 constant.
+
+**Verdict:** amplification still passes (κ 0.529, 0.029 above its threshold); deep deletion still
+fails. `gene_cn` stays not validated (owner decision 2026-10-01). Its status evidence now cites
+this entry.

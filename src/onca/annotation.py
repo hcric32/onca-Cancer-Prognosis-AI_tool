@@ -92,3 +92,11 @@ def gene_panel(build: GenomeBuild) -> tuple[PanelGene, ...]:
 def panel_version() -> str:
     meta = json.loads(_data_text(f"{PANEL_VERSION_FILE}.meta.json"))
     return str(meta["version"])
+
+
+@cache
+def gistic_symbol_matches() -> dict[str, str]:
+    """Panel gene symbol -> TCGA GISTIC2 row symbol, for genes whose GISTIC (2015-era) symbol
+    differs (e.g. NSD2 -> WHSC1), matched by Entrez ID when the panel was generated."""
+    meta = json.loads(_data_text(f"{PANEL_VERSION_FILE}.meta.json"))
+    return {str(k): str(v) for k, v in meta["inputs"]["gistic_symbol_matches"].items()}

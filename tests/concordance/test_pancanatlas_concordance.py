@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 from scipy.stats import pearsonr, spearmanr
 
-from onca.annotation import gene_panel
+from onca.annotation import gene_panel, gistic_symbol_matches
 from onca.config import data_dir
 from onca.genome import GenomeBuild
 from onca.reference.pancanatlas import (
@@ -106,10 +106,17 @@ def absolute() -> pd.DataFrame:
 
 @pytest.fixture(scope="module")
 def gene_pairs(values: pd.DataFrame, case_to_patient: pd.Series) -> pd.DataFrame:
-    """(patient, panel gene) pairs present in both Onca gene_cn and GISTIC."""
+    """(patient, panel gene) pairs present in both Onca gene_cn and GISTIC.
+
+    GISTIC rows use 2015-era symbols; panel genes whose symbol differs are mapped through
+    the panel meta's Entrez-ID matches (gistic_symbol_matches), so e.g. NSD2 joins WHSC1.
+    """
     _require(GISTIC, "GISTIC2 thresholded table")
+    to_gistic = gistic_symbol_matches()
     genes = {g.gene for g in gene_panel(GenomeBuild.GRCH37)}
-    gistic = read_gistic_thresholded(GISTIC, genes=genes)
+    from_gistic = {to_gistic[g]: g for g in genes if g in to_gistic}
+    gistic = read_gistic_thresholded(GISTIC, genes={to_gistic.get(g, g) for g in genes})
+    gistic.index = pd.Index([from_gistic.get(s, s) for s in gistic.index])
     gistic_long = gistic.stack().rename("gistic").reset_index()
     gistic_long.columns = pd.Index(["gene", "patient", "gistic"])
     ours = _long_by_patient(values, GENE_PREFIX, case_to_patient, "gene")

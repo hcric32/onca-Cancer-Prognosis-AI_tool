@@ -132,3 +132,31 @@ def test_male_like_x_gene_deep_deletion_still_called() -> None:
     d = r.data["genes"][x_gene.gene]
     assert d["state"] == "deep_deletion"
     assert x_gene.gene in r.data["deep_deleted"]
+
+
+def test_summary_lists_at_most_eight_genes_then_points_to_data() -> None:
+    # Whole chr8 and chr17 at 12 copies (ploidy given as 2): many amplified panel genes.
+    specs: list[SegmentSpec] = [
+        (c, 1, chromosome_length(B, c), 12.0 if c in ("8", "17") else 2.0, None, None)
+        for c in AUTOSOMES
+    ]
+    cdkn2a = PANEL["CDKN2A"]
+    specs = [s for s in specs if s[0] != "9"] + [
+        ("9", 1, cdkn2a.start - 1, 2.0, None, None),
+        ("9", cdkn2a.start, cdkn2a.end, 0.0, None, None),
+        ("9", cdkn2a.end + 1, chromosome_length(B, "9"), 2.0, None, None),
+    ]
+    r = execute_tool(GeneCnTool(), make_profile(specs, ploidy=2.0))
+    n = len(r.data["amplified"]) + len(r.data["deep_deleted"])
+    assert n > 8
+    assert r.summary.count(" is amplified") + r.summary.count(" is deeply deleted") == 8
+    assert r.summary.endswith(f"and {n - 8} more (see data.amplified / data.deep_deleted).")
+    assert "CDKN2A is deeply deleted" in r.summary  # TSG deletions are shown first
+    shown_amp = [g for g in r.data["amplified"] if f"{g} is amplified" in r.summary]
+    assert len(shown_amp) == 7 and all(PANEL[g].role == "oncogene" for g in shown_amp)
+
+
+def test_short_summary_is_not_truncated() -> None:
+    myc = PANEL["MYC"]
+    r = execute_tool(GeneCnTool(), genome_with(myc.chromosome, myc.start, myc.end, 9.0))
+    assert "more (see data" not in r.summary

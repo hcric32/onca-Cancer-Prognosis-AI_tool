@@ -32,6 +32,7 @@ AMP_PLOIDY_FACTOR = 2.0
 STATE_CODE = {"deep_deletion": -2, "loss": -1, "neutral": 0, "gain": 1, "amplification": 2}
 
 SEX_CHROMOSOMES = frozenset({"X", "Y"})
+SHOWN_GENES = 8  # genes named in the summary; the full lists are in data
 
 
 def _gain_loss_neutral(cn: float, baseline: int, sex_chrom: bool) -> str:
@@ -152,12 +153,21 @@ def _group_by_chromosome(
 
 
 def _summary(genes: dict[str, dict[str, object]], amp: list[str], deep: list[str], n: int) -> str:
+    """At most SHOWN_GENES genes: tumour-suppressor deep deletions and oncogene amplifications
+    are picked first; the rest are counted and left to data.amplified / data.deep_deleted."""
     if not amp and not deep:
         return f"No amplifications or deep deletions were found in the {n}-gene panel."
-    first = [g for g in amp if genes[g]["role"] == "oncogene"]
-    first += [g for g in amp if genes[g]["role"] != "oncogene"]
-    parts = [f"{g} is amplified ({genes[g]['copy_number']} copies)" for g in first]
-    tsg = [g for g in deep if genes[g]["role"] == "tumour_suppressor"]
-    tsg += [g for g in deep if genes[g]["role"] != "tumour_suppressor"]
-    parts += [f"{g} is deeply deleted" for g in tsg]
-    return "; ".join(parts) + "."
+    onc_amp = [g for g in amp if genes[g]["role"] == "oncogene"]
+    tsg_del = [g for g in deep if genes[g]["role"] == "tumour_suppressor"]
+    other_amp = [g for g in amp if g not in onc_amp]
+    other_del = [g for g in deep if g not in tsg_del]
+    shown = set((tsg_del + onc_amp + other_del + other_amp)[:SHOWN_GENES])
+    parts = [
+        f"{g} is amplified ({genes[g]['copy_number']} copies)"
+        for g in onc_amp + other_amp
+        if g in shown
+    ]
+    parts += [f"{g} is deeply deleted" for g in tsg_del + other_del if g in shown]
+    hidden = len(amp) + len(deep) - len(shown)
+    more = f"; and {hidden} more (see data.amplified / data.deep_deleted)" if hidden else ""
+    return "; ".join(parts) + more + "."

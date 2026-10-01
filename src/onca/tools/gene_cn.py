@@ -13,6 +13,10 @@ overlapping segments to be >= 2 x ploidy, and deep deletion requires ANY overlap
 segment to be < 0.5 copies. A gene that is heterogeneous but whose weighted average
 happens to cross one of these thresholds without any single segment doing so is called
 gain/loss/neutral (or not_assessed on X/Y) instead, with `partial` set to True.
+
+Deep deletions can only be as fine as the input segments: smoothed SNP-array segmentations
+(e.g. ASCAT penalty-70 TCGA segments) can miss small focal homozygous deletions, so a gene
+not called deep_deletion may still carry one (final review, deep-deletion investigation).
 """
 
 from __future__ import annotations
@@ -79,7 +83,10 @@ class GeneCnTool:
         "copy number across all overlapping segments is >= 2 x ploidy, GISTIC-style five-level "
         "states. Panel genes on chrX/chrY are only ever called amplification or deep_deletion "
         "(sex-independent thresholds); otherwise they are reported as not_assessed because Onca "
-        "does not know the patient's sex and cannot pick an autosomal-style baseline for them."
+        "does not know the patient's sex and cannot pick an autosomal-style baseline for them. "
+        "Deep-deletion sensitivity is limited by the input segmentation: smoothed SNP-array "
+        "segments (e.g. ASCAT's penalty-70 TCGA segments) can miss small focal homozygous "
+        "deletions."
     )
     requires = frozenset({InputField.ABSOLUTE_CN})
 

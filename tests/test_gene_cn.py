@@ -160,3 +160,9 @@ def test_short_summary_is_not_truncated() -> None:
     myc = PANEL["MYC"]
     r = execute_tool(GeneCnTool(), genome_with(myc.chromosome, myc.start, myc.end, 9.0))
     assert "more (see data" not in r.summary
+
+
+def test_citation_states_panel_version_and_segmentation_caveat() -> None:
+    citation = GeneCnTool.citation
+    assert "panel v1.1" in citation and "GENCODE release 46" in citation
+    assert "can miss small focal homozygous deletions" in citation

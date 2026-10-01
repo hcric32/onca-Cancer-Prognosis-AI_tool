@@ -99,6 +99,12 @@ All four tools use the baseline `round(ploidy)`. Ploidy comes from the caller if
 - `ReferenceComparison.validated` and a tool-level `method_not_validated` flag are derived from this file. This replaces M1a's hard-coded rule that CIN is unvalidated; CIN stays unvalidated because its check failed.
 - A failing future check automatically marks its feature unvalidated in user-facing output.
 - The concordance run writes a proposed update, and a human commits it.
+- *Amendment 2026-10-01 (owner decision; final review I1, M1).*
+  - **Owner-recorded exception.** The owner may keep `validated: true` for a feature whose latest logged run failed a pre-registered check only as a recorded exception, with both of:
+    - a dated entry in `docs/validation/concordance-thresholds.md` that names the failed check(s) and the evidence relied on instead, and states that it is an exception to the rule above;
+    - a mandatory user-visible `caveat` on the status entry. Onca appends it to the tool's summary, carries it on every `ReferenceComparison` (`caveat` field) and flags it on CLI percentile lines.
+  - Thresholds are still never changed after results are seen, and the failed check stays in the log as a failure.
+  - **Feature-level keys.** Status entries may also use a full feature key (`tool.feature`, e.g. `ploidy.fraction_genome_altered`), which takes precedence over the tool key for that feature. A comparable feature that no pre-registered check covers is marked `validated: false`.
 
 ## 6. Validation plan (pre-registered; thresholds committed before any run)
 

@@ -349,3 +349,99 @@ r = 1.000, median |diff| 0.0000; homdel r = 0.952; wGII vs GI r = 0.885 (9,966);
 **Verdict:** amplification still passes (κ 0.529, 0.029 above its threshold); deep deletion still
 fails. `gene_cn` stays not validated (owner decision 2026-10-01). Its status evidence now cites
 this entry.
+
+### 2026-10-01 — Investigation scripts committed; reproduction of the 2026-09-25 investigation numbers (corrections)
+
+The 2026-09-25 failure investigations were scratch analyses whose code was lost (final review
+I4). They were rewritten as committed scripts (code only, reading from `ONCA_DATA_DIR`, printing
+results) and run against the reference that entry used (panel v1 spans, built at `03a1150`,
+kept outside the repo) and against the current panel v1.1 reference:
+
+- `scripts/validation/ploidy_wgd_vs_absolute.py`
+- `scripts/validation/deep_deletion_vs_gistic.py` (`--legacy-symbol-join --panel-version v1`
+  reproduces the 2026-09-25 join and spans)
+- `scripts/validation/wgii_vs_gi.py` (`--sample N --seed S` for a random subset)
+
+**Reproduced exactly (2026-09-25 reference and join):** ASCAT summary ploidy vs ABSOLUTE
+r = 0.502 (Onca 0.504, n = 8,500); ratio ≈ 1 (0.85–1.15) 78.2% and ≈ 2 (1.70–2.30) 12.6%;
+r = 0.951 (n = 7,011) and r = 0.892 within WGD-agreeing cases (n = 7,025); WGD confusion
+1,098 / 377. Deep deletion: GISTIC −2 4.64× Onca; 82.3% precision; 73.4% of GISTIC −2 called
+loss; κ by purity 0.264 / 0.289 / 0.269 / 0.330; κ by ploidy 0.338 / 0.228, 81.3% losses at
+ploidy ≥ 2.5; CDKN2A 0.817, CDKN2B 0.832, MTAP 0.814, WWOX 0.350, LRP1B 0.461; tumour
+suppressors only 0.370. wGII: on a random sample of 800 cases (seed 0) the modal-allelic-state
+fraction gives r = 0.934, median |diff| 0.0000 vs `GI`, and Onca's wGII r = 0.881.
+
+**Corrections and clarifications** (the 2026-09-25 entry is not edited):
+
+1. *≈ 0.5 ratio class.* The band was not recorded. With ±15% bands (0.425–0.575, matching the
+   other two classes) it is **3.4%** (291 cases), not 3.5%.
+2. *"Excluding the ≈ 2 / ≈ 0.5 cases, r = 0.951 (n = 7,011)".* That number is reproduced by
+   keeping only cases with 0.6 < Onca/ABSOLUTE ratio < 1.6, i.e. excluding every case nearer a
+   doubled or halved solution, not only the ±15% classes. Excluding only the two ±15% classes
+   gives r = **0.844** (n = 7,140). The conclusion (the disagreement is the callers'
+   genome-doubling solution choice) is unchanged.
+3. *wGII "independent recomputation r = 0.884 on 800 cases" and the WGD split
+   (0.948 non-WGD / 0.675 WGD).* The original random sample's seed was not recorded, so these
+   sample values cannot be reproduced. On **all 9,966 cases**: independent wGII recomputed from
+   the raw segments r = **0.885**, identical to Onca's output (the implementation is reproduced);
+   modal-allelic-state fraction r = **0.931**, median |diff| 0.0000; split by ASCAT WGD, Onca wGII
+   r = **0.946** (non-WGD, n = 5,477) vs **0.677** (WGD, n = 4,489). On the seed-0 800-case
+   sample: recomputed wGII 0.881, non-WGD 0.956, WGD 0.703. The conclusion (GI measures a
+   different quantity; the gap is concentrated in WGD tumours) is unchanged.
+
+**Raw-segment breakdown of deep-deletion misses** (new; from the same script, 2026-09-25 join):
+of the 22,265 pairs GISTIC calls −2 but Onca does not, ASCAT's minimum total copy number over
+the gene is 1 in 70.4% (15,667), 2 in 25.3% (5,629) and ≥ 3 in 4.4% (969); relative to
+round(ASCAT ploidy) it is −1 in 8,925, −2 in 8,061, −3 in 2,949 and 0 in 1,865 pairs; 94.8% of
+missed genes lie inside a single ASCAT segment; median ABSOLUTE purity 0.63; 60.1% have ASCAT
+ploidy ≥ 2.5 (51.5% by ABSOLUTE ploidy). These match the final review's independent analysis.
+None of the missed genes has a 0-copy ASCAT segment, so they are not homozygous deletions in the
+purity-corrected absolute profile.
+
+**Same analyses with the corrected join on panel v1.1** (current reference): deep deletion
+κ 0.286; precision 81.4%; 73.5% of GISTIC −2 called loss; κ by purity 0.260 / 0.284 / 0.266 /
+0.323; by ploidy 0.333 / 0.225 (81.3% losses at ≥ 2.5); CDKN2A 0.817, CDKN2B 0.832, MTAP 0.810,
+PTEN 0.687, RB1 0.449, SMAD4 0.452, WWOX 0.350, LRP1B 0.461, FHIT 0.226 (Onca 395 vs GISTIC
+180); tumour suppressors only 0.366; misses 23,047 with minimum CN 1 / 2 / ≥ 3 in 70.4% / 25.2%
+/ 4.4%. The ploidy/WGD and wGII numbers are unchanged by the panel (they do not use it).
+
+### 2026-10-01 — Owner decision on validation status (recorded exception to spec §5)
+
+Decision by the project owner (Harrison), 2026-10-01, applied in
+`src/onca/data/validation_status.json` (the superseded `proposed_validation_status.json` is
+deleted):
+
+| Feature | validated | Basis |
+|---|---|---|
+| `aneuploidy` | true | all pre-registered checks pass (2026-09-25) |
+| `loh` | true | all pre-registered checks pass (2026-09-25) |
+| `ploidy`, `wgd` | **true, with caveat** | **explicit exception to spec §5** (below) |
+| `gene_cn` | false | deep deletion vs GISTIC −2 fails (re-run above: κ 0.286) |
+| `wgii` | false | wGII vs ASCAT `GI` fails (r 0.885) |
+| `cin_signatures` | false | Drews 2022 check fails (M1a) |
+| `ploidy.fraction_genome_altered`, `wgd.fraction_major_cn_ge_2` | false | no pre-registered check covers these features (feature-level keys, final review M1) |
+
+**Exception to spec §5.** Spec §5 says `validated` is true only when every pre-registered check
+covering the feature passed in the latest logged run. Ploidy and WGD **fail** their independent
+checks against ABSOLUTE (r 0.504; agreement 0.826) and **pass** their M1a checks against ASCAT
+(r 0.999, MAD 0.043; agreement 0.996). The investigation (scripts above) shows that the failure
+is the two callers choosing different genome-doubling solutions: ASCAT's own ploidy correlates
+with ABSOLUTE at r 0.502, and r rises to 0.951 once doubled/halved solutions are excluded. The
+owner keeps ploidy and WGD validated on the ASCAT evidence, with the mandatory user-visible
+caveat: *"ASCAT and ABSOLUTE disagree on genome-doubling solutions for a minority of TCGA
+tumours; Onca follows ASCAT-style solutions."* Onca appends it to the ploidy and WGD summaries,
+carries it on their reference comparisons (`ReferenceComparison.caveat`) and flags it on CLI
+percentile lines. Spec §5 was amended the same day to allow such owner-recorded exceptions only
+with a mandatory caveat. No threshold is changed, and both failures stay logged as failures.
+
+**Follow-ons** (not done in M1a+):
+
+- Pre-register an orthogonal WGD/ploidy check that does not depend on the caller's
+  doubling-solution choice (e.g. sequencing-based WGD calls).
+- Pre-register an absolute homozygous-deletion check to replace GISTIC −2 for `gene_cn` deep
+  deletions. Candidates: ABSOLUTE allelic segment calls with total copy number 0, or ASCAT's own
+  homozygous-deletion segments mapped to genes (an implementation check).
+- Pre-register an independent wGII implementation check (an independent recomputation, such as
+  `scripts/validation/wgii_vs_gi.py`'s, or a published wGII set) to replace the ASCAT `GI`
+  comparator.
+- Decide the gene panel v2 inclusion threshold (panel v1/v1.1 has 620 genes).

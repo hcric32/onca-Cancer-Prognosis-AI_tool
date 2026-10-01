@@ -45,3 +45,31 @@ def test_homozygous_deletion_region_lists_genes() -> None:
 def test_requires_allele_specific() -> None:
     prof = make_profile([("1", 1, 1000, 2.0, None, None)])
     assert execute_tool(LohTool(), prof).status is ToolStatus.SKIPPED
+
+
+def test_partially_missing_alleles_use_known_length_denominator() -> None:
+    # chr1 and chr3 lack allele-specific copy number (~15% of the autosomal genome, so the
+    # 80% allele-specific gate is still met); chr2 is copy-neutral LOH, chr13 is single-copy
+    # LOH, everything else is balanced.
+    missing = {"1", "3"}
+    specs: list[SegmentSpec] = []
+    for c in AUTOSOMES:
+        length = chromosome_length(B, c)
+        if c in missing:
+            specs.append((c, 1, length, 2.0, None, None))
+        elif c == "2":
+            specs.append((c, 1, length, 2.0, 2.0, 0.0))
+        elif c == "13":
+            specs.append((c, 1, length, 1.0, 1.0, 0.0))
+        else:
+            specs.append((c, 1, length, 2.0, 1.0, 1.0))
+    profile = make_profile(specs)
+    covered = sum(chromosome_length(B, c) for c in AUTOSOMES)
+    known_len = covered - sum(chromosome_length(B, c) for c in missing)
+    loh_len = chromosome_length(B, "2") + chromosome_length(B, "13")
+    assert 0.8 <= known_len / covered <= 0.9  # ~85% allele-known
+    r = execute_tool(LohTool(), profile)
+    assert r.status is ToolStatus.OK
+    assert r.data["loh_fraction"] == round(loh_len / known_len, 4)
+    assert r.data["loh_fraction"] != round(loh_len / covered, 4)  # not over covered length
+    assert "partial_allele_specific_coverage" in r.qc_flags

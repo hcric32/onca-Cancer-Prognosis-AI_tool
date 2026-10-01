@@ -1,5 +1,7 @@
 """Tests for arm-level aneuploidy tool."""
 
+import pytest
+
 from onca.annotation import arms
 from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.tools.aneuploidy import AneuploidyTool, overlap
@@ -78,3 +80,37 @@ def test_caller_ploidy_overrides_segment_estimate() -> None:
     assert r_without_ploidy.data["calls"]["1p"] == "neutral"
     assert all(c == "neutral" for c in r_without_ploidy.data["calls"].values())
     assert r_without_ploidy.data["score"] == 0
+
+
+def _partly_gained_5p(numerator: int, denominator: int) -> tuple[dict[str, str], int, int]:
+    """5p with exactly numerator/denominator of its length at CN 3 (baseline 2), rest CN 2.
+
+    Arm lengths come from arms() and the gained length is an exact integer fraction of the
+    arm (asserted), so gained / arm.length lands exactly on the boundary being tested.
+    """
+    a = next(x for x in arms(B) if x.name == "5p")
+    gained = a.length * numerator // denominator
+    assert gained * denominator == a.length * numerator, "5p length must divide exactly"
+    specs: list[SegmentSpec] = [
+        (x.chromosome, x.start, x.end, 2.0, None, None) for x in arms(B) if x.name != "5p"
+    ] + [
+        ("5", a.start, a.start + gained - 1, 3.0, None, None),
+        ("5", a.start + gained, a.end, 2.0, None, None),
+    ]
+    r = execute_tool(AneuploidyTool(), make_profile(specs, ploidy=2.0))
+    return r.data["calls"], gained, a.length
+
+
+@pytest.mark.parametrize(
+    ("numerator", "denominator", "expected"),
+    [
+        (4, 5, "gain"),  # exactly 80% gained: >= ARM_ALTERED
+        (799, 1000, "not_called"),  # 79.9%: between the neutral and altered thresholds
+        (1, 5, "not_called"),  # exactly 20% altered is not neutral (< ARM_NEUTRAL required)
+        (199, 1000, "neutral"),  # 19.9%
+    ],
+)
+def test_arm_call_boundaries(numerator: int, denominator: int, expected: str) -> None:
+    calls, gained, length = _partly_gained_5p(numerator, denominator)
+    assert gained / length == numerator / denominator
+    assert calls["5p"] == expected

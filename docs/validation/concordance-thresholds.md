@@ -445,3 +445,43 @@ with a mandatory caveat. No threshold is changed, and both failures stay logged 
   `scripts/validation/wgii_vs_gi.py`'s, or a published wGII set) to replace the ASCAT `GI`
   comparator.
 - Decide the gene panel v2 inclusion threshold (panel v1/v1.1 has 620 genes).
+
+## CIN unrounded-input check (registered 2026-10-01, before the Onca-pipeline run)
+
+**Why.** An investigation on 2026-10-01 (results logged in the next entry, together with this
+check's run) traced the M1a CIN failure to whole-number copy-number input: the public ASCAT
+release supplies only integer `nMajor`/`nMinor`, while Drews et al. defined the signatures on
+unrounded absolute copy number.
+
+**Disclosure — not blind.** Before this registration, the investigation had already run
+`CINSignatureQuantification` 1.2.0 directly on all of the authors' unrounded segments
+(per-signature ρ = 1.000), and Onca's R wrapper on a random 600 of them (ρ = 1.000 on 568
+shared cases). The registered check below runs the **complete Onca back-end path**
+(`DrewsBackend.quantify_many`, batched as in `reference/build.py`) on **every** case. Its
+outcome was therefore largely predictable. It is registered as an implementation check of
+Onca's pipeline on the method's intended input, not as a blind test.
+
+**Input.** The authors' own TCGA input segments, from `markowetzlab/Drews2022_CIN_Compendium`
+(branch `main`): `Section 10 Supplementary figures/input/0_TCGA_Segments_dCIN.rds`.
+- 11,506,331 bytes, sha256 `1ef2035c6880687e20741dc13df23b90df03904a09593030f26074f1b0b4ff78`.
+- 6,335 samples and 764,049 segments; columns `chromosome, start, end, segVal, sample`;
+  hg19; unrounded (16% of `segVal` values are whole numbers).
+- Licence NOASSERTION: used for validation only, never redistributed or committed.
+- Converted to TSV with `scripts/validation/convert_drews_segments.R`.
+
+**Comparator.** The same published activities file as the M1a check (sha256 `13a7d7e8…c329`).
+
+**Threshold (unchanged from M1a).** Median per-signature Spearman ρ ≥ 0.80 over shared
+cases. No signature may be constant in Onca's output while varying in the published values.
+At least 1,000 shared cases.
+
+**Validation-status rule (decided now, before the run).**
+- If this check passes, `cin_signatures` becomes `validated: true` **for unrounded input
+  only**.
+- The M1a check (ASCAT whole-number input, FAIL) stays in force and covers whole-number input.
+  CIN results computed from whole-number input are therefore always marked
+  `method_not_validated`, and CX7 and CX14 are withheld for such input.
+- CIN reference percentiles stay `validated: false`, because the reference cohort is built
+  from whole-number ASCAT copy number.
+- This scoping of a feature's validation by input type is a dated amendment to spec §5.
+- If this check fails, `cin_signatures` stays `validated: false`.

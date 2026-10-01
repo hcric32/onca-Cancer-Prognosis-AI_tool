@@ -96,6 +96,13 @@ def _load_reference() -> ReferenceStore | None:
         raise typer.Exit(code=1) from exc
 
 
+def percentile_ordinal(percentile: float) -> str:
+    """A percentile rounded to a whole number with its English ordinal suffix ("72nd")."""
+    n = int(f"{percentile:.0f}")
+    suffix = "th" if 11 <= n % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
 def _report(results: AnalysisResults, show_capability: bool) -> None:
     for note in results.ingest_notes:
         typer.echo(f"Note: {note}")
@@ -114,7 +121,7 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
         typer.echo(f"Licence: {notice}")
     for c in results.reference_comparisons:
         typer.echo(
-            f"  {c.feature} = {c.value:g}: {c.percentile:.0f}th percentile of "
+            f"  {c.feature} = {c.value:g}: {percentile_ordinal(c.percentile)} percentile of "
             f"{c.cancer_type} (n={c.cohort_size})"
             + ("" if c.validated else " (unvalidated)")
             + (" (see caveat above)" if c.caveat else "")

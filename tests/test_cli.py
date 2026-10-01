@@ -258,3 +258,25 @@ def test_caveat_is_printed_with_summary_and_percentiles(
     assert pct and all(line.endswith("(see caveat above)") for line in pct)
     data = json.loads((tmp_path / "out" / "results.json").read_text())
     assert {c["caveat"] for c in data["reference_comparisons"]} == {"Callers disagree."}
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (0.0, "0th"),
+        (1.0, "1st"),
+        (2.2, "2nd"),
+        (3.0, "3rd"),
+        (4.0, "4th"),
+        (11.0, "11th"),
+        (12.0, "12th"),
+        (13.0, "13th"),
+        (21.0, "21st"),
+        (22.0, "22nd"),
+        (23.0, "23rd"),
+        (72.4, "72nd"),
+        (100.0, "100th"),
+    ],
+)
+def test_percentile_ordinal(value: float, expected: str) -> None:
+    assert cli.percentile_ordinal(value) == expected

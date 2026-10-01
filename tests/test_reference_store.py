@@ -182,3 +182,13 @@ def test_comparison_carries_validation_caveat(monkeypatch: pytest.MonkeyPatch) -
     assert c is not None and c.caveat == "Callers disagree." and c.validated is True
     cx = s.percentile("cin_signatures.CX1", 0.25, "BRCA", source_result_id="r")
     assert cx is not None and cx.caveat is None
+
+
+def test_feature_level_status_reaches_comparison(monkeypatch: pytest.MonkeyPatch) -> None:
+    status = dict(validation_status.load_validation_status())
+    status["ploidy.ploidy"] = validation_status.FeatureStatus(
+        validated=False, evidence="test", date="2026-01-01"
+    )
+    monkeypatch.setattr(validation_status, "load_validation_status", lambda: status)
+    c = make_store().percentile("ploidy.ploidy", 2.0, "BRCA", source_result_id="r")
+    assert c is not None and c.validated is False

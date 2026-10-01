@@ -17,7 +17,9 @@ NOT_VALIDATED_NOTE = (
 
 
 class FeatureStatus(BaseModel):
-    """One tool's validation status.
+    """One tool's (key "ploidy") or one feature's (key "ploidy.fraction_genome_altered")
+    validation status. Feature keys are optional and take precedence over the tool key for
+    that feature's reference comparisons; tool summaries use the tool key.
 
     ``caveat`` is a mandatory user-visible qualification recorded with an owner decision
     (spec §5 amendment, 2026-10-01); when set it is appended to the tool's summary and
@@ -45,8 +47,17 @@ def tool_validated(tool_name: str) -> bool:
     return entry is not None and entry.validated
 
 
+def _feature_entry(feature: str) -> FeatureStatus | None:
+    """The entry for the full feature key (e.g. "ploidy.fraction_genome_altered") if present,
+    else the entry for its tool ("ploidy")."""
+    status = load_validation_status()
+    entry = status.get(feature)
+    return entry if entry is not None else status.get(feature.split(".", 1)[0])
+
+
 def feature_validated(feature: str) -> bool:
-    return tool_validated(feature.split(".", 1)[0])
+    entry = _feature_entry(feature)
+    return entry is not None and entry.validated
 
 
 def tool_caveat(tool_name: str) -> str | None:
@@ -55,7 +66,8 @@ def tool_caveat(tool_name: str) -> str | None:
 
 
 def feature_caveat(feature: str) -> str | None:
-    return tool_caveat(feature.split(".", 1)[0])
+    entry = _feature_entry(feature)
+    return entry.caveat if entry is not None else None
 
 
 def add_caveat(result: ToolResult, caveat: str) -> ToolResult:

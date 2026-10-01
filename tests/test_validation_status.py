@@ -10,7 +10,7 @@ from tests.helpers import uniform_profile
 def test_status_file_drives_flags(monkeypatch: pytest.MonkeyPatch) -> None:
     assert vs.tool_validated("ploidy") and not vs.tool_validated("cin_signatures")
     assert not vs.tool_validated("no_such_tool")
-    assert vs.feature_validated("wgd.fraction_major_cn_ge_2")
+    assert vs.feature_validated("wgd.wgd")
     res = run_analysis(uniform_profile(2, 2), [PloidyTool(), WgdTool()])
     assert "method_not_validated" not in res.tool_results["wgd"].qc_flags
     # Flip wgd to unvalidated without code changes:
@@ -47,7 +47,7 @@ def test_caveat_is_appended_to_ok_summary(monkeypatch: pytest.MonkeyPatch) -> No
     assert res.tool_results["ploidy"].summary.endswith(f" Caveat: {CAVEAT}")
     assert "method_not_validated" not in res.tool_results["ploidy"].qc_flags
     assert "Caveat" not in res.tool_results["wgd"].summary
-    assert vs.feature_caveat("ploidy.fraction_genome_altered") == CAVEAT
+    assert vs.feature_caveat("ploidy.ploidy") == CAVEAT
     assert vs.feature_caveat("wgd.wgd") is None
 
 
@@ -88,4 +88,31 @@ def test_shipped_status_matches_owner_decision_2026_10_01() -> None:
         assert entry.caveat == DOUBLING_CAVEAT
         assert "ASCAT" in entry.evidence and "ABSOLUTE" in entry.evidence
         assert "PASS" in entry.evidence and "FAIL" in entry.evidence
-    assert all(status[n].caveat is None for n in status if n not in ("ploidy", "wgd"))
+    uncaveated = [n for n in status if n.split(".")[0] not in ("ploidy", "wgd")]
+    assert all(status[n].caveat is None for n in uncaveated)
+
+
+def test_feature_key_is_checked_before_tool_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    status = dict(vs.load_validation_status())
+    status["ploidy"] = vs.FeatureStatus(
+        validated=True, evidence="tool", date="2026-01-01", caveat="tool caveat"
+    )
+    status["ploidy.fraction_genome_altered"] = vs.FeatureStatus(
+        validated=False, evidence="feature", date="2026-01-01", caveat="feature caveat"
+    )
+    monkeypatch.setattr(vs, "load_validation_status", lambda: status)
+    assert not vs.feature_validated("ploidy.fraction_genome_altered")  # full feature key
+    assert vs.feature_caveat("ploidy.fraction_genome_altered") == "feature caveat"
+    assert vs.feature_validated("ploidy.ploidy")  # falls back to the tool key
+    assert vs.feature_caveat("ploidy.ploidy") == "tool caveat"
+    assert vs.tool_validated("ploidy")  # the tool itself stays validated
+
+
+def test_shipped_uncovered_features_are_not_validated() -> None:
+    status = vs.load_validation_status()
+    for feature in ("ploidy.fraction_genome_altered", "wgd.fraction_major_cn_ge_2"):
+        assert not vs.feature_validated(feature)
+        assert status[feature].evidence == "no pre-registered check covers this feature"
+    assert vs.feature_validated("ploidy.ploidy") and vs.feature_validated("aneuploidy.score")
+    tools = {k for k in status if "." not in k}
+    assert all(k.split(".", 1)[0] in tools for k in status)  # feature keys name a known tool

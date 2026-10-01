@@ -6,6 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 from onca import __version__, cli
+from onca import validation_status as vs
 from onca.cli import app
 from onca.models import InputField, TumourProfile
 from onca.reference.manifest import ReferenceManifest
@@ -211,10 +212,8 @@ def test_cin_caveat_licence_and_unvalidated_percentiles_are_printed(
     seg = write_segments(tmp_path / "t.tsv", busy_profile())
     result = runner.invoke(app, analyse_args(seg, tmp_path / "out"))
     assert result.exit_code == 0, result.output
-    assert (
-        "Not yet validated: Chromosomal instability (CIN) signatures "
-        "(see docs/validation/concordance-thresholds.md)" in result.stdout
-    )
+    assert "Not yet validated:" not in result.stdout  # the notice is printed once (summary)
+    assert result.stdout.count(vs.NOT_VALIDATED_NOTE.strip()) == 1
     assert backend.licence_notice in result.stdout
     cx1 = [line for line in result.stdout.splitlines() if "cin_signatures.CX1" in line]
     ploidy = [line for line in result.stdout.splitlines() if "ploidy.ploidy" in line]
@@ -236,3 +235,26 @@ def test_demo_without_qualifying_case_exits_1(
     assert result.exit_code == 1
     assert "demo" in result.stderr.lower()
     assert "Traceback" not in result.output
+
+
+def test_caveat_is_printed_with_summary_and_percentiles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    write_reference(tmp_path / "data")
+    status = dict(vs.load_validation_status())
+    status["ploidy"] = vs.FeatureStatus(
+        validated=True, evidence="test", date="2026-01-01", caveat="Callers disagree."
+    )
+    monkeypatch.setattr(vs, "load_validation_status", lambda: status)
+    tools: list[Tool] = [PloidyTool()]
+    monkeypatch.setattr(cli, "default_tools", lambda: tools)
+    seg = write_segments(tmp_path / "t.tsv", busy_profile())
+    result = runner.invoke(app, analyse_args(seg, tmp_path / "out"))
+    assert result.exit_code == 0, result.output
+    summary = [line for line in result.stdout.splitlines() if line.startswith("[ok] Ploidy")]
+    assert summary and summary[0].endswith("Caveat: Callers disagree.")
+    pct = [line for line in result.stdout.splitlines() if "ploidy.ploidy" in line]
+    assert pct and all(line.endswith("(see caveat above)") for line in pct)
+    data = json.loads((tmp_path / "out" / "results.json").read_text())
+    assert {c["caveat"] for c in data["reference_comparisons"]} == {"Callers disagree."}

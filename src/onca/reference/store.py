@@ -111,6 +111,7 @@ class ReferenceStore:
             cohort_size=n,
             small_cohort=n < SMALL_COHORT,
             validated=validation_status.feature_validated(feature),
+            caveat=validation_status.feature_caveat(feature),
             source_result_id=source_result_id,
         )
 

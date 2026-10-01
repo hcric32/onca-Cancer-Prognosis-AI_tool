@@ -102,13 +102,9 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
     if show_capability:
         for item in results.capability.items:
             typer.echo(("✓ " if item.available else "✗ ") + item.message)
+    # The not-validated note and any validation caveat are already part of each summary.
     for r in results.tool_results.values():
         typer.echo(f"[{r.status.value}] {r.title}: {r.summary or r.reason}")
-    for r in results.tool_results.values():
-        if r.status is ToolStatus.OK and "method_not_validated" in r.qc_flags:
-            typer.echo(
-                f"Not yet validated: {r.title} (see docs/validation/concordance-thresholds.md)"
-            )
     cin = results.tool_results.get("cin_signatures")
     if (
         cin is not None
@@ -119,7 +115,9 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
     for c in results.reference_comparisons:
         typer.echo(
             f"  {c.feature} = {c.value:g}: {c.percentile:.0f}th percentile of "
-            f"{c.cancer_type} (n={c.cohort_size})" + ("" if c.validated else " (unvalidated)")
+            f"{c.cancer_type} (n={c.cohort_size})"
+            + ("" if c.validated else " (unvalidated)")
+            + (" (see caveat above)" if c.caveat else "")
         )
 
 

@@ -3,6 +3,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from onca import validation_status
 from onca.analysis import run_analysis
 from onca.errors import ReferenceDataError
 from onca.reference.store import (
@@ -168,3 +169,16 @@ def test_unknown_cancer_type_warning_lists_codes_and_suggestion() -> None:
     assert "did you mean BRCA?" in message
     assert "BRCA, OV" in message
     assert "pan-cancer" in message
+
+
+def test_comparison_carries_validation_caveat(monkeypatch: pytest.MonkeyPatch) -> None:
+    status = dict(validation_status.load_validation_status())
+    status["ploidy"] = validation_status.FeatureStatus(
+        validated=True, evidence="test", date="2026-01-01", caveat="Callers disagree."
+    )
+    monkeypatch.setattr(validation_status, "load_validation_status", lambda: status)
+    s = make_store()
+    c = s.percentile("ploidy.ploidy", 2.0, "BRCA", source_result_id="r")
+    assert c is not None and c.caveat == "Callers disagree." and c.validated is True
+    cx = s.percentile("cin_signatures.CX1", 0.25, "BRCA", source_result_id="r")
+    assert cx is not None and cx.caveat is None

@@ -154,6 +154,19 @@
           "title": "Cancer Type",
           "type": "string"
         },
+        "caveat": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A user-visible qualification of this feature's validation status, per src/onca/data/validation_status.json; None when there is none.",
+          "title": "Caveat"
+        },
         "cohort": {
           "title": "Cohort",
           "type": "string"

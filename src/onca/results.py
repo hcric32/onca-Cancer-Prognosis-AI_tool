@@ -29,6 +29,13 @@ class ReferenceComparison(BaseModel):
             "concordance check, per src/onca/data/validation_status.json."
         )
     )
+    caveat: str | None = Field(
+        default=None,
+        description=(
+            "A user-visible qualification of this feature's validation status, per "
+            "src/onca/data/validation_status.json; None when there is none."
+        ),
+    )
     source_result_id: str = Field(description="result_id of the tool result this value is from.")
 
 

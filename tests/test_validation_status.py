@@ -2,6 +2,7 @@ import pytest
 
 from onca import validation_status as vs
 from onca.analysis import run_analysis
+from onca.tools.base import ToolStatus
 from onca.tools.genome_state import PloidyTool, WgdTool
 from tests.helpers import uniform_profile
 
@@ -26,3 +27,46 @@ def test_mark_unvalidated_is_idempotent() -> None:
     r = run_analysis(uniform_profile(1, 1), [PloidyTool()]).tool_results["ploidy"]
     once = vs.mark_unvalidated(r)
     assert vs.mark_unvalidated(once) == once
+
+
+CAVEAT = "Callers can disagree on this; Onca follows the caller's solution."
+
+
+def _status_with_ploidy_caveat(monkeypatch: pytest.MonkeyPatch) -> None:
+    status = dict(vs.load_validation_status())
+    status["ploidy"] = vs.FeatureStatus(
+        validated=True, evidence="test", date="2026-01-01", caveat=CAVEAT
+    )
+    status["wgd"] = vs.FeatureStatus(validated=True, evidence="test", date="2026-01-01")
+    monkeypatch.setattr(vs, "load_validation_status", lambda: status)
+
+
+def test_caveat_is_appended_to_ok_summary(monkeypatch: pytest.MonkeyPatch) -> None:
+    _status_with_ploidy_caveat(monkeypatch)
+    res = run_analysis(uniform_profile(1, 1), [PloidyTool(), WgdTool()])
+    assert res.tool_results["ploidy"].summary.endswith(f" Caveat: {CAVEAT}")
+    assert "method_not_validated" not in res.tool_results["ploidy"].qc_flags
+    assert "Caveat" not in res.tool_results["wgd"].summary
+    assert vs.feature_caveat("ploidy.fraction_genome_altered") == CAVEAT
+    assert vs.feature_caveat("wgd.wgd") is None
+
+
+def test_caveat_and_not_validated_note_both_reach_summary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    status = dict(vs.load_validation_status())
+    status["ploidy"] = vs.FeatureStatus(
+        validated=False, evidence="test", date="2026-01-01", caveat=CAVEAT
+    )
+    monkeypatch.setattr(vs, "load_validation_status", lambda: status)
+    summary = run_analysis(uniform_profile(1, 1), [PloidyTool()]).tool_results["ploidy"].summary
+    assert vs.NOT_VALIDATED_NOTE in summary and summary.endswith(f" Caveat: {CAVEAT}")
+
+
+def test_add_caveat_is_idempotent_and_ignores_skipped_results() -> None:
+    r = run_analysis(uniform_profile(1, 1), [PloidyTool()]).tool_results["ploidy"]
+    once = vs.add_caveat(r, CAVEAT)
+    assert vs.add_caveat(once, CAVEAT) == once
+    skipped = run_analysis(uniform_profile(1, 1), [WgdTool()]).tool_results["wgd"]
+    skipped = skipped.model_copy(update={"status": ToolStatus.SKIPPED, "summary": None})
+    assert vs.add_caveat(skipped, CAVEAT) == skipped

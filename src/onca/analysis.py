@@ -15,9 +15,11 @@ from onca.tools.base import Tool, ToolResult, execute_tool
 
 def _run_tool(tool: Tool, profile: TumourProfile) -> ToolResult:
     result = execute_tool(tool, profile)
-    if validation_status.tool_validated(tool.name):
-        return result
-    return validation_status.mark_unvalidated(result)
+    if not validation_status.tool_validated(tool.name):
+        result = validation_status.mark_unvalidated(result)
+    if caveat := validation_status.tool_caveat(tool.name):
+        result = validation_status.add_caveat(result, caveat)
+    return result
 
 
 def run_analysis(

@@ -131,7 +131,7 @@ def test_allowlisted_tokens_cannot_smuggle_numbers(text: str) -> None:
     ],
 )
 def test_non_ascii_numerals_rejected(text: str) -> None:
-    assert _reason(text) == "number not inserted by Onca"
+    assert _reason(text) == "unsupported character"
 
 
 @pytest.mark.parametrize(
@@ -205,17 +205,18 @@ def test_benign_wording_still_allowed(text: str) -> None:
         "metastasis",
         "Lynch syndrome",
         "pathogenic",
-        "Tre­atment",
-        "tr​eatment",
-        "Ｔｒｅａｔｍｅｎｔ",
         "Tr-eatment",
-        "thérapie",
         "It was treated with this.",
     ],
 )
 def test_policy_extended(text: str) -> None:
     got = _reason(text)
     assert got is not None and got.startswith("outside Onca's scope")
+
+
+@pytest.mark.parametrize("text", ["Tre­atment", "tr​eatment", "Ｔｒｅａｔｍｅｎｔ", "thérapie"])
+def test_obfuscated_policy_words_rejected_as_unsupported(text: str) -> None:
+    assert _reason(text) == "unsupported character"
 
 
 @pytest.mark.parametrize(
@@ -335,6 +336,21 @@ def _reason_n(text: str) -> str | None:
         "{n}.{n}",
         "{a}.{b}",
         "{ploidy.ploidy}.{n}",
+        "{n},{n}",
+        "{n}/{n}",
+        "{n}-{n}",
+        "{x}%",
+        "{n}-fold",
+        "{n}x",
+    ],
+)
+def test_slot_boundary_whitelist_rejects(text: str) -> None:
+    assert _reason_n(text) == "number not inserted by Onca"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
         "{n}·{n}",
         "{n}․{n}",
         "{n}．{n}",
@@ -346,16 +362,10 @@ def _reason_n(text: str) -> str | None:
         "{n}̂hg19",
         "TP53⠀{n}",
         "{n}ㅤ 17p",
-        "{n},{n}",
-        "{n}/{n}",
-        "{n}-{n}",
-        "{x}%",
-        "{n}-fold",
-        "{n}x",
     ],
 )
-def test_slot_boundary_whitelist_rejects(text: str) -> None:
-    assert _reason_n(text) == "number not inserted by Onca"
+def test_slot_boundary_unicode_rejected_as_unsupported(text: str) -> None:
+    assert _reason_n(text) == "unsupported character"
 
 
 @pytest.mark.parametrize(
@@ -404,4 +414,165 @@ def test_policy_round3_removed(text: str) -> None:
     ["Gene dosage changes accompany gains.", "dosage compensation", "treated-as diploid"],
 )
 def test_policy_round3_allowed(text: str) -> None:
+    assert _reason(text) is None
+
+
+# Round 4: printable-ASCII whitelist after a small typographic mapping.
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # probe7e / probe7f: spacing diacritics, controls, odd spaces, fillers, tags
+        "{n}\u02d9{n}",
+        "{n}\u00b8{n}",
+        "{n}\u2027{n}",
+        "{n}\u0387{n}",
+        "ploidy {n}\u2024{n}",
+        "TP53\x1f{n}",
+        "TP53\x1c{n}",
+        "{n}\x1e17p",
+        "chromosome 1\x1d{n}",
+        "TP53\x85{n}",
+        "TP53\x0b{n}",
+        "TP53\x0c{n}",
+        "TP53\t{n}",
+        "TP53\n{n}",
+        "{n}.\x1f{n}",
+        "{n}.\u2028{n}",
+        "TP53\u200a{n}",
+        "chromosome 1\u2009{n}",
+        "chromosome 1\u202f{n}",
+        "TP53\u2028{n}",
+        "{n}\u205f17p",
+        "TP53 \u0301{n}",
+        "TP53\u3000{n}",
+        "TP53\uffa0{n}",
+        "TP53\u115f{n}",
+        "TP53\u1160{n}",
+        "TP53\u17b4{n}",
+        "TP53\u180e{n}",
+        "{n}\U000e0020 17p",
+        # separator variants inside policy phrases
+        "standard\u2e3aof\u2e3acare",
+        "standard\u058aof\u058acare",
+        "clinical\u2043trial",
+        "clinical\u00adtrial",
+        "patients\u200bshould",
+        "standard\u00b7of\u00b7care",
+        "life\u2027expectancy",
+        "clinical\u30fctrial",
+        "clinical\u2e40trial",
+        "clinical\u05bebtrial",
+        "clinical\ufe63trial",
+        "clinical\uff0dtrial",
+        "clinical\u2053trial",
+        "surg\u00adery",
+        "do\u0301se",
+        "M\u00fcller",
+    ],
+)
+def test_non_printable_ascii_rejected(text: str) -> None:
+    assert _reason_n(text) == "unsupported character"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "chromosome 1(({n}",
+        "1 '{n}",
+        "{n}.'7",
+        "{n}.)7",
+        "{n}'s7",
+        "CX1~{n}",
+        "{n} .{n}",
+        "{n}..{n}",
+        "{n}!{n}",
+        "{n}.'{n}",
+        "{n}\u2013{n}",
+        "{n}\u2014{n}",
+        "{n}\u2212{n}",
+        "{n}\u2026{n}",
+        "TP53\u00a0{n}x",
+    ],
+)
+def test_ascii_slot_boundary_evasions_rejected(text: str) -> None:
+    assert _reason_n(text) == "number not inserted by Onca"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{n}\u2019s value",
+        "Ploidy is \u201c{n}\u201d.",
+        "Ploidy is \u2018{n}\u2019.",
+        "{n} \u2013 {n}",
+        "ploidy\u00a0{n}",
+        "Ploidy is {n}\u2026",
+        "{n}. {n}",
+    ],
+)
+def test_typographic_marks_mapped_and_allowed(text: str) -> None:
+    assert _reason_n(text) is None
+
+
+def test_render_uses_mapped_text() -> None:
+    r = render_claim(c("Ploidy\u00a0is \u201c{ploidy.ploidy}\u201d \u2013 {n.arms}\u2019s."), CTX)
+    assert r.text == 'Ploidy is "2.67" - 5\'s.'
+
+
+def test_render_unsupported_character_raises() -> None:
+    with pytest.raises(ValueError, match="unchecked claim: unsupported character"):
+        render_claim(c("Ploidy\u00b7{ploidy.ploidy}"), CTX)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "clinical/trial",
+        "clinical.trial",
+        "clinical trials",
+        "clinical trials.",
+        "clinicaltrial",
+        "standard~of~care",
+        "standardofcare",
+        "standard.of.care",
+        "life expectancies",
+        "patients.should",
+        "patients/should",
+        "dosed",
+        "underdosed",
+        "dose-dense",
+        "radiations",
+        "irradiated",
+        "radiation-induced CIN",
+        "radiotherapeutic",
+        "Untreated",
+        "nontreated",
+        "Tr_eatment",
+        "Tr.eatment",
+    ],
+)
+def test_policy_round4_removed(text: str) -> None:
+    got = _reason(text)
+    assert got is not None and got.startswith("outside Onca's scope")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Gene dosage changes accompany gains.",
+        "dosage compensation",
+        "Dosages vary.",
+        "Ploidy is treated as continuous.",
+        "Treated As diploid.",
+        "treated-as diploid",
+        "treated/as diploid",
+        "The tumour is diploid, triploid or tetraploid.",
+        "Whole-genome doubling is present.",
+        "One signature dominates; a single copy is lost; the genome doubled.",
+        "Copy-number/ploidy-adjusted values are shown.",
+    ],
+)
+def test_policy_round4_allowed(text: str) -> None:
     assert _reason(text) is None

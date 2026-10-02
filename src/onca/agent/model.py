@@ -9,10 +9,14 @@ from collections.abc import Callable, Sequence
 from typing import Any, Literal, Protocol
 
 import anthropic
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 Effort = Literal["low", "medium", "high"]
+KEY_REJECTED = (
+    "The model service rejected the credentials (API key or login). "
+    "Check them with `ant auth status`."
+)
 ErrorKind = Literal["auth", "rate_limit", "server", "network", "bad_request"]
 NO_CREDENTIALS = (
     "No Anthropic credentials were found. Set ANTHROPIC_API_KEY or run `ant auth login`, "
@@ -87,7 +91,8 @@ _NAME_MAPS = frozenset({"properties", "$defs"})
 def strict_json_schema(model: type[BaseModel]) -> dict[str, Any]:
     """The model's JSON schema as structured outputs accept it: every object closed
     (``additionalProperties: false``) and unsupported constraints removed. Pydantic
-    re-checks the removed constraints when the response is parsed."""
+    re-checks the removed constraints when the response is parsed. Free-form
+    ``dict[str, X]`` objects are closed too (Onca's schemas have none)."""
     result = _strict(model.model_json_schema(), names=False)
     assert isinstance(result, dict)
     return result
@@ -175,28 +180,43 @@ class AnthropicAdapter:
     def complete(self, request: ModelRequest) -> ModelResponse:
         try:
             message = self._get_client().beta.messages.create(**request_kwargs(request))
+            return parse_message(message)
         except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as exc:
+            raise ModelError("auth", KEY_REJECTED) from exc
+        except anthropic.CredentialsError as exc:
             raise ModelError("auth", NO_CREDENTIALS) from exc
         except anthropic.RateLimitError as exc:
             raise ModelError(
                 "rate_limit", "The model service is busy (rate limited). Try again in a minute."
             ) from exc
-        except anthropic.BadRequestError as exc:
-            raise ModelError(
-                "bad_request", f"The model service rejected the request: {exc.message}"
-            ) from exc
         except anthropic.APIStatusError as exc:
+            if exc.status_code >= 500:
+                raise ModelError(
+                    "server",
+                    f"The model service returned an error ({exc.status_code}). Try again later.",
+                ) from exc
             raise ModelError(
-                "server",
-                f"The model service returned an error ({exc.status_code}). Try again later.",
+                "bad_request",
+                f"The model service rejected the request ({exc.status_code}): {exc.message}",
             ) from exc
         except anthropic.APIConnectionError as exc:
             raise ModelError(
                 "network", "Could not reach the model service. Check your internet connection."
             ) from exc
+        except TypeError as exc:
+            # The SDK raises a bare TypeError when no credentials exist at all.
+            if "authentication" in str(exc):
+                raise ModelError("auth", NO_CREDENTIALS) from exc
+            raise
         except anthropic.AnthropicError as exc:
-            raise ModelError("auth", NO_CREDENTIALS) from exc
-        return parse_message(message)
+            raise ModelError(
+                "server",
+                f"The model service could not be used ({type(exc).__name__}). Try again later.",
+            ) from exc
+        except (AttributeError, ValueError, ValidationError) as exc:
+            raise ModelError(
+                "server", "The model service returned a response Onca could not read."
+            ) from exc
 
 
 Scripted = ModelResponse | Callable[["ModelRequest"], ModelResponse]

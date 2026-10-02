@@ -1,6 +1,9 @@
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
+import anthropic
+import httpx2
 import pytest
 from pydantic import BaseModel, Field
 
@@ -8,6 +11,7 @@ from onca.agent.model import (
     FALLBACK_BETA,
     AnthropicAdapter,
     FakeModel,
+    ModelError,
     ModelRequest,
     ToolCall,
     ToolSpec,
@@ -145,3 +149,102 @@ def test_fake_model_replays_and_records() -> None:
     assert len(fake.requests) == 2
     with pytest.raises(AssertionError):
         fake.complete(req)
+
+
+def test_request_without_tools_or_schema_is_minimal() -> None:
+    kw = request_kwargs(ModelRequest(model="m", system="s", messages=[]))
+    assert "tools" not in kw
+    assert kw["output_config"] == {"effort": "medium"}
+
+
+def test_adapter_passes_beta_fallback_and_output_config() -> None:
+    client = FakeClient()
+    AnthropicAdapter(client=client).complete(
+        ModelRequest(
+            model="m",
+            system="s",
+            messages=[],
+            output_schema={"type": "object"},
+            effort="low",
+        )
+    )
+    kw = client.beta.messages.kwargs
+    assert kw["betas"] == [FALLBACK_BETA]
+    assert kw["fallbacks"] == "default"
+    assert kw["output_config"]["effort"] == "low"
+    assert kw["output_config"]["format"]["schema"] == {"type": "object"}
+
+
+SECRET = "SECRET-PROMPT-CONTENT"
+
+
+class RaisingClient:
+    def __init__(self, exc: BaseException) -> None:
+        self.beta = type("B", (), {})()
+        self.beta.messages = type("M", (), {"create": self._raise})()
+        self._exc = exc
+
+    def _raise(self, **_: Any) -> Message:
+        raise self._exc
+
+
+def _status_error(cls: type[anthropic.APIStatusError], status: int) -> anthropic.APIStatusError:
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    response = httpx2.Response(status, request=request)
+    return cls("service said no", response=response, body=None)
+
+
+def _complete(exc: BaseException) -> ModelError:
+    req = ModelRequest(model="m", system=SECRET, messages=[{"role": "user", "content": SECRET}])
+    with pytest.raises(ModelError) as info:
+        AnthropicAdapter(client=RaisingClient(exc)).complete(req)
+    assert SECRET not in str(info.value)
+    return info.value
+
+
+def test_error_mapping() -> None:
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    auth = _complete(_status_error(anthropic.AuthenticationError, 401))
+    assert auth.kind == "auth" and "Nothing was sent" not in str(auth)
+    assert "rejected the credentials" in str(auth)
+    assert _complete(_status_error(anthropic.PermissionDeniedError, 403)).kind == "auth"
+    assert _complete(_status_error(anthropic.RateLimitError, 429)).kind == "rate_limit"
+    bad = _complete(_status_error(anthropic.BadRequestError, 400))
+    assert bad.kind == "bad_request" and "Try again" not in str(bad)
+    other4xx = _complete(_status_error(anthropic.NotFoundError, 404))
+    assert other4xx.kind == "bad_request" and "Try again" not in str(other4xx)
+    assert _complete(_status_error(anthropic.InternalServerError, 500)).kind == "server"
+    assert _complete(anthropic.APIConnectionError(request=request)).kind == "network"
+    assert _complete(anthropic.APITimeoutError(request=request)).kind == "network"
+    generic = _complete(anthropic.AnthropicError("boom"))
+    assert generic.kind == "server" and "AnthropicError" in str(generic)
+    assert _complete(anthropic.CredentialsError("none")).kind == "auth"
+
+
+def test_unrelated_type_error_is_not_swallowed() -> None:
+    req = ModelRequest(model="m", system="s", messages=[])
+    with pytest.raises(TypeError):
+        AnthropicAdapter(client=RaisingClient(TypeError("bad arg"))).complete(req)
+
+
+def test_unreadable_response_is_a_model_error() -> None:
+    class Bad:
+        beta = type(
+            "B", (), {"messages": type("M", (), {"create": lambda self, **k: object()})()}
+        )()
+
+    req = ModelRequest(model="m", system="s", messages=[])
+    with pytest.raises(ModelError) as info:
+        AnthropicAdapter(client=Bad()).complete(req)
+    assert info.value.kind == "server"
+
+
+def test_no_credentials_gives_auth_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    req = ModelRequest(model="m", system="s", messages=[])
+    with pytest.raises(ModelError) as info:
+        AnthropicAdapter().complete(req)
+    assert info.value.kind == "auth" and "Nothing was sent" in str(info.value)

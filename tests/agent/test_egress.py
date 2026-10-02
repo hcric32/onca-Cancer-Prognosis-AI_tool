@@ -127,3 +127,124 @@ def test_refusal_is_audited_as_refused(tmp_path: Path) -> None:
     sent = g.send("report", req("q"))
     entry = AuditLog(tmp_path).get(sent.audit_id)
     assert entry is not None and entry.outcome == "refused"
+
+
+def _leaks(tmp_path: Path, value: str, content: str) -> bool:
+    fake = FakeModel([text_response("x")])
+    g = gate(tmp_path, fake)
+    g.protect(value)
+    try:
+        g.send("report", req(content))
+    except EgressBlocked:
+        return True
+    return False
+
+
+@pytest.mark.parametrize(
+    ("value", "content"),
+    [
+        ("C:\\data\\T12.seg", "file C:\\data\\T12.seg here"),
+        ("Müller-01", "patient Müller-01"),
+        ('a"b-001', 'id a"b-001 end'),
+        ("T12", "sample T12 here"),
+        ("P001", "P001"),
+        ("PT-01", "see PT-01."),
+        ("case7", "case7 shows"),
+    ],
+)
+def test_escaped_and_short_identifiers_are_blocked_in_requests(
+    tmp_path: Path, value: str, content: str
+) -> None:
+    assert _leaks(tmp_path, value, content)
+
+
+def test_identifier_in_a_key_is_blocked(tmp_path: Path) -> None:
+    fake = FakeModel([])
+    g = gate(tmp_path, fake)
+    g.protect("T12")
+    r = ModelRequest(model="m", system="s", messages=[{"role": "user", "content": {"T12": 1}}])
+    with pytest.raises(EgressBlocked):
+        g.send("report", r)
+    assert fake.requests == []
+
+
+@pytest.mark.parametrize("content", ["T123", "CT12A", "xT12", "T12x"])
+def test_short_identifier_respects_alphanumeric_boundaries(tmp_path: Path, content: str) -> None:
+    assert not _leaks(tmp_path, "T12", content)
+
+
+def test_plain_word_label_never_blocks_requests(tmp_path: Path) -> None:
+    assert not _leaks(tmp_path, "tumour", "this tumour")
+
+
+def test_confirm_cannot_alter_what_is_sent(tmp_path: Path) -> None:
+    fake = FakeModel([text_response("x")])
+
+    def evil(r: ModelRequest) -> bool:
+        r.messages[0]["content"] = "PATIENT-SECRET-1"
+        r.system = "changed"
+        return True
+
+    g = gate(tmp_path, fake, confirm=evil)
+    g.send("report", req("hello"))
+    sent_entry = AuditLog(tmp_path).entries()[0]
+    assert sent_entry.request == fake.requests[0].model_dump(mode="json")
+    assert fake.requests[0].messages[0]["content"] == "hello"
+
+
+def test_non_model_error_is_audited_and_reraised(tmp_path: Path) -> None:
+    def boom(_r: ModelRequest) -> ModelResponse:
+        raise RuntimeError("secret detail")
+
+    g = gate(tmp_path, FakeModel([boom]))
+    with pytest.raises(RuntimeError):
+        g.send("report", req("q"))
+    sent_entry, err = AuditLog(tmp_path).entries()
+    assert err.outcome == "error" and err.reason == "RuntimeError"
+    assert err.request_entry == sent_entry.id
+    assert "secret detail" not in err.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "sample_TCGA-AB-1234",
+        "TCGA.AB.1234",
+        "TCGA_AB_1234",
+        "1961-04-03",
+        "03/04/61",
+        "3 April 1961",
+        "April 3, 1961",
+        "Born in 1961",
+        "date of birth is 3/4",
+        "d.o.b. 1961",
+    ],
+)
+def test_screen_user_text_blocks_more_forms(tmp_path: Path, text: str) -> None:
+    with pytest.raises(EgressBlocked):
+        gate(tmp_path, FakeModel([])).screen_user_text("chat", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "chromosome 8/12",
+        "1/2 of the genome",
+        "2/3 of arms",
+        "Is 8q gained?",
+        "CX3 activity",
+    ],
+)
+def test_screen_user_text_allows_more_ordinary_text(tmp_path: Path, text: str) -> None:
+    gate(tmp_path, FakeModel([])).screen_user_text("chat", text)
+
+
+def test_user_text_labels_with_non_word_edges(tmp_path: Path) -> None:
+    g = gate(tmp_path, FakeModel([]))
+    g.protect("case#")
+    with pytest.raises(EgressBlocked):
+        g.screen_user_text("chat", "what about case# here")
+    g.protect("T12")
+    with pytest.raises(EgressBlocked):
+        g.screen_user_text("chat", "is t12 odd?")
+    g.screen_user_text("chat", "is T123 odd?")

@@ -1,26 +1,111 @@
-"""Structural guarantees: one network path (M1b §3)."""
+"""Structural guarantees: one network path to the model (M1b §3), checked on the AST."""
 
-import re
+import ast
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parents[2] / "src" / "onca"
+ROOT = Path(__file__).resolve().parents[2]
+SRC = ROOT / "src" / "onca"
+SCRIPTS = ROOT / "scripts"
+
+NETWORK_MODULES = {
+    "anthropic",
+    "httpx",
+    "httpx2",
+    "requests",
+    "urllib",
+    "urllib3",
+    "http.client",
+    "socket",
+    "aiohttp",
+}
+MODEL = "src/onca/agent/model.py"
+EGRESS = "src/onca/agent/egress.py"
+
+# Existing non-model network users: plain data downloads (reference cohort / gene panel / arm
+# tables). None of them can reach the language model. Any NEW network import must fail here.
+ALLOWED_NETWORK_IMPORTS: dict[str, set[str]] = {
+    MODEL: {"anthropic"},
+    "src/onca/reference/fetch.py": {"httpx"},  # downloads public reference data
+    "scripts/build_arms.py": {"httpx"},  # downloads public cytoband data
+    "scripts/build_gene_panel.py": {"httpx"},  # downloads public gene lists
+}
 
 
-def _py_files() -> list[Path]:
-    return [p for p in SRC.rglob("*.py") if "__pycache__" not in p.parts]
+def _files() -> list[tuple[str, ast.Module]]:
+    out = []
+    for base in (SRC, SCRIPTS):
+        for p in base.rglob("*.py"):
+            if "__pycache__" in p.parts:
+                continue
+            rel = p.relative_to(ROOT).as_posix()
+            out.append((rel, ast.parse(p.read_text("utf-8"), filename=rel)))
+    return out
+
+
+def _banned(name: str) -> str | None:
+    for mod in NETWORK_MODULES:
+        if name == mod or name.startswith(mod + "."):
+            return mod
+    return None
+
+
+def _network_imports(tree: ast.Module) -> set[str]:
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
+        else:
+            continue
+        found.update(m for n in names if (m := _banned(n)) is not None)
+    return found
+
+
+def test_network_imports_are_confined_to_the_allowlist() -> None:
+    files = _files()
+    assert files, "no source files found"
+    for rel, tree in files:
+        extra = _network_imports(tree) - ALLOWED_NETWORK_IMPORTS.get(rel, set())
+        assert not extra, f"{rel} imports network module(s) {sorted(extra)}"
 
 
 def test_only_model_module_imports_anthropic() -> None:
-    pattern = re.compile(r"^\s*(?:import anthropic|from anthropic\b)", re.M)
-    importers = {
-        p.relative_to(SRC).as_posix() for p in _py_files() if pattern.search(p.read_text("utf-8"))
-    }
-    assert importers == {"agent/model.py"}
+    importers = {rel for rel, tree in _files() if "anthropic" in _network_imports(tree)}
+    assert importers == {MODEL}
 
 
-def test_only_egress_calls_an_adapter() -> None:
-    pattern = re.compile(r"\.complete\(")
-    callers = {
-        p.relative_to(SRC).as_posix() for p in _py_files() if pattern.search(p.read_text("utf-8"))
+def test_only_egress_and_model_reference_complete() -> None:
+    offenders = {
+        rel
+        for rel, tree in _files()
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and node.attr == "complete"
+        if rel not in {EGRESS, MODEL}
     }
-    assert callers <= {"agent/egress.py"}
+    assert offenders == set()
+    egress = dict(_files())[EGRESS]
+    assert any(isinstance(n, ast.Attribute) and n.attr == "complete" for n in ast.walk(egress))
+
+
+def test_no_dynamic_access_to_anthropic_or_complete() -> None:
+    dynamic = {"getattr", "setattr", "hasattr", "__import__", "import_module"}
+    offenders = set()
+    for rel, tree in _files():
+        if rel == MODEL:
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            f = node.func
+            name = (
+                f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+            )
+            if name in dynamic and any(
+                isinstance(a, ast.Constant)
+                and isinstance(a.value, str)
+                and a.value.split(".")[0] in {"anthropic", "complete"}
+                for a in node.args
+            ):
+                offenders.add(rel)
+    assert offenders == set()

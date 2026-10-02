@@ -8,9 +8,9 @@ screened separately.
 
 from __future__ import annotations
 
-import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -21,10 +21,23 @@ from onca.agent.summaries import AnalysisSummary
 from onca.results import AnalysisResults
 
 MAX_USER_CHARS = 4000
-_TCGA_BARCODE = re.compile(r"\bTCGA-[A-Z0-9]{2}-[A-Z0-9]{4}\b", re.I)
+_TCGA_BARCODE = re.compile(r"(?<![A-Za-z0-9])TCGA[-._][A-Z0-9]{2}[-._][A-Z0-9]{4}", re.I)
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b")
-_DATE = re.compile(r"\b\d{1,2}[/.-]\d{1,2}[/.-](?:19|20)\d{2}\b")
-_DOB = re.compile(r"\b(?:DOB|date of birth|born)\b\W{0,3}\d", re.I)
+_MONTH = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+    r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+)
+_DATES = (
+    re.compile(r"\b\d{1,2}[/.-]\d{1,2}[/.-](?:19|20)\d{2}\b"),
+    re.compile(r"\b(?:19|20)\d{2}[-/.]\d{1,2}[-/.]\d{1,2}\b"),
+    re.compile(r"\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2}\b"),
+    re.compile(
+        rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH}\b\.?,?\s+(?:19|20)\d{{2}}\b", re.I
+    ),
+    re.compile(rf"\b{_MONTH}\b\.?\s+\d{{1,2}}(?:st|nd|rd|th)?,?\s+(?:19|20)\d{{2}}\b", re.I),
+)
+_DOB = re.compile(r"(?:\bDOB|\bd\.o\.b\.?|\bdate of birth|\bborn)(?!\w).{0,20}?\d", re.I | re.S)
+_SHORT_ID = 6  # identifiers at least this long match as substrings
 
 
 class OutboundPayload(BaseModel):
@@ -46,7 +59,30 @@ class Sent(BaseModel):
 
 
 def _identifier_like(value: str) -> bool:
-    return len(value) >= 6 and any(ch.isdigit() or ch in "-_/\\.:" for ch in value)
+    """Digits or separator characters make a value an identifier; purely alphabetic is a word."""
+    return any(ch.isdigit() or ch in "-_/\\.:" for ch in value)
+
+
+def _id_pattern(identifier: str) -> re.Pattern[str]:
+    escaped = re.escape(identifier.casefold())
+    if len(identifier) >= _SHORT_ID:
+        return re.compile(escaped)
+    return re.compile(rf"(?<![A-Za-z0-9]){escaped}(?![A-Za-z0-9])")
+
+
+def _strings(node: Any) -> Iterator[str]:
+    """Every decoded string in a JSON-like structure: dict keys and values, list items."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for k, v in node.items():
+            yield from _strings(k)
+            yield from _strings(v)
+    elif isinstance(node, list | tuple):
+        for v in node:
+            yield from _strings(v)
+    elif isinstance(node, int | float) and not isinstance(node, bool):
+        yield str(node)
 
 
 class EgressGate:
@@ -81,48 +117,62 @@ class EgressGate:
         self._audit.record(command, model, "blocked", reason=reason)
         return EgressBlocked(reason)
 
+    def _patterns(self) -> list[re.Pattern[str]]:
+        return [_id_pattern(i) for i in self._identifiers]
+
     def screen_user_text(self, command: Command, text: str) -> None:
         reason: str | None = None
-        lowered = text.lower()
+        folded = text.casefold()
         if len(text) > MAX_USER_CHARS:
             reason = f"The message is longer than {MAX_USER_CHARS} characters."
-        elif any(i.lower() in lowered for i in self._identifiers) or any(
-            re.search(rf"\b{re.escape(w.lower())}\b", lowered) for w in self._label_words
+        elif any(p.search(folded) for p in self._patterns()) or any(
+            re.search(rf"(?<!\w){re.escape(w.casefold())}(?!\w)", folded) for w in self._label_words
         ):
             reason = "The message contains the sample name or an input file name or path."
         elif _TCGA_BARCODE.search(text):
             reason = "The message contains a TCGA patient barcode."
         elif _EMAIL.search(text):
             reason = "The message contains an email address."
-        elif _DOB.search(text) or _DATE.search(text):
+        elif _DOB.search(text) or any(d.search(text) for d in _DATES):
             reason = "The message contains what looks like a date of birth or a date."
         if reason is not None:
             raise self._block(command, "none", reason + " Nothing was sent; please rephrase.")
 
     def send(self, command: Command, request: ModelRequest) -> Sent:
         body = request.model_dump(mode="json")
-        blob = json.dumps(body)
-        if any(i in blob for i in self._identifiers):
+        # The request that is scanned, previewed, audited and sent is this one snapshot.
+        outbound = ModelRequest.model_validate(body)
+        patterns = self._patterns()
+        if any(p.search(s.casefold()) for s in _strings(body) for p in patterns):
             raise self._block(
                 command,
-                request.model,
+                outbound.model,
                 "Blocked: the request contained a protected identifier (sample name, input "
                 "hash, file path or result ID). Nothing was sent.",
             )
-        if self._confirm is not None and not self._confirm(request):
-            raise self._block(command, request.model, "Not sent: declined at preview.")
+        if self._confirm is not None and not self._confirm(outbound.model_copy(deep=True)):
+            raise self._block(command, outbound.model, "Not sent: declined at preview.")
         # Audit before sending: if this write fails the exception propagates and nothing is sent.
-        pending = self._audit.record(command, request.model, "sent", request=body)
+        pending = self._audit.record(command, outbound.model, "sent", request=body)
         try:
-            response = self._adapter.complete(request)
+            response = self._adapter.complete(outbound)
         except ModelError as exc:
             self._audit.record(
-                command, request.model, "error", reason=str(exc), request_entry=pending.id
+                command, outbound.model, "error", reason=str(exc), request_entry=pending.id
+            )
+            raise
+        except BaseException as exc:
+            self._audit.record(
+                command,
+                outbound.model,
+                "error",
+                reason=type(exc).__name__,
+                request_entry=pending.id,
             )
             raise
         entry = self._audit.record(
             command,
-            request.model,
+            outbound.model,
             "refused" if response.stop_reason == "refusal" else "ok",
             response=response.model_dump(mode="json"),
             request_id=response.request_id,

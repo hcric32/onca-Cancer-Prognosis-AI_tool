@@ -14,3 +14,26 @@ def test_ids_are_unique_and_well_formed() -> None:
 
 def test_every_entry_has_a_source_and_text() -> None:
     assert all(e.source.strip() and e.text.strip() for e in load_glossary())
+
+
+def test_required_non_cx_entries_present() -> None:
+    required_ids = {
+        "g:ploidy",
+        "g:baseline",
+        "g:fga",
+        "g:wgd",
+        "g:loh",
+        "g:homdel",
+        "g:aneuploidy_score",
+        "g:arm_call",
+        "g:wgii",
+        "g:gene_states",
+        "g:cin_signatures",
+        "g:percentile",
+        "g:reference_cohort",
+        "g:validation",
+        "g:whole_number_input",
+        "g:exploratory",
+        "g:purity",
+    }
+    assert required_ids <= glossary_ids()

@@ -21,6 +21,7 @@ addopts = "--strict-markers"
 markers = [
     "r: requires the R environment with CINSignatureQuantification installed",
     "reference: requires the downloaded and built TCGA reference data",
+    "llm: calls the live Claude API (costs money; run on request only)",
 ]
 
 [tool.mypy]

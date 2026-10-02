@@ -31,14 +31,16 @@ bioconductor-biobase = "*"
 
 [pypi-dependencies]
 onca = { path = ".", editable = true }
+anthropic = ">=1.11"
 
 [environments]
 default = { features = ["dev", "r"], solve-group = "main" }
 
 [tasks]
-test = "pytest -m 'not r and not reference'"
-test-r = "pytest -m 'r and not reference'"
+test = "pytest -m 'not r and not reference and not llm'"
+test-r = "pytest -m 'r and not reference and not llm'"
 test-reference = "pytest -m reference"
+eval-agent = "pytest -m llm tests/agent_eval -v -s"
 lint = "ruff check src tests scripts && ruff format --check src tests scripts"
 typecheck = "mypy src"
 check-files = "python scripts/check_forbidden_files.py"

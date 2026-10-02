@@ -147,22 +147,31 @@ def result_id_for(tool: Tool, input_sha256: str, params: Mapping[str, Param]) ->
 class InvalidParamsError(ToolError):
     """Tool parameters are not plain, finite values (str, int, float, bool)."""
 
+    def __init__(self, message: str, names: list[str]) -> None:
+        super().__init__(message)
+        self.names = names
+
 
 def validate_params(params: Mapping[str, object]) -> dict[str, Param]:
     """A checked copy of `params`; raises InvalidParamsError naming every bad parameter."""
     clean: dict[str, Param] = {}
     problems: list[str] = []
+    rejected_names: list[str] = []
     for key, value in params.items():
         if not isinstance(key, str):
             problems.append(f"parameter name {key!r} is not text")
+            rejected_names.append(str(key))
         elif isinstance(value, bool | int | str) or (
             isinstance(value, float) and math.isfinite(value)
         ):
             clean[key] = value
         else:
             problems.append(f"{key} has an unsupported value ({type(value).__name__})")
+            rejected_names.append(key)
     if problems:
-        raise InvalidParamsError("Invalid tool parameters: " + "; ".join(problems) + ".")
+        raise InvalidParamsError(
+            "Invalid tool parameters: " + "; ".join(problems) + ".", rejected_names
+        )
     return clean
 
 
@@ -173,8 +182,11 @@ def execute_tool(
     try:
         clean = validate_params(params or {})
     except InvalidParamsError as exc:
+        invalid_params_dict: dict[str, str] = {
+            "_invalid_params": ",".join(sorted(str(n) for n in exc.names))
+        }
         return ToolResult(
-            result_id=result_id_for(tool, profile.input_sha256, {}),
+            result_id=result_id_for(tool, profile.input_sha256, invalid_params_dict),
             tool_name=tool.name,
             title=tool.title,
             status=ToolStatus.FAILED,

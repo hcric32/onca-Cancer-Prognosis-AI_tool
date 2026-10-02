@@ -8,14 +8,23 @@ from tests.helpers import uniform_profile
 def test_unsupported_param_value_gives_failed_result_not_exception() -> None:
     r = execute_tool(PloidyTool(), uniform_profile(1, 1), {"chromosomes": [1, 2]})
     assert r.status is ToolStatus.FAILED
-    assert r.reason is not None and "chromosomes" in r.reason
+    assert r.reason is not None and "chromosomes has an unsupported value" in r.reason
     assert r.provenance.params == {}
 
 
 def test_non_finite_float_param_is_rejected() -> None:
     r = execute_tool(PloidyTool(), uniform_profile(1, 1), {"x": math.nan})
     assert r.status is ToolStatus.FAILED
-    assert r.reason is not None and "x" in r.reason
+    assert r.reason is not None and "x has an unsupported value" in r.reason
+
+
+def test_failed_result_id_differs_from_valid_no_params_run() -> None:
+    profile = uniform_profile(1, 1)
+    r_bad = execute_tool(PloidyTool(), profile, {"invalid_param": [1, 2]})
+    r_valid = execute_tool(PloidyTool(), profile, None)
+    assert r_bad.status is ToolStatus.FAILED
+    assert r_valid.status is ToolStatus.OK
+    assert r_bad.result_id != r_valid.result_id
 
 
 def test_plain_params_are_recorded() -> None:

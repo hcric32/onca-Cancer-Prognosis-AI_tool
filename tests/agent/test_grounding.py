@@ -15,6 +15,7 @@ from onca.agent.summaries import Value
 VALUES = {
     "ploidy.ploidy": Value(id="ploidy.ploidy", display="2.67", validated=True, result_id="real1"),
     "wgii.wgii": Value(id="wgii.wgii", display="0.83", validated=False, result_id="real2"),
+    "n.arms": Value(id="n.arms", display="5", validated=True, result_id="real3"),
 }
 CTX = GroundingContext(
     values=VALUES,
@@ -241,3 +242,64 @@ def test_ruleset_version_bumped() -> None:
     from onca.agent.grounding import RULESET_VERSION
 
     assert RULESET_VERSION == "2"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "chromosome 1{n.arms} is gained.",
+        "{n.arms}{n.arms} arms",
+        "{ploidy.ploidy}{wgii.wgii}",
+        "TP53{n.arms} is lost.",
+        "CX1{n.arms} is high.",
+        "17p{n.arms} is lost.",
+        "{n.arms}17p is lost.",
+        "hg19{n.arms} build",
+        "a{n.arms}",
+        "{n.arms}b",
+    ],
+)
+def test_slot_adjacency_rejected(text: str) -> None:
+    assert _reason(text) == "number not inserted by Onca"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Ploidy is {ploidy.ploidy}.",
+        "Ploidy ({ploidy.ploidy}) is high.",
+        "Values {ploidy.ploidy}, {n.arms}; done.",
+        "{n.arms} arms are gained.",
+        "Gain of {n.arms}-arm blocks.",
+    ],
+)
+def test_slot_with_separators_allowed(text: str) -> None:
+    assert _reason(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "standard-of-care",
+        "clinical-trial",
+        "life-expectancy",
+        "patients-should",
+        "Dosage",
+        "dosing",
+        "surgery",
+        "radiation",
+        "prescription",
+        "untreatable",
+        "posttreatment",
+        "retreatment",
+        "treated-with this",
+    ],
+)
+def test_policy_round2(text: str) -> None:
+    got = _reason(text)
+    assert got is not None and got.startswith("outside Onca's scope")
+
+
+def test_treated_as_case_insensitive_allowed() -> None:
+    assert _reason("Treated As diploid.") is None
+    assert _reason("Ploidy is treated as continuous.") is None

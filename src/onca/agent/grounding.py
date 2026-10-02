@@ -47,13 +47,15 @@ _NUMBER_WORDS = re.compile(
     re.I,
 )
 POLICY = re.compile(
-    r"\b(?:\w*therap\w*|treat(?:ment|ments|ing|able|s|ed(?!\s+as\b))?\b|drug\w*|chemo\w*|"
-    r"inhibitor\w*|PARP|PARPi|platinum|prognos\w*|surviv\w*|diagnos\w*|recommend\w*|dose\w*|"
+    r"\b(?:\w*therap\w*|\w*treat(?:ment|ments|ing|able)|treats?|treated(?![\s-]+as\b)|drug\w*|"
+    r"chemo\w*|inhibitor\w*|PARP|PARPi|platinum|prognos\w*|surviv\w*|diagnos\w*|recommend\w*|"
+    r"dos(?:e|age|ing)\w*|surger\w*|radiation|prescri\w*|"
     r"\w+(?:parib|platin|mab|nib|taxel|rubicin)|Rx|medicat\w*|medicine\w*|regimen\w*|"
-    r"patients?\s+(?:should|must|need)\w*|eligib\w*|"
-    r"clinical(?:ly)?\s+(?:trial|action\w*|utility|significance|management|decision|use)|"
-    r"actionab\w*|targetab\w*|standard\s+of\s+care|(?:sensitiv|respon|resistan)\w*\s+to|"
-    r"life\s+expectancy|mortality|cur(?:e|ed|es|able|ative)|outcome\w*|relapse\w*|"
+    r"patients?[\s-]+(?:should|must|need)\w*|eligib\w*|"
+    r"clinical(?:ly)?[\s-]+(?:trial|action\w*|utility|significance|management|decision|use)|"
+    r"actionab\w*|targetab\w*|standard[\s-]+of[\s-]+care|"
+    r"(?:sensitiv|respon|resistan)\w*[\s-]+to|"
+    r"life[\s-]+expectancy|mortality|cur(?:e|ed|es|able|ative)|outcome\w*|relapse\w*|"
     r"malignan\w*|benign|metasta\w*|syndrome|pathogenic)\b",
     re.I,
 )
@@ -137,6 +139,11 @@ def check_claim(claim: Claim, ctx: GroundingContext) -> str | None:
             return f"unknown citation: {citation}"
     if any(b in SLOT.sub(" ", s) for s in (claim.text, t) for b in "{}"):
         return "malformed slot"
+    for sm in SLOT.finditer(t):
+        before = t[sm.start() - 1] if sm.start() > 0 else " "
+        after = t[sm.end()] if sm.end() < len(t) else " "
+        if re.match(r"[A-Za-z0-9}]", before) or re.match(r"[A-Za-z0-9{]", after):
+            return "number not inserted by Onca"
     if _stray_digits(t, ctx.gene_symbols) or _has_numeric(SLOT.sub(" ", raw).translate(_ASCII_OK)):
         return "number not inserted by Onca"
     if _NUMBER_WORDS.search(SLOT.sub(" ", t)):

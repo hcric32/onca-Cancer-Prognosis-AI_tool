@@ -18,7 +18,7 @@ from pydantic import BaseModel, ValidationError
 from onca.config import data_dir
 
 Command = Literal["report", "chat"]
-Outcome = Literal["ok", "refused", "error", "blocked"]
+Outcome = Literal["sent", "ok", "refused", "error", "blocked"]
 
 
 class AuditEntry(BaseModel):
@@ -33,6 +33,7 @@ class AuditEntry(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
     reason: str | None = None
+    request_entry: str | None = None
 
 
 class AuditRead(BaseModel):
@@ -61,6 +62,7 @@ class AuditLog:
         input_tokens: int = 0,
         output_tokens: int = 0,
         reason: str | None = None,
+        request_entry: str | None = None,
     ) -> AuditEntry:
         now = self._clock()
 
@@ -80,6 +82,7 @@ class AuditLog:
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             reason=reason,
+            request_entry=request_entry,
         )
 
         # Create directory with mode 0o700

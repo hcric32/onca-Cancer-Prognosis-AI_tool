@@ -1,5 +1,9 @@
+import os
 from datetime import UTC, date, datetime
 from pathlib import Path
+from unittest.mock import patch
+
+import pytest
 
 from onca.agent.audit import AuditLog
 
@@ -128,8 +132,66 @@ def test_round_trip_request_response(tmp_path: Path) -> None:
 def test_clock_must_be_timezone_aware(tmp_path: Path) -> None:
     """If clock returns naive datetime, record() raises ValueError."""
     log = AuditLog(tmp_path, clock=lambda: datetime(2026, 10, 1, 12, 0))
-    try:
+    with pytest.raises(ValueError, match="timezone-aware"):
         log.record("report", "m", "ok")
-        raise AssertionError("Expected ValueError for naive datetime")
-    except ValueError as e:
-        assert "timezone-aware" in str(e)
+
+
+def test_entry_with_special_line_separators_round_trips(tmp_path: Path) -> None:
+    """Entry containing U+2028 and U+2029 round-trips via get()."""
+    log = AuditLog(tmp_path, clock=lambda: fixed(1))
+    # Include Unicode line (U+2028) and paragraph (U+2029) separators
+    # that splitlines() would split on but should not affect our byte splitting
+    reason = "issue" + chr(0x2028) + "with" + chr(0x2029) + "separators"
+    entry = log.record("report", "m", "ok", reason=reason)
+
+    retrieved = log.get(entry.id)
+    assert retrieved is not None
+    assert retrieved.reason == reason
+
+
+def test_non_utf8_line_in_middle_of_file(tmp_path: Path) -> None:
+    """File with valid entry + invalid UTF-8 line → valid returned, unreadable=1."""
+    log = AuditLog(tmp_path, clock=lambda: fixed(1))
+    valid = log.record("report", "m", "ok")
+    path = tmp_path / "2026-10-01.jsonl"
+
+    # Append a valid entry first, then invalid UTF-8 bytes, then another valid entry
+    path_bytes = path.read_bytes()
+    # Invalid UTF-8 sequence followed by newline
+    path_bytes += b"\xff\xfe invalid bytes\n"
+    path.write_bytes(path_bytes)
+
+    # Record another valid entry
+    second = log.record("chat", "m", "ok")
+
+    # Both valid entries should be readable, 1 invalid line skipped
+    read_result = log.read()
+    assert len(read_result.entries) == 2
+    assert [e.id for e in read_result.entries] == [valid.id, second.id]
+    assert read_result.unreadable == 1
+
+    entries = log.entries()
+    assert len(entries) == 2
+
+
+def test_short_write_handling(tmp_path: Path) -> None:
+    """os.write short writes are handled by loop; entry still round-trips."""
+    log = AuditLog(tmp_path, clock=lambda: fixed(1))
+
+    # Monkeypatch os.write to write at most 5 bytes per call
+    original_write = os.write
+    write_call_count = [0]
+
+    def limited_write(fd: int, buf: bytes) -> int:
+        write_call_count[0] += 1
+        # Write at most 5 bytes
+        return original_write(fd, buf[:5])
+
+    with patch("onca.agent.audit.os.write", side_effect=limited_write):
+        entry = log.record("report", "m", "ok", reason="test short writes")
+
+    # Verify the entry was written correctly despite short writes
+    retrieved = log.get(entry.id)
+    assert retrieved is not None
+    assert retrieved.reason == "test short writes"
+    assert write_call_count[0] > 1  # Verify it took multiple writes

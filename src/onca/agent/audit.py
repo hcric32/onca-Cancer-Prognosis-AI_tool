@@ -93,7 +93,8 @@ class AuditLog:
         buf = (entry.model_dump_json() + "\n").encode("utf-8")
 
         # Open with atomic append semantics
-        fd = os.open(str(path), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0)
+        fd = os.open(str(path), flags, 0o600)
         try:
             # Check if file is non-empty and doesn't end with newline (torn write)
             if path.exists() and path.stat().st_size > 0:
@@ -108,7 +109,11 @@ class AuditLog:
                     # If we can't read the last byte, proceed without prefix
                     pass
 
-            os.write(fd, buf)
+            # Write all bytes, handling short writes
+            view = memoryview(buf)
+            while view:
+                n = os.write(fd, view)
+                view = view[n:]
             os.fsync(fd)
         finally:
             os.close(fd)
@@ -133,19 +138,22 @@ class AuditLog:
                 continue
 
             try:
-                text = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                # File cannot be read or decoded
+                data = path.read_bytes()
+            except OSError:
+                # File cannot be read
                 unreadable += 1
                 continue
 
-            for line in text.splitlines():
-                if not line.strip():
+            # Split on b"\n" only to avoid splitting on U+2028, U+2029, etc.
+            for chunk in data.split(b"\n"):
+                if not chunk or not chunk.strip():
                     continue
                 try:
+                    # Decode line as UTF-8 then parse as JSON
+                    line = chunk.decode("utf-8")
                     entries.append(AuditEntry.model_validate_json(line))
-                except (ValidationError, ValueError):
-                    # Line is malformed JSON
+                except (UnicodeDecodeError, ValidationError, ValueError):
+                    # Line has invalid UTF-8 or malformed JSON
                     unreadable += 1
 
         return AuditRead(entries=entries, unreadable=unreadable)

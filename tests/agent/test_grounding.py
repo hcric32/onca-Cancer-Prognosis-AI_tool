@@ -89,3 +89,155 @@ def test_panel_symbols_include_known_genes() -> None:
 
 def test_glossary_text_never_trips_policy() -> None:
     assert [e.id for e in load_glossary() if POLICY.search(e.text)] == []
+
+
+def _reason(text: str, citations: list[str] | None = None, kind: str = "observation") -> str | None:
+    return check_claim(c(text, citations, kind), CTX)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "chromosome 17 and 40% altered.",
+        "Chromosomes 1 and 20% of arms altered.",
+        "chromosome 7 or 8% of cells",
+        "chromosome 17, 40",
+        "chromosomes 1 to 99 are gained.",
+        "chromosomes 1-40",
+        "chromosome 0 is gained.",
+        "chromosome 23 is lost.",
+        "8q and 99p are gained.",
+        "Arm 50q is gained.",
+        "0p is lost.",
+    ],
+)
+def test_allowlisted_tokens_cannot_smuggle_numbers(text: str) -> None:
+    assert _reason(text) == "number not inserted by Onca"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Ploidy is ³.",
+        "Ploidy ²·⁶⁷",
+        "½ of the genome is lost.",
+        "Ⅻ copies.",
+        "三 copies",
+        "Ploidy is ٣.",
+        "CX４ is high.",  # noqa: RUF001
+        "Chromosome １７ is gained.",  # noqa: RUF001
+    ],
+)
+def test_non_ascii_numerals_rejected(text: str) -> None:
+    assert _reason(text) == "number not inserted by Onca"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "fourfold gain",
+        "A twofold gain.",
+        "a fifth of the genome",
+        "a dozen genes",
+        "one hundredth of arms",
+        "thirds of arms",
+        "quarters of arms",
+        "zero copies",
+        "A tenth of arms",
+        "billions of reads",
+        "halves of arms",
+    ],
+)
+def test_more_number_words_rejected(text: str) -> None:
+    assert _reason(text) == "number written in words"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The tumour is diploid.",
+        "A triploid genome.",
+        "A tetraploid genome.",
+        "Whole-genome doubling is present.",
+        "One signature dominates.",
+        "A single copy is lost.",
+        "A double copy is gained.",
+        "The genome doubled.",
+        "ploidy corresponds to the genome state.",
+        "Ploidy is treated as a continuous value.",
+    ],
+)
+def test_benign_wording_still_allowed(text: str) -> None:
+    assert _reason(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Consider olaparib.",
+        "cisplatin exposure",
+        "carboplatin exposure",
+        "trastuzumab target",
+        "pembrolizumab target",
+        "Radiotherapy may help.",
+        "PARPi works.",
+        "medication",
+        "medicine",
+        "Rx",
+        "regimen",
+        "Patients should get PARPi.",
+        "the patient must",
+        "Eligible for a clinical trial.",
+        "This is clinically actionable.",
+        "targetable",
+        "standard of care",
+        "sensitivity to olaparib",
+        "It responds to this.",
+        "resistance to this",
+        "Life expectancy is short.",
+        "mortality",
+        "cure",
+        "poor outcome",
+        "The tumour is malignant.",
+        "benign",
+        "metastasis",
+        "Lynch syndrome",
+        "pathogenic",
+        "Tre­atment",
+        "tr​eatment",
+        "Ｔｒｅａｔｍｅｎｔ",  # noqa: RUF001
+        "Tr-eatment",
+        "thérapie",
+        "It was treated with this.",
+    ],
+)
+def test_policy_extended(text: str) -> None:
+    got = _reason(text)
+    assert got is not None and got.startswith("outside Onca's scope")
+
+
+@pytest.mark.parametrize(
+    "text", ["{{ploidy.ploidy}}", "{ploidy.{ploidy.ploidy}}", "{ x }", "Ploidy {ploidy.ploidy}}"]
+)
+def test_malformed_slots_rejected(text: str) -> None:
+    assert _reason(text) == "malformed slot"
+
+
+def test_render_unchecked_claim_raises_value_error() -> None:
+    with pytest.raises(ValueError, match="unchecked claim: unknown value"):
+        render_claim(c("Ploidy {ploidy.nope}."), CTX)
+
+
+def test_interpretation_with_glossary_citation_passes() -> None:
+    assert _reason("Ploidy suggests genome doubling.", ["g:ploidy"], "interpretation") is None
+
+
+def test_render_all_validated_not_flagged() -> None:
+    r = render_claim(c("Ploidy {ploidy.ploidy}."), CTX)
+    assert r.not_validated is False
+
+
+def test_ruleset_version_bumped() -> None:
+    from onca.agent.grounding import RULESET_VERSION
+
+    assert RULESET_VERSION == "2"

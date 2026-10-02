@@ -7,6 +7,7 @@ that fails any check is removed with a reason, never silently.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
@@ -18,29 +19,42 @@ from onca.agent.summaries import Value
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
 
-RULESET_VERSION = "1"
+RULESET_VERSION = "2"
 SLOT = re.compile(r"\{([A-Za-z0-9_.:\-]+)\}")
 Section = Literal["summary", "genome_state", "reference_comparison", "caveats", "answer"]
 Kind = Literal["observation", "interpretation"]
 
+_CHR = r"(?:[1-9]|1[0-9]|2[0-2]|X)"
+# A chromosome number may not be followed by another number or a percentage.
+_CHR_N = _CHR + r"(?!\s*(?:[%.,]?[0-9]|%|per\s*cent|percent))\b"
 _ALLOWED_TOKENS = (
-    re.compile(r"\bCX\d{1,2}\b"),
-    re.compile(r"\b(?:\d{1,2}|X)[pq]\b"),
-    re.compile(r"\bchromosomes?\s+(?:\d{1,2}|X)(?:\s*(?:,|and|or|to|-)\s*(?:\d{1,2}|X))*\b", re.I),
-    re.compile(r"\b(?:GRCh3[78]|hg19|hg38)\b"),
+    re.compile(r"\bCX[0-9]{1,2}\b", re.ASCII),
+    re.compile(r"\b" + _CHR + r"[pq]\b", re.ASCII),
+    re.compile(
+        r"\bchromosomes?\s+" + _CHR_N + r"(?:\s*(?:,|and|or|to|-)\s*" + _CHR_N + r")*",
+        re.ASCII | re.I,
+    ),
+    re.compile(r"\b(?:GRCh3[78]|hg19|hg38)\b", re.ASCII),
 )
-_GENE_LIKE = re.compile(r"\b[A-Z][A-Z0-9-]*\d[A-Z0-9-]*\b")
+_ASCII_OK = {c: " " for c in range(128)}
+_GENE_LIKE = re.compile(r"\b[A-Z][A-Z0-9-]*[0-9][A-Z0-9-]*\b", re.ASCII)
 _NUMBER_WORDS = re.compile(
-    r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|"
+    r"\b(?:(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|"
     r"fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|"
-    r"eighty|ninety|hundred|thousand|million|percent|per\s+cent|half|quarter|third|twice|"
-    r"thrice)\b",
+    r"eighty|ninety|hundred|thousand|million|billion|zero|dozen)(?:s|th|ths|fold)?|"
+    r"fifth|fifths|eighth|eighths|ninth|ninths|twelfth|twelfths|twentieth|"
+    r"percent|per\s+cent|half|halves|quarters?|thirds?|twice|thrice|\w+fold)\b",
     re.I,
 )
 POLICY = re.compile(
-    r"\b(?:therap\w*|treat\w*|drug\w*|chemo\w*|inhibitor\w*|PARP|platinum|immunotherap\w*|"
-    r"prognos\w*|surviv\w*|diagnos\w*|recommend\w*|dose\w*|patient\s+should|"
-    r"clinical\s+(?:action|decision|management|use))\b",
+    r"\b(?:\w*therap\w*|treat(?:ment|ments|ing|able|s|ed(?!\s+as\b))?\b|drug\w*|chemo\w*|"
+    r"inhibitor\w*|PARP|PARPi|platinum|prognos\w*|surviv\w*|diagnos\w*|recommend\w*|dose\w*|"
+    r"\w+(?:parib|platin|mab|nib|taxel|rubicin)|Rx|medicat\w*|medicine\w*|regimen\w*|"
+    r"patients?\s+(?:should|must|need)\w*|eligib\w*|"
+    r"clinical(?:ly)?\s+(?:trial|action\w*|utility|significance|management|decision|use)|"
+    r"actionab\w*|targetab\w*|standard\s+of\s+care|(?:sensitiv|respon|resistan)\w*\s+to|"
+    r"life\s+expectancy|mortality|cur(?:e|ed|es|able|ative)|outcome\w*|relapse\w*|"
+    r"malignan\w*|benign|metasta\w*|syndrome|pathogenic)\b",
     re.I,
 )
 
@@ -86,17 +100,34 @@ def panel_symbols() -> frozenset[str]:
     return frozenset(g.gene for g in gene_panel(GenomeBuild.GRCH38))
 
 
+def _normalise(text: str) -> str:
+    """NFKC-normalised text with invisible format (Cf) characters removed."""
+    nfkc = unicodedata.normalize("NFKC", text)
+    return "".join(ch for ch in nfkc if unicodedata.category(ch) != "Cf")
+
+
+def _strip_marks(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+
+
+def _has_numeric(text: str) -> bool:
+    return any(unicodedata.numeric(ch, None) is not None for ch in text)
+
+
 def _stray_digits(text: str, genes: frozenset[str]) -> bool:
     rest = SLOT.sub(" ", text)
     for pattern in _ALLOWED_TOKENS:
         rest = pattern.sub(" ", rest)
     rest = _GENE_LIKE.sub(lambda m: " " if m.group(0) in genes else m.group(0), rest)
-    return re.search(r"\d", rest) is not None
+    return _has_numeric(rest)
 
 
 def check_claim(claim: Claim, ctx: GroundingContext) -> str | None:
     """The reason the claim must be removed, or None when it passes every check."""
-    for slot in SLOT.findall(claim.text):
+    raw = "".join(ch for ch in claim.text if unicodedata.category(ch) != "Cf")
+    t = _normalise(claim.text)
+    for slot in [*SLOT.findall(claim.text), *SLOT.findall(t)]:
         if slot not in ctx.values:
             return f"unknown value: {slot}"
     if not claim.citations:
@@ -104,12 +135,16 @@ def check_claim(claim: Claim, ctx: GroundingContext) -> str | None:
     for citation in claim.citations:
         if citation not in ctx.citable:
             return f"unknown citation: {citation}"
-    if _stray_digits(claim.text, ctx.gene_symbols):
+    if any(b in SLOT.sub(" ", s) for s in (claim.text, t) for b in "{}"):
+        return "malformed slot"
+    if _stray_digits(t, ctx.gene_symbols) or _has_numeric(SLOT.sub(" ", raw).translate(_ASCII_OK)):
         return "number not inserted by Onca"
-    if _NUMBER_WORDS.search(SLOT.sub(" ", claim.text)):
+    if _NUMBER_WORDS.search(SLOT.sub(" ", t)):
         return "number written in words"
-    if (m := POLICY.search(claim.text)) is not None:
-        return f"outside Onca's scope (mentions '{m.group(0)}')"
+    plain = _strip_marks(t)
+    for variant in (plain, re.sub(r"(?<=\w)-(?=\w)", "", plain)):
+        if (m := POLICY.search(variant)) is not None:
+            return f"outside Onca's scope (mentions '{m.group(0)}')"
     return None
 
 
@@ -118,6 +153,10 @@ def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
 
     def fill(m: re.Match[str]) -> str:
         nonlocal unvalidated
+        if m.group(1) not in ctx.values:
+            raise ValueError(
+                f"render_claim called on an unchecked claim: unknown value {m.group(1)}"
+            )
         value = ctx.values[m.group(1)]
         if not value.validated:
             unvalidated = True

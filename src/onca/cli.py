@@ -17,6 +17,7 @@ from onca.analysis import run_analysis
 from onca.config import data_dir, location_warnings
 from onca.demo import demo_profile
 from onca.errors import InputError, ReferenceDataError
+from onca.formatting import percentile_ordinal
 from onca.genome import parse_build
 from onca.ingest.formats import load_profile
 from onca.reference.build import build_reference
@@ -94,13 +95,6 @@ def _load_reference() -> ReferenceStore | None:
     except ReferenceDataError as exc:
         typer.echo(f"Reference problem: {exc}", err=True)
         raise typer.Exit(code=1) from exc
-
-
-def percentile_ordinal(percentile: float) -> str:
-    """A percentile rounded to a whole number with its English ordinal suffix ("72nd")."""
-    n = int(f"{percentile:.0f}")
-    suffix = "th" if 11 <= n % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{n}{suffix}"
 
 
 def _report(results: AnalysisResults, show_capability: bool) -> None:

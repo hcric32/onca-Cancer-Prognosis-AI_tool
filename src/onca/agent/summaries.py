@@ -1,0 +1,254 @@
+"""The allowlisted, pseudonymised summary of an analysis: the only analysis content that may
+leave the machine (M1b §4.1), plus the local value registry used to fill slots."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
+
+from onca import validation_status
+from onca.agent.pseudonyms import Pseudonyms
+from onca.formatting import percentile_ordinal
+from onca.reference.store import PANCAN
+from onca.results import AnalysisResults, ReferenceComparison
+from onca.tools.base import ToolResult, ToolStatus
+
+log = logging.getLogger(__name__)
+
+TCGA_CODES = frozenset(
+    {
+        "ACC",
+        "BLCA",
+        "BRCA",
+        "CESC",
+        "CHOL",
+        "COAD",
+        "DLBC",
+        "ESCA",
+        "GBM",
+        "HNSC",
+        "KICH",
+        "KIRC",
+        "KIRP",
+        "LAML",
+        "LGG",
+        "LIHC",
+        "LUAD",
+        "LUSC",
+        "MESO",
+        "OV",
+        "PAAD",
+        "PCPG",
+        "PRAD",
+        "READ",
+        "SARC",
+        "SKCM",
+        "STAD",
+        "TGCT",
+        "THCA",
+        "THYM",
+        "UCEC",
+        "UCS",
+        "UVM",
+    }
+)
+# Data keys that may be shared (as formatted values) and keys that stay local. A key in
+# neither is dropped with a warning: fail closed when a tool grows a new field.
+SHARED: dict[str, frozenset[str]] = {
+    "ploidy": frozenset(
+        {
+            "ploidy",
+            "ploidy_source",
+            "segment_weighted_ploidy",
+            "fraction_genome_altered",
+            "purity",
+            "autosomal_coverage",
+        }
+    ),
+    "wgd": frozenset({"wgd", "fraction_major_cn_ge_2", "criterion"}),
+    "aneuploidy": frozenset({"score", "arms_called", "calls", "gained_arms", "lost_arms"}),
+    "gene_cn": frozenset({"panel_version", "genes", "amplified", "deep_deleted", "not_covered"}),
+    "loh": frozenset({"loh_fraction", "homdel_size_bp", "homdel_fraction"}),
+    "wgii": frozenset({"wgii", "chromosomes_used"}),
+    "cin_signatures": frozenset({"activities", "withheld"}),
+}
+LOCAL_ONLY: dict[str, frozenset[str]] = {
+    "loh": frozenset({"homdel_regions"}),  # genomic coordinates
+    "cin_signatures": frozenset({"backend", "licence_notice"}),
+}
+FAILED_REASON = "This tool failed; the details are in the local results only."
+REPORTED_GENE_STATES = frozenset({"gain", "loss", "amplification", "deep_deletion"})
+PERCENT_KEYS = frozenset(
+    {
+        "fraction_genome_altered",
+        "autosomal_coverage",
+        "purity",
+        "fraction_major_cn_ge_2",
+        "loh_fraction",
+        "homdel_fraction",
+    }
+)
+TWO_DP_KEYS = frozenset({"ploidy", "segment_weighted_ploidy", "wgii"})
+
+
+class Value(BaseModel):
+    """One displayable value. Kept locally; only ``id -> display`` is sent."""
+
+    id: str
+    display: str
+    validated: bool
+    result_id: str
+
+
+class ToolSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ref: str
+    tool: str
+    title: str
+    status: str
+    summary: str | None
+    reason: str | None
+    qc_flags: list[str]
+    value_ids: list[str]
+
+
+class AnalysisSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sample: str
+    cancer_type: str | None
+    cancer_type_in_reference: bool | None
+    build: str
+    onca_version: str
+    exploratory: bool
+    tools: list[ToolSummary]
+    values: dict[str, str]
+    not_validated: list[str]
+
+
+def format_scalar(key: str, value: object) -> str:
+    if value is None:
+        return "not available"
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, list):
+        return ", ".join(str(v) for v in value) or "none"
+    if key.endswith("_bp") and isinstance(value, int | float):
+        return f"{int(value):,} bp"
+    if key in PERCENT_KEYS and isinstance(value, int | float):
+        return f"{100 * float(value):.0f}%"
+    if key in TWO_DP_KEYS and isinstance(value, int | float):
+        return f"{float(value):.2f}"
+    if isinstance(value, float):
+        return f"{value:g}"
+    return str(value)
+
+
+def _signature_order(sig: str) -> int:
+    return int(sig[2:]) if sig[2:].isdigit() else 99
+
+
+def _tool_values(tool: str, data: Mapping[str, Any]) -> list[tuple[str, str]]:
+    shared = SHARED.get(tool, frozenset())
+    local = LOCAL_ONLY.get(tool, frozenset())
+    out: list[tuple[str, str]] = []
+    for key in sorted(data):
+        if key in local:
+            continue
+        if key not in shared:
+            log.warning(
+                "Not sharing undeclared data key %s.%s (declare it in SHARED or LOCAL_ONLY)",
+                tool,
+                key,
+            )
+            continue
+        value = data[key]
+        if tool == "gene_cn" and key == "genes":
+            for gene, info in sorted(value.items()):
+                if info.get("state") in REPORTED_GENE_STATES:
+                    state = str(info["state"]).replace("_", " ")
+                    out.append((f"gene_cn.genes.{gene}.state", state))
+                    cn = info.get("copy_number")
+                    shown = "not available" if cn is None else f"{float(cn):.1f}"
+                    out.append((f"gene_cn.genes.{gene}.copy_number", shown))
+        elif tool == "aneuploidy" and key == "calls":
+            for arm, call in sorted(value.items()):
+                out.append((f"aneuploidy.calls.{arm}", str(call).replace("_", " ")))
+        elif tool == "cin_signatures" and key == "activities":
+            for sig, act in sorted(value.items(), key=lambda kv: _signature_order(kv[0])):
+                out.append((f"cin_signatures.activities.{sig}", f"{float(act):.2f}"))
+        elif tool == "cin_signatures" and key == "withheld":
+            out.append(("cin_signatures.withheld", ", ".join(sorted(value)) or "none"))
+        else:
+            out.append((f"{tool}.{key}", format_scalar(key, value)))
+    return out
+
+
+def percentile_value(c: ReferenceComparison, id_prefix: str = "") -> Value:
+    vid = f"{id_prefix}percentile:{c.cancer_type}:{c.feature}"
+    display = (
+        f"{percentile_ordinal(c.percentile)} percentile of {c.cancer_type} (n={c.cohort_size})"
+    )
+    return Value(id=vid, display=display, validated=c.validated, result_id=c.source_result_id)
+
+
+def _safe_reason(r: ToolResult) -> str | None:
+    if r.status is ToolStatus.FAILED:
+        return FAILED_REASON
+    return r.reason if r.status is ToolStatus.SKIPPED else None
+
+
+def build_summary(
+    results: AnalysisResults,
+    pseudonyms: Pseudonyms,
+    *,
+    id_prefix: str = "",
+    exploratory: bool = False,
+) -> tuple[AnalysisSummary, dict[str, Value]]:
+    values: dict[str, Value] = {}
+    tools: list[ToolSummary] = []
+    for name, r in results.tool_results.items():
+        ok = r.status is ToolStatus.OK
+        validated = (
+            validation_status.tool_validated(name) and "method_not_validated" not in r.qc_flags
+        )
+        ids: list[str] = []
+        if ok:
+            for vid, display in _tool_values(name, r.data):
+                full = id_prefix + vid
+                values[full] = Value(
+                    id=full, display=display, validated=validated, result_id=r.result_id
+                )
+                ids.append(full)
+        tools.append(
+            ToolSummary(
+                ref=pseudonyms.result_ref(r.result_id),
+                tool=name,
+                title=r.title,
+                status=r.status.value,
+                summary=r.summary if ok else None,
+                reason=_safe_reason(r),
+                qc_flags=list(r.qc_flags),
+                value_ids=ids,
+            )
+        )
+    for c in results.reference_comparisons:
+        v = percentile_value(c, id_prefix)
+        values[v.id] = v
+    cancer = results.cancer_type
+    summary = AnalysisSummary(
+        sample=Pseudonyms.SAMPLE,
+        cancer_type=cancer if cancer in TCGA_CODES or cancer == PANCAN else None,
+        cancer_type_in_reference=results.cancer_type_in_reference,
+        build=str(results.build),
+        onca_version=results.onca_version,
+        exploratory=exploratory,
+        tools=tools,
+        values={k: v.display for k, v in values.items()},
+        not_validated=sorted(k for k, v in values.items() if not v.validated),
+    )
+    return summary, values

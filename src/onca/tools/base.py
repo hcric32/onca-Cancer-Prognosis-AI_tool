@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import time
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
@@ -143,11 +144,57 @@ def result_id_for(tool: Tool, input_sha256: str, params: Mapping[str, Param]) ->
     return f"{tool.name}:{input_sha256[:12]}:{tool.version}:{params_hash}"
 
 
+class InvalidParamsError(ToolError):
+    """Tool parameters are not plain, finite values (str, int, float, bool)."""
+
+
+def validate_params(params: Mapping[str, object]) -> dict[str, Param]:
+    """A checked copy of `params`; raises InvalidParamsError naming every bad parameter."""
+    clean: dict[str, Param] = {}
+    problems: list[str] = []
+    for key, value in params.items():
+        if not isinstance(key, str):
+            problems.append(f"parameter name {key!r} is not text")
+        elif isinstance(value, bool | int | str) or (
+            isinstance(value, float) and math.isfinite(value)
+        ):
+            clean[key] = value
+        else:
+            problems.append(f"{key} has an unsupported value ({type(value).__name__})")
+    if problems:
+        raise InvalidParamsError("Invalid tool parameters: " + "; ".join(problems) + ".")
+    return clean
+
+
 def execute_tool(
-    tool: Tool, profile: TumourProfile, params: Mapping[str, Param] | None = None
+    tool: Tool, profile: TumourProfile, params: Mapping[str, object] | None = None
 ) -> ToolResult:
-    params = dict(params or {})
     started = time.perf_counter()
+    try:
+        clean = validate_params(params or {})
+    except InvalidParamsError as exc:
+        return ToolResult(
+            result_id=result_id_for(tool, profile.input_sha256, {}),
+            tool_name=tool.name,
+            title=tool.title,
+            status=ToolStatus.FAILED,
+            reason=_reason(exc),
+            data={},
+            summary=None,
+            qc_flags=[],
+            provenance=Provenance(
+                tool_name=tool.name,
+                tool_version=tool.version,
+                citation=tool.citation,
+                backend=None,
+                dependencies={},
+                params={},
+                input_sha256=profile.input_sha256,
+                onca_version=__version__,
+                runtime_seconds=round(time.perf_counter() - started, 3),
+            ),
+        )
+    params = clean
     output: ToolOutput | None = None
     status = ToolStatus.OK
     reason: str | None = None

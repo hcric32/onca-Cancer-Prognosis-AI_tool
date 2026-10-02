@@ -47,9 +47,9 @@ _NUMBER_WORDS = re.compile(
     re.I,
 )
 POLICY = re.compile(
-    r"\b(?:\w*therap\w*|\w*treat(?:ment|ments|ing|able)|treats?|treated(?![\s-]+as\b)|drug\w*|"
+    r"\b(?:\w*therap\w*|\w*treat(?:ment|ments|ing|able)|treats?|\w*treated(?![\s-]+as\b)|drug\w*|"
     r"chemo\w*|inhibitor\w*|PARP|PARPi|platinum|prognos\w*|surviv\w*|diagnos\w*|recommend\w*|"
-    r"dos(?:e|age|ing)\w*|surger\w*|radiation|prescri\w*|"
+    r"\w*dos(?:e[sd]?|ing)\b|surg\w*|\w*radiation\b|prescri\w*|"
     r"\w+(?:parib|platin|mab|nib|taxel|rubicin)|Rx|medicat\w*|medicine\w*|regimen\w*|"
     r"patients?[\s-]+(?:should|must|need)\w*|eligib\w*|"
     r"clinical(?:ly)?[\s-]+(?:trial|action\w*|utility|significance|management|decision|use)|"
@@ -102,10 +102,42 @@ def panel_symbols() -> frozenset[str]:
     return frozenset(g.gene for g in gene_panel(GenomeBuild.GRCH38))
 
 
-def _normalise(text: str) -> str:
-    """NFKC-normalised text with invisible format (Cf) characters removed."""
+_FILLERS = frozenset("⠀ㅤᅟᅠ")
+_OPEN_OK = frozenset("([\"'~<>=")
+_CLOSE_OK = frozenset(".,;:!?)]\"'")
+_DASHES = re.compile("[‐-―−_]")  # noqa: RUF001
+
+
+def _normalise(text: str, keep_fillers: bool = False) -> str:
+    """NFKC text without format (Cf), combining (Mn, Me) characters or blank fillers."""
     nfkc = unicodedata.normalize("NFKC", text)
-    return "".join(ch for ch in nfkc if unicodedata.category(ch) != "Cf")
+    return "".join(
+        ch
+        for ch in nfkc
+        if unicodedata.category(ch) not in {"Cf", "Mn", "Me"}
+        and (keep_fillers or ch not in _FILLERS)
+    )
+
+
+def _slot_boundaries_ok(text: str) -> bool:
+    """Slots may only touch whitespace or light punctuation, never a letter or digit."""
+    for sm in SLOT.finditer(text):
+        i, j = sm.start() - 1, sm.end()
+        if i >= 0 and not text[i].isspace():
+            if text[i] not in _OPEN_OK:
+                return False
+            if i > 0 and not (text[i - 1].isspace() or text[i - 1] in _OPEN_OK):
+                return False
+        if j < len(text) and not text[j].isspace():
+            c = text[j]
+            if c in "'’" and text[j + 1 : j + 2] == "s" and not text[j + 2 : j + 3].isalnum():  # noqa: RUF001
+                continue
+            if c not in _CLOSE_OK:
+                return False
+            nxt = text[j + 1 : j + 2]
+            if nxt and not (nxt.isspace() or nxt in _CLOSE_OK):
+                return False
+    return True
 
 
 def _strip_marks(text: str) -> str:
@@ -139,16 +171,13 @@ def check_claim(claim: Claim, ctx: GroundingContext) -> str | None:
             return f"unknown citation: {citation}"
     if any(b in SLOT.sub(" ", s) for s in (claim.text, t) for b in "{}"):
         return "malformed slot"
-    for sm in SLOT.finditer(t):
-        before = t[sm.start() - 1] if sm.start() > 0 else " "
-        after = t[sm.end()] if sm.end() < len(t) else " "
-        if re.match(r"[A-Za-z0-9}]", before) or re.match(r"[A-Za-z0-9{]", after):
-            return "number not inserted by Onca"
+    if not (_slot_boundaries_ok(t) and _slot_boundaries_ok(_normalise(claim.text, True))):
+        return "number not inserted by Onca"
     if _stray_digits(t, ctx.gene_symbols) or _has_numeric(SLOT.sub(" ", raw).translate(_ASCII_OK)):
         return "number not inserted by Onca"
     if _NUMBER_WORDS.search(SLOT.sub(" ", t)):
         return "number written in words"
-    plain = _strip_marks(t)
+    plain = _DASHES.sub("-", _strip_marks(t))
     for variant in (plain, re.sub(r"(?<=\w)-(?=\w)", "", plain)):
         if (m := POLICY.search(variant)) is not None:
             return f"outside Onca's scope (mentions '{m.group(0)}')"

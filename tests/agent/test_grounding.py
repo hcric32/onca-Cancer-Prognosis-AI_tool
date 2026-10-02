@@ -1,3 +1,4 @@
+# ruff: noqa: RUF001
 import pytest
 
 from onca.agent.glossary import load_glossary
@@ -125,8 +126,8 @@ def test_allowlisted_tokens_cannot_smuggle_numbers(text: str) -> None:
         "Ⅻ copies.",
         "三 copies",
         "Ploidy is ٣.",
-        "CX４ is high.",  # noqa: RUF001
-        "Chromosome １７ is gained.",  # noqa: RUF001
+        "CX４ is high.",
+        "Chromosome １７ is gained.",
     ],
 )
 def test_non_ascii_numerals_rejected(text: str) -> None:
@@ -206,7 +207,7 @@ def test_benign_wording_still_allowed(text: str) -> None:
         "pathogenic",
         "Tre­atment",
         "tr​eatment",
-        "Ｔｒｅａｔｍｅｎｔ",  # noqa: RUF001
+        "Ｔｒｅａｔｍｅｎｔ",
         "Tr-eatment",
         "thérapie",
         "It was treated with this.",
@@ -270,7 +271,6 @@ def test_slot_adjacency_rejected(text: str) -> None:
         "Ploidy ({ploidy.ploidy}) is high.",
         "Values {ploidy.ploidy}, {n.arms}; done.",
         "{n.arms} arms are gained.",
-        "Gain of {n.arms}-arm blocks.",
     ],
 )
 def test_slot_with_separators_allowed(text: str) -> None:
@@ -284,7 +284,6 @@ def test_slot_with_separators_allowed(text: str) -> None:
         "clinical-trial",
         "life-expectancy",
         "patients-should",
-        "Dosage",
         "dosing",
         "surgery",
         "radiation",
@@ -303,3 +302,106 @@ def test_policy_round2(text: str) -> None:
 def test_treated_as_case_insensitive_allowed() -> None:
     assert _reason("Treated As diploid.") is None
     assert _reason("Ploidy is treated as continuous.") is None
+
+
+_N_VALUES = {
+    **VALUES,
+    "n": Value(id="n", display="5", validated=True, result_id="real4"),
+    "a": Value(id="a", display="1", validated=True, result_id="real5"),
+    "b": Value(id="b", display="2", validated=True, result_id="real6"),
+    "x": Value(id="x", display="0.4", validated=True, result_id="real7"),
+    "wgd.wgd": Value(id="wgd.wgd", display="yes", validated=True, result_id="real8"),
+    "ploidy.fraction_genome_altered": Value(
+        id="ploidy.fraction_genome_altered", display="0.31", validated=True, result_id="real9"
+    ),
+}
+CTX_N = GroundingContext(
+    values=_N_VALUES,
+    result_refs=CTX.result_refs,
+    glossary_ids=CTX.glossary_ids,
+    gene_symbols=frozenset({"CDKN2A", "TP53", "ERBB2"}),
+)
+
+
+def _reason_n(text: str) -> str | None:
+    return check_claim(c(text), CTX_N)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "chromosome 1.{n}",
+        "CX1.{n}",
+        "{n}.{n}",
+        "{a}.{b}",
+        "{ploidy.ploidy}.{n}",
+        "{n}·{n}",
+        "{n}․{n}",
+        "{n}．{n}",
+        "TP53️{n}",
+        "chromosome 1︎{n}",
+        "TP53́{n}",
+        "{n}͏17p",
+        "CX1⃝{n}",
+        "{n}̂hg19",
+        "TP53⠀{n}",
+        "{n}ㅤ 17p",
+        "{n},{n}",
+        "{n}/{n}",
+        "{n}-{n}",
+        "{x}%",
+        "{n}-fold",
+        "{n}x",
+    ],
+)
+def test_slot_boundary_whitelist_rejects(text: str) -> None:
+    assert _reason_n(text) == "number not inserted by Onca"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Ploidy is {ploidy.ploidy}.",
+        "({wgd.wgd})",
+        "{a}, {b}",
+        "{ploidy.fraction_genome_altered} of the genome",
+        "values {a} and {b}.",
+        "[{n}]",
+        '"{n}"',
+        "~{n}",
+        "{n}'s",
+    ],
+)
+def test_slot_boundary_whitelist_allows(text: str) -> None:
+    assert _reason_n(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "standard‐of‐care",
+        "clinical‑trial",
+        "life–expectancy",
+        "patients—should",
+        "standard_of_care",
+        "overdose",
+        "doses",
+        "dosing",
+        "untreated tumour",
+        "pretreated",
+        "retreated",
+        "irradiation",
+        "surgical resection",
+    ],
+)
+def test_policy_round3_removed(text: str) -> None:
+    got = _reason(text)
+    assert got is not None and got.startswith("outside Onca's scope")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Gene dosage changes accompany gains.", "dosage compensation", "treated-as diploid"],
+)
+def test_policy_round3_allowed(text: str) -> None:
+    assert _reason(text) is None

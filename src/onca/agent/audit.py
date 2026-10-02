@@ -6,13 +6,14 @@ only ever appended; nothing in Onca rewrites or deletes them.
 
 from __future__ import annotations
 
+import os
 import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from onca.config import data_dir
 
@@ -32,6 +33,11 @@ class AuditEntry(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
     reason: str | None = None
+
+
+class AuditRead(BaseModel):
+    entries: list[AuditEntry]
+    unreadable: int
 
 
 def default_audit_dir() -> Path:
@@ -57,6 +63,11 @@ class AuditLog:
         reason: str | None = None,
     ) -> AuditEntry:
         now = self._clock()
+
+        # Validate timezone awareness
+        if now.tzinfo is None:
+            raise ValueError("audit clock must return a timezone-aware datetime")
+
         entry = AuditEntry(
             id=uuid.uuid4().hex[:12],
             timestamp=now.isoformat(timespec="seconds"),
@@ -70,23 +81,77 @@ class AuditLog:
             output_tokens=output_tokens,
             reason=reason,
         )
-        self.directory.mkdir(parents=True, exist_ok=True)
-        path = self.directory / f"{now.date().isoformat()}.jsonl"
-        with path.open("a", encoding="utf-8", newline="\n") as fh:
-            fh.write(entry.model_dump_json() + "\n")
+
+        # Create directory with mode 0o700
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+        # Use UTC-aware date for filename
+        day = now.astimezone(UTC).date()
+        path = self.directory / f"{day.isoformat()}.jsonl"
+
+        # Build line as bytes
+        buf = (entry.model_dump_json() + "\n").encode("utf-8")
+
+        # Open with atomic append semantics
+        fd = os.open(str(path), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        try:
+            # Check if file is non-empty and doesn't end with newline (torn write)
+            if path.exists() and path.stat().st_size > 0:
+                try:
+                    with open(path, "rb") as f:
+                        f.seek(-1, 2)
+                        last_byte = f.read(1)
+                        if last_byte and last_byte != b"\n":
+                            # Prefix with newline to separate from torn line
+                            buf = b"\n" + buf
+                except OSError:
+                    # If we can't read the last byte, proceed without prefix
+                    pass
+
+            os.write(fd, buf)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
         return entry
 
-    def entries(self, day: date | None = None) -> list[AuditEntry]:
+    def read(self, day: date | None = None) -> AuditRead:
+        """Read audit entries, skipping malformed lines and unreadable files.
+
+        Returns AuditRead with list of valid entries and count of unreadable lines/files.
+        """
         if day is not None:
             files = [self.directory / f"{day.isoformat()}.jsonl"]
         else:
-            files = sorted(self.directory.glob("*.jsonl"))
-        out: list[AuditEntry] = []
+            files = sorted(self.directory.glob("*.jsonl")) if self.directory.exists() else []
+
+        entries: list[AuditEntry] = []
+        unreadable = 0
+
         for path in files:
-            if path.exists():
+            if not path.exists():
+                continue
+
+            try:
                 text = path.read_text(encoding="utf-8")
-                out += [AuditEntry.model_validate_json(x) for x in text.splitlines() if x.strip()]
-        return out
+            except (OSError, UnicodeDecodeError):
+                # File cannot be read or decoded
+                unreadable += 1
+                continue
+
+            for line in text.splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    entries.append(AuditEntry.model_validate_json(line))
+                except (ValidationError, ValueError):
+                    # Line is malformed JSON
+                    unreadable += 1
+
+        return AuditRead(entries=entries, unreadable=unreadable)
+
+    def entries(self, day: date | None = None) -> list[AuditEntry]:
+        return self.read(day).entries
 
     def get(self, entry_id: str) -> AuditEntry | None:
         return next((e for e in self.entries() if e.id == entry_id), None)

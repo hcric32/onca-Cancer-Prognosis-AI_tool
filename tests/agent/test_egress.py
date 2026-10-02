@@ -337,3 +337,28 @@ def test_screen_user_text_no_false_positive_on_numbers(tmp_path: Path, text: str
 def test_screen_user_text_still_blocks_dates(tmp_path: Path, text: str) -> None:
     with pytest.raises(EgressBlocked):
         gate(tmp_path, FakeModel([])).screen_user_text("chat", text)
+
+
+@pytest.mark.parametrize(
+    ("value", "content"),
+    [
+        ("T12", json.dumps({"x": "line\nT12 here"})),
+        ("T12", json.dumps({"x": "\u00fcT12"})),
+        ("M\u00fcller-01", json.dumps({"x": "M\u00dcLLER-01"})),
+        ("M\u00fcller-01", json.dumps({"x": unicodedata.normalize("NFD", "M\u00fcller-01")})),
+        (r"C:\data\T12.seg", json.dumps(json.dumps({"x": r"C:\data\T12.seg"}))),
+        ("M\u00fcller-01", json.dumps(json.dumps({"x": "M\u00fcller-01"}))),
+        ('a"b-001', json.dumps(json.dumps({"x": 'a"b-001'}))),
+        ("\U0001f600-001", json.dumps(json.dumps({"x": "\U0001f600-001"}))),
+        ("\U0001f600-001", json.dumps({"x": "\U0001f600-001"})),
+    ],
+)
+def test_identifier_survives_no_json_encoding_layer(
+    tmp_path: Path, value: str, content: str
+) -> None:
+    assert _leaks(tmp_path, value, content)
+
+
+@pytest.mark.parametrize("content", ["is T123 odd", "chromosome 12", json.dumps({"x": "T123"})])
+def test_json_views_do_not_overblock(tmp_path: Path, content: str) -> None:
+    assert not _leaks(tmp_path, "T12", content)

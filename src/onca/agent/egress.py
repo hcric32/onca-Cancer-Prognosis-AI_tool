@@ -8,7 +8,6 @@ screened separately.
 
 from __future__ import annotations
 
-import json
 import re
 import unicodedata
 from collections.abc import Callable, Iterator
@@ -73,17 +72,50 @@ def _norm(text: str) -> str:
     return unicodedata.normalize("NFKC", text).casefold()
 
 
+_JSON_ESCAPE = re.compile(r'\\(?:u([0-9a-fA-F]{4})|(["\\/bfnrt]))')
+_SIMPLE_ESCAPES = {
+    '"': '"',
+    "\\": "\\",
+    "/": "/",
+    "b": "\b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+}
+_MAX_UNESCAPE_PASSES = 4
+
+
+def _unescape_once(text: str) -> str:
+    def replace(m: re.Match[str]) -> str:
+        return chr(int(m.group(1), 16)) if m.group(1) else _SIMPLE_ESCAPES[m.group(2)]
+
+    out = _JSON_ESCAPE.sub(replace, text)
+    # Join escaped surrogate pairs (emoji) into the real character.
+    return out.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
+def _views(text: str) -> list[str]:
+    """The text plus its JSON-unescaped forms (repeated, for text encoded more than once),
+    each NFKC-normalised and casefolded."""
+    seen = [text]
+    for _ in range(_MAX_UNESCAPE_PASSES):
+        nxt = _unescape_once(seen[-1])
+        if nxt == seen[-1]:
+            break
+        seen.append(nxt)
+    return [_norm(v) for v in seen]
+
+
 def _id_pattern(identifier: str) -> re.Pattern[str]:
-    """Matches the identifier raw, or as embedded in JSON text (escaped, ASCII or not)."""
-    forms: set[str] = set()
-    for v in {identifier, unicodedata.normalize("NFKC", identifier)}:
-        forms.update(
-            {v, json.dumps(v)[1:-1], json.dumps(v, ensure_ascii=False)[1:-1]},
-        )
-    alt = "|".join(re.escape(f) for f in sorted(map(_norm, forms), key=len, reverse=True))
+    raw = re.escape(_norm(identifier))
     if len(identifier) >= _SHORT_ID:
-        return re.compile(alt)
-    return re.compile(rf"(?<![A-Za-z0-9])(?:{alt})(?![A-Za-z0-9])")
+        return re.compile(raw)
+    return re.compile(rf"(?<![A-Za-z0-9]){raw}(?![A-Za-z0-9])")
+
+
+def _hits(patterns: list[re.Pattern[str]], text: str) -> bool:
+    return any(p.search(v) for v in _views(text) for p in patterns)
 
 
 def _strings(node: Any) -> Iterator[str]:
@@ -146,7 +178,7 @@ class EgressGate:
         folded = _norm(text)
         if len(text) > MAX_USER_CHARS:
             reason = f"The message is longer than {MAX_USER_CHARS} characters."
-        elif any(p.search(folded) for p in self._patterns()) or any(
+        elif _hits(self._patterns(), text) or any(
             re.search(rf"(?<!\w){re.escape(_norm(w))}(?!\w)", folded) for w in self._label_words
         ):
             reason = "The message contains the sample name or an input file name or path."
@@ -165,7 +197,7 @@ class EgressGate:
         outbound = ModelRequest.model_validate(body)
         patterns = self._patterns()
         content = [body["system"], body["messages"], body["tools"]]
-        if any(p.search(_norm(s)) for s in _strings(content) for p in patterns):
+        if any(_hits(patterns, s) for s in _strings(content)):
             raise self._block(
                 command,
                 outbound.model,

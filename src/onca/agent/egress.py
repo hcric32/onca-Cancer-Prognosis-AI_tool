@@ -8,7 +8,9 @@ screened separately.
 
 from __future__ import annotations
 
+import json
 import re
+import unicodedata
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -27,16 +29,25 @@ _MONTH = (
     r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
     r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 )
+# Numeric guards keep Onca's own numbers ("wGII 0.31-0.45", "ploidy 2.5.10", "segments 1-2-10")
+# from reading as dates. Two-digit-year dates need two-digit day and month ("03/04/61"); shorter
+# forms ("3/4/61") are only caught next to a DOB keyword.
+_L = r"(?<![\d.])"
+_R = r"(?!\d|\.\d)"
 _DATES = (
-    re.compile(r"\b\d{1,2}[/.-]\d{1,2}[/.-](?:19|20)\d{2}\b"),
-    re.compile(r"\b(?:19|20)\d{2}[-/.]\d{1,2}[-/.]\d{1,2}\b"),
-    re.compile(r"\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2}\b"),
+    re.compile(rf"{_L}\d{{1,2}}[/.-]\d{{1,2}}[/.-](?:19|20)\d{{2}}{_R}"),
+    re.compile(rf"{_L}(?:19|20)\d{{2}}[-/.]\d{{1,2}}[-/.]\d{{1,2}}{_R}"),
+    re.compile(rf"{_L}\d{{2}}[/.-]\d{{2}}[/.-]\d{{2}}{_R}"),
     re.compile(
         rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH}\b\.?,?\s+(?:19|20)\d{{2}}\b", re.I
     ),
     re.compile(rf"\b{_MONTH}\b\.?\s+\d{{1,2}}(?:st|nd|rd|th)?,?\s+(?:19|20)\d{{2}}\b", re.I),
 )
-_DOB = re.compile(r"(?:\bDOB|\bd\.o\.b\.?|\bdate of birth|\bborn)(?!\w).{0,20}?\d", re.I | re.S)
+_DOB = re.compile(
+    r"(?:\bDOB|\bd\.o\.b\.?|\bdate of birth|\bbirth ?date|\bborn)(?!\w).{0,20}?"
+    rf"(?:\b(?:19|20)\d{{2}}\b|\b\d{{1,2}}[/.-]\d{{1,2}}\b|\b{_MONTH}\b)",
+    re.I | re.S,
+)
 _SHORT_ID = 6  # identifiers at least this long match as substrings
 
 
@@ -58,16 +69,21 @@ class Sent(BaseModel):
     audit_id: str
 
 
-def _identifier_like(value: str) -> bool:
-    """Digits or separator characters make a value an identifier; purely alphabetic is a word."""
-    return any(ch.isdigit() or ch in "-_/\\.:" for ch in value)
+def _norm(text: str) -> str:
+    return unicodedata.normalize("NFKC", text).casefold()
 
 
 def _id_pattern(identifier: str) -> re.Pattern[str]:
-    escaped = re.escape(identifier.casefold())
+    """Matches the identifier raw, or as embedded in JSON text (escaped, ASCII or not)."""
+    forms: set[str] = set()
+    for v in {identifier, unicodedata.normalize("NFKC", identifier)}:
+        forms.update(
+            {v, json.dumps(v)[1:-1], json.dumps(v, ensure_ascii=False)[1:-1]},
+        )
+    alt = "|".join(re.escape(f) for f in sorted(map(_norm, forms), key=len, reverse=True))
     if len(identifier) >= _SHORT_ID:
-        return re.compile(escaped)
-    return re.compile(rf"(?<![A-Za-z0-9]){escaped}(?![A-Za-z0-9])")
+        return re.compile(alt)
+    return re.compile(rf"(?<![A-Za-z0-9])(?:{alt})(?![A-Za-z0-9])")
 
 
 def _strings(node: Any) -> Iterator[str]:
@@ -100,13 +116,18 @@ class EgressGate:
         self._label_words: set[str] = set()  # plain-word labels: screened in user text only
 
     def protect(self, *values: str) -> None:
+        """Register values that must never leave. Purely alphabetic values are plain words
+        (screened in user text only); everything else is an identifier (blocked in requests).
+        Purely numeric values under 4 characters are ignored: they would collide with Onca's
+        own numbers, and a label never enters a request by construction (summaries are built
+        from typed fields)."""
         for value in values:
-            if not value:
+            if not value or (value.isdigit() and len(value) < 4):
                 continue
-            if _identifier_like(value):
-                self._identifiers.add(value)
-            else:
+            if value.isalpha():
                 self._label_words.add(value)
+            else:
+                self._identifiers.add(value)
 
     def protect_results(self, results: AnalysisResults) -> None:
         self.protect(results.sample_label, results.input_sha256)
@@ -122,11 +143,11 @@ class EgressGate:
 
     def screen_user_text(self, command: Command, text: str) -> None:
         reason: str | None = None
-        folded = text.casefold()
+        folded = _norm(text)
         if len(text) > MAX_USER_CHARS:
             reason = f"The message is longer than {MAX_USER_CHARS} characters."
         elif any(p.search(folded) for p in self._patterns()) or any(
-            re.search(rf"(?<!\w){re.escape(w.casefold())}(?!\w)", folded) for w in self._label_words
+            re.search(rf"(?<!\w){re.escape(_norm(w))}(?!\w)", folded) for w in self._label_words
         ):
             reason = "The message contains the sample name or an input file name or path."
         elif _TCGA_BARCODE.search(text):
@@ -143,7 +164,8 @@ class EgressGate:
         # The request that is scanned, previewed, audited and sent is this one snapshot.
         outbound = ModelRequest.model_validate(body)
         patterns = self._patterns()
-        if any(p.search(s.casefold()) for s in _strings(body) for p in patterns):
+        content = [body["system"], body["messages"], body["tools"]]
+        if any(p.search(_norm(s)) for s in _strings(content) for p in patterns):
             raise self._block(
                 command,
                 outbound.model,

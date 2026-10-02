@@ -1,6 +1,9 @@
+import json
+import unicodedata
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 
 from onca.agent.audit import AuditLog
 from onca.agent.egress import MAX_USER_CHARS, EgressBlocked, EgressGate
@@ -248,3 +251,89 @@ def test_user_text_labels_with_non_word_edges(tmp_path: Path) -> None:
     with pytest.raises(EgressBlocked):
         g.screen_user_text("chat", "is t12 odd?")
     g.screen_user_text("chat", "is T123 odd?")
+
+
+class _Embed(BaseModel):
+    label: str
+
+
+_TRICKY = [r"C:\data\T12.seg", 'a"b-001', "Müller-01", "Tumör_7"]
+
+
+@pytest.mark.parametrize("value", _TRICKY)
+@pytest.mark.parametrize("how", ["json_dumps", "model_dump_json", "ascii_dumps"])
+def test_identifier_inside_json_encoded_content_is_blocked(
+    tmp_path: Path, value: str, how: str
+) -> None:
+    if how == "json_dumps":
+        content = "data: " + json.dumps({"x": value}, ensure_ascii=False)
+    elif how == "ascii_dumps":
+        content = "data: " + json.dumps({"x": value})
+    else:
+        content = "<analysis>\n" + _Embed(label=value).model_dump_json()
+    assert _leaks(tmp_path, value, content)
+
+
+def test_nfd_content_is_blocked_by_nfc_identifier(tmp_path: Path) -> None:
+    nfd = unicodedata.normalize("NFD", "Müller-01")
+    assert nfd != "Müller-01"
+    assert _leaks(tmp_path, "Müller-01", f"patient {nfd}")
+
+
+def test_non_content_fields_are_not_scanned_and_tiny_numbers_not_protected(
+    tmp_path: Path,
+) -> None:
+    fake = FakeModel([text_response("x")])
+    g = gate(tmp_path, fake)
+    g.protect("7", "12", "1")
+    r = req("chromosome 7 and 12, arm 1").model_copy(update={"max_tokens": 7})
+    g.send("report", r)
+    assert len(fake.requests) == 1
+    g.protect("1234")
+    with pytest.raises(EgressBlocked):
+        g.send("report", req("sample 1234"))
+
+
+def test_output_schema_and_model_fields_are_not_scanned(tmp_path: Path) -> None:
+    fake = FakeModel([text_response("x")])
+    g = gate(tmp_path, fake)
+    g.protect("claim-9")
+    r = req("hello").model_copy(update={"output_schema": {"title": "claim-9"}})
+    g.send("report", r)
+    assert len(fake.requests) == 1
+
+
+@pytest.mark.parametrize("value", ["case#", "Patient A", "O'Brien"])
+def test_non_alphabetic_labels_are_identifiers(tmp_path: Path, value: str) -> None:
+    assert _leaks(tmp_path, value, f"about {value} today")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "wGII 0.31-0.45",
+        "segments 1-2-10",
+        "ploidy 2.5.10",
+        "patients born with BRCA1 mutations",
+        "cancer born of CIN with 3 arms",
+        "ratio 0.31-0.45-0.50",
+    ],
+)
+def test_screen_user_text_no_false_positive_on_numbers(tmp_path: Path, text: str) -> None:
+    gate(tmp_path, FakeModel([])).screen_user_text("chat", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Born in 1961",
+        "date of birth is 3/4",
+        "DOB: 3 April",
+        "birthdate 1961",
+        "03.04.1961.",
+        "03/04/61",
+    ],
+)
+def test_screen_user_text_still_blocks_dates(tmp_path: Path, text: str) -> None:
+    with pytest.raises(EgressBlocked):
+        gate(tmp_path, FakeModel([])).screen_user_text("chat", text)

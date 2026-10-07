@@ -31,13 +31,14 @@ CONTINUOUS_NOTE = "continuous measure; sensitivity applies to calls"
 PURITY_NOTE = "not applicable: no M1 call depends on purity"
 RANGE_NOTE = "outside the allowed range"
 RERUN_FAILED_NOTE = "re-run did not complete"
+REGION_PREFIX = "region:"
 NON_POSITIVE_NOTE = "derived ploidy is not positive"
 
 
 @dataclass(frozen=True)
 class _Point:
     parameter: str
-    value: float
+    value: float | None
     label: str
     profile: TumourProfile
     overrides: Mapping[str, Param]
@@ -75,6 +76,43 @@ def _grid(
                 note = RANGE_NOTE
             points.append(_Point(key, v, f"{key} {v:g}", profile, candidate, note))
     return points
+
+
+def _span(r: Mapping[str, Any]) -> str:
+    return f"chr{r['chromosome']}:{r['start'] / 1e6:.1f}-{r['end'] / 1e6:.1f} Mb"
+
+
+def _match_region(
+    base: Mapping[str, Any] | None, new: Sequence[Mapping[str, Any]], label: str
+) -> tuple[str | None, str | None]:
+    """(call, note): the region's type if a same-type region on the same chromosome still
+    overlaps it, with what shifted; otherwise (None, "region not found ...")."""
+    if base is None:
+        return None, f"region not found at {label}"
+    hits = [
+        r
+        for r in new
+        if r["type"] == base["type"]
+        and r["chromosome"] == base["chromosome"]
+        and r["start"] <= base["end"]
+        and base["start"] <= r["end"]
+    ]
+    if not hits:
+        return None, f"region not found at {label}"
+    best = max(
+        hits,
+        key=lambda r: min(r["end"], base["end"]) - max(r["start"], base["start"]),
+    )
+    parts: list[str] = []
+    if (best["start"], best["end"]) != (base["start"], base["end"]):
+        parts.append(f"boundaries shift to {_span(best)}")
+    lost = [g for g in base["genes"] if g not in best["genes"]]
+    gained = [g for g in best["genes"] if g not in base["genes"]]
+    if lost:
+        parts.append("genes lost: " + ", ".join(lost))
+    if gained:
+        parts.append("genes gained: " + ", ".join(gained))
+    return str(base["type"]), "; ".join(parts) or None
 
 
 def _row(
@@ -115,39 +153,64 @@ def add_sensitivity(
             continue
         tested: dict[str, list[str]] = {fid: [] for fid in base}
         changed: dict[str, list[str]] = {fid: [] for fid in base}
+        applicable: dict[str, int] = dict.fromkeys(base, 0)
+        reasons: dict[str, list[str]] = {fid: [] for fid in base}
+        base_regions = {
+            str(r["region_id"]): r for r in bundle.tables["regions"] if tool.name == "gene_cn"
+        }
         for p in _grid(tool, profile, base_ploidy, params.get(tool.name, {})):
             if p.label not in grid:
                 grid.append(p.label)
             calls: dict[str, str | None] | None = None
+            new_regions: list[dict[str, Any]] = []
             note = p.skip_note
             if note is None:
                 result, ev = execute_tool_with_evidence(tool, p.profile, p.overrides)
                 if result.status is ToolStatus.OK and ev is not None:
                     calls = {f.id: f.call for f in ev.findings}
+                    new_regions = list(ev.regions)
                 else:
                     note = RERUN_FAILED_NOTE
             for fid, call in base.items():
+                is_region = fid.startswith(REGION_PREFIX)
+                if is_region and p.parameter != "ploidy":
+                    continue  # regions depend on ploidy, not on the gene offsets
+                applicable[fid] += 1
                 if calls is None:
                     rows.append(_row(fid, p, None, "not_checked", note))
+                    if note and note not in reasons[fid]:
+                        reasons[fid].append(note)
                     continue
-                now = calls.get(fid)
+                shift_note: str | None = None
+                if is_region:
+                    now, shift_note = _match_region(
+                        base_regions.get(fid[len(REGION_PREFIX) :]), new_regions, p.label
+                    )
+                else:
+                    now = calls.get(fid)
                 same = now == call
                 tested[fid].append(p.label)
                 if not same:
                     changed[fid].append(p.label)
-                rows.append(_row(fid, p, now, "true" if same else "false", None))
+                rows.append(_row(fid, p, now, "true" if same else "false", shift_note))
         for fid in base:
             if tested[fid]:
+                skipped = applicable[fid] - len(tested[fid])
                 updated[fid] = Sensitivity(
                     status="changes" if changed[fid] else "holds",
                     tested=tested[fid],
                     changed_at=changed[fid],
+                    note=(
+                        f"{skipped} of {applicable[fid]} checks not run ({'; '.join(reasons[fid])})"
+                        if skipped
+                        else None
+                    ),
                 )
             else:
                 updated[fid] = Sensitivity(
                     status="not_checked", note="no grid point could be re-run"
                 )
-    purity = _Point("purity", 0.0, "purity", profile, {})
+    purity = _Point("purity", None, "purity", profile, {})
     rows.append(_row("*", purity, None, "not_checked", PURITY_NOTE))
 
     findings: list[Finding] = []

@@ -1,7 +1,10 @@
+from onca.annotation import gene_panel
 from onca.evidence.build import run_analysis_with_evidence
+from onca.genome import GenomeBuild
+from onca.tools.genome_state import ploidy_and_baseline
 from onca.tools.registry import default_tools
 from tests.evidence.test_wgd_evidence import _profile as wgd_profile
-from tests.helpers import busy_profile
+from tests.helpers import busy_profile, make_profile
 from tests.test_cin_signatures import FakeBackend
 
 
@@ -49,3 +52,76 @@ def test_manifest_grid_and_row_count_recorded() -> None:
     b = _bundle(busy_profile())
     assert b.manifest.sensitivity_grid
     assert b.manifest.tables["sensitivity"].rows == len(b.tables["sensitivity"])
+
+
+def _region_finding(b, region_type="amplification"):  # type: ignore[no-untyped-def]
+    return next(f for f in b.findings if f.id.startswith("region:" + region_type))
+
+
+def _amp_profile(with_core: bool):  # type: ignore[no-untyped-def]
+    g = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "CCND1")
+
+    def build(flank_cn: float):  # type: ignore[no-untyped-def]
+        specs = [("11", 1, g.start - 20_001, 2.0, 1.0, 1.0)]
+        if with_core:
+            specs += [
+                ("11", g.start - 20_000, g.start - 10_001, flank_cn, flank_cn - 1, 1.0),
+                ("11", g.start - 10_000, g.end + 1000, 9.0, 8.0, 1.0),
+                ("11", g.end + 1001, 135_000_000, 2.0, 1.0, 1.0),
+            ]
+        else:
+            specs += [
+                ("11", g.start - 20_000, g.end + 1000, flank_cn, flank_cn - 1, 1.0),
+                ("11", g.end + 1001, 135_000_000, 2.0, 1.0, 1.0),
+            ]
+        specs.append(("2", 1, 240_000_000, 2.0, 1.0, 1.0))
+        return make_profile(specs)
+
+    flank = 4.0
+    for _ in range(3):
+        flank = 2 * ploidy_and_baseline(build(flank))[0] + 0.1
+    return build(flank)
+
+
+def test_skipped_points_are_stated_in_the_note() -> None:
+    b = _bundle(busy_profile(), {"aneuploidy": {"arm.altered_fraction": 1.0}})
+    arm = next(f for f in b.findings if f.id.startswith("arm:") and f.call is not None)
+    assert arm.sensitivity.status in {"holds", "changes"}
+    assert arm.sensitivity.note and "of 6 checks not run" in arm.sensitivity.note
+    assert "allowed range" in arm.sensitivity.note
+    clear = next(x for x in _bundle(wgd_profile(0.9)).findings if x.id == "wgd")
+    assert clear.sensitivity.note is None
+
+
+def test_region_boundary_shift_still_holds_with_note() -> None:
+    b = _bundle(_amp_profile(with_core=True))
+    f = _region_finding(b)
+    assert f.sensitivity.status == "holds"
+    rows = [r for r in b.tables["sensitivity"] if r["finding_id"] == f.id]
+    assert any("boundaries shift to chr11:" in r["note"] for r in rows)
+    assert all(r["holds"] == "true" for r in rows)
+
+
+def test_vanishing_region_changes_with_not_found_note() -> None:
+    b = _bundle(_amp_profile(with_core=False))
+    f = _region_finding(b)
+    assert f.sensitivity.status == "changes"
+    rows = [r for r in b.tables["sensitivity"] if r["finding_id"] == f.id and r["holds"] == "false"]
+    assert rows and all("region not found at ploidy" in r["note"] for r in rows)
+
+
+def test_region_findings_skip_gene_offset_points() -> None:
+    b = _bundle(_amp_profile(with_core=True))
+    for f in b.findings:
+        if f.id.startswith("region:"):
+            assert not any(t.startswith("gene.") for t in f.sensitivity.tested)
+            assert not any(
+                r["parameter"].startswith("gene.")
+                for r in b.tables["sensitivity"]
+                if r["finding_id"] == f.id
+            )
+
+
+def test_purity_row_has_no_tested_value() -> None:
+    rows = [r for r in _bundle(busy_profile()).tables["sensitivity"] if r["parameter"] == "purity"]
+    assert rows[0]["tested_value"] is None

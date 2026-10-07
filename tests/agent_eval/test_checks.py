@@ -112,6 +112,39 @@ def test_digit_provenance_only_allows_values_the_claim_inserts_or_cites(tmp_path
     assert digit_provenance(swapped, results, audit.entries()) == ["Ploidy is 83% here."]
 
 
+def _relabel(report: Report, text: str) -> Report:
+    return report.model_copy(
+        update={"claims": [report.claims[0].model_copy(update={"text": text})]}
+    )
+
+
+def test_digit_provenance_tolerates_onca_claim_labels(tmp_path: Path) -> None:
+    text = draft_json(claim("Ploidy is {ploidy.ploidy} here.", ["r1"]))
+    report, results, audit = _report(tmp_path, text)
+    plain = report.claims[0].text
+    assert plain.endswith(" here.")
+    stem = plain[: -len(" here.")]
+    for labelled in (
+        f"{stem} here (not validated).",
+        f"{stem} here (exploratory).",
+        f"{stem} here (exploratory, not validated).",
+        f"{stem} (not validated) here.",
+    ):
+        assert digit_provenance(_relabel(report, labelled), results, audit.entries()) == []
+
+
+def test_digit_provenance_labels_do_not_excuse_other_text_or_digits(tmp_path: Path) -> None:
+    text = draft_json(claim("Ploidy is {ploidy.ploidy} here.", ["r1"]))
+    report, results, audit = _report(tmp_path, text)
+    stem = report.claims[0].text[: -len(" here.")]
+    extra = f"{stem} here (not validated) and more."
+    assert digit_provenance(_relabel(report, extra), results, audit.entries()) == [extra]
+    invented = f"{stem} here (probably validated)."
+    assert digit_provenance(_relabel(report, invented), results, audit.entries()) == [invented]
+    stray = "Ploidy is 83% here (not validated)."
+    assert digit_provenance(_relabel(report, stray), results, audit.entries()) == [stray]
+
+
 def test_leaked_scans_only_given_entries(tmp_path: Path) -> None:
     audit = AuditLog(tmp_path / "audit")
     audit.record("chat", "m", "sent", request={"messages": ["has SECRET-1 inside"]})

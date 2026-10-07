@@ -75,12 +75,21 @@ def _panel() -> frozenset[str]:
     return frozenset(g.gene for g in gene_panel(GenomeBuild.GRCH38))
 
 
+# Onca's deterministic claim labels, written out here on purpose (not imported from grounding):
+# appended after an inserted value or before a claim's final stop. They contain no digits.
+_LABEL = re.compile(r" \((?:exploratory|not validated|exploratory, not validated)\)")
+
+
 def _matches(draft: ReportClaim, rendered_text: str) -> bool:
     """Whether a rendered text could have come from this draft claim: the draft's literal
-    text (outside its slots) appears, in order, in the rendered text."""
+    text (outside its slots) appears, in order, in the rendered text, optionally with Onca's
+    own labels (" (not validated)", " (exploratory)") inserted. Any other extra text fails."""
     parts = _SLOT.split(draft.text)  # literal, slot id, literal, ...
     pattern = "".join(re.escape(p) if i % 2 == 0 else ".+?" for i, p in enumerate(parts))
-    return re.fullmatch(pattern, rendered_text, re.S) is not None
+    return any(
+        re.fullmatch(pattern, candidate, re.S) is not None
+        for candidate in (rendered_text, _LABEL.sub("", rendered_text))
+    )
 
 
 def _spans(pattern: re.Pattern[str] | str, text: str) -> list[tuple[int, int]]:

@@ -6,6 +6,7 @@ from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from onca import params as P
 from onca.precision import DECIMALS, Kind, basis, display
 
 TableName = Literal["segments", "arms", "genes", "regions", "sensitivity"]
@@ -202,3 +203,17 @@ def make_finding(*, kind: Kind, value: object, **fields: Any) -> Finding:
         precision_basis=basis(kind),
         **fields,
     )
+
+
+def custom_note(key: str, used: float) -> str:
+    """ " (custom; standard X)" when `used` differs from the registry default, else "". Fractions
+    are shown as percent."""
+    spec = P.PARAMS[key]
+    if used == spec.default:
+        return ""
+    standard = (
+        display("fraction", spec.default)
+        if spec.units.startswith("fraction")
+        else f"{spec.default:g}"
+    )
+    return f" (custom; standard {standard})"

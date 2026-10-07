@@ -29,7 +29,7 @@ def _comparable(r):  # type: ignore[no-untyped-def]
 
 # Tools whose findings arrive as ToolOutput.evidence in Tasks 5-7; drop each one from this set
 # as its task lands.
-EVIDENCE_PENDING = {"wgd", "aneuploidy", "gene_cn"}
+EVIDENCE_PENDING = {"aneuploidy", "gene_cn"}
 
 
 def test_results_unchanged_by_evidence_path() -> None:
@@ -129,3 +129,52 @@ def test_custom_params_note_on_findings() -> None:
     ploidy = next(f for f in bundle.findings if f.id == "ploidy")
     assert ploidy.validation.note and ploidy.validation.note.startswith("This result used custom")
     assert ploidy.source.params == {"x": 1.0} and not ploidy.validation.validated
+
+
+def test_custom_note() -> None:
+    from onca.evidence.model import custom_note
+
+    assert custom_note("wgd.fraction", 0.5) == ""
+    assert custom_note("wgd.fraction", 0.65) == " (custom; standard 50%)"
+    assert custom_note("gene.gain_offset", 0.7) == " (custom; standard 0.5)"
+
+
+def test_run_analysis_skips_evidence_assembly(monkeypatch: pytest.MonkeyPatch) -> None:
+    import onca.evidence.build as build
+
+    kwargs = {"cancer_type": "BRCA", "created_at": "2026-10-07T00:00:00+00:00"}
+    expected, _ = run_analysis_with_evidence(
+        busy_profile(), default_tools(FakeBackend()), sensitivity=False, **kwargs
+    )
+
+    def boom(*a, **k):  # type: ignore[no-untyped-def]
+        raise AssertionError("segments_table must not be called")
+
+    monkeypatch.setattr(build, "segments_table", boom)
+    plain = run_analysis(busy_profile(), default_tools(FakeBackend()), **kwargs)
+    assert _comparable(plain) == _comparable(expected)
+    _, bundle = run_analysis_with_evidence(
+        busy_profile(), default_tools(FakeBackend()), bundle=False, **kwargs
+    )
+    assert bundle.findings == [] and all(not rows for rows in bundle.tables.values())
+
+
+def test_finding_derivation_failure_is_contained(monkeypatch: pytest.MonkeyPatch) -> None:
+    import onca.evidence.build as build
+
+    real = build.data_findings
+
+    def flaky(r, profile):  # type: ignore[no-untyped-def]
+        if r.tool_name == "ploidy":
+            raise RuntimeError("boom")
+        return real(r, profile)
+
+    monkeypatch.setattr(build, "data_findings", flaky)
+    results, bundle = run_analysis_with_evidence(
+        busy_profile(), default_tools(FakeBackend()), sensitivity=False
+    )
+    assert "ploidy" in results.tool_results
+    failed = [f for f in bundle.findings if f.tool == "ploidy"]
+    assert len(failed) == 1 and failed[0].status == "failed" and not failed[0].evidence
+    assert failed[0].reason == "Evidence could not be derived for this tool."
+    assert any(f.tool == "wgd" and f.status == "ok" for f in bundle.findings)

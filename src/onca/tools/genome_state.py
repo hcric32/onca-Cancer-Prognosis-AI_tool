@@ -6,6 +6,8 @@ from collections.abc import Mapping, Sequence
 
 from onca import params as P
 from onca.errors import InsufficientDataError
+from onca.evidence.model import Pointer, Source, ToolEvidence, custom_note, make_finding
+from onca.evidence.segments import segment_id
 from onca.genome import AUTOSOMES, autosomal_length
 from onca.models import CopyNumberSegment, InputField, TumourProfile
 from onca.precision import display
@@ -158,6 +160,11 @@ class WgdTool:
             )
         covered = sum(s.length for s in segs)
         doubled = sum(s.length for s in segs if s.major_cn is not None and s.major_cn >= counted)
+        doubled_idx = [
+            i
+            for i, s in enumerate(profile.segments)
+            if s.chromosome in AUTOSOMES and s.major_cn is not None and s.major_cn >= counted
+        ]
         fraction = doubled / covered
         wgd = fraction > cutoff
         coverage = autosomal_coverage(profile, segs)
@@ -169,6 +176,39 @@ class WgdTool:
             flags.append("partial_allele_specific_coverage")
         if abs(fraction - cutoff) <= borderline:
             flags.append("wgd_borderline")
+
+        rule = (
+            f"WGD when more than {display('fraction', cutoff)}"
+            f"{custom_note('wgd.fraction', cutoff)} of the autosomal genome with known alleles "
+            f"has major_cn >= {format(counted, 'g')}{custom_note('wgd.counted_major_cn', counted)} "
+            "(two or more copies after rounding)"
+        )
+        evidence = ToolEvidence(
+            findings=[
+                make_finding(
+                    kind="fraction",
+                    value=fraction,
+                    id="wgd",
+                    title="Whole-genome doubling",
+                    tool=self.name,
+                    call="yes" if wgd else "no",
+                    rule=rule,
+                    threshold=cutoff,
+                    margin=fraction - cutoff,
+                    margin_units="fraction of autosomal genome",
+                    borderline=abs(fraction - cutoff) <= borderline,
+                    borderline_margin=borderline,
+                    evidence=[
+                        Pointer(
+                            table="segments",
+                            key_column="segment_id",
+                            keys=[segment_id(i) for i in doubled_idx],
+                        )
+                    ],
+                    source=Source(input_columns=["major_cn", "minor_cn"], citation=self.citation),
+                )
+            ]
+        )
 
         verdict = "has likely undergone" if wgd else "shows no evidence of"
         return ToolOutput(
@@ -183,4 +223,5 @@ class WgdTool:
                 f"(threshold {display('fraction', cutoff)})."
             ),
             qc_flags=flags,
+            evidence=evidence,
         )

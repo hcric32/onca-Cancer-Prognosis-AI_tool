@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from onca.models import TumourProfile
-from onca.tools.loh import ZERO_CN
 
 
 def segment_id(i: int) -> str:
@@ -16,6 +15,9 @@ def segment_id(i: int) -> str:
 def segments_table(profile: TumourProfile, baseline: int) -> list[dict[str, Any]]:
     """One row per input segment; `state` compares the rounded copy number with `baseline`,
     as fraction genome altered does."""
+    # Imported here: onca.tools.genome_state imports segment_id from this module.
+    from onca.tools.loh import ZERO_CN
+
     rows: list[dict[str, Any]] = []
     for i, s in enumerate(profile.segments):
         r = round(s.total_cn)

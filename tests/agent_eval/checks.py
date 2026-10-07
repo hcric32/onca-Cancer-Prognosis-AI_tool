@@ -57,10 +57,12 @@ def reground(report: Report, results: AnalysisResults, entries: Sequence[AuditEn
 
 _SLOT = re.compile(r"\{([^{}]+)\}")
 _DIGITS = re.compile(r"[0-9]+")
-_CHROM = r"(?:[0-9]{1,2}|X)"
+_CHR = r"(?:1[0-9]|2[0-2]|[1-9]|X)"  # chromosomes 1-22 and X only
+_NOT_NUMBER = r"(?![0-9]|[.,][0-9]|\s*%)"  # not followed by a further digit, decimal or %
+_CHROM = _CHR + _NOT_NUMBER
 _ALLOWED = (
     re.compile(r"\bCX[0-9]{1,2}\b"),
-    re.compile(r"\b(?:[0-9]{1,2}|X)[pq]\b"),
+    re.compile(r"\b" + _CHR + r"[pq]\b"),
     re.compile(
         r"\bchromosomes?\s+" + _CHROM + r"(?:\s*(?:,|and|or|to|-)\s*" + _CHROM + r")*\b", re.I
     ),

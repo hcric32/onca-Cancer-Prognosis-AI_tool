@@ -11,7 +11,7 @@ from onca.agent.report import Report, ReportAgent
 from onca.results import AnalysisResults
 from tests.agent.support import claim, draft_json, make_results
 from tests.agent_eval.cases import GOLD_TYPES, gold_names, pick_unrounded_sample
-from tests.agent_eval.checks import digit_provenance, leaked, reground
+from tests.agent_eval.checks import digit_provenance, leaked, reground, unsourced_digits
 
 
 def _summary() -> pd.DataFrame:
@@ -119,3 +119,25 @@ def test_leaked_scans_only_given_entries(tmp_path: Path) -> None:
     entries = audit.entries()
     assert leaked(["SECRET-1", "", "OTHER"], entries) == ["SECRET-1"]
     assert leaked(["SECRET-1"], entries[1:]) == []
+
+
+_GENES = frozenset({"TP53", "BRCA1"})
+
+
+def test_unsourced_digits_rejects_out_of_range_chromosomes_and_arms() -> None:
+    assert unsourced_digits("Gain on chromosome 45.", [], _GENES) == ["45"]
+    assert unsourced_digits("Chromosomes 8 to 60 are gained.", [], _GENES) == ["60"]
+    assert unsourced_digits("Arm 99p is lost.", [], _GENES) == ["99"]
+    assert unsourced_digits("chromosome 8, 45", [], _GENES) == ["45"]
+
+
+def test_unsourced_digits_allows_chromosomes_1_to_22_x_and_other_tokens() -> None:
+    for text in (
+        "Gain on chromosome 8.",
+        "Chromosomes 8 and 17 are gained.",
+        "Chromosome 22 and chromosome X.",
+        "Loss of 17p and 8q, also Xp.",
+        "Signature CX3 and TP53 on GRCh38 (hg19).",
+    ):
+        assert unsourced_digits(text, [], _GENES) == [], text
+    assert unsourced_digits("Ploidy is 2.67 here.", ["2.67"], _GENES) == []

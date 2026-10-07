@@ -1,3 +1,5 @@
+import re
+
 from onca.annotation import gene_panel
 from onca.evidence.build import run_analysis_with_evidence
 from onca.genome import GenomeBuild
@@ -125,3 +127,45 @@ def test_region_findings_skip_gene_offset_points() -> None:
 def test_purity_row_has_no_tested_value() -> None:
     rows = [r for r in _bundle(busy_profile()).tables["sensitivity"] if r["parameter"] == "purity"]
     assert rows[0]["tested_value"] is None
+
+
+def _split_profile():  # type: ignore[no-untyped-def]
+    g = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "CCND1")
+    a, z = g.start - 20_000, g.end + 1000
+    third = (z - a) // 3
+
+    def build(mid_cn: float):  # type: ignore[no-untyped-def]
+        return make_profile(
+            [
+                ("11", 1, a - 1, 2.0, 1.0, 1.0),
+                ("11", a, a + third, 9.0, 8.0, 1.0),
+                ("11", a + third + 1, a + 2 * third, mid_cn, mid_cn - 1, 1.0),
+                ("11", a + 2 * third + 1, z, 9.0, 8.0, 1.0),
+                ("11", z + 1, 135_000_000, 2.0, 1.0, 1.0),
+                ("2", 1, 240_000_000, 2.0, 1.0, 1.0),
+            ]
+        )
+
+    mid = 4.0
+    for _ in range(3):
+        mid = 2 * ploidy_and_baseline(build(mid))[0] + 0.1
+    return build(mid)
+
+
+def test_split_region_changes_with_split_note() -> None:
+    b = _bundle(_split_profile())
+    f = _region_finding(b)
+    assert f.sensitivity.status == "changes"
+    rows = [r for r in b.tables["sensitivity"] if r["finding_id"] == f.id and r["holds"] == "false"]
+    assert rows and all("split into 2 regions: chr11:" in r["note"] for r in rows)
+    assert f.sensitivity.changed_at
+
+
+def test_boundary_note_uses_exact_coordinates_and_threshold_labels_read_like_rules() -> None:
+    b = _bundle(_amp_profile(with_core=True))
+    notes = [r["note"] for r in b.tables["sensitivity"] if "boundaries shift" in r["note"]]
+    assert notes and all(re.search(r"chr11:\d{1,3}(,\d{3})+-\d{1,3}(,\d{3})+", n) for n in notes)
+    arm = next(f for f in _bundle(busy_profile()).findings if f.id.startswith("arm:"))
+    assert any(
+        t.startswith("arm.altered_fraction ") and t.endswith("%") for t in arm.sensitivity.tested
+    )

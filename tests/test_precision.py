@@ -19,6 +19,7 @@ from onca.precision import DECIMALS, basis, display
         ("count", 18, "18"),
         ("bp", 1234567, "1,234,567 bp"),
         ("megabases", 2_340_000, "2.3 Mb"),
+        ("coordinate", 69212001, "69,212,001"),
         ("flag", True, "yes"),
         ("flag", False, "no"),
         ("text", "loss", "loss"),

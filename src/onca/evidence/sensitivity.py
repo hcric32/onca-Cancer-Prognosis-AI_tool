@@ -11,8 +11,9 @@ from typing import Any
 
 from onca import params as P
 from onca.errors import InsufficientDataError
-from onca.evidence.model import EvidenceBundle, Finding, Sensitivity, TableInfo
+from onca.evidence.model import EvidenceBundle, Finding, Sensitivity, TableInfo, param_text
 from onca.models import TumourProfile
+from onca.precision import display
 from onca.tools.base import Param, Tool, ToolStatus, execute_tool_with_evidence
 from onca.tools.genome_state import ploidy_and_baseline
 
@@ -58,7 +59,7 @@ def _grid(
             _Point(
                 "ploidy",
                 ploidy,
-                f"ploidy {ploidy:.2f}",
+                f"ploidy {display('ploidy', ploidy)}",
                 profile.model_copy(update={"ploidy": ploidy}),
                 overrides,
                 None if ploidy > 0 else NON_POSITIVE_NOTE,
@@ -74,45 +75,53 @@ def _grid(
                 P.resolve_user_params(candidate)
             except P.ParamError:
                 note = RANGE_NOTE
-            points.append(_Point(key, v, f"{key} {v:g}", profile, candidate, note))
+            points.append(_Point(key, v, f"{key} {param_text(key, v)}", profile, candidate, note))
     return points
 
 
 def _span(r: Mapping[str, Any]) -> str:
-    return f"chr{r['chromosome']}:{r['start'] / 1e6:.1f}-{r['end'] / 1e6:.1f} Mb"
+    start, end = display("coordinate", r["start"]), display("coordinate", r["end"])
+    return f"chr{r['chromosome']}:{start}-{end}"
 
 
 def _match_region(
     base: Mapping[str, Any] | None, new: Sequence[Mapping[str, Any]], label: str
 ) -> tuple[str | None, str | None]:
-    """(call, note): the region's type if a same-type region on the same chromosome still
-    overlaps it, with what shifted; otherwise (None, "region not found ...")."""
+    """(call, note): the region's type when exactly one same-type region on the same chromosome
+    overlaps it (with what shifted); "split into N regions" when several do; else not found."""
     if base is None:
         return None, f"region not found at {label}"
-    hits = [
-        r
-        for r in new
-        if r["type"] == base["type"]
-        and r["chromosome"] == base["chromosome"]
-        and r["start"] <= base["end"]
-        and base["start"] <= r["end"]
-    ]
+    hits = sorted(
+        (
+            r
+            for r in new
+            if r["type"] == base["type"]
+            and r["chromosome"] == base["chromosome"]
+            and r["start"] <= base["end"]
+            and base["start"] <= r["end"]
+        ),
+        key=lambda r: r["start"],
+    )
     if not hits:
         return None, f"region not found at {label}"
-    best = max(
-        hits,
-        key=lambda r: min(r["end"], base["end"]) - max(r["start"], base["start"]),
-    )
+    now_genes = {g for r in hits for g in r["genes"]}
+    lost = [g for g in base["genes"] if g not in now_genes]
     parts: list[str] = []
-    if (best["start"], best["end"]) != (base["start"], base["end"]):
-        parts.append(f"boundaries shift to {_span(best)}")
-    lost = [g for g in base["genes"] if g not in best["genes"]]
-    gained = [g for g in best["genes"] if g not in base["genes"]]
+    if len(hits) > 1:
+        spans = "; ".join(_span(r) for r in hits)
+        parts.append(f"split into {len(hits)} regions: {spans}")
+        call: str = f"split into {len(hits)} regions"
+    else:
+        best = hits[0]
+        if (best["start"], best["end"]) != (base["start"], base["end"]):
+            parts.append(f"boundaries shift to {_span(best)}")
+        gained = [g for g in best["genes"] if g not in base["genes"]]
+        if gained:
+            parts.append("genes gained: " + ", ".join(gained))
+        call = str(base["type"])
     if lost:
         parts.append("genes lost: " + ", ".join(lost))
-    if gained:
-        parts.append("genes gained: " + ", ".join(gained))
-    return str(base["type"]), "; ".join(parts) or None
+    return call, "; ".join(parts) or None
 
 
 def _row(

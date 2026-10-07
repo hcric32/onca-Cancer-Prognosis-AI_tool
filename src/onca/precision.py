@@ -16,6 +16,7 @@ Kind = Literal[
     "count",
     "bp",
     "megabases",
+    "coordinate",
     "flag",
     "text",
 ]
@@ -30,6 +31,7 @@ DECIMALS: dict[Kind, int | None] = {
     "count": 0,
     "bp": 0,
     "megabases": 1,
+    "coordinate": 0,
     "flag": None,
     "text": None,
 }
@@ -44,6 +46,7 @@ _BASIS: dict[Kind, str] = {
     "count": "integer count",
     "bp": "integer base pairs",
     "megabases": "1 decimal: total length in millions of base pairs",
+    "coordinate": "exact base-pair coordinate",
     "flag": "yes or no",
     "text": "category",
 }
@@ -73,6 +76,8 @@ def display(kind: Kind, value: object) -> str:
         return f"{100 * x:.{places}f}%"
     if kind == "bp":
         return f"{int(x):,} bp"
+    if kind == "coordinate":
+        return f"{int(x):,}"
     if kind == "megabases":
         return f"{x / 1e6:.1f} Mb"
     if kind == "count":

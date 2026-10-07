@@ -1,0 +1,131 @@
+import pytest
+
+from onca.analysis import run_analysis
+from onca.evidence.build import run_analysis_with_evidence
+from onca.evidence.model import COLUMNS, make_finding
+from onca.evidence.segments import segment_id, segments_table
+from onca.results import results_json_schema
+from onca.tools.registry import default_tools
+from tests.helpers import busy_profile, make_profile
+from tests.test_cin_signatures import FakeBackend
+
+
+def _both():  # type: ignore[no-untyped-def]
+    return run_analysis_with_evidence(
+        busy_profile(),
+        default_tools(FakeBackend()),
+        cancer_type="BRCA",
+        created_at="2026-10-07T00:00:00+00:00",
+        sensitivity=False,
+    )
+
+
+def _comparable(r):  # type: ignore[no-untyped-def]
+    d = r.model_dump(mode="json")
+    for tr in d["tool_results"].values():
+        tr["provenance"].pop("runtime_seconds")  # wall-clock time differs between runs
+    return d
+
+
+# Tools whose findings arrive as ToolOutput.evidence in Tasks 5-7; drop each one from this set
+# as its task lands.
+EVIDENCE_PENDING = {"wgd", "aneuploidy", "gene_cn"}
+
+
+def test_results_unchanged_by_evidence_path() -> None:
+    results, _ = _both()
+    plain = run_analysis(
+        busy_profile(),
+        default_tools(FakeBackend()),
+        cancer_type="BRCA",
+        created_at="2026-10-07T00:00:00+00:00",
+    )
+    assert _comparable(results) == _comparable(plain)
+    # As a key: the word itself appears in summaries ("shows no evidence of ...").
+    assert '"evidence":' not in results.model_dump_json()
+    assert '"evidence"' not in results_json_schema()
+
+
+def test_segments_table_full_precision_and_states() -> None:
+    prof = make_profile(
+        [
+            ("1", 1, 1000, 2.7, 2.0, 0.7),
+            ("1", 1001, 2000, 1.0, 1.0, 0.0),
+            ("2", 1, 1000, 2.0, None, None),
+        ]
+    )
+    rows = segments_table(prof, baseline=2)
+    assert [r["segment_id"] for r in rows] == [segment_id(0), segment_id(1), segment_id(2)]
+    assert rows[0]["total_cn"] == 2.7 and rows[0]["state"] == "gain"
+    assert rows[1]["state"] == "loss" and rows[1]["loh"] is True
+    assert rows[2]["loh"] is None and rows[2]["major_cn"] is None
+    assert set(rows[0]) == set(COLUMNS["segments"])
+
+
+def test_every_tool_result_has_findings_with_status() -> None:
+    results, bundle = _both()
+    tools_with_findings = {f.tool for f in bundle.findings}
+    assert tools_with_findings >= set(results.tool_results) - EVIDENCE_PENDING
+    for f in bundle.findings:
+        assert f.result_id == results.tool_results[f.tool].result_id
+        assert (f.display and f.precision_basis) or f.status != "ok"
+
+
+def test_data_findings_values_full_precision() -> None:
+    from onca.tools.genome_state import ploidy_and_baseline
+
+    results, bundle = _both()
+    by_id = {f.id: f for f in bundle.findings}
+    full_ploidy = ploidy_and_baseline(busy_profile())[0]
+    assert by_id["ploidy"].value == full_ploidy  # not the 4-dp value stored in results.json
+    assert round(full_ploidy, 4) == results.tool_results["ploidy"].data["ploidy"]
+    assert by_id["fga"].value == pytest.approx(
+        results.tool_results["ploidy"].data["fraction_genome_altered"], abs=5e-5
+    )
+    assert by_id["fga"].display.endswith("%")
+    assert any(i.startswith("cin:CX") for i in by_id)
+
+
+def test_skipped_tool_findings_have_reason_and_no_rows() -> None:
+    prof = make_profile([("1", 1, 1000, 2.0, None, None)])
+    _, bundle = run_analysis_with_evidence(prof, default_tools(FakeBackend()), sensitivity=False)
+    wgd = [f for f in bundle.findings if f.tool == "wgd"]
+    assert wgd and all(f.status == "skipped" and f.reason and not f.evidence for f in wgd)
+
+
+def test_make_finding_fills_precision() -> None:
+    f = make_finding(kind="ploidy", value=2.58737, id="ploidy", title="Ploidy", tool="ploidy")
+    assert f.display == "2.59" and f.display_precision == "2 decimals" and f.precision_basis
+
+
+def test_tool_evidence_returned_but_never_serialised() -> None:
+    from onca.evidence.model import ToolEvidence
+    from onca.models import InputField
+    from onca.tools.base import ToolOutput, execute_tool, execute_tool_with_evidence
+
+    ev = ToolEvidence(findings=[make_finding(kind="count", value=3, id="x", title="X", tool="t")])
+
+    class T:
+        name, title, version, citation = "t", "T", "1", "c"
+        requires = frozenset({InputField.ABSOLUTE_CN})
+
+        def run(self, profile, params):  # type: ignore[no-untyped-def]
+            return ToolOutput(data={}, summary="s", evidence=ev)
+
+    prof = busy_profile()
+    result, got = execute_tool_with_evidence(T(), prof, {})
+    assert got is ev
+    assert "evidence" not in ToolOutput(data={}, summary="s", evidence=ev).model_dump()
+    assert execute_tool(T(), prof, {}).result_id == result.result_id
+
+
+def test_custom_params_note_on_findings() -> None:
+    _, bundle = run_analysis_with_evidence(
+        busy_profile(),
+        default_tools(FakeBackend()),
+        params={"ploidy": {"x": 1.0}},
+        sensitivity=False,
+    )
+    ploidy = next(f for f in bundle.findings if f.id == "ploidy")
+    assert ploidy.validation.note and ploidy.validation.note.startswith("This result used custom")
+    assert ploidy.source.params == {"x": 1.0} and not ploidy.validation.validated

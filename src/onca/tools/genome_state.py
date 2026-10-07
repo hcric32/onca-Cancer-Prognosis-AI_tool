@@ -64,6 +64,12 @@ def ploidy_and_baseline(profile: TumourProfile) -> tuple[float, int]:
     return ploidy, round(ploidy)
 
 
+def fraction_genome_altered(segs: Sequence[CopyNumberSegment], baseline: int) -> float:
+    """Share of the segments' length whose rounded copy number differs from the baseline."""
+    covered = sum(s.length for s in segs)
+    return sum(s.length for s in segs if round(s.total_cn) != baseline) / covered
+
+
 def autosomal_coverage(profile: TumourProfile, segs: Sequence[CopyNumberSegment]) -> float:
     """Compute fraction of autosomal genome covered by segments.
 
@@ -100,11 +106,10 @@ class PloidyTool:
 
     def run(self, profile: TumourProfile, params: Mapping[str, Param]) -> ToolOutput:
         segs = autosomal_segments(profile)
-        covered = sum(s.length for s in segs)
         estimated = segment_weighted_ploidy(segs)
         ploidy, baseline = ploidy_and_baseline(profile)
         source = "caller" if profile.ploidy is not None else "segments"
-        altered = sum(s.length for s in segs if round(s.total_cn) != baseline) / covered
+        altered = fraction_genome_altered(segs, baseline)
         coverage = autosomal_coverage(profile, segs)
 
         flags: list[str] = []

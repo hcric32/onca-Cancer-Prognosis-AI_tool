@@ -1,0 +1,204 @@
+"""The evidence bundle: findings, pointers to table rows, and the column dictionary (spec §3)."""
+
+from __future__ import annotations
+
+from typing import Any, Literal, cast
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from onca.precision import DECIMALS, Kind, basis, display
+
+TableName = Literal["segments", "arms", "genes", "regions", "sensitivity"]
+FindingStatus = Literal["ok", "skipped", "failed", "withheld"]
+FindingValue = float | int | bool | str | None
+
+
+class Pointer(BaseModel):
+    """Rows of one evidence table that support a finding: listed `keys`, or a `filter`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    table: TableName
+    key_column: str
+    keys: list[str] = Field(default_factory=list)
+    filter: str | None = None
+
+
+class Sensitivity(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["holds", "changes", "not_checked"]
+    tested: list[str] = Field(default_factory=list)
+    changed_at: list[str] = Field(default_factory=list)
+    note: str | None = None
+
+
+class Validation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    validated: bool
+    caveat: str | None = None
+    note: str | None = None
+
+
+class Source(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    input_columns: list[str]
+    citation: str
+    params: dict[str, float] = Field(default_factory=dict)
+
+
+class Finding(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    title: str
+    tool: str
+    tool_version: str = ""
+    result_id: str = ""
+    status: FindingStatus = "ok"
+    reason: str | None = None
+    call: str | None = None
+    value: FindingValue = None
+    display: str = ""
+    display_precision: str = ""
+    precision_basis: str = ""
+    rule: str = ""
+    threshold: float | None = None
+    margin: float | None = None
+    margin_units: str | None = None
+    borderline: bool | None = None
+    borderline_margin: float | None = None
+    sensitivity: Sensitivity = Field(
+        default_factory=lambda: Sensitivity(status="not_checked", note="not computed")
+    )
+    evidence: list[Pointer] = Field(default_factory=list)
+    source: Source = Field(default_factory=lambda: Source(input_columns=[], citation=""))
+    validation: Validation = Field(default_factory=lambda: Validation(validated=False))
+
+
+class ToolEvidence(BaseModel):
+    """What one tool run contributes to the bundle: its findings and its table rows."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    findings: list[Finding] = Field(default_factory=list)
+    arms: list[dict[str, Any]] = Field(default_factory=list)
+    genes: list[dict[str, Any]] = Field(default_factory=list)
+    regions: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class TableInfo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rows: int
+    columns: dict[str, str]  # column -> meaning (units)
+
+
+class Manifest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: Literal["1"] = "1"
+    onca_version: str
+    created_at: str
+    results_sha256: str = ""
+    tables: dict[str, TableInfo]
+    sensitivity_grid: list[str]
+
+
+class EvidenceBundle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    manifest: Manifest
+    findings: list[Finding]
+    tables: dict[TableName, list[dict[str, Any]]]
+
+
+COLUMNS: dict[TableName, dict[str, str]] = {
+    "segments": {
+        "segment_id": "stable segment identifier (input order)",
+        "chromosome": "chromosome name",
+        "start": "first base, 1-based inclusive",
+        "end": "last base, 1-based inclusive",
+        "length_bp": "segment length in base pairs",
+        "total_cn": "total copy number as supplied (full precision)",
+        "major_cn": "major-allele copy number as supplied, empty if not supplied",
+        "minor_cn": "minor-allele copy number as supplied, empty if not supplied",
+        "baseline": "baseline copy number (rounded ploidy)",
+        "state": "gain, loss or neutral against the baseline (segment rounded, as for FGA)",
+        "loh": "true when minor copy number < 0.5 and total >= 0.5; empty without alleles",
+    },
+    "arms": {
+        "arm": "chromosome arm (Taylor et al. 2018)",
+        "chromosome": "chromosome name",
+        "start": "arm start, 1-based",
+        "end": "arm end, 1-based",
+        "covered_fraction": "share of the arm length covered by segments",
+        "weighted_cn": "length-weighted mean copy number over covered bases",
+        "gained_fraction": "share of the arm length at or above the gain cutoff",
+        "lost_fraction": "share of the arm length at or below the loss cutoff",
+        "call": "gain, loss, neutral or not_called",
+        "margin": "signed distance from the deciding cutoff (fraction of arm length)",
+        "borderline": "true when |margin| <= arm.borderline",
+        "called": "true when the arm counted towards the callable arms",
+    },
+    "genes": {
+        "symbol": "gene symbol (Onca panel)",
+        "chromosome": "chromosome name",
+        "start": "gene start, 1-based (GENCODE v46)",
+        "end": "gene end, 1-based (GENCODE v46)",
+        "role": "oncogene, tumour_suppressor or other panel role",
+        "copy_number": "length-weighted mean copy number over the gene (full precision)",
+        "min_cn": "lowest copy number of any overlapping segment",
+        "state": "amplification, gain, neutral, loss, deep_deletion, not_assessed or not_covered",
+        "partial": "true when overlapping segments disagree in state",
+        "margin": "signed distance from the deciding cutoff (copies)",
+        "borderline": "true when |margin| <= gene.borderline",
+        "region_id": "amplified or deep-deleted region containing the gene, if any",
+    },
+    "regions": {
+        "region_id": "stable region identifier <type>-<chromosome>-<start>",
+        "type": "amplification or deep_deletion",
+        "chromosome": "chromosome name",
+        "start": "region start, 1-based",
+        "end": "region end, 1-based",
+        "peak_cn": "highest (amplification) or lowest (deep deletion) segment copy number",
+        "segment_ids": "segments merged into the region, separated by ;",
+        "genes": "panel genes overlapping the region, separated by ;",
+    },
+    "sensitivity": {
+        "finding_id": "finding re-tested",
+        "parameter": "what was nudged (ploidy, purity, or a parameter key)",
+        "tested_value": "value used for the re-run",
+        "call": "call at that value, empty when not checked",
+        "holds": "true, false, or not_checked",
+        "note": "why a point was not checked",
+    },
+}
+
+
+def precision_label(kind: Kind) -> str:
+    """Short label for how a kind is displayed, derived from precision.DECIMALS."""
+    if kind == "fraction":
+        return "whole percent"
+    if kind == "purity":
+        return "as supplied"
+    decimals = DECIMALS[kind]
+    if decimals is None:
+        return "category"
+    if decimals == 0:
+        return "integer"
+    return f"{decimals} decimal" + ("" if decimals == 1 else "s")
+
+
+def make_finding(*, kind: Kind, value: object, **fields: Any) -> Finding:
+    """A finding whose display, display_precision and precision_basis follow the precision
+    table for `kind`; `fields` are the remaining Finding fields."""
+    return Finding(
+        value=cast(FindingValue, value),
+        display=display(kind, value),
+        display_precision=precision_label(kind),
+        precision_basis=basis(kind),
+        **fields,
+    )

@@ -1,0 +1,180 @@
+"""Run every tool once, assemble results.json content and the evidence bundle from the same pass
+(spec §4). results.json content is identical to what analysis.run_analysis has always produced."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from importlib import import_module
+from typing import Any, Literal
+
+from onca import __version__, validation_status
+from onca.analysis import CUSTOM_PARAMS_FLAG
+from onca.capability import assess_capabilities
+from onca.errors import InsufficientDataError
+from onca.evidence.findings import data_findings, skipped_findings
+from onca.evidence.model import (
+    COLUMNS,
+    EvidenceBundle,
+    Finding,
+    Manifest,
+    TableInfo,
+    TableName,
+    ToolEvidence,
+)
+from onca.evidence.segments import segments_table
+from onca.models import TumourProfile
+from onca.reference.store import ReferenceStore, compare_results
+from onca.results import AnalysisResults
+from onca.tools.base import (
+    INPUT_OUTSIDE_VALIDATION,
+    Param,
+    Tool,
+    ToolResult,
+    ToolStatus,
+    execute_tool_with_evidence,
+)
+from onca.tools.genome_state import ploidy_and_baseline
+
+DEFAULT_BASELINE = 2
+
+
+def _label(tool: Tool, result: ToolResult, overrides: Mapping[str, Param]) -> ToolResult:
+    """Mark a result's validation status: custom parameters, unvalidated method or input
+    outside validation, then the tool's caveat."""
+    if overrides and result.status is ToolStatus.OK:
+        result = validation_status.mark_unvalidated(result, validation_status.CUSTOM_PARAMS_NOTE)
+        result = result.model_copy(update={"qc_flags": [*result.qc_flags, CUSTOM_PARAMS_FLAG]})
+    elif not validation_status.tool_validated(tool.name):
+        result = validation_status.mark_unvalidated(result)
+    elif INPUT_OUTSIDE_VALIDATION in result.qc_flags:
+        result = validation_status.mark_unvalidated(
+            result, validation_status.OUTSIDE_VALIDATED_INPUT_NOTE
+        )
+    if caveat := validation_status.tool_caveat(tool.name):
+        result = validation_status.add_caveat(result, caveat)
+    return result
+
+
+def _numeric_params(params: Mapping[str, Param]) -> dict[str, float]:
+    return {
+        k: float(v)
+        for k, v in params.items()
+        if isinstance(v, int | float) and not isinstance(v, bool)
+    }
+
+
+def finalise_findings(results: AnalysisResults, findings: Sequence[Finding]) -> list[Finding]:
+    """Fill each finding's tool_version, result_id, source params and citation, and validation
+    from its tool's result."""
+    out: list[Finding] = []
+    for f in findings:
+        r = results.tool_results[f.tool]
+        source = f.source.model_copy(
+            update={
+                "params": _numeric_params(r.provenance.params),
+                "citation": f.source.citation or r.provenance.citation,
+            }
+        )
+        custom = CUSTOM_PARAMS_FLAG in r.qc_flags
+        validation = f.validation.model_copy(
+            update={
+                "validated": "method_not_validated" not in r.qc_flags
+                and validation_status.tool_validated(f.tool),
+                "caveat": validation_status.tool_caveat(f.tool),
+                "note": validation_status.CUSTOM_PARAMS_NOTE.strip() if custom else None,
+            }
+        )
+        out.append(
+            f.model_copy(
+                update={
+                    "tool_version": r.provenance.tool_version,
+                    "result_id": r.result_id,
+                    "source": source,
+                    "validation": validation,
+                }
+            )
+        )
+    return out
+
+
+def _rows(
+    collected: Mapping[str, ToolEvidence | None], table: Literal["arms", "genes", "regions"]
+) -> list[dict[str, Any]]:
+    return [row for ev in collected.values() if ev is not None for row in getattr(ev, table)]
+
+
+def run_analysis_with_evidence(
+    profile: TumourProfile,
+    tools: Sequence[Tool],
+    cancer_type: str | None = None,
+    created_at: str | None = None,
+    reference: ReferenceStore | None = None,
+    params: Mapping[str, Mapping[str, Param]] | None = None,
+    sensitivity: bool = True,
+) -> tuple[AnalysisResults, EvidenceBundle]:
+    collected: dict[str, ToolEvidence | None] = {}
+    tool_results: dict[str, ToolResult] = {}
+    for t in tools:
+        overrides = (params or {}).get(t.name, {})
+        result, ev = execute_tool_with_evidence(t, profile, overrides)
+        tool_results[t.name] = _label(t, result, overrides)
+        collected[t.name] = ev
+    results = AnalysisResults(
+        onca_version=__version__,
+        created_at=created_at or datetime.now(UTC).isoformat(timespec="seconds"),
+        sample_label=profile.sample_label,
+        cancer_type=cancer_type.strip().upper() if cancer_type else None,
+        build=profile.build,
+        source_format=profile.source_format,
+        input_sha256=profile.input_sha256,
+        ingest_notes=list(profile.ingest_notes),
+        capability=assess_capabilities(profile, tools),
+        tool_results=tool_results,
+    )
+    if reference is not None:
+        results = results.model_copy(
+            update={
+                "reference": reference.manifest,
+                "cancer_type_in_reference": (
+                    reference.has_cancer_type(results.cancer_type) if results.cancer_type else None
+                ),
+                "reference_comparisons": compare_results(results, reference),
+            }
+        )
+
+    try:
+        _, baseline = ploidy_and_baseline(profile)
+    except InsufficientDataError:
+        baseline = DEFAULT_BASELINE
+    findings: list[Finding] = []
+    for name, r in results.tool_results.items():
+        if r.status is not ToolStatus.OK:
+            findings += skipped_findings(r)
+        elif (ev := collected.get(name)) is not None:
+            findings += ev.findings
+        else:
+            findings += data_findings(r, profile)
+    findings = finalise_findings(results, findings)
+    tables: dict[TableName, list[dict[str, Any]]] = {
+        "segments": segments_table(profile, baseline),
+        "arms": _rows(collected, "arms"),
+        "genes": _rows(collected, "genes"),
+        "regions": _rows(collected, "regions"),
+        "sensitivity": [],
+    }
+    bundle = EvidenceBundle(
+        manifest=Manifest(
+            onca_version=__version__,
+            created_at=results.created_at,
+            tables={k: TableInfo(rows=len(v), columns=COLUMNS[k]) for k, v in tables.items()},
+            sensitivity_grid=[],
+        ),
+        findings=findings,
+        tables=tables,
+    )
+    if sensitivity:
+        # onca.evidence.sensitivity arrives with the sensitivity checks; loaded only on request.
+        add_sensitivity = import_module("onca.evidence.sensitivity").add_sensitivity
+        bundle = add_sensitivity(bundle, profile, tools, params or {})
+    return results, bundle

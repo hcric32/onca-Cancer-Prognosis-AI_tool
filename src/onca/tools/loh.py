@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TypedDict
 
 from onca.annotation import gene_panel
 from onca.errors import InsufficientDataError
-from onca.models import InputField, TumourProfile
+from onca.models import CopyNumberSegment, InputField, TumourProfile
 from onca.precision import display
 from onca.tools.aneuploidy import overlap
 from onca.tools.base import Param, ToolOutput
@@ -25,6 +25,25 @@ class HomdelRegion(TypedDict):
     genes: list[str]
 
 
+def loh_fractions(segs: Sequence[CopyNumberSegment]) -> tuple[float, float]:
+    """(LOH fraction, homozygous-deletion fraction) of autosomal segments.
+
+    LOH: minor copy number < ZERO_CN with total >= ZERO_CN, over the length with known alleles.
+    Homozygous deletion: total copy number < ZERO_CN, over the length of all segments.
+    """
+    known = [s for s in segs if s.minor_cn is not None]
+    if not known:
+        raise InsufficientDataError("No autosomal segment has allele-specific copy number.")
+    known_len = sum(s.length for s in known)
+    loh_len = sum(
+        s.length
+        for s in known
+        if s.minor_cn is not None and s.minor_cn < ZERO_CN and s.total_cn >= ZERO_CN
+    )
+    homdel_len = sum(s.length for s in segs if s.total_cn < ZERO_CN)
+    return loh_len / known_len, homdel_len / sum(s.length for s in segs)
+
+
 class LohTool:
     name = "loh"
     title = "Loss of heterozygosity and homozygous deletions"
@@ -37,15 +56,7 @@ class LohTool:
 
     def run(self, profile: TumourProfile, params: Mapping[str, Param]) -> ToolOutput:
         segs = autosomal_segments(profile)
-        known = [s for s in segs if s.minor_cn is not None]
-        if not known:
-            raise InsufficientDataError("No autosomal segment has allele-specific copy number.")
-        known_len = sum(s.length for s in known)
-        loh_len = sum(
-            s.length
-            for s in known
-            if s.minor_cn is not None and s.minor_cn < ZERO_CN and s.total_cn >= ZERO_CN
-        )
+        loh_fraction, homdel_fraction = loh_fractions(segs)
         panel = gene_panel(profile.build)
         regions: list[HomdelRegion] = [
             {
@@ -62,8 +73,6 @@ class LohTool:
             if s.total_cn < ZERO_CN
         ]
         homdel_bp = sum(r["end"] - r["start"] + 1 for r in regions)
-        covered = sum(s.length for s in segs)
-        loh_fraction = loh_len / known_len
         genes = sorted({g for r in regions for g in r["genes"]})
         hd = (
             f"{len(regions)} homozygous deletion(s) totalling {display('megabases', homdel_bp)}"
@@ -76,7 +85,7 @@ class LohTool:
                 "loh_fraction": round(loh_fraction, 4),
                 "homdel_regions": regions,
                 "homdel_size_bp": homdel_bp,
-                "homdel_fraction": round(homdel_bp / covered, 6),
+                "homdel_fraction": round(homdel_fraction, 6),
             },
             summary=(
                 f"{display('fraction', loh_fraction)} of the autosomal genome shows loss of "

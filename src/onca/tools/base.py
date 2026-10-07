@@ -89,6 +89,9 @@ class ToolOutput(BaseModel):
     qc_flags: list[str] = Field(default_factory=list)
     dependencies: dict[str, str] = Field(default_factory=dict)
     backend: str | None = None
+    # Evidence rows and findings (an onca.evidence.model.ToolEvidence). Typed Any so this module
+    # never imports onca.evidence; excluded so it is never serialised into results.json.
+    evidence: Any = Field(default=None, exclude=True)
 
 
 class Provenance(BaseModel):
@@ -180,6 +183,13 @@ def validate_params(params: Mapping[str, object]) -> dict[str, Param]:
 def execute_tool(
     tool: Tool, profile: TumourProfile, params: Mapping[str, object] | None = None
 ) -> ToolResult:
+    return execute_tool_with_evidence(tool, profile, params)[0]
+
+
+def execute_tool_with_evidence(
+    tool: Tool, profile: TumourProfile, params: Mapping[str, object] | None = None
+) -> tuple[ToolResult, Any]:
+    """Run one tool; return its result and the ToolEvidence it produced (None if none)."""
     started = time.perf_counter()
     try:
         clean = validate_params(params or {})
@@ -187,7 +197,7 @@ def execute_tool(
         invalid_params_dict: dict[str, str] = {
             "_invalid_params": ",".join(sorted(str(n) for n in exc.names))
         }
-        return ToolResult(
+        failed = ToolResult(
             result_id=result_id_for(tool, profile.input_sha256, invalid_params_dict),
             tool_name=tool.name,
             title=tool.title,
@@ -208,6 +218,7 @@ def execute_tool(
                 runtime_seconds=round(time.perf_counter() - started, 3),
             ),
         )
+        return failed, None
     params = clean
     output: ToolOutput | None = None
     status = ToolStatus.OK
@@ -233,7 +244,7 @@ def execute_tool(
             if str(exc):
                 reason += f": {exc}"
 
-    return ToolResult(
+    result = ToolResult(
         result_id=result_id_for(tool, profile.input_sha256, params),
         tool_name=tool.name,
         title=tool.title,
@@ -254,3 +265,4 @@ def execute_tool(
             runtime_seconds=round(time.perf_counter() - started, 3),
         ),
     )
+    return result, (output.evidence if output else None)

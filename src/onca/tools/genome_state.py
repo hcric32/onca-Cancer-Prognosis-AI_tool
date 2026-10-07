@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from onca import params as P
 from onca.errors import InsufficientDataError
 from onca.genome import AUTOSOMES, autosomal_length
 from onca.models import CopyNumberSegment, InputField, TumourProfile
@@ -11,6 +12,7 @@ from onca.tools.base import Param, ToolOutput
 
 LOW_COVERAGE = 0.8
 PLOIDY_DISAGREEMENT = 0.3
+# Defaults; must equal PARAMS["wgd.counted_major_cn" / "wgd.fraction" / "wgd.borderline"].default.
 COUNTED_MAJOR_CN = 1.5
 WGD_THRESHOLD = 0.5
 WGD_BORDERLINE = 0.05
@@ -138,6 +140,9 @@ class WgdTool:
     requires = frozenset({InputField.ALLELE_SPECIFIC_CN})
 
     def run(self, profile: TumourProfile, params: Mapping[str, Param]) -> ToolOutput:
+        counted = P.value(params, "wgd.counted_major_cn")
+        cutoff = P.value(params, "wgd.fraction")
+        borderline = P.value(params, "wgd.borderline")
         # Only autosomal segments with known alleles count; the denominator is their length.
         segs = [s for s in autosomal_segments(profile) if s.major_cn is not None]
         if not segs:
@@ -145,11 +150,9 @@ class WgdTool:
                 "No autosomal segment has allele-specific (major/minor) copy number."
             )
         covered = sum(s.length for s in segs)
-        doubled = sum(
-            s.length for s in segs if s.major_cn is not None and s.major_cn >= COUNTED_MAJOR_CN
-        )
+        doubled = sum(s.length for s in segs if s.major_cn is not None and s.major_cn >= counted)
         fraction = doubled / covered
-        wgd = fraction > WGD_THRESHOLD
+        wgd = fraction > cutoff
         coverage = autosomal_coverage(profile, segs)
 
         flags: list[str] = []
@@ -157,7 +160,7 @@ class WgdTool:
             flags.append("low_genome_coverage")
         if profile.allele_specific_fraction < 1.0:
             flags.append("partial_allele_specific_coverage")
-        if abs(fraction - WGD_THRESHOLD) <= WGD_BORDERLINE:
+        if abs(fraction - cutoff) <= borderline:
             flags.append("wgd_borderline")
 
         verdict = "has likely undergone" if wgd else "shows no evidence of"
@@ -169,7 +172,7 @@ class WgdTool:
             },
             summary=(
                 f"This tumour {verdict} whole-genome doubling: the major allele has two or more "
-                f"copies across {fraction:.0%} of the autosomal genome (threshold 50%)."
+                f"copies across {fraction:.0%} of the autosomal genome (threshold {cutoff:.0%})."
             ),
             qc_flags=flags,
         )

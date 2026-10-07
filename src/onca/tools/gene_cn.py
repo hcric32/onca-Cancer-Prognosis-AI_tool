@@ -22,15 +22,18 @@ not called deep_deletion may still carry one (final review, deep-deletion invest
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from itertools import groupby
 from operator import attrgetter
 
+from onca import params as P
 from onca.annotation import gene_panel, panel_version
 from onca.models import CopyNumberSegment, InputField, TumourProfile
 from onca.tools.aneuploidy import overlap
 from onca.tools.base import Param, ToolOutput
 from onca.tools.genome_state import ploidy_and_baseline
 
+# Defaults; must equal the matching PARAMS[...].default in onca.params.
 DEEP_DELETION_CN = 0.5
 AMP_PLOIDY_FACTOR = 2.0
 STATE_CODE = {"deep_deletion": -2, "loss": -1, "neutral": 0, "gain": 1, "amplification": 2}
@@ -39,7 +42,17 @@ SEX_CHROMOSOMES = frozenset({"X", "Y"})
 SHOWN_GENES = 8  # genes named in the summary; the full lists are in data
 
 
-def _gain_loss_neutral(cn: float, baseline: int, sex_chrom: bool) -> str:
+@dataclass(frozen=True)
+class GeneCuts:
+    gain_off: float
+    loss_off: float
+    deep_cn: float
+    amp_factor: float
+
+
+def _gain_loss_neutral(
+    cn: float, baseline: int, sex_chrom: bool, gain_off: float, loss_off: float
+) -> str:
     """Gain/loss/neutral (or "not_assessed" on X/Y) -- never amplification or deep_deletion.
 
     Amplification and deep deletion are whole-gene calls derived from the individual
@@ -49,14 +62,14 @@ def _gain_loss_neutral(cn: float, baseline: int, sex_chrom: bool) -> str:
     """
     if sex_chrom:
         return "not_assessed"
-    if cn >= baseline + 0.5:
+    if cn >= baseline + gain_off:
         return "gain"
-    if cn <= baseline - 0.5:
+    if cn <= baseline - loss_off:
         return "loss"
     return "neutral"
 
 
-def _classify(cn: float, ploidy: float, baseline: int, sex_chrom: bool) -> str:
+def _classify(cn: float, ploidy: float, baseline: int, sex_chrom: bool, cut: GeneCuts) -> str:
     """Per-segment copy-number state, used only for the `partial` heterogeneity flag.
 
     Unlike the whole-gene call in run(), this looks at a single segment's own copy number,
@@ -64,11 +77,11 @@ def _classify(cn: float, ploidy: float, baseline: int, sex_chrom: bool) -> str:
     when the gene as a whole does not qualify (that divergence is exactly what makes the
     gene `partial`).
     """
-    if cn < DEEP_DELETION_CN:
+    if cn < cut.deep_cn:
         return "deep_deletion"
-    if cn >= AMP_PLOIDY_FACTOR * ploidy:
+    if cn >= cut.amp_factor * ploidy:
         return "amplification"
-    return _gain_loss_neutral(cn, baseline, sex_chrom)
+    return _gain_loss_neutral(cn, baseline, sex_chrom, cut.gain_off, cut.loss_off)
 
 
 class GeneCnTool:
@@ -92,6 +105,12 @@ class GeneCnTool:
 
     def run(self, profile: TumourProfile, params: Mapping[str, Param]) -> ToolOutput:
         ploidy, baseline = ploidy_and_baseline(profile)
+        cut = GeneCuts(
+            gain_off=P.value(params, "gene.gain_offset"),
+            loss_off=P.value(params, "gene.loss_offset"),
+            deep_cn=P.value(params, "gene.deep_deletion_cn"),
+            amp_factor=P.value(params, "gene.amp_ploidy_factor"),
+        )
         segs_by_chrom = _group_by_chromosome(profile.segments)
         genes: dict[str, dict[str, object]] = {}
         amplified: list[str] = []
@@ -116,13 +135,15 @@ class GeneCnTool:
                 uncovered.append(g.gene)
                 continue
             weighted = sum(s.total_cn * ov for s, ov in hits) / sum(ov for _, ov in hits)
-            per_seg = {_classify(s.total_cn, ploidy, baseline, sex_chrom) for s, _ in hits}
-            if any(s.total_cn < DEEP_DELETION_CN for s, _ in hits):
+            per_seg = {_classify(s.total_cn, ploidy, baseline, sex_chrom, cut) for s, _ in hits}
+            if any(s.total_cn < cut.deep_cn for s, _ in hits):
                 state = "deep_deletion"
-            elif min(s.total_cn for s, _ in hits) >= AMP_PLOIDY_FACTOR * ploidy:
+            elif min(s.total_cn for s, _ in hits) >= cut.amp_factor * ploidy:
                 state = "amplification"
             else:
-                state = _gain_loss_neutral(weighted, baseline, sex_chrom)
+                state = _gain_loss_neutral(
+                    weighted, baseline, sex_chrom, cut.gain_off, cut.loss_off
+                )
             genes[g.gene] = {
                 "state": state,
                 "copy_number": round(weighted, 2),

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from onca import params as P
 from onca.annotation import TAYLOR_ARMS, arms
 from onca.models import InputField, TumourProfile
 from onca.tools.base import Param, ToolOutput
 from onca.tools.genome_state import ploidy_and_baseline
 
+# Defaults; must equal the matching PARAMS[...].default in onca.params.
 ARM_ALTERED = 0.8
 ARM_NEUTRAL = 0.2
 ARM_MIN_COVERAGE = 0.5
@@ -33,6 +35,11 @@ class AneuploidyTool:
 
     def run(self, profile: TumourProfile, params: Mapping[str, Param]) -> ToolOutput:
         _, baseline = ploidy_and_baseline(profile)
+        gain_off = P.value(params, "arm.gain_offset")
+        loss_off = P.value(params, "arm.loss_offset")
+        altered = P.value(params, "arm.altered_fraction")
+        neutral = P.value(params, "arm.neutral_fraction")
+        min_cov = P.value(params, "arm.min_coverage")
         calls: dict[str, str] = {}
         for arm in arms(profile.build):
             covered = gained = lost = 0
@@ -41,18 +48,18 @@ class AneuploidyTool:
                     continue
                 ov = overlap(s.start, s.end, arm.start, arm.end)
                 covered += ov
-                if s.total_cn >= baseline + 0.5:
+                if s.total_cn >= baseline + gain_off:
                     gained += ov
-                elif s.total_cn <= baseline - 0.5:
+                elif s.total_cn <= baseline - loss_off:
                     lost += ov
             g, lo = gained / arm.length, lost / arm.length
-            if covered / arm.length < ARM_MIN_COVERAGE:
+            if covered / arm.length < min_cov:
                 calls[arm.name] = "not_called"
-            elif g >= ARM_ALTERED:
+            elif g >= altered:
                 calls[arm.name] = "gain"
-            elif lo >= ARM_ALTERED:
+            elif lo >= altered:
                 calls[arm.name] = "loss"
-            elif g < ARM_NEUTRAL and lo < ARM_NEUTRAL:
+            elif g < neutral and lo < neutral:
                 calls[arm.name] = "neutral"
             else:
                 calls[arm.name] = "not_called"

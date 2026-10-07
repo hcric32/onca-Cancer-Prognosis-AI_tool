@@ -39,5 +39,28 @@ would contain 11 distinct tumours. Corrected rule: the unrounded case is the fir
 BRCA case by name in `drews2022_tcga_segments.tsv` with ASCAT WGD = 0; it replaces the ASCAT
 BRCA WGD = 0 pick. Thresholds are unchanged. No run has taken place.
 
+## Amendment 2026-10-07 (2), before any run
+- **System under test** is now commit `6bb1951` (final-review fixes). Grounding rule set
+  is still version 2; the report and chat system prompts are those at that commit.
+- Thresholds are unchanged. Two measurement methods are added for existing metrics:
+  - **"Every number inserted by Onca"** is also measured by an independent automated
+    digit-provenance check (`tests/agent_eval/checks.py::digit_provenance`), which does
+    not call Onca's grounding code. Every maximal digit run in each rendered report claim
+    must lie inside the display value of a value the claim inserts (a slot in its stored
+    draft claim) or cites, or inside an allowed token (CX signature, arm name,
+    chromosome N, panel gene symbol, genome build). A rendered claim that matches no
+    stored draft claim also counts as a failure. Recorded per case; the threshold is
+    0 failing claims.
+  - **Rendered policy violations**: the owner reviews by hand every rendered claim and
+    every on-screen removal reason (report claims, chat answers and removal reasons, all
+    written to the run's `summary.json`), and the review is logged with the results. The
+    automated POLICY count uses the same pattern that filters claims, so on its own it
+    cannot fail; the metric passes only if both the automated count and the hand review
+    find 0 violations.
+- No run has taken place. During the fix wave the evaluation test was invoked once by
+  mistake on a machine without API credentials: every request failed at the credential
+  check before reaching the model (0 tokens; no model output exists or was seen). That
+  invocation is not a run and its output is not used.
+
 ## Results log
 (Append dated results here.)

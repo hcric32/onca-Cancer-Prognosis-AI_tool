@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 from typing import cast
 
@@ -40,10 +41,21 @@ def ascat_profile(raw_dir: Path, summary: pd.DataFrame, name: str) -> TumourProf
     )
 
 
+def pick_unrounded_sample(samples: Iterable[str], summary: pd.DataFrame) -> str:
+    """First sample (by name) in the Drews segments that is a QC-Pass BRCA case with ASCAT
+    WGD = 0 (amended rule, docs/validation/agent-eval-thresholds.md)."""
+    ok = summary[
+        (summary["cancer_type"] == "BRCA")
+        & (summary["QC"] == "Pass")
+        & (summary["WGD"].astype(str) == "0")
+    ]
+    names = set(ok["name"].astype(str))
+    return sorted(s for s in samples if s[:12] in names)[0]
+
+
 def unrounded_brca(segments_tsv: Path, summary: pd.DataFrame) -> TumourProfile:
-    segs = pd.read_csv(segments_tsv, sep="\t", dtype={"chromosome": str, "sample": str})
-    brca = set(summary.loc[summary["cancer_type"] == "BRCA", "name"].astype(str))
-    sample = sorted(s for s in segs["sample"].unique() if s[:12] in brca)[0]
+    segs = pd.read_csv(segments_tsv, sep="	", dtype={"chromosome": str, "sample": str})
+    sample = pick_unrounded_sample(segs["sample"].unique(), summary)
     g = segs[segs["sample"] == sample]
     return TumourProfile(
         sample_label=str(sample),

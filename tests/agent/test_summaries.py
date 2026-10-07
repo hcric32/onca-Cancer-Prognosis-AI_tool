@@ -8,6 +8,7 @@ from onca.agent.summaries import (
     FAILED_REASON,
     LOCAL_ONLY,
     SHARED,
+    SKIPPED_REASON,
     build_summary,
     format_scalar,
 )
@@ -73,6 +74,24 @@ def test_failed_tool_reason_is_generic() -> None:
     summary, _ = build_summary(results, Pseudonyms())
     tool = next(t for t in summary.tools if t.tool == "loh")
     assert tool.reason == FAILED_REASON
+    assert "/home/me" not in summary.model_dump_json()
+
+
+def test_skipped_tool_reason_is_fixed_text() -> None:
+    results = make_results()
+    loh = results.tool_results["loh"]
+    skipped = loh.model_copy(
+        update={
+            "status": ToolStatus.SKIPPED,
+            "reason": "needs /home/me/secret/file.tsv",
+            "data": {},
+            "summary": None,
+        }
+    )
+    results = results.model_copy(update={"tool_results": {**results.tool_results, "loh": skipped}})
+    summary, _ = build_summary(results, Pseudonyms())
+    tool = next(t for t in summary.tools if t.tool == "loh")
+    assert tool.reason == SKIPPED_REASON
     assert "/home/me" not in summary.model_dump_json()
 
 

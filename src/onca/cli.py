@@ -13,6 +13,7 @@ from typing import Annotated
 import typer
 
 from onca import __version__
+from onca.agent.commands import chat_command, egress_app, report_command
 from onca.analysis import run_analysis
 from onca.config import data_dir, location_warnings
 from onca.demo import demo_profile
@@ -33,6 +34,9 @@ reference_app = typer.Typer(help="Reference cohort data.")
 app.add_typer(reference_app, name="reference")
 validation_app = typer.Typer(help="Validation data (TCGA PanCanAtlas).")
 app.add_typer(validation_app, name="validation")
+app.command("report")(report_command)
+app.command("chat")(chat_command)
+app.add_typer(egress_app, name="egress")
 
 PERCENT_SCALE = 100.0
 
@@ -215,3 +219,6 @@ def demo(out: Annotated[Path, typer.Option(help="Output directory")]) -> None:
     typer.echo(f"Demo tumour {profile.sample_label} ({cancer})")
     _report(results, show_capability=False)
     _finish(results, out)
+    typer.echo(f"Next: onca report {out / 'results.json'}")
+    segments = raw / "segments" / f"{profile.sample_label}.segments.txt"
+    typer.echo(f"      onca chat {out / 'results.json'} --input {segments}")

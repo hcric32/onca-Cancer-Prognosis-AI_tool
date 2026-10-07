@@ -80,6 +80,7 @@ LOCAL_ONLY: dict[str, frozenset[str]] = {
     "cin_signatures": frozenset({"backend", "licence_notice"}),
 }
 FAILED_REASON = "This tool failed; the details are in the local results only."
+SKIPPED_REASON = "This tool was skipped; the reason is in the local results only."
 REPORTED_GENE_STATES = frozenset({"gain", "loss", "amplification", "deep_deletion"})
 PERCENT_KEYS = frozenset(
     {
@@ -197,9 +198,10 @@ def percentile_value(c: ReferenceComparison, id_prefix: str = "") -> Value:
 
 
 def _safe_reason(r: ToolResult) -> str | None:
+    # Fixed Onca-written text only: a tool's own message may carry paths or labels.
     if r.status is ToolStatus.FAILED:
         return FAILED_REASON
-    return r.reason if r.status is ToolStatus.SKIPPED else None
+    return SKIPPED_REASON if r.status is ToolStatus.SKIPPED else None
 
 
 def build_summary(

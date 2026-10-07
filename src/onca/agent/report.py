@@ -67,8 +67,8 @@ Formatting rules that Onca checks mechanically (a claim that breaks them is remo
 - Each claim is a single line of plain ASCII English.
 - Put a space or ordinary punctuation (. , ; : ) between a {slot} and the text around it,
   never letters or digits directly against it.
-- Never write digits except in chromosome numbers, arm names, CX signature names and gene
-  symbols.
+- Never write digits except in chromosome numbers, arm names, CX signature names, gene
+  symbols and genome builds.
 - Avoid treatment, sensitivity, response or resistance wording.
 """
 

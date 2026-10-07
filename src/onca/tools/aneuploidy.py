@@ -130,7 +130,7 @@ class AneuploidyTool:
                     tool=self.name,
                     call=call,
                     rule=rule,
-                    threshold=altered,
+                    threshold=neutral if call == "neutral" else altered,
                     margin=margin,
                     margin_units="fraction of arm length",
                     borderline=borderline,

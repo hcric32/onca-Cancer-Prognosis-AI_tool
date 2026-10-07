@@ -27,11 +27,6 @@ def _comparable(r):  # type: ignore[no-untyped-def]
     return d
 
 
-# Tools whose findings arrive as ToolOutput.evidence in Tasks 5-7; drop each one from this set
-# as its task lands.
-EVIDENCE_PENDING = {"gene_cn"}
-
-
 def test_results_unchanged_by_evidence_path() -> None:
     results, _ = _both()
     plain = run_analysis(
@@ -65,7 +60,7 @@ def test_segments_table_full_precision_and_states() -> None:
 def test_every_tool_result_has_findings_with_status() -> None:
     results, bundle = _both()
     tools_with_findings = {f.tool for f in bundle.findings}
-    assert tools_with_findings >= set(results.tool_results) - EVIDENCE_PENDING
+    assert tools_with_findings >= set(results.tool_results)
     for f in bundle.findings:
         assert f.result_id == results.tool_results[f.tool].result_id
         assert (f.display and f.precision_basis) or f.status != "ok"

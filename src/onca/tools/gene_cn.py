@@ -24,11 +24,23 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from itertools import groupby
-from operator import attrgetter
+from typing import Any
 
 from onca import params as P
-from onca.annotation import gene_panel, panel_version
+from onca.annotation import PanelGene, gene_panel, panel_version
+from onca.evidence.model import (
+    Finding,
+    Pointer,
+    Source,
+    ToolEvidence,
+    custom_note,
+    make_finding,
+    param_text,
+)
+from onca.evidence.regions import regions
+from onca.evidence.segments import segment_id
 from onca.models import CopyNumberSegment, InputField, TumourProfile
+from onca.precision import display
 from onca.tools.aneuploidy import overlap
 from onca.tools.base import Param, ToolOutput
 from onca.tools.genome_state import ploidy_and_baseline
@@ -111,20 +123,39 @@ class GeneCnTool:
             deep_cn=P.value(params, "gene.deep_deletion_cn"),
             amp_factor=P.value(params, "gene.amp_ploidy_factor"),
         )
+        border = P.value(params, "gene.borderline")
         segs_by_chrom = _group_by_chromosome(profile.segments)
+        panel = gene_panel(profile.build)
         genes: dict[str, dict[str, object]] = {}
         amplified: list[str] = []
         deep: list[str] = []
         uncovered: list[str] = []
-        for g in gene_panel(profile.build):
+        rows: list[dict[str, Any]] = []
+        gene_findings: list[Finding] = []
+        for g in panel:
             sex_chrom = g.chromosome in SEX_CHROMOSOMES
-            hits: list[tuple[CopyNumberSegment, int]] = []
-            for s in segs_by_chrom.get(g.chromosome, ()):
+            hits: list[tuple[int, CopyNumberSegment, int]] = []
+            for i, s in segs_by_chrom.get(g.chromosome, ()):
                 if s.start > g.end:
                     break  # sorted by start: no later segment can overlap either
                 ov = overlap(s.start, s.end, g.start, g.end)
                 if ov > 0:
-                    hits.append((s, ov))
+                    hits.append((i, s, ov))
+            row: dict[str, Any] = {
+                "symbol": g.gene,
+                "chromosome": g.chromosome,
+                "start": g.start,
+                "end": g.end,
+                "role": g.role,
+                "copy_number": None,
+                "min_cn": None,
+                "state": "not_covered",
+                "partial": False,
+                "margin": None,
+                "borderline": None,
+                "region_id": None,
+            }
+            rows.append(row)
             if not hits:
                 genes[g.gene] = {
                     "state": "not_covered",
@@ -133,12 +164,14 @@ class GeneCnTool:
                     "partial": False,
                 }
                 uncovered.append(g.gene)
+                gene_findings.append(self._gene_finding(g, row, [], ploidy, baseline, cut, border))
                 continue
-            weighted = sum(s.total_cn * ov for s, ov in hits) / sum(ov for _, ov in hits)
-            per_seg = {_classify(s.total_cn, ploidy, baseline, sex_chrom, cut) for s, _ in hits}
-            if any(s.total_cn < cut.deep_cn for s, _ in hits):
+            weighted = sum(s.total_cn * ov for _, s, ov in hits) / sum(ov for _, _, ov in hits)
+            min_cn = min(s.total_cn for _, s, _ in hits)
+            per_seg = {_classify(s.total_cn, ploidy, baseline, sex_chrom, cut) for _, s, _ in hits}
+            if any(s.total_cn < cut.deep_cn for _, s, _ in hits):
                 state = "deep_deletion"
-            elif min(s.total_cn for s, _ in hits) >= cut.amp_factor * ploidy:
+            elif min_cn >= cut.amp_factor * ploidy:
                 state = "amplification"
             else:
                 state = _gain_loss_neutral(
@@ -154,6 +187,27 @@ class GeneCnTool:
                 amplified.append(g.gene)
             elif state == "deep_deletion":
                 deep.append(g.gene)
+            margin, threshold = _margin(state, weighted, min_cn, ploidy, baseline, cut)
+            row.update(
+                copy_number=weighted,
+                min_cn=min_cn,
+                state=state,
+                partial=len(per_seg) > 1,
+                margin=margin,
+                borderline=None if margin is None else abs(margin) <= border,
+            )
+            seg_ids = [segment_id(i) for i, _, _ in hits]
+            gene_findings.append(
+                self._gene_finding(g, row, seg_ids, ploidy, baseline, cut, border, threshold)
+            )
+        runs = regions(profile, ploidy, cut, panel)
+        gene_region: dict[str, str] = {}
+        for r in runs:
+            for sym in r["genes"]:
+                gene_region.setdefault(sym, r["region_id"])
+        for row in rows:
+            row["region_id"] = gene_region.get(row["symbol"])
+        findings = gene_findings + [self._region_finding(r, ploidy, cut) for r in runs]
         return ToolOutput(
             data={
                 "panel_version": panel_version(),
@@ -164,20 +218,156 @@ class GeneCnTool:
             },
             summary=_summary(genes, amplified, deep, len(genes)),
             qc_flags=["genes_not_covered"] if uncovered else [],
+            evidence=ToolEvidence(findings=findings, genes=rows, regions=runs),
         )
+
+    def _gene_finding(
+        self,
+        g: PanelGene,
+        row: dict[str, Any],
+        seg_ids: list[str],
+        ploidy: float,
+        baseline: int,
+        cut: GeneCuts,
+        border: float,
+        threshold: float | None = None,
+    ) -> Finding:
+        state = str(row["state"])
+        pointers = [Pointer(table="genes", key_column="symbol", keys=[g.gene])]
+        if seg_ids:
+            pointers.append(Pointer(table="segments", key_column="segment_id", keys=seg_ids))
+        has_margin = row["margin"] is not None
+        finding = make_finding(
+            kind="copy_number",
+            value=row["copy_number"],
+            id=f"gene:{g.gene}",
+            title=f"{g.gene}: {state.replace('_', ' ')}",
+            tool=self.name,
+            call=state,
+            rule=_rule(state, ploidy, baseline, cut),
+            threshold=threshold,
+            margin=row["margin"],
+            margin_units="copies" if has_margin else None,
+            borderline=row["borderline"],
+            borderline_margin=border if has_margin else None,
+            evidence=pointers,
+            source=Source(input_columns=["total_cn"], citation=self.citation),
+        )
+        if state == "not_covered":
+            finding = finding.model_copy(update={"display": "not covered"})
+        return finding
+
+    def _region_finding(self, r: dict[str, Any], ploidy: float, cut: GeneCuts) -> Finding:
+        kind = str(r["type"])
+        if kind == "amplification":
+            factor = param_text("gene.amp_ploidy_factor", cut.amp_factor)
+            amp_cut = display("copy_number", cut.amp_factor * ploidy)
+            rule = (
+                f"touching segments, each at >= {factor} x ploidy ({amp_cut} copies)"
+                f"{custom_note('gene.amp_ploidy_factor', cut.amp_factor)}, merged into one "
+                "region; any gap starts a new region; the value is the highest copy number"
+            )
+        else:
+            deep = param_text("gene.deep_deletion_cn", cut.deep_cn)
+            rule = (
+                f"touching segments, each below {deep} copies"
+                f"{custom_note('gene.deep_deletion_cn', cut.deep_cn)}, merged into one region; "
+                "any gap starts a new region; the value is the lowest copy number"
+            )
+        return make_finding(
+            kind="copy_number",
+            value=r["peak_cn"],
+            id=f"region:{r['region_id']}",
+            title=(
+                f"{kind.replace('_', ' ').capitalize()} region chr{r['chromosome']}:"
+                f"{r['start']}-{r['end']}"
+            ),
+            tool=self.name,
+            call=kind,
+            rule=rule,
+            evidence=[
+                Pointer(table="regions", key_column="region_id", keys=[r["region_id"]]),
+                Pointer(table="segments", key_column="segment_id", keys=list(r["segment_ids"])),
+            ],
+            source=Source(input_columns=["total_cn"], citation=self.citation),
+        )
+
+
+def _margin(
+    state: str, weighted: float, min_cn: float, ploidy: float, baseline: int, cut: GeneCuts
+) -> tuple[float | None, float | None]:
+    """(margin, deciding cutoff) in copies; margin >= 0 when the gene is firmly in its state."""
+    amp_cut = cut.amp_factor * ploidy
+    gain_cut, loss_cut = baseline + cut.gain_off, baseline - cut.loss_off
+    if state == "deep_deletion":
+        return cut.deep_cn - min_cn, cut.deep_cn
+    if state == "amplification":
+        return min_cn - amp_cut, amp_cut
+    if state == "gain":
+        return weighted - gain_cut, gain_cut
+    if state == "loss":
+        return loss_cut - weighted, loss_cut
+    if state == "neutral":
+        above_loss, below_gain = weighted - loss_cut, gain_cut - weighted
+        return (above_loss, loss_cut) if above_loss <= below_gain else (below_gain, gain_cut)
+    return None, None
+
+
+def _rule(state: str, ploidy: float, baseline: int, cut: GeneCuts) -> str:
+    gain = param_text("gene.gain_offset", cut.gain_off)
+    gain += custom_note("gene.gain_offset", cut.gain_off)
+    loss = param_text("gene.loss_offset", cut.loss_off)
+    loss += custom_note("gene.loss_offset", cut.loss_off)
+    deep = param_text("gene.deep_deletion_cn", cut.deep_cn)
+    deep += custom_note("gene.deep_deletion_cn", cut.deep_cn)
+    factor = param_text("gene.amp_ploidy_factor", cut.amp_factor)
+    factor += custom_note("gene.amp_ploidy_factor", cut.amp_factor)
+    gain_cut = display("copy_number", baseline + cut.gain_off)
+    loss_cut = display("copy_number", baseline - cut.loss_off)
+    not_extreme = "and it is not amplified or deeply deleted"
+    if state == "deep_deletion":
+        return f"deep deletion when any overlapping segment is below {deep} copies"
+    if state == "amplification":
+        amp_cut = display("copy_number", cut.amp_factor * ploidy)
+        return (
+            "amplification when the gene's lowest overlapping copy number is >= "
+            f"{factor} x ploidy ({param_text('gene.amp_ploidy_factor', cut.amp_factor)} x "
+            f"{display('ploidy', ploidy)} = {amp_cut} copies)"
+        )
+    if state == "gain":
+        return (
+            f"gain when the gene's average copy number is >= baseline + {gain} "
+            f"({gain_cut} copies), {not_extreme}"
+        )
+    if state == "loss":
+        return (
+            f"loss when the gene's average copy number is <= baseline - {loss} "
+            f"({loss_cut} copies), {not_extreme}"
+        )
+    if state == "neutral":
+        return (
+            f"neutral when the gene's average copy number is between baseline - {loss} and "
+            f"baseline + {gain} ({loss_cut} to {gain_cut} copies), {not_extreme}"
+        )
+    if state == "not_assessed":
+        return (
+            "genes on X and Y are only called amplified or deeply deleted, because the "
+            "patient's sex is not known"
+        )
+    return "no input segment overlaps the gene"
 
 
 def _group_by_chromosome(
     segments: tuple[CopyNumberSegment, ...],
-) -> dict[str, list[CopyNumberSegment]]:
-    """Segments grouped by chromosome, each list sorted by start.
+) -> dict[str, list[tuple[int, CopyNumberSegment]]]:
+    """(input index, segment) pairs grouped by chromosome, each list sorted by start.
 
     Lets run() scan only the segments on a gene's own chromosome, and break out of that
     scan as soon as a segment's start passes the gene's end -- important at panel scale
     (620 genes) across a large reference cohort.
     """
-    ordered = sorted(segments, key=attrgetter("chromosome", "start"))
-    return {chrom: list(group) for chrom, group in groupby(ordered, key=attrgetter("chromosome"))}
+    ordered = sorted(enumerate(segments), key=lambda p: (p[1].chromosome, p[1].start))
+    return {chrom: list(g) for chrom, g in groupby(ordered, key=lambda p: p[1].chromosome)}
 
 
 def _summary(genes: dict[str, dict[str, object]], amp: list[str], deep: list[str], n: int) -> str:

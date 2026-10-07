@@ -62,6 +62,28 @@ def test_findings_consistent_with_data() -> None:
     assert "80%" in by_id["arm:8q"].rule and "Taylor" in by_id["arm:8q"].source.citation
 
 
+def test_neutral_arm_finding_threshold_is_the_neutral_cutoff() -> None:
+    out = AneuploidyTool().run(_one_arm_profile("8q", 0.1), {})
+    f = next(f for f in out.evidence.findings if f.id == "arm:8q")
+    assert f.call == "neutral" and f.threshold == pytest.approx(0.2)
+    g = AneuploidyTool().run(_one_arm_profile("8q", 0.9), {})
+    assert next(f for f in g.evidence.findings if f.id == "arm:8q").threshold == 0.8
+
+
+def test_gained_share_over_cutoff_but_low_coverage_is_not_called() -> None:
+    # 85% of the arm is gained, but only 85% is covered and 90% coverage is required.
+    a = _arm("8q")
+    cut = a.start + math.ceil(round(a.length * 0.85, 6)) - 1
+    prof = make_profile(
+        [(a.chromosome, a.start, cut, 3.0, 2.0, 1.0), ("2", 1, 200_000_000, 2.0, 1.0, 1.0)]
+    )
+    out = AneuploidyTool().run(prof, {"arm.min_coverage": 0.9})
+    row = _row(out, "8q")
+    assert row["gained_fraction"] >= 0.8
+    assert row["call"] == "not_called" == out.data["calls"]["8q"]
+    assert row["margin"] is None and row["borderline"] is None
+
+
 def test_param_text() -> None:
     from onca.evidence.model import param_text
 

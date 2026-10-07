@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from onca import __version__
 from onca.errors import BackendUnavailableError, InsufficientDataError, ToolError
 from onca.models import ALLELE_SPECIFIC_MIN_FRACTION, InputField, TumourProfile
+from onca.precision import display
 
 log = logging.getLogger(__name__)
 
@@ -62,10 +63,11 @@ def describe_missing(fields: Sequence[InputField]) -> str:
 def missing_inputs_note(profile: TumourProfile, missing: Sequence[InputField]) -> str:
     """Extra detail for a missing input the profile partly has (empty string otherwise)."""
     if InputField.ALLELE_SPECIFIC_CN in missing and profile.allele_specific_fraction > 0:
-        gap = 1.0 - profile.allele_specific_fraction
+        gap = display("fraction", 1.0 - profile.allele_specific_fraction)
+        allowed = display("fraction", 1.0 - ALLELE_SPECIFIC_MIN_FRACTION)
         return (
-            f" In this file, allele-specific values are missing for {gap:.0%} of the "
-            f"autosomal genome (at most {1.0 - ALLELE_SPECIFIC_MIN_FRACTION:.0%} may be missing)."
+            f" In this file, allele-specific values are missing for {gap} of the "
+            f"autosomal genome (at most {allowed} may be missing)."
         )
     return ""
 

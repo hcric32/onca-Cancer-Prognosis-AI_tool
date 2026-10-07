@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from onca.errors import BackendUnavailableError, InsufficientDataError, ToolError
 from onca.genome import AUTOSOMES, to_ucsc
 from onca.models import InputField, TumourProfile
+from onca.precision import display
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, Param, ToolOutput
 from onca.tools.r_runner import r_package_installed, r_script, run_rscript
 
@@ -166,7 +167,11 @@ class CinSignatureTool:
             withheld = {s: WITHHELD_REASON for s in WITHHELD_ON_ROUNDED_INPUT if s in activities}
             activities = {k: v for k, v in activities.items() if k not in withheld}
         top = sorted(activities.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_N]
-        summary = "Strongest CIN signatures: " + ", ".join(f"{k} ({v:.2f})" for k, v in top) + "."
+        summary = (
+            "Strongest CIN signatures: "
+            + ", ".join(f"{k} ({display('activity', v)})" for k, v in top)
+            + "."
+        )
         flags: list[str] = []
         data: dict[str, object] = {
             "backend": self.backend.name,

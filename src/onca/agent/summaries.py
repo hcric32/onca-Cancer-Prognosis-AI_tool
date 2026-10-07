@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict
 from onca import validation_status
 from onca.agent.pseudonyms import Pseudonyms
 from onca.formatting import percentile_ordinal
+from onca.precision import display
 from onca.reference.store import PANCAN
 from onca.results import AnalysisResults, ReferenceComparison
 from onca.tools.base import ToolResult, ToolStatus
@@ -93,6 +94,7 @@ PERCENT_KEYS = frozenset(
     }
 )
 TWO_DP_KEYS = frozenset({"ploidy", "segment_weighted_ploidy", "wgii"})
+COUNT_KEYS = frozenset({"score", "arms_called", "chromosomes_used"})
 
 
 class Value(BaseModel):
@@ -141,19 +143,24 @@ class AnalysisSummary(BaseModel):
 
 def format_scalar(key: str, value: object) -> str:
     if value is None:
-        return "not available"
+        return display("text", None)
     if isinstance(value, bool):
-        return "yes" if value else "no"
+        return display("flag", value)
     if isinstance(value, list):
         return ", ".join(str(v) for v in value) or "none"
-    if key.endswith("_bp") and isinstance(value, int | float):
-        return f"{int(value):,} bp"
-    if key in PERCENT_KEYS and isinstance(value, int | float):
-        return f"{100 * float(value):.0f}%"
-    if key in TWO_DP_KEYS and isinstance(value, int | float):
-        return f"{float(value):.2f}"
-    if isinstance(value, float):
-        return f"{value:g}"
+    if isinstance(value, int | float):
+        if key.endswith("_bp"):
+            return display("bp", value)
+        if key == "purity":
+            return display("purity", value)
+        if key in PERCENT_KEYS:
+            return display("fraction", value)
+        if key in COUNT_KEYS:
+            return display("count", value)
+        if key == "wgii":
+            return display("wgii", value)
+        if key in TWO_DP_KEYS:
+            return display("ploidy", value)
     return str(value)
 
 
@@ -182,14 +189,14 @@ def _tool_values(tool: str, data: Mapping[str, Any]) -> list[tuple[str, str]]:
                     state = str(info["state"]).replace("_", " ")
                     out.append((f"gene_cn.genes.{gene}.state", state))
                     cn = info.get("copy_number")
-                    shown = "not available" if cn is None else f"{float(cn):.1f}"
+                    shown = "not available" if cn is None else display("copy_number", cn)
                     out.append((f"gene_cn.genes.{gene}.copy_number", shown))
         elif tool == "aneuploidy" and key == "calls":
             for arm, call in sorted(value.items()):
                 out.append((f"aneuploidy.calls.{arm}", str(call).replace("_", " ")))
         elif tool == "cin_signatures" and key == "activities":
             for sig, act in sorted(value.items(), key=lambda kv: _signature_order(kv[0])):
-                out.append((f"cin_signatures.activities.{sig}", f"{float(act):.2f}"))
+                out.append((f"cin_signatures.activities.{sig}", display("activity", act)))
         elif tool == "cin_signatures" and key == "withheld":
             out.append(("cin_signatures.withheld", ", ".join(sorted(value)) or "none"))
         else:

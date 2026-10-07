@@ -6,6 +6,7 @@ from collections.abc import Mapping
 
 from onca.genome import AUTOSOMES
 from onca.models import InputField, TumourProfile
+from onca.precision import display
 from onca.tools.base import Param, ToolOutput
 from onca.tools.genome_state import autosomal_segments, ploidy_and_baseline
 
@@ -37,8 +38,8 @@ class WgiiTool:
         return ToolOutput(
             data={"wgii": round(wgii, 4), "chromosomes_used": len(fractions)},
             summary=(
-                f"Weighted genome instability index (wGII) is {wgii:.2f}: on average "
-                f"{wgii:.0%} of each chromosome differs from the baseline of "
+                f"Weighted genome instability index (wGII) is {display('wgii', wgii)}: on average "
+                f"{display('fraction', wgii)} of each chromosome differs from the baseline of "
                 f"{baseline} copies."
             ),
             qc_flags=(["low_genome_coverage"] if len(fractions) < MIN_CHROMOSOMES else []),

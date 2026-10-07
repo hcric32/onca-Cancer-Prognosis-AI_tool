@@ -8,6 +8,7 @@ from onca import params as P
 from onca.errors import InsufficientDataError
 from onca.genome import AUTOSOMES, autosomal_length
 from onca.models import CopyNumberSegment, InputField, TumourProfile
+from onca.precision import display
 from onca.tools.base import Param, ToolOutput
 
 LOW_COVERAGE = 0.8
@@ -122,8 +123,9 @@ class PloidyTool:
                 "autosomal_coverage": round(coverage, 4),
             },
             summary=(
-                f"Estimated ploidy is {ploidy:.2f} (from {source}); {altered:.0%} of the "
-                f"autosomal genome differs from the baseline copy number of {baseline}."
+                f"Estimated ploidy is {display('ploidy', ploidy)} (from {source}); "
+                f"{display('fraction', altered)} of the autosomal genome differs from the baseline "
+                f"copy number of {baseline}."
             ),
             qc_flags=flags,
         )
@@ -172,7 +174,8 @@ class WgdTool:
             },
             summary=(
                 f"This tumour {verdict} whole-genome doubling: the major allele has two or more "
-                f"copies across {fraction:.0%} of the autosomal genome (threshold {cutoff:.0%})."
+                f"copies across {display('fraction', fraction)} of the autosomal genome "
+                f"(threshold {display('fraction', cutoff)})."
             ),
             qc_flags=flags,
         )

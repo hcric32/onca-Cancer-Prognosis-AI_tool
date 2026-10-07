@@ -8,6 +8,7 @@ from typing import TypedDict
 from onca.annotation import gene_panel
 from onca.errors import InsufficientDataError
 from onca.models import InputField, TumourProfile
+from onca.precision import display
 from onca.tools.aneuploidy import overlap
 from onca.tools.base import Param, ToolOutput
 from onca.tools.genome_state import autosomal_segments
@@ -65,7 +66,7 @@ class LohTool:
         loh_fraction = loh_len / known_len
         genes = sorted({g for r in regions for g in r["genes"]})
         hd = (
-            f"{len(regions)} homozygous deletion(s) totalling {homdel_bp / 1e6:.1f} Mb"
+            f"{len(regions)} homozygous deletion(s) totalling {display('megabases', homdel_bp)}"
             + (f" (affecting {', '.join(genes)})" if genes else "")
             if regions
             else "no homozygous deletions"
@@ -78,7 +79,8 @@ class LohTool:
                 "homdel_fraction": round(homdel_bp / covered, 6),
             },
             summary=(
-                f"{loh_fraction:.0%} of the autosomal genome shows loss of heterozygosity; {hd}."
+                f"{display('fraction', loh_fraction)} of the autosomal genome shows loss of "
+                f"heterozygosity; {hd}."
             ),
             qc_flags=(
                 ["partial_allele_specific_coverage"]

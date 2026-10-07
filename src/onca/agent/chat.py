@@ -24,7 +24,7 @@ from onca.agent.grounding import (
 from onca.agent.model import ModelRequest, ToolCall, ToolSpec, strict_json_schema
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import RefStatus, Value, build_summary, percentile_value, ref_statuses
-from onca.analysis import run_analysis
+from onca.analysis import params_from_results, run_analysis
 from onca.genome import AUTOSOMES
 from onca.models import TumourProfile
 from onca.reference.store import PANCAN, ReferenceStore, comparable_features
@@ -331,6 +331,7 @@ class ChatSession:
             tools,
             cancer_type=self.results.cancer_type,
             reference=reference,
+            params=params_from_results(self.results),
         )
         try:
             return future.result(timeout=RERUN_TIMEOUT_S)

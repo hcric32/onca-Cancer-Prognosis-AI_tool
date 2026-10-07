@@ -19,6 +19,7 @@ from onca.agent.model import (
     tool_response,
 )
 from onca.models import TumourProfile
+from onca.results import AnalysisResults
 from onca.tools.base import Param, Tool, ToolOutput
 from onca.tools.registry import default_tools
 from tests.agent.support import answer_json, claim, make_results, small_store
@@ -415,3 +416,23 @@ def test_token_budget_checked_between_rounds(tmp_path: Path) -> None:
     turn = s.ask("go")
     assert len(fake.requests) == 1
     assert any("token budget" in n for n in turn.notes)
+
+
+def test_rerun_keeps_original_parameters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    custom = {"aneuploidy": {"arm.altered_fraction": 0.7}}
+    s, _ = session(tmp_path, [tool_response([_rerun_call()]), text_response(answer_json())])
+    s.results = chat_mod.run_analysis(
+        busy_profile(), tools(), cancer_type="BRCA", reference=small_store(), params=custom
+    )
+    seen: list[AnalysisResults] = []
+    real = chat_mod.run_analysis
+
+    def spy(*args, **kwargs):  # type: ignore[no-untyped-def]
+        out = real(*args, **kwargs)
+        seen.append(out)
+        return out
+
+    monkeypatch.setattr(chat_mod, "run_analysis", spy)
+    s.ask("rerun")
+    assert len(seen) == 1
+    assert seen[0].tool_results["aneuploidy"].provenance.params == {"arm.altered_fraction": 0.7}

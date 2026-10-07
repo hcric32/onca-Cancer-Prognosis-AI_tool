@@ -26,6 +26,7 @@ from onca.agent.grounding import (
 from onca.agent.model import ModelRequest, strict_json_schema
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import AnalysisSummary, build_summary, ref_statuses
+from onca.params import PARAMS
 from onca.results import AnalysisResults
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
 
@@ -42,6 +43,10 @@ NOT_A_REPORT_SECTION = "not a report section"
 # Fixed Onca caveat text for every QC flag a tool can emit (the two validation flags,
 # method_not_validated and input_outside_validation, are worded from validation_status).
 QC_CAVEATS: dict[str, str] = {
+    "custom_parameters": (
+        "Custom analysis parameters were used for this tool; results are outside the validated "
+        "settings and have no reference percentiles."
+    ),
     "low_genome_coverage": (
         "the input covers less of the genome than Onca expects, so this result may not "
         "represent the whole genome."
@@ -195,9 +200,17 @@ def methods_paragraph(results: AnalysisResults, model: str) -> str:
     ref = ""
     if (m := results.reference) is not None:
         ref = f" Reference percentiles: {m.cohort} {m.version}, {m.n_cases} tumours."
+    custom = [
+        f"{k} = {v:g} (standard {PARAMS[k].default:g})"
+        for r in results.tool_results.values()
+        for k, v in sorted(r.provenance.params.items())
+        if k in PARAMS and isinstance(v, int | float)
+    ]
+    params_text = f" Custom parameters: {'; '.join(custom)}." if custom else ""
     return (
         f"Copy-number analysis with Onca {results.onca_version} on genome build "
-        f"{results.build}. Tools: {tools}.{ref} The narrative was drafted by {model}; every "
+        f"{results.build}. Tools: {tools}.{ref}{params_text} The narrative was drafted by "
+        f"{model}; every "
         "number was inserted by Onca from results.json and every statement was checked by "
         f"Onca's grounding rules (version {RULESET_VERSION})."
     )

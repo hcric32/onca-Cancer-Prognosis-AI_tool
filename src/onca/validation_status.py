@@ -18,6 +18,10 @@ OUTSIDE_VALIDATED_INPUT_NOTE = (
     " This result is not validated: the input is outside what the method was validated on "
     "(see the caveat and docs/validation/concordance-thresholds.md)."
 )
+CUSTOM_PARAMS_NOTE = (
+    " This result used custom parameters (see the methods), which are outside the validated "
+    "settings; reference percentiles are withheld for it."
+)
 
 
 class FeatureStatus(BaseModel):

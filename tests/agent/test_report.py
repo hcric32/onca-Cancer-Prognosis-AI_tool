@@ -30,7 +30,7 @@ from onca.tools import base as tools_base
 from onca.tools.registry import default_tools
 from onca.validation_status import NOT_VALIDATED_NOTE, OUTSIDE_VALIDATED_INPUT_NOTE
 from tests.agent.support import claim, draft_json, make_results
-from tests.helpers import make_profile
+from tests.helpers import busy_profile, make_profile
 from tests.test_cin_signatures import FakeBackend
 
 GOOD = draft_json(
@@ -284,3 +284,14 @@ def test_report_md_never_shows_model_text_from_removed_claims(tmp_path: Path) ->
         "outside Onca's scope",
     ]
     assert injected in json.dumps(data["removed"])
+
+
+def test_methods_paragraph_names_custom_parameters() -> None:
+    from onca.agent.report import methods_paragraph
+
+    r = run_analysis(
+        busy_profile(), default_tools(FakeBackend()), params={"wgd": {"wgd.fraction": 0.55}}
+    )
+    text = methods_paragraph(r, "claude-opus-5-5")
+    assert "custom parameters" in text.lower()
+    assert "wgd.fraction = 0.55 (standard 0.5)" in text

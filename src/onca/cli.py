@@ -18,9 +18,11 @@ from onca.analysis import run_analysis
 from onca.config import data_dir, location_warnings
 from onca.demo import demo_profile
 from onca.errors import InputError, ReferenceDataError
+from onca.evidence.cli import params_app
 from onca.formatting import percentile_ordinal
 from onca.genome import parse_build
 from onca.ingest.formats import load_profile
+from onca.params import ParamError, load_params_file, parse_set, resolve_user_params
 from onca.reference.build import build_reference
 from onca.reference.fetch import fetch_ascat, fetch_pancanatlas
 from onca.reference.store import ReferenceStore, unknown_cancer_type_warning
@@ -37,6 +39,7 @@ app.add_typer(validation_app, name="validation")
 app.command("report")(report_command)
 app.command("chat")(chat_command)
 app.add_typer(egress_app, name="egress")
+app.add_typer(params_app, name="params")
 
 PERCENT_SCALE = 100.0
 
@@ -145,11 +148,35 @@ def analyse(
     ] = None,
     purity: Annotated[float | None, typer.Option(help="Tumour purity (0-1]")] = None,
     ploidy: Annotated[float | None, typer.Option(help="Ploidy reported by your caller")] = None,
+    params_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--params",
+            exists=True,
+            dir_okay=False,
+            help="TOML file of analysis parameters to change",
+        ),
+    ] = None,
+    set_: Annotated[
+        list[str] | None, typer.Option("--set", help="Change one parameter: key=value")
+    ] = None,
 ) -> None:
     """Analyse one tumour's copy-number segments."""
     warn_about_location(segments)
     warn_about_location(out)
     _check_purity(purity)
+    try:
+        raw = load_params_file(params_file) if params_file else {}
+        raw |= parse_set(set_ or [])
+        user_params = resolve_user_params(raw)
+    except ParamError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=2) from exc
+    if user_params:
+        listed = "; ".join(f"{k} = {v:g}" for ov in user_params.values() for k, v in ov.items())
+        typer.echo(
+            f"Note: custom parameters in use: {listed}. Results are outside validated settings."
+        )
     try:
         profile = load_profile(segments, parse_build(build), sample, purity, ploidy)
     except InputError as exc:
@@ -160,7 +187,9 @@ def analyse(
     store = _load_reference()
     if store is None:
         typer.echo("Note: no reference cohort built; run `onca reference build` for comparisons.")
-    results = run_analysis(profile, default_tools(), cancer_type=cancer_type, reference=store)
+    results = run_analysis(
+        profile, default_tools(), cancer_type=cancer_type, reference=store, params=user_params
+    )
     if store is not None and results.cancer_type_in_reference is False:
         typer.echo(f"WARNING: {unknown_cancer_type_warning(cancer_type, store)}", err=True)
     _report(results, show_capability=True)

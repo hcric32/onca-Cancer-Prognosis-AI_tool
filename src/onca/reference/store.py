@@ -150,22 +150,27 @@ def comparable_features(results: AnalysisResults) -> dict[str, tuple[float, str]
     """Feature name -> (value, result_id of the tool result it came from)."""
     out: dict[str, tuple[float, str]] = {}
     tr = results.tool_results
-    if (p := tr.get("ploidy")) and p.status is ToolStatus.OK:
+    custom = {n for n, r in tr.items() if r.provenance.params}
+    if (p := tr.get("ploidy")) and "ploidy" not in custom and p.status is ToolStatus.OK:
         out["ploidy.ploidy"] = (float(p.data["ploidy"]), p.result_id)
         out["ploidy.fraction_genome_altered"] = (
             float(p.data["fraction_genome_altered"]),
             p.result_id,
         )
-    if (w := tr.get("wgd")) and w.status is ToolStatus.OK:
+    if (w := tr.get("wgd")) and "wgd" not in custom and w.status is ToolStatus.OK:
         out["wgd.fraction_major_cn_ge_2"] = (float(w.data["fraction_major_cn_ge_2"]), w.result_id)
-    if (a := tr.get("aneuploidy")) and a.status is ToolStatus.OK:
+    if (a := tr.get("aneuploidy")) and "aneuploidy" not in custom and a.status is ToolStatus.OK:
         out["aneuploidy.score"] = (float(a.data["score"]), a.result_id)
-    if (wg := tr.get("wgii")) and wg.status is ToolStatus.OK:
+    if (wg := tr.get("wgii")) and "wgii" not in custom and wg.status is ToolStatus.OK:
         out["wgii.wgii"] = (float(wg.data["wgii"]), wg.result_id)
-    if (loh := tr.get("loh")) and loh.status is ToolStatus.OK:
+    if (loh := tr.get("loh")) and "loh" not in custom and loh.status is ToolStatus.OK:
         out["loh.loh_fraction"] = (float(loh.data["loh_fraction"]), loh.result_id)
         out["loh.homdel_fraction"] = (float(loh.data["homdel_fraction"]), loh.result_id)
-    if (c := tr.get("cin_signatures")) and c.status is ToolStatus.OK:
+    if (
+        (c := tr.get("cin_signatures"))
+        and "cin_signatures" not in custom
+        and c.status is ToolStatus.OK
+    ):
         for sig, val in sorted(c.data["activities"].items()):
             out[f"cin_signatures.{sig}"] = (float(val), c.result_id)
     return out

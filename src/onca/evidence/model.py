@@ -205,15 +205,17 @@ def make_finding(*, kind: Kind, value: object, **fields: Any) -> Finding:
     )
 
 
+def param_text(key: str, value: float) -> str:
+    """A parameter value as shown in rule text: percent for fractions, else the plain number."""
+    if P.PARAMS[key].units.startswith("fraction"):
+        return display("fraction", value)
+    return f"{value:g}"
+
+
 def custom_note(key: str, used: float) -> str:
     """ " (custom; standard X)" when `used` differs from the registry default, else "". Fractions
     are shown as percent."""
     spec = P.PARAMS[key]
     if used == spec.default:
         return ""
-    standard = (
-        display("fraction", spec.default)
-        if spec.units.startswith("fraction")
-        else f"{spec.default:g}"
-    )
-    return f" (custom; standard {standard})"
+    return f" (custom; standard {param_text(key, spec.default)})"

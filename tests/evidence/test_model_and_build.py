@@ -29,7 +29,7 @@ def _comparable(r):  # type: ignore[no-untyped-def]
 
 # Tools whose findings arrive as ToolOutput.evidence in Tasks 5-7; drop each one from this set
 # as its task lands.
-EVIDENCE_PENDING = {"aneuploidy", "gene_cn"}
+EVIDENCE_PENDING = {"gene_cn"}
 
 
 def test_results_unchanged_by_evidence_path() -> None:

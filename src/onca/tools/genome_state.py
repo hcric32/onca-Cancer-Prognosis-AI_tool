@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 
 from onca import params as P
 from onca.errors import InsufficientDataError
-from onca.evidence.model import Pointer, Source, ToolEvidence, custom_note, make_finding
+from onca.evidence.model import Pointer, Source, ToolEvidence, custom_note, make_finding, param_text
 from onca.evidence.segments import segment_id
 from onca.genome import AUTOSOMES, autosomal_length
 from onca.models import CopyNumberSegment, InputField, TumourProfile
@@ -180,7 +180,8 @@ class WgdTool:
         rule = (
             f"WGD when more than {display('fraction', cutoff)}"
             f"{custom_note('wgd.fraction', cutoff)} of the autosomal genome with known alleles "
-            f"has major_cn >= {format(counted, 'g')}{custom_note('wgd.counted_major_cn', counted)} "
+            f"has major_cn >= {param_text('wgd.counted_major_cn', counted)}"
+            f"{custom_note('wgd.counted_major_cn', counted)} "
             "(two or more copies after rounding)"
         )
         evidence = ToolEvidence(

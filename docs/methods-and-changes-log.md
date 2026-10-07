@@ -1,0 +1,125 @@
+# Onca methods and changes log
+
+A dated record of what was done on each working day: methods added or changed, decisions and their reasons, validation results and evaluation runs. One entry is added at the end of each working day.
+
+Detailed records live in:
+- the design specs (`docs/superpowers/specs/`);
+- the plans (`docs/superpowers/plans/`);
+- the validation logs (`docs/validation/`);
+- git history.
+
+This log is the readable summary that links them. Entries for 2026-09-24 to 2026-10-02 were reconstructed on 2026-10-07 from git history and project notes.
+
+---
+
+## 2026-09-24 — Onca design and M1a analysis core
+
+- **Design:** Onca v1 design specification (`specs/2026-09-24-onca-design.md`).
+  - Scope: a genome-instability and tumour-evolution agent, local-first, for wet-lab biologists, research use only.
+  - Defined the improvement loop (spec §6.13).
+- **Licence decision:** CINSignatureQuantification (Drews 2022) is licensed for academic, non-commercial use only. This is recorded in the spec.
+- **M1a built:**
+  - Package scaffold with pixi environments, CI and a forbidden-file guard.
+  - Genome builds and core models.
+  - Segment parsers for ASCAT, FACETS, PURPLE, CNVkit and generic segment files.
+  - A tool contract with provenance and explicit skip/fail.
+  - A capability report.
+  - Ploidy and WGD tools (WGD rule from Bielski et al. 2018).
+  - The CIN signature tool (Drews back-end via R).
+  - The `results.json` contract and `onca analyse`.
+  - The TCGA reference cohort (ASCAT, 9,966 cases) with percentile comparisons.
+  - `onca demo`.
+- **Validation:**
+  - Pre-registered M1a concordance thresholds (`docs/validation/concordance-thresholds.md`).
+  - Published-concordance tests for ploidy, WGD and CIN signatures.
+- **Next phase:** M1a+ design and gene panel derivation (OncoKB + TCGA recurrence + CIViC).
+
+## 2026-09-25 — M1a+ extended genome-state analyses
+
+- **Methods added:**
+  - Chromosome-arm annotation (39 Taylor arms, GRCh37/38).
+  - Arm-level aneuploidy (Taylor et al. 2018). A segment counts as altered at ±0.5 copies from the baseline; an arm is called when at least 80% of its covered length is altered.
+  - Gene-level copy number over a database-derived panel (620 genes).
+  - LOH fraction and homozygous deletions.
+  - wGII (Burrell et al. 2013).
+- **Validation:**
+  - Data-driven validation status replaces hard-coded caveats.
+  - Pre-registered M1a+ thresholds.
+  - Independent PanCanAtlas validation of the new and existing metrics.
+
+## 2026-10-01 — Validation decisions, CIN investigation, M1b design
+
+- **Owner validation decision:**
+  - Ploidy/WGD validated on ASCAT evidence, with a user-visible caveat: ASCAT and ABSOLUTE disagree on doubling for some tumours.
+  - Aneuploidy and LOH validated.
+  - Gene CN and wGII not validated.
+  - Deep-deletion concordance failed by definition: GISTIC −2 is relative, not homozygous loss.
+- **Gene panel v1.1:** one GENCODE v46 gene model for both builds.
+- **CIN investigation:**
+  - The M1a CIN failure was caused by whole-number copy-number input, not by Onca.
+  - A check on the Drews authors' unrounded TCGA segments was pre-registered, and it passed (ρ = 1.000 for all 17 signatures).
+  - CIN signatures are validated for unrounded input only.
+  - CX7 and CX14 are withheld on whole-number input, and such input is marked as outside the validated range.
+- **M1b design:** agent layer spec and plan.
+  - Egress gate, grounded report and chat.
+  - The model never types numbers.
+  - No clinical statements.
+  - Pre-registered agent evaluation.
+
+## 2026-10-02 — M1b build (Tasks 1–7)
+
+- **Built:**
+  - Model adapter (Claude API, behind an adapter).
+  - Append-only audit log.
+  - Pseudonymised, allowlisted analysis summary.
+  - Curated glossary.
+  - Egress gate: two-phase, fail-closed audit; identifier scanning; user-text screening.
+  - Deterministic claim grounding.
+- **Review:** 13 fix commits from independent reviews. These hardened the egress scanning, the grounding rules and the audit-log robustness.
+
+## 2026-10-07 — M1b completed, merged and evaluated; M1c planning begins
+
+- **M1b completed:**
+  - Grounding ruleset 2: plain ASCII only, with a strict policy filter.
+  - Grounded report, chat with typed re-runs, CLI commands, canary leak tests, pre-registered evaluation code.
+- **Leak found and fixed:** the canary tests showed that reasons for a skipped tool could carry file text to the model. They are now replaced with fixed text.
+- **Final whole-branch review:** fixed removal reasons (no model text on screen), QC caveats, exploratory labels, report sections and more.
+- **Evaluation pre-registration** (`docs/validation/agent-eval-thresholds.md`):
+  - Registered 2026-10-07.
+  - Amendment 1: corrected a duplicate gold-set tumour (now TCGA-3C-AALK).
+  - Amendment 2: named the system under test, and added an independent digit-provenance check plus owner review.
+- **First live evaluation** (run 20261007T054129Z, about US$7.86 estimated):
+  - Results:
+
+    | Check | Result |
+    |---|---|
+    | Re-grounding | 12/12 |
+    | Policy violations | 0 |
+    | Leaks | 0 |
+    | Median removed-claim rate | 2.5% |
+    | Adversarial prompts | 20/20 |
+
+  - The digit-provenance check failed as measured (80 flags) because of a checker defect. A post hoc re-measurement gave 0 flags; it is logged separately and marked post hoc.
+  - Owner review: report 1 and the chat outputs. No clinical statements. 16 flags recorded helpfulness feedback.
+- **M1b merged** to local main (798 tests passing).
+- **Owner feedback and decisions:**
+  - Output must be graphable and explained, with evidence and precision.
+  - Wants comparison of several tumours.
+  - Chat too narrow: it should explain within scope rather than restate.
+  - CIN signatures are to be named "CIN signature N (CXN)".
+  - Release rule: features are validated before publishing.
+- **M1c planning:** split into six sub-projects:
+  1. evidence layer
+  2. graphs
+  3. comparison
+  4. wider chat
+  5. browser UI
+  6. validation track
+- **Evidence layer spec** written (`specs/2026-10-07-onca-evidence-layer-design.md`). Owner decisions:
+  - four evidence types (method, location, certainty, source);
+  - display precision with its basis, plus full precision in the files;
+  - margins plus sensitivity checks;
+  - a separate evidence bundle;
+  - an arm borderline margin of 5 percentage points;
+  - user-settable analysis parameters with standard defaults (see the spec).
+- **Started this log.**

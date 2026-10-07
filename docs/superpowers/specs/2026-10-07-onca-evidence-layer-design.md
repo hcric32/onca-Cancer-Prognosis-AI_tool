@@ -29,6 +29,9 @@ The evidence layer comes first because sub-projects 2–4 read the evidence it p
 - **Storage.** A separate evidence bundle next to `results.json`. Option 1 was chosen over growing `results.json` or recomputing on demand.
 - **Naming.** CIN signatures are shown as "CIN signature N (CXN)" at first mention and "CIN signature N" after that.
 - **Release rule.** Before Onca is published, every feature it shows is validated; any feature that is not is removed or clearly marked experimental. This is enforced by sub-project 6, not here.
+- **User parameters (owner decision 2026-10-07).** Users may set their own analysis parameters, such as arm-calling cutoffs. Onca ships standard defaults. Results from non-default parameters are clearly marked; see §5a.
+- **Borderline margins (owner decision 2026-10-07).** Arms: 5 percentage points of the altered fraction. Genes: 0.1 copies. WGD keeps its existing `WGD_BORDERLINE`.
+- **Display precision changes (owner decision 2026-10-07).** Moving to the precision table is approved. The plan still lists every changed display, for the record.
 - **Safety rules are unchanged** (M1b spec):
   - raw data, including segments, never leaves the machine;
   - the model never types a number;
@@ -43,6 +46,7 @@ The evidence layer comes first because sub-projects 2–4 read the evidence it p
 - amplified and deleted regions;
 - sensitivity runs;
 - the precision table;
+- user analysis parameters with standard defaults (§5a);
 - `onca evidence build`;
 - `onca explain`;
 - the report Evidence section;
@@ -143,6 +147,37 @@ Notes on the columns:
 - **CIN naming.** Onca renders the display name (first mention "CIN signature N (CXN)", then "CIN signature N") from a value or glossary slot, so the model never types the digit. The grounding allowlist is not widened.
 - **Label placement.** The "(not validated)" label attaches once per finding, at the end of the clause that names the finding. It is never attached to counts, chromosome numbers or refusal sentences. This fixes the M1b label noise, for example "22 (not validated) chromosomes".
 
+## 5a. User analysis parameters
+
+- **Standard defaults.** Every cutoff a tool uses is a named parameter with a standard default equal to today's value:
+
+  | Parameter | Default |
+  |---|---|
+  | `arm.gain_offset`, `arm.loss_offset` | 0.5 copies |
+  | `arm.altered_fraction` | 0.8 |
+  | `arm.min_coverage` | 0.5 |
+  | gain/loss offsets in `gene_cn` | 0.5 copies |
+  | deep-deletion cutoff in `gene_cn` | 0.5 copies |
+  | amplification rule in `gene_cn` | today's value |
+  | `wgd.fraction` | 0.5 |
+  | `wgd.counted_major_cn` | 2 |
+  | Borderline margins | as in §1 |
+
+  Each parameter has a documented meaning, units, citation of the standard value, and an allowed range. Values outside the range are refused with a message stating the range. The plan proposes the ranges.
+- **Setting them.**
+  - `onca analyse … --params my_params.toml` takes a TOML file; only the keys being changed need to be listed.
+  - `--set arm.altered_fraction=0.7` changes a single value.
+  - `onca params show` lists every parameter with its default, range, units and source.
+  - Validation runs through the existing `validate_params` boundary (M1b Task 1). An unknown key, a wrong type or an out-of-range value is a clean error, and nothing runs.
+- **Recording.**
+  - The parameters used are recorded in each tool's provenance (`Provenance.params`) in `results.json`, in the manifest of `findings.json`, and in each finding's `rule` text. Example rule text: "arm called when ≥ 70% altered (custom; standard 80%)".
+  - The methods paragraph and the report name every non-default parameter.
+- **Honest labelling.**
+  - Validation covers the standard defaults only. A finding produced with any non-default parameter it depends on is labelled "custom parameters — outside validated settings", in the same way as other not-validated output.
+  - Reference percentiles are computed from the cohort built with standard defaults. For a feature whose parameters differ, percentiles are withheld, with a note saying why. Comparing values made under different rules would mislead.
+- **Sensitivity.** The sensitivity grid is centred on the parameters actually used.
+- **Re-runs (M1b chat).** Re-runs keep the parameters of the original analysis. Changing parameters from chat is out of scope.
+
 ## 6. Errors
 
 - **Wrong bundle.** The bundle's checksum does not match `results.json`. Response: "this evidence belongs to a different analysis — run `onca evidence build`". Nothing is shown.
@@ -178,9 +213,11 @@ Notes on the columns:
   - CIN names render as specified.
   - No "(not validated)" label appears on counts, chromosome numbers or refusals; M1b's examples become regression tests.
 - **Real-data check.** Evidence is built for the 12 eval tumours. Every finding has evidence rows or a status, and the consistency tests pass on all 12.
+- **User parameters.** Defaults reproduce the current results exactly; this is a regression test on the 12 eval tumours. A custom value changes the right calls, is recorded in provenance and findings, labels the affected findings "custom parameters", and withholds percentiles for the affected features. Unknown keys, wrong types and out-of-range values are refused before anything runs. `onca params show` lists every parameter.
 - **Quality gates as M1a/M1b.** TDD; strict mypy; ruff; `pixi run test`, `test-r` and `check-files`; review of every task.
 
 ## 9. Open items for the plan
 
-- **Borderline margin values** for arms and genes (proposed 0.05 and 0.1 copies). The owner confirms them before implementation.
-- **Display-precision changes:** list any change to currently displayed values introduced by the precision table, for the owner's sign-off.
+- Borderline margins: **decided** (§1).
+- Display-precision changes: **approved**. The plan lists each change for the record.
+- The plan proposes the **allowed range** of every user parameter (§5a), with a reason for each. The owner reviews the ranges as part of the plan.

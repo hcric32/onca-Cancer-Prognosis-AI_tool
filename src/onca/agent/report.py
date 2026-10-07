@@ -3,18 +3,21 @@ rendering, and a fully deterministic methods paragraph."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal, get_args
 
 from pydantic import BaseModel, ValidationError
 
 from onca import validation_status
 from onca.agent.egress import EgressGate, OutboundPayload
-from onca.agent.glossary import load_glossary
+from onca.agent.glossary import GlossaryEntry, load_glossary
 from onca.agent.grounding import (
     RULESET_VERSION,
-    Draft,
+    Claim,
     GroundingContext,
+    Kind,
     RemovedClaim,
     RenderedClaim,
     ground,
@@ -22,16 +25,50 @@ from onca.agent.grounding import (
 )
 from onca.agent.model import ModelRequest, strict_json_schema
 from onca.agent.pseudonyms import Pseudonyms
-from onca.agent.summaries import build_summary
+from onca.agent.summaries import AnalysisSummary, build_summary, ref_statuses
 from onca.results import AnalysisResults
-from onca.tools.base import ToolStatus
+from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
 
 REPORT_MODEL = "claude-opus-5-5"
-SECTION_TITLES = {
+ReportSection = Literal["summary", "genome_state", "reference_comparison", "caveats"]
+SECTION_TITLES: dict[str, str] = {
     "summary": "Summary",
     "genome_state": "Genome state",
     "reference_comparison": "Comparison with the reference cohort",
     "caveats": "Caveats",
+}
+REPORT_SECTIONS = frozenset(get_args(ReportSection))
+NOT_A_REPORT_SECTION = "not a report section"
+# Fixed Onca caveat text for every QC flag a tool can emit (the two validation flags,
+# method_not_validated and input_outside_validation, are worded from validation_status).
+QC_CAVEATS: dict[str, str] = {
+    "low_genome_coverage": (
+        "the input covers less of the genome than Onca expects, so this result may not "
+        "represent the whole genome."
+    ),
+    "caller_ploidy_differs_from_segments": (
+        "the copy-number caller's ploidy differs from the ploidy estimated from the segments; "
+        "Onca used the caller's ploidy."
+    ),
+    "partial_allele_specific_coverage": (
+        "allele-specific copy number is missing for part of the genome; only segments with "
+        "allele-specific copy number were used."
+    ),
+    "wgd_borderline": (
+        "the doubled fraction of the genome is close to the whole-genome doubling threshold, "
+        "so the call is borderline."
+    ),
+    "few_arms_called": (
+        "few chromosome arms could be called, so the score reflects only part of the genome."
+    ),
+    "genes_not_covered": (
+        "some panel genes are not covered by any input segment and have no call (listed in "
+        "results.json)."
+    ),
+    "rounded_copy_number_input": (
+        "the input copy number is whole-number (rounded); signatures that need unrounded "
+        "copy number are withheld (listed in results.json)."
+    ),
 }
 EMPTY_SECTION = "Nothing could be stated with grounding here."
 FOOTER = (
@@ -77,6 +114,19 @@ class ReportError(Exception):
     """The report could not be generated. Nothing was written."""
 
 
+class ReportClaim(BaseModel):
+    """The report's claim schema (§5.1): only report sections may be chosen."""
+
+    section: ReportSection
+    kind: Kind
+    text: str
+    citations: list[str]
+
+
+class ReportDraft(BaseModel):
+    claims: list[ReportClaim]
+
+
 class Report(BaseModel):
     claims: list[RenderedClaim]
     removed: list[RemovedClaim]
@@ -94,13 +144,46 @@ def deterministic_caveats(results: AnalysisResults) -> list[str]:
         if r.status is not ToolStatus.OK:
             out.append(f"{r.title} was not run: {r.reason}")
             continue
-        if "method_not_validated" in r.qc_flags:
-            out.append(f"{r.title}: not validated for this input.")
+        if not validation_status.tool_validated(r.tool_name):
+            out.append(f"{r.title}:{validation_status.NOT_VALIDATED_NOTE}")
+        elif "method_not_validated" in r.qc_flags or INPUT_OUTSIDE_VALIDATION in r.qc_flags:
+            out.append(f"{r.title}:{validation_status.OUTSIDE_VALIDATED_INPUT_NOTE}")
+        for flag in r.qc_flags:
+            if flag in QC_CAVEATS:
+                out.append(f"{r.title}: {QC_CAVEATS[flag]}")
         if caveat := validation_status.tool_caveat(r.tool_name):
             out.append(f"{r.title}: {caveat}")
     if any(not c.validated for c in results.reference_comparisons):
         out.append("Some reference percentiles are not validated (see results.json).")
     return list(dict.fromkeys(out))
+
+
+def report_context(
+    results: AnalysisResults,
+) -> tuple[AnalysisSummary, list[GlossaryEntry], GroundingContext]:
+    """The summary that is sent, the glossary, and the local grounding context for a report.
+    Shared by ReportAgent and the agent evaluation's independent re-grounding."""
+    pseudonyms = Pseudonyms()
+    summary, values = build_summary(results, pseudonyms)
+    glossary = list(load_glossary())
+    ctx = GroundingContext(
+        values=values,
+        result_refs=pseudonyms.refs,
+        glossary_ids=frozenset(e.id for e in glossary),
+        gene_symbols=panel_symbols(),
+        ref_status=ref_statuses(results, pseudonyms),
+    )
+    return summary, glossary, ctx
+
+
+def ground_report(
+    claims: Sequence[Claim], ctx: GroundingContext
+) -> tuple[list[RenderedClaim], list[RemovedClaim]]:
+    """Ground report claims; a claim outside the report's sections is removed, never dropped."""
+    outside = [c for c in claims if c.section not in REPORT_SECTIONS]
+    rendered, removed = ground([c for c in claims if c.section in REPORT_SECTIONS], ctx)
+    removed += [RemovedClaim(claim=c, reason=NOT_A_REPORT_SECTION) for c in outside]
+    return rendered, removed
 
 
 def methods_paragraph(results: AnalysisResults, model: str) -> str:
@@ -127,9 +210,7 @@ class ReportAgent:
 
     def generate(self, results: AnalysisResults) -> Report:
         self.gate.protect_results(results)
-        pseudonyms = Pseudonyms()
-        summary, values = build_summary(results, pseudonyms)
-        glossary = list(load_glossary())
+        summary, glossary, ctx = report_context(results)
         payload = OutboundPayload(analysis=summary, glossary=glossary)
         request = ModelRequest(
             model=self.model,
@@ -142,12 +223,12 @@ class ReportAgent:
                     + "\n</analysis>",
                 }
             ],
-            output_schema=strict_json_schema(Draft),
+            output_schema=strict_json_schema(ReportDraft),
             effort="high",
             max_tokens=16000,
         )
         audit_ids: list[str] = []
-        draft: Draft | None = None
+        draft: ReportDraft | None = None
         used_model = self.model
         for _attempt in range(2):
             sent = self.gate.send("report", request)
@@ -162,7 +243,7 @@ class ReportAgent:
             if response.stop_reason == "max_tokens":
                 continue
             try:
-                draft = Draft.model_validate_json(response.text)
+                draft = ReportDraft.model_validate_json(response.text)
                 break
             except ValidationError:
                 continue
@@ -170,13 +251,9 @@ class ReportAgent:
             raise ReportError(
                 "The model's output could not be used after one retry. No report was written."
             )
-        ctx = GroundingContext(
-            values=values,
-            result_refs=pseudonyms.refs,
-            glossary_ids=frozenset(e.id for e in glossary),
-            gene_symbols=panel_symbols(),
+        rendered, removed = ground_report(
+            [Claim.model_validate(c.model_dump()) for c in draft.claims], ctx
         )
-        rendered, removed = ground(draft.claims, ctx)
         return Report(
             claims=rendered,
             removed=removed,

@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict
 from onca.agent.audit import AuditLog, Command, Outcome
 from onca.agent.glossary import GlossaryEntry
 from onca.agent.model import ModelAdapter, ModelError, ModelRequest, ModelResponse
+from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import AnalysisSummary
 from onca.results import AnalysisResults
 
@@ -48,6 +49,13 @@ _DOB = re.compile(
     re.I | re.S,
 )
 _SHORT_ID = 6  # identifiers at least this long match as substrings
+_MIN_PROTECTED_DIGITS = 4  # shorter all-digit values are not protected (Onca's own numbers)
+LABEL_COLLIDES = (
+    "The sample label in this results.json matches Onca's own pseudonym for the sample, "
+    "or is a long number, so it cannot be told apart from Onca's own text and every request "
+    "would be blocked. Re-run `onca analyse` with a different sample label (rename the input "
+    "file, or the sample in a multi-sample file). Nothing was sent."
+)
 
 
 class OutboundPayload(BaseModel):
@@ -156,7 +164,7 @@ class EgressGate:
         own numbers, and a label never enters a request by construction (summaries are built
         from typed fields)."""
         for value in values:
-            if not value or (value.isdigit() and len(value) < 4):
+            if not value or (value.isdigit() and len(value) < _MIN_PROTECTED_DIGITS):
                 continue
             if value.isalpha():
                 self._label_words.add(value)
@@ -164,7 +172,17 @@ class EgressGate:
                 self._identifiers.add(value)
 
     def protect_results(self, results: AnalysisResults) -> None:
-        self.protect(results.sample_label, results.input_sha256)
+        """Protect a results file's identifiers. A sample label that would collide with Onca's
+        own request text (the pseudonym ``sample_1``, or a long number that could match Onca's
+        numbers) would block every request with no remedy, so it is refused up front."""
+        label = results.sample_label
+        identifier = bool(label) and not label.isalpha()  # plain words never block requests
+        if identifier and (
+            (label.isdigit() and len(label) >= _MIN_PROTECTED_DIGITS)
+            or _id_pattern(label).search(_norm(Pseudonyms.SAMPLE))
+        ):
+            raise EgressBlocked(LABEL_COLLIDES)
+        self.protect(label, results.input_sha256, results.input_sha256[:12])
         self.protect(*(r.result_id for r in results.tool_results.values()))
         self.protect(*(c.source_result_id for c in results.reference_comparisons))
 

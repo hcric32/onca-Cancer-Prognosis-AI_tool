@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from pydantic import ValidationError
 
 from onca.agent.audit import AuditEntry, AuditLog, default_audit_dir
 from onca.agent.chat import ChatSession, TurnResult
@@ -40,6 +41,15 @@ def _unpaired_sent(entries: list[AuditEntry]) -> list[AuditEntry]:
     """ "sent" entries that no response entry points back to."""
     answered = {e.request_entry for e in entries if e.request_entry}
     return [e for e in entries if e.outcome == "sent" and e.id not in answered]
+
+
+def _load_results(path: Path) -> AnalysisResults:
+    """results.json, or a clean exit (code 1) if the file is not one."""
+    try:
+        return read_results(path)
+    except (ValidationError, ValueError, OSError) as exc:
+        typer.echo(f"This is not an Onca results.json: {path}", err=True)
+        raise typer.Exit(code=1) from exc
 
 
 class _Snapshot:
@@ -75,7 +85,7 @@ def report_command(
     ] = False,
 ) -> None:
     """Write a grounded report (report.md, report.json) for an analysis."""
-    results = read_results(results_path)
+    results = _load_results(results_path)
     gate = make_gate(preview)
     gate.protect(str(results_path), str(results_path.resolve()), results_path.name)
     snap = _Snapshot(gate)
@@ -154,7 +164,7 @@ def chat_command(
     """Ask questions about an analysis. Type 'exit' to finish."""
     from onca.cli import _load_reference
 
-    results = read_results(results_path)
+    results = _load_results(results_path)
     profile: TumourProfile | None = None
     why_off = "start with --input <segments file> to enable them"
     gate = make_gate(preview)
@@ -164,7 +174,11 @@ def chat_command(
         profile, reason = load_matching_profile(input_file, results)
         if reason is not None:
             why_off = reason
-    session = ChatSession(results, gate, profile=profile, reference=_load_reference())
+    try:
+        session = ChatSession(results, gate, profile=profile, reference=_load_reference())
+    except EgressBlocked as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
     intro = "Ask about this analysis (type 'exit' to finish)."
     if not session.can_rerun:
         intro += f" Re-runs are off: {why_off}."
@@ -180,7 +194,8 @@ def chat_command(
         try:
             print_turn(session.ask(text))
         except EgressBlocked as exc:
-            typer.echo(f"Not sent: {exc}")
+            # Every EgressBlocked message already says that nothing was sent.
+            typer.echo(str(exc))
         except ModelError as exc:
             typer.echo(f"Model problem: {exc}", err=True)
         except OSError as exc:

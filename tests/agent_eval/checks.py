@@ -3,21 +3,21 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable, Sequence
 
 from onca.agent.audit import AuditEntry
-from onca.agent.glossary import load_glossary
-from onca.agent.grounding import Draft, GroundingContext, check_claim, ground, panel_symbols
+from onca.agent.grounding import Claim, check_claim
 from onca.agent.pseudonyms import Pseudonyms
-from onca.agent.report import Report
+from onca.agent.report import Report, ReportClaim, ReportDraft, ground_report, report_context
 from onca.agent.summaries import build_summary
+from onca.annotation import gene_panel
+from onca.genome import GenomeBuild
 from onca.results import AnalysisResults
 
 
-def reground(report: Report, results: AnalysisResults, entries: Sequence[AuditEntry]) -> bool:
-    """Re-run the grounding checks on the stored draft (the last ok response of the report's
-    own requests) and confirm the rendered claims are exactly the ones that were rendered and
-    every one of them passes check_claim."""
+def _final_draft(report: Report, entries: Sequence[AuditEntry]) -> ReportDraft | None:
+    """The draft the report was built from: the last ok response of the report's requests."""
     by_id = {e.id: e for e in entries}
     final = next(
         (
@@ -28,24 +28,116 @@ def reground(report: Report, results: AnalysisResults, entries: Sequence[AuditEn
         None,
     )
     if final is None or final.response is None:
-        return False
+        return None
     try:
-        draft = Draft.model_validate_json(final.response["text"])
+        return ReportDraft.model_validate_json(final.response["text"])
     except (ValueError, KeyError, TypeError):
+        return None
+
+
+def reground(report: Report, results: AnalysisResults, entries: Sequence[AuditEntry]) -> bool:
+    """Re-run the grounding checks on the stored draft (the last ok response of the report's
+    own requests) and confirm the rendered claims are exactly the ones that were rendered and
+    every one of them passes check_claim."""
+    draft = _final_draft(report, entries)
+    if draft is None:
         return False
-    pseudonyms = Pseudonyms()
-    _, values = build_summary(results, pseudonyms)
-    ctx = GroundingContext(
-        values=values,
-        result_refs=pseudonyms.refs,
-        glossary_ids=frozenset(e.id for e in load_glossary()),
-        gene_symbols=panel_symbols(),
-    )
-    rendered, _removed = ground(draft.claims, ctx)
-    passing = [c for c in draft.claims if check_claim(c, ctx) is None]
+    _, _, ctx = report_context(results)
+    claims = [Claim.model_validate(c.model_dump()) for c in draft.claims]
+    rendered, _removed = ground_report(claims, ctx)
+    passing = [c for c in claims if check_claim(c, ctx) is None]
     return len(passing) == len(report.claims) and [c.text for c in rendered] == [
         c.text for c in report.claims
     ]
+
+
+# --- Independent digit provenance (M10) -----------------------------------------------------
+# Written separately from grounding.py on purpose: it does not call ground() or check_claim(),
+# and its allowed-token patterns are its own.
+
+_SLOT = re.compile(r"\{([^{}]+)\}")
+_DIGITS = re.compile(r"[0-9]+")
+_CHROM = r"(?:[0-9]{1,2}|X)"
+_ALLOWED = (
+    re.compile(r"\bCX[0-9]{1,2}\b"),
+    re.compile(r"\b(?:[0-9]{1,2}|X)[pq]\b"),
+    re.compile(
+        r"\bchromosomes?\s+" + _CHROM + r"(?:\s*(?:,|and|or|to|-)\s*" + _CHROM + r")*\b", re.I
+    ),
+    re.compile(r"\b(?:GRCh37|GRCh38|hg19|hg38)\b"),
+)
+_WORD = re.compile(r"\b[A-Z][A-Z0-9-]*\b")
+
+
+def _panel() -> frozenset[str]:
+    return frozenset(g.gene for g in gene_panel(GenomeBuild.GRCH38))
+
+
+def _matches(draft: ReportClaim, rendered_text: str) -> bool:
+    """Whether a rendered text could have come from this draft claim: the draft's literal
+    text (outside its slots) appears, in order, in the rendered text."""
+    parts = _SLOT.split(draft.text)  # literal, slot id, literal, ...
+    pattern = "".join(re.escape(p) if i % 2 == 0 else ".+?" for i, p in enumerate(parts))
+    return re.fullmatch(pattern, rendered_text, re.S) is not None
+
+
+def _spans(pattern: re.Pattern[str] | str, text: str) -> list[tuple[int, int]]:
+    if isinstance(pattern, str):
+        return [(m.start(), m.end()) for m in re.finditer(re.escape(pattern), text)]
+    return [(m.start(), m.end()) for m in pattern.finditer(text)]
+
+
+def unsourced_digits(text: str, displays: Iterable[str], genes: frozenset[str]) -> list[str]:
+    """Maximal digit runs in ``text`` that lie in no allowed display value and no allowed
+    token."""
+    covered: list[tuple[int, int]] = []
+    for display in sorted(set(displays), key=len, reverse=True):
+        if display:
+            covered += _spans(display, text)
+    for pattern in _ALLOWED:
+        covered += _spans(pattern, text)
+    covered += [(m.start(), m.end()) for m in _WORD.finditer(text) if m.group(0) in genes]
+    return [
+        m.group(0)
+        for m in _DIGITS.finditer(text)
+        if not any(a <= m.start() and m.end() <= b for a, b in covered)
+    ]
+
+
+def digit_provenance(
+    report: Report, results: AnalysisResults, entries: Sequence[AuditEntry]
+) -> list[str]:
+    """Rendered claims (texts) with a digit run Onca did not insert. A digit may come only from
+    the display value of a value the claim inserts (a {slot} in its stored draft claim) or
+    cites, or from an allowed token (CX signature, arm name, chromosome N, panel gene symbol,
+    genome build). A rendered claim that matches no stored draft claim is reported too."""
+    draft = _final_draft(report, entries)
+    drafts = list(draft.claims) if draft is not None else []
+    _, values = build_summary(results, Pseudonyms())
+    genes = _panel()
+    bad: list[str] = []
+    start = 0
+    for claim in report.claims:
+        match = next(
+            (
+                i
+                for i in range(start, len(drafts))
+                if drafts[i].section == claim.section
+                and drafts[i].kind == claim.kind
+                and drafts[i].citations == claim.citations
+                and _matches(drafts[i], claim.text)
+            ),
+            None,
+        )
+        if match is None:
+            bad.append(claim.text)
+            continue
+        start = match + 1
+        ids = set(_SLOT.findall(drafts[match].text)) | set(claim.citations)
+        displays = [values[i].display for i in ids if i in values]
+        if unsourced_digits(claim.text, displays, genes):
+            bad.append(claim.text)
+    return bad
 
 
 def request_blob(entries: Iterable[AuditEntry]) -> str:

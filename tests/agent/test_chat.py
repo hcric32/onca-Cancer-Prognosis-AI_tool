@@ -12,6 +12,7 @@ from onca.agent.egress import EgressBlocked, EgressGate
 from onca.agent.model import (
     FakeModel,
     ModelError,
+    ModelRequest,
     ModelResponse,
     ToolCall,
     text_response,
@@ -331,6 +332,80 @@ def test_tool_use_pairing_on_error_and_limit_paths(tmp_path: Path) -> None:
     results = fake.requests[1].messages[-1]["content"]
     assert [r["tool_use_id"] for r in results] == [c.id for c in calls]
     assert _pairing_ok(fake.requests[1].messages)
+
+
+def _rerun(chromosomes: list[str], ploidy: float | None = None) -> ToolCall:
+    return ToolCall(
+        id="t1",
+        name="rerun_analysis",
+        input={"chromosomes": chromosomes, "ploidy": ploidy, "tools": None},
+    )
+
+
+def test_subset_rerun_is_not_ranked_against_whole_genome_references(tmp_path: Path) -> None:
+    s, fake = session(tmp_path, [tool_response([_rerun(["8"])]), text_response(answer_json())])
+    s.ask("rerun on 8")
+    assert not any(k.startswith("x1:percentile") for k in s.values)
+    payload = json.loads(fake.requests[1].messages[-1]["content"][0]["content"])
+    assert not any("percentile" in k for k in payload["analysis"]["values"])
+
+
+def test_whole_genome_rerun_keeps_percentiles_labelled_exploratory(tmp_path: Path) -> None:
+    final = text_response(
+        answer_json(
+            claim(
+                "With ploidy fixed, ploidy is {x1:ploidy.ploidy}.",
+                ["x1:ploidy.ploidy"],
+            ),
+            claim(
+                "That is the {x1:percentile:BRCA:ploidy.ploidy}.",
+                ["x1:percentile:BRCA:ploidy.ploidy"],
+            ),
+        )
+    )
+    s, _ = session(tmp_path, [tool_response([_rerun(list(chat_mod.CHROMOSOMES), 3.0)]), final])
+    turn = s.ask("rerun with ploidy fixed")
+    assert "x1:percentile:BRCA:ploidy.ploidy" in s.values
+    assert all(v.exploratory for k, v in s.values.items() if k.startswith("x1:"))
+    assert [c.text.endswith("(exploratory).") for c in turn.claims] == [True, True]
+    assert all(c.exploratory for c in turn.claims)
+
+
+def test_rerun_value_renders_exploratory_label(tmp_path: Path) -> None:
+    final = text_response(
+        answer_json(claim("On chromosome 8 ploidy is {x1:ploidy.ploidy}.", ["x1:ploidy.ploidy"]))
+    )
+    s, _ = session(tmp_path, [tool_response([_rerun(["8"])]), final])
+    [rendered] = s.ask("rerun on 8").claims
+    assert rendered.text.endswith(" (exploratory).") and rendered.exploratory is True
+
+
+def test_claim_citing_rerun_ref_is_marked_exploratory(tmp_path: Path) -> None:
+    def cite_rerun_ref(request: ModelRequest) -> ModelResponse:
+        payload = json.loads(request.messages[2]["content"][0]["content"])
+        ref = next(t["ref"] for t in payload["analysis"]["tools"] if t["tool"] == "ploidy")
+        return text_response(answer_json(claim("Chromosome 8 looks gained.", [ref])))
+
+    s, _ = session(
+        tmp_path,
+        [tool_response([_rerun(["8"])]), text_response(answer_json()), cite_rerun_ref],
+    )
+    s.ask("rerun on 8")
+    [rendered] = s.ask("and?").claims
+    assert rendered.text == "Chromosome 8 looks gained (exploratory)."
+
+
+def test_compare_reference_percentiles_are_exploratory(tmp_path: Path) -> None:
+    call = ToolCall(id="t1", name="compare_reference", input={"cancer_type": "OV"})
+    final = text_response(
+        answer_json(claim("Versus ovarian: {percentile:OV:ploidy.ploidy}.", ["r1"]))
+    )
+    s, _ = session(tmp_path, [tool_response([call]), final])
+    [rendered] = s.ask("Compare with OV").claims
+    assert s.values["percentile:OV:ploidy.ploidy"].exploratory is True
+    assert "(exploratory)" in rendered.text
+    # The original comparison keeps its own (non-exploratory) label.
+    assert s.values["percentile:BRCA:ploidy.ploidy"].exploratory is False
 
 
 def test_token_budget_checked_between_rounds(tmp_path: Path) -> None:

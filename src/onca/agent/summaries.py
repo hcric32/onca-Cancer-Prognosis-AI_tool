@@ -102,6 +102,14 @@ class Value(BaseModel):
     display: str
     validated: bool
     result_id: str
+    exploratory: bool = False
+
+
+class RefStatus(BaseModel):
+    """Labels for a pseudonymous result reference (r1, r2, ...), applied when a claim cites it."""
+
+    validated: bool
+    exploratory: bool
 
 
 class ToolSummary(BaseModel):
@@ -189,12 +197,20 @@ def _tool_values(tool: str, data: Mapping[str, Any]) -> list[tuple[str, str]]:
     return out
 
 
-def percentile_value(c: ReferenceComparison, id_prefix: str = "") -> Value:
+def percentile_value(
+    c: ReferenceComparison, id_prefix: str = "", *, exploratory: bool = False
+) -> Value:
     vid = f"{id_prefix}percentile:{c.cancer_type}:{c.feature}"
     display = (
         f"{percentile_ordinal(c.percentile)} percentile of {c.cancer_type} (n={c.cohort_size})"
     )
-    return Value(id=vid, display=display, validated=c.validated, result_id=c.source_result_id)
+    return Value(
+        id=vid,
+        display=display,
+        validated=c.validated,
+        result_id=c.source_result_id,
+        exploratory=exploratory,
+    )
 
 
 def _safe_reason(r: ToolResult) -> str | None:
@@ -202,6 +218,24 @@ def _safe_reason(r: ToolResult) -> str | None:
     if r.status is ToolStatus.FAILED:
         return FAILED_REASON
     return SKIPPED_REASON if r.status is ToolStatus.SKIPPED else None
+
+
+def result_validated(r: ToolResult) -> bool:
+    return (
+        validation_status.tool_validated(r.tool_name) and "method_not_validated" not in r.qc_flags
+    )
+
+
+def ref_statuses(
+    results: AnalysisResults, pseudonyms: Pseudonyms, *, exploratory: bool = False
+) -> dict[str, RefStatus]:
+    """The labels each tool result's pseudonymous reference carries."""
+    return {
+        pseudonyms.result_ref(r.result_id): RefStatus(
+            validated=result_validated(r), exploratory=exploratory
+        )
+        for r in results.tool_results.values()
+    }
 
 
 def build_summary(
@@ -215,15 +249,17 @@ def build_summary(
     tools: list[ToolSummary] = []
     for name, r in results.tool_results.items():
         ok = r.status is ToolStatus.OK
-        validated = (
-            validation_status.tool_validated(name) and "method_not_validated" not in r.qc_flags
-        )
+        validated = result_validated(r)
         ids: list[str] = []
         if ok:
             for vid, display in _tool_values(name, r.data):
                 full = id_prefix + vid
                 values[full] = Value(
-                    id=full, display=display, validated=validated, result_id=r.result_id
+                    id=full,
+                    display=display,
+                    validated=validated,
+                    result_id=r.result_id,
+                    exploratory=exploratory,
                 )
                 ids.append(full)
         tools.append(
@@ -239,7 +275,7 @@ def build_summary(
             )
         )
     for c in results.reference_comparisons:
-        v = percentile_value(c, id_prefix)
+        v = percentile_value(c, id_prefix, exploratory=exploratory)
         values[v.id] = v
     cancer = results.cancer_type
     summary = AnalysisSummary(

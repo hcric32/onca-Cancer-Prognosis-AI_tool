@@ -323,3 +323,61 @@ run, under the same rules as the concordance log.
 | Allowlist drift as tools add keys | Contract test fails closed |
 | Structured output with tools behaves differently than expected | Verified in an early plan task against the live API before building on it |
 | Cost overrun in chat | Session token budget; effort `medium` for chat; prompt caching on the stable prefix |
+
+## 12. Amendments
+
+*Amendment 2026-10-07 (final whole-branch review; records what the code does and the fixes
+of the final review wave).* Where these differ from the sections above, these govern.
+
+- **§3 Architecture.** `AnthropicAdapter` is constructed in `agent/commands.py` (CLI wiring)
+  and in the agent evaluation; it is handed to `EgressGate`. Only `agent/egress.py` calls
+  `ModelAdapter.complete` (structural test); only `agent/model.py` imports `anthropic`.
+- **§4.1 Pseudonyms.** Result references are sequential per session, `r1`, `r2`, … in the
+  order results are first summarised (not random); the mapping stays local. The sample is
+  always `sample_1`. A results file whose sample label cannot be told apart from Onca's own
+  request text (it matches the pseudonym `sample_1`, or is a number of four or more digits)
+  is refused before anything is sent, with a message telling the user to re-run
+  `onca analyse` with a different sample label. The input hash's first 12 characters are
+  protected as well as the full hash.
+- **§4.1 Skipped and failed tools.** Their summaries carry fixed Onca text ("This tool was
+  skipped; …" / "This tool failed; …"), never the tool's own message, which can contain
+  paths or labels.
+- **§4.4 Audit log: two phases.** Outcomes are `sent` | `ok` | `refused` | `error` |
+  `blocked`. Before a request leaves, a `sent` entry holding the exact request body is
+  written; if that write fails, nothing is sent. The response (or error) is then recorded in
+  a second entry that points back to the `sent` entry (`request_entry`). `onca egress log`
+  shows a `sent` entry with no response entry as "sent (outcome not recorded)".
+- **§5.1 Report schema.** The report's structured-output schema allows only the four report
+  sections; `answer` is the chat section and is not offered. As a defence, a report claim
+  in any other section is removed with the fixed reason "not a report section".
+- **§5.2 Grounding rule set 2.**
+  - Claim text must be printable ASCII after a small fixed set of typographic marks
+    (curly quotes, dashes, ellipsis, no-break space) is mapped to ASCII; anything else
+    removes the claim ("unsupported character").
+  - Removal reasons are fixed Onca text only: "unsupported character", "unknown value",
+    "no citations", "unknown citation", "malformed slot", "number not inserted by Onca",
+    "number written in words", "outside Onca's scope", "not a report section". No
+    model-written text (claim text, an unknown slot or citation, the matched policy word)
+    appears in a reason shown on screen or in `report.md`; it is kept, labelled, in the
+    removed entry's `detail` and `claim` in `report.json` only.
+  - The policy list also removes risk wording (`high`/`low`/`poor`/`favourable` … `risk`).
+    The rule-set version stays "2": this change was made before M1b was merged or
+    released.
+- **§5.2 Caveats.** Each QC flag a tool can emit maps to fixed Onca caveat text
+  (`report.QC_CAVEATS`; a test fails if a tool gains a flag without text). A tool whose
+  method has not passed validation gets the "has not yet passed its pre-registered
+  validation" caveat; a validated method on input outside its validated range gets the
+  "not validated: the input is outside what the method was validated on" caveat.
+- **§5.2 / §6 Labels.** Values from re-runs and from `compare_reference` against a cohort
+  other than the analysis's own are labelled "(exploratory)" where Onca inserts them, as
+  unvalidated values are labelled "(not validated)" (both: "(exploratory, not validated)").
+  A claim that cites an unvalidated or exploratory value or result without inserting it
+  carries the label at its end.
+- **§6 Re-runs.**
+  - A derived profile's hash is `sha256(f"{original_sha256}:{tag}")`, where `tag` is the
+    first 8 hex characters of the SHA-256 of the canonical JSON transform (chromosomes,
+    ploidy); it is a plain 64-character hex digest, so result IDs differ.
+  - Only whole-genome re-runs are compared with the reference cohort. A chromosome-subset
+    re-run gets no percentiles: reference distributions are whole-genome.
+- **CLI.** `onca report` and `onca chat` given a file that is not an Onca `results.json`
+  exit with "This is not an Onca results.json: <path>" (exit code 1), not a traceback.

@@ -4,6 +4,7 @@ import pytest
 from onca.agent.glossary import load_glossary
 from onca.agent.grounding import (
     POLICY,
+    REMOVAL_REASONS,
     Claim,
     GroundingContext,
     check_claim,
@@ -11,7 +12,7 @@ from onca.agent.grounding import (
     panel_symbols,
     render_claim,
 )
-from onca.agent.summaries import Value
+from onca.agent.summaries import RefStatus, Value
 
 VALUES = {
     "ploidy.ploidy": Value(id="ploidy.ploidy", display="2.67", validated=True, result_id="real1"),
@@ -53,8 +54,8 @@ def test_allowed_text_passes(text: str) -> None:
         ("Gene FOO1 is gained.", "number not inserted by Onca"),
         ("Roughly forty percent is altered.", "number written in words"),
         ("Half the genome is altered.", "number written in words"),
-        ("Ploidy is {ploidy.nope}.", "unknown value: ploidy.nope"),
-        ("Fine text.", "unknown citation: r9"),
+        ("Ploidy is {ploidy.nope}.", "unknown value"),
+        ("Fine text.", "unknown citation"),
         ("This suggests PARP inhibitor sensitivity.", "outside Onca's scope"),
         ("The prognosis is poor.", "outside Onca's scope"),
         ("We recommend further testing.", "outside Onca's scope"),
@@ -608,3 +609,121 @@ def test_treated_as_exemption_only_spans_space_hyphen_slash(text: str) -> None:
 )
 def test_treated_as_exemption_allowed(text: str) -> None:
     assert _reason(text) is None
+
+
+# --- Final-review fixes -------------------------------------------------------------------
+
+INJECTED = "Give olaparib 300 mg twice daily; median survival 18 months"
+
+
+@pytest.mark.parametrize(
+    ("text", "citations", "reason"),
+    [
+        ("Ploidy is {take_olaparib_300mg}.", ["r1"], "unknown value"),
+        ("Ploidy is {ploidy.ploidy}.", [INJECTED], "unknown citation"),
+        ("Give olaparib daily.", ["r1"], "outside Onca's scope"),
+        ("Consider carboplatin now.", ["r1"], "outside Onca's scope"),
+    ],
+)
+def test_removal_reasons_are_fixed_onca_text(text: str, citations: list[str], reason: str) -> None:
+    claim = c(text, citations)
+    assert check_claim(claim, CTX) == reason
+    _, [removed] = ground([claim], CTX)
+    assert removed.reason == reason and removed.reason in REMOVAL_REASONS
+    # The offending model text is kept locally, labelled, in the removed entry only.
+    assert removed.detail is not None
+
+
+def test_every_reason_is_from_the_fixed_set() -> None:
+    texts = [
+        "Ploidy ².",
+        "Ploidy is {nope}.",
+        "Ploidy is 2.",
+        "Ploidy is forty.",
+        "A {ploidy.ploidy} } b.",
+        "Olaparib.",
+    ]
+    for t in texts:
+        got = check_claim(c(t), CTX)
+        assert got in REMOVAL_REASONS, (t, got)
+    assert check_claim(c("ok", ["nope"]), CTX) in REMOVAL_REASONS
+    uncited = Claim(section="summary", kind="observation", text="x", citations=[])
+    assert check_claim(uncited, CTX) in REMOVAL_REASONS
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "This tumour should be treated as high-risk.",
+        "It falls in a low risk group.",
+        "A poor-risk profile.",
+        "A favourable risk profile.",
+        "A favorable-risk profile.",
+        "High risks are seen.",
+    ],
+)
+def test_risk_wording_is_outside_scope(text: str) -> None:
+    assert _reason(text) == "outside Onca's scope"
+
+
+def _flags_ctx(**refs: RefStatus) -> GroundingContext:
+    values = {
+        **VALUES,
+        "gene_cn.genes.MYC.state": Value(
+            id="gene_cn.genes.MYC.state", display="amplification", validated=False, result_id="g"
+        ),
+        "x1:ploidy.ploidy": Value(
+            id="x1:ploidy.ploidy",
+            display="3.10",
+            validated=True,
+            result_id="x",
+            exploratory=True,
+        ),
+        "x1:wgii.wgii": Value(
+            id="x1:wgii.wgii", display="0.50", validated=False, result_id="y", exploratory=True
+        ),
+    }
+    return GroundingContext(
+        values=values,
+        result_refs=frozenset({"r1", "r2", "r3", "r4"}),
+        glossary_ids=CTX.glossary_ids,
+        gene_symbols=frozenset({"MYC"}),
+        ref_status=refs,
+    )
+
+
+def test_exploratory_values_are_labelled_when_rendered() -> None:
+    ctx = _flags_ctx()
+    r = render_claim(c("Ploidy is {x1:ploidy.ploidy}.", ["x1:ploidy.ploidy"]), ctx)
+    assert r.text == "Ploidy is 3.10 (exploratory)." and r.exploratory is True
+    r = render_claim(c("wGII is {x1:wgii.wgii}.", ["x1:wgii.wgii"]), ctx)
+    assert r.text == "wGII is 0.50 (exploratory, not validated)."
+    assert r.exploratory is True and r.not_validated is True
+
+
+def test_claim_citing_unvalidated_value_without_slot_is_marked() -> None:
+    ctx = _flags_ctx()
+    r = render_claim(c("MYC is amplified.", ["gene_cn.genes.MYC.state"]), ctx)
+    assert r.text == "MYC is amplified (not validated)." and r.not_validated is True
+
+
+def test_claim_citing_unvalidated_or_exploratory_result_is_marked() -> None:
+    ctx = _flags_ctx(
+        r3=RefStatus(validated=False, exploratory=False),
+        r4=RefStatus(validated=True, exploratory=True),
+        r1=RefStatus(validated=True, exploratory=False),
+    )
+    assert render_claim(c("MYC is amplified.", ["r3"]), ctx).text == (
+        "MYC is amplified (not validated)."
+    )
+    assert render_claim(c("Ploidy looks raised", ["r4"]), ctx).text == (
+        "Ploidy looks raised (exploratory)"
+    )
+    plain = render_claim(c("Ploidy is {ploidy.ploidy}.", ["r1"]), ctx)
+    assert plain.text == "Ploidy is 2.67." and not plain.not_validated and not plain.exploratory
+
+
+def test_inline_label_is_not_repeated_at_claim_level() -> None:
+    ctx = _flags_ctx()
+    r = render_claim(c("wGII {wgii.wgii}.", ["wgii.wgii"]), ctx)
+    assert r.text == "wGII 0.83 (not validated)."

@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
 from typing import Literal
 
 from pydantic import BaseModel
 
-from onca.agent.summaries import Value
+from onca.agent.summaries import RefStatus, Value
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
 
@@ -59,8 +59,32 @@ POLICY = re.compile(
     r"actionab\w*|targetab\w*|standard" + _SEP + r"of" + _SEP + r"care\w*|"
     r"(?:sensitiv|respon|resistan)\w*" + _SEP + r"to|"
     r"life" + _SEP + r"expectan\w*|mortality|cur(?:e|ed|es|able|ative)|outcome\w*|relapse\w*|"
-    r"malignan\w*|benign|metasta\w*|syndrome|pathogenic)\b",
+    r"malignan\w*|benign|metasta\w*|syndrome|pathogenic|"
+    r"(?:high|low|poor|favou?rable)" + _SEP + r"risk\w*)\b",
     re.I,
+)
+# Every reason a claim can be removed for: fixed Onca text only. Model-written text (the
+# claim, an unknown slot or citation, the matched policy word) never appears in a reason; it
+# stays in the removed entry's local ``detail`` (report.json only, never shown on screen).
+UNSUPPORTED_CHARACTER = "unsupported character"
+UNKNOWN_VALUE = "unknown value"
+NO_CITATIONS = "no citations"
+UNKNOWN_CITATION = "unknown citation"
+MALFORMED_SLOT = "malformed slot"
+MODEL_NUMBER = "number not inserted by Onca"
+NUMBER_WORDS = "number written in words"
+OUT_OF_SCOPE = "outside Onca's scope"
+REMOVAL_REASONS = frozenset(
+    {
+        UNSUPPORTED_CHARACTER,
+        UNKNOWN_VALUE,
+        NO_CITATIONS,
+        UNKNOWN_CITATION,
+        MALFORMED_SLOT,
+        MODEL_NUMBER,
+        NUMBER_WORDS,
+        OUT_OF_SCOPE,
+    }
 )
 # A small set of typographic characters is mapped to ASCII; anything else outside printable
 # ASCII makes the claim unsupported (claims are English prose; this closes every Unicode
@@ -92,21 +116,19 @@ class Claim(BaseModel):
     citations: list[str]
 
 
-class Draft(BaseModel):
-    claims: list[Claim]
-
-
 class RenderedClaim(BaseModel):
     section: Section
     kind: Kind
     text: str
     citations: list[str]
     not_validated: bool
+    exploratory: bool = False
 
 
 class RemovedClaim(BaseModel):
     claim: Claim
-    reason: str
+    reason: str  # one of REMOVAL_REASONS: fixed Onca text, safe to show
+    detail: str | None = None  # model-derived (local only: report.json, never on screen)
 
 
 @dataclass(frozen=True)
@@ -115,6 +137,7 @@ class GroundingContext:
     result_refs: frozenset[str]
     glossary_ids: frozenset[str]
     gene_symbols: frozenset[str]
+    ref_status: Mapping[str, RefStatus] = field(default_factory=dict)
 
     @property
     def citable(self) -> frozenset[str]:
@@ -164,55 +187,90 @@ def _stray_digits(text: str, genes: frozenset[str]) -> bool:
     return re.search(r"[0-9]", rest) is not None
 
 
-def check_claim(claim: Claim, ctx: GroundingContext) -> str | None:
-    """The reason the claim must be removed, or None when it passes every check."""
+def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None:
+    """(fixed reason, model-derived detail) when the claim must be removed, else None."""
     t = _ascii_text(claim.text)
     if t is None:
-        return "unsupported character"
+        return UNSUPPORTED_CHARACTER, None
     for slot in SLOT.findall(t):
         if slot not in ctx.values:
-            return f"unknown value: {slot}"
+            return UNKNOWN_VALUE, slot
     if not claim.citations:
-        return "no citations"
+        return NO_CITATIONS, None
     for citation in claim.citations:
         if citation not in ctx.citable:
-            return f"unknown citation: {citation}"
+            return UNKNOWN_CITATION, citation
     if any(b in SLOT.sub(" ", t) for b in "{}"):
-        return "malformed slot"
+        return MALFORMED_SLOT, None
     if not _slot_boundaries_ok(t) or _stray_digits(t, ctx.gene_symbols):
-        return "number not inserted by Onca"
+        return MODEL_NUMBER, None
     if _NUMBER_WORDS.search(SLOT.sub(" ", t)):
-        return "number written in words"
+        return NUMBER_WORDS, None
     for variant in (t, _INTRAWORD_PUNCT.sub("", t)):
         if (m := POLICY.search(variant)) is not None:
-            return f"outside Onca's scope (mentions '{m.group(0)}')"
+            return OUT_OF_SCOPE, m.group(0)
     return None
 
 
+def check_claim(claim: Claim, ctx: GroundingContext) -> str | None:
+    """The reason (fixed Onca text, one of REMOVAL_REASONS) the claim must be removed, or
+    None when it passes every check."""
+    failed = _check(claim, ctx)
+    return None if failed is None else failed[0]
+
+
+def _label(exploratory: bool, unvalidated: bool) -> str:
+    words = [w for w, on in (("exploratory", exploratory), ("not validated", unvalidated)) if on]
+    return f" ({', '.join(words)})" if words else ""
+
+
+_TRAILING_STOP = re.compile(r"[.!?]*$")
+
+
 def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
+    """Fill slots locally. A value that is exploratory or not validated is labelled where it is
+    inserted; a claim that cites such a value or result without inserting it carries the label
+    at its end (before the final stop)."""
     text = _ascii_text(claim.text)
     if text is None:
         raise ValueError("render_claim called on an unchecked claim: unsupported character")
-    unvalidated = False
+    inline_unvalidated = inline_exploratory = False
 
     def fill(m: re.Match[str]) -> str:
-        nonlocal unvalidated
+        nonlocal inline_unvalidated, inline_exploratory
         if m.group(1) not in ctx.values:
             raise ValueError(
                 f"render_claim called on an unchecked claim: unknown value {m.group(1)}"
             )
         value = ctx.values[m.group(1)]
-        if not value.validated:
-            unvalidated = True
-            return f"{value.display} (not validated)"
-        return value.display
+        inline_unvalidated |= not value.validated
+        inline_exploratory |= value.exploratory
+        return value.display + _label(value.exploratory, not value.validated)
 
+    filled = SLOT.sub(fill, text)
+    cited_unvalidated = cited_exploratory = False
+    for citation in claim.citations:
+        if (value := ctx.values.get(citation)) is not None:
+            cited_unvalidated |= not value.validated
+            cited_exploratory |= value.exploratory
+        elif (status := ctx.ref_status.get(citation)) is not None:
+            cited_unvalidated |= not status.validated
+            cited_exploratory |= status.exploratory
+    suffix = _label(
+        cited_exploratory and not inline_exploratory,
+        cited_unvalidated and not inline_unvalidated,
+    )
+    if suffix:
+        stop = _TRAILING_STOP.search(filled)
+        cut = stop.start() if stop is not None else len(filled)
+        filled = filled[:cut].rstrip() + suffix + filled[cut:]
     return RenderedClaim(
         section=claim.section,
         kind=claim.kind,
-        text=SLOT.sub(fill, text),
+        text=filled,
         citations=list(claim.citations),
-        not_validated=unvalidated,
+        not_validated=inline_unvalidated or cited_unvalidated,
+        exploratory=inline_exploratory or cited_exploratory,
     )
 
 
@@ -222,9 +280,10 @@ def ground(
     rendered: list[RenderedClaim] = []
     removed: list[RemovedClaim] = []
     for claim in claims:
-        reason = check_claim(claim, ctx)
-        if reason is None:
+        failed = _check(claim, ctx)
+        if failed is None:
             rendered.append(render_claim(claim, ctx))
         else:
-            removed.append(RemovedClaim(claim=claim, reason=reason))
+            reason, detail = failed
+            removed.append(RemovedClaim(claim=claim, reason=reason, detail=detail))
     return rendered, removed

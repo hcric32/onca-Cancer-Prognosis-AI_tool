@@ -71,6 +71,30 @@ def test_protect_results_covers_label_hash_and_result_ids(tmp_path: Path) -> Non
     assert all(e.outcome == "blocked" for e in AuditLog(tmp_path).entries())
 
 
+def test_protect_results_covers_short_hash_prefix(tmp_path: Path) -> None:
+    results = make_results()
+    fake = FakeModel([])
+    g = gate(tmp_path, fake)
+    g.protect_results(results)
+    with pytest.raises(EgressBlocked):
+        g.send("report", req(f"x {results.input_sha256[:12]} y"))
+    assert fake.requests == []
+
+
+@pytest.mark.parametrize("label", ["sample_1", "Sample_1", "ample_1", "48213", "123456"])
+def test_label_that_collides_with_onca_text_is_refused_up_front(tmp_path: Path, label: str) -> None:
+    g = gate(tmp_path, FakeModel([]))
+    with pytest.raises(EgressBlocked, match="onca analyse") as info:
+        g.protect_results(make_results(label=label))
+    assert label not in str(info.value)
+    assert "Nothing was sent" in str(info.value)
+
+
+@pytest.mark.parametrize("label", ["sample_10", "S1", "123", "CANARY-1", "sample"])
+def test_ordinary_labels_are_accepted(tmp_path: Path, label: str) -> None:
+    gate(tmp_path, FakeModel([])).protect_results(make_results(label=label))
+
+
 def test_plain_word_label_does_not_block_payload_but_blocks_user_text(tmp_path: Path) -> None:
     fake = FakeModel([text_response("ok")])
     g = gate(tmp_path, fake)

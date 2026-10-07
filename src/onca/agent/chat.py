@@ -23,7 +23,7 @@ from onca.agent.grounding import (
 )
 from onca.agent.model import ModelRequest, ToolCall, ToolSpec, strict_json_schema
 from onca.agent.pseudonyms import Pseudonyms
-from onca.agent.summaries import Value, build_summary, percentile_value
+from onca.agent.summaries import RefStatus, Value, build_summary, percentile_value, ref_statuses
 from onca.analysis import run_analysis
 from onca.genome import AUTOSOMES
 from onca.models import TumourProfile
@@ -201,6 +201,7 @@ class ChatSession:
         gate.protect_results(results)
         self.pseudonyms = Pseudonyms()
         summary, self.values = build_summary(results, self.pseudonyms)
+        self.ref_status: dict[str, RefStatus] = ref_statuses(results, self.pseudonyms)
         self.glossary = list(load_glossary())
         payload = OutboundPayload(analysis=summary, glossary=self.glossary)
         self.system = CHAT_SYSTEM + "\n<analysis>\n" + payload.model_dump_json() + "\n</analysis>"
@@ -227,17 +228,21 @@ class ChatSession:
             result_refs=self.pseudonyms.refs,
             glossary_ids=frozenset(e.id for e in self.glossary),
             gene_symbols=panel_symbols(),
+            ref_status=dict(self.ref_status),
         )
 
     def ask(self, text: str) -> TurnResult:
         n_messages = len(self.messages)
         values = dict(self.values)
+        ref_status = dict(self.ref_status)
         try:
             return self._ask(text)
         except BaseException:
             del self.messages[n_messages:]
             self.values.clear()
             self.values.update(values)
+            self.ref_status.clear()
+            self.ref_status.update(ref_status)
             raise
 
     def _ask(self, text: str) -> TurnResult:
@@ -316,14 +321,16 @@ class ChatSession:
             return _tool_result(call.id, f"The tool failed ({type(exc).__name__}).", error=True)
         return _tool_result(call.id, content)
 
-    def _run_with_timeout(self, profile: TumourProfile, tools: list[Tool]) -> AnalysisResults:
+    def _run_with_timeout(
+        self, profile: TumourProfile, tools: list[Tool], reference: ReferenceStore | None
+    ) -> AnalysisResults:
         pool = ThreadPoolExecutor(max_workers=1)
         future = pool.submit(
             run_analysis,
             profile,
             tools,
             cancer_type=self.results.cancer_type,
-            reference=self.reference,
+            reference=reference,
         )
         try:
             return future.result(timeout=RERUN_TIMEOUT_S)
@@ -340,27 +347,32 @@ class ChatSession:
         if self.profile is None:
             raise ChatToolError("Re-runs need the original input file (start with --input).")
         tools = [t for t in self.tools_factory() if args.tools is None or t.name in args.tools]
-        note = ""
-        if set(args.chromosomes) != set(CHROMOSOMES) and any(
-            t.name == "cin_signatures" for t in tools
-        ):
+        whole_genome = set(args.chromosomes) == set(CHROMOSOMES)
+        notes_for_model: list[str] = []
+        if not whole_genome and any(t.name == "cin_signatures" for t in tools):
             tools = [t for t in tools if t.name != "cin_signatures"]
-            note = "CIN signatures were not re-run: the method needs the whole genome."
+            notes_for_model.append(
+                "CIN signatures were not re-run: the method needs the whole genome."
+            )
+        if not whole_genome and self.reference is not None:
+            notes_for_model.append(
+                "No reference percentiles: a chromosome subset is not comparable with the "
+                "whole-genome reference distributions."
+            )
         if not tools:
             raise ChatToolError("No tools left to run.")
         derived = derive_profile(self.profile, args.chromosomes, args.ploidy)
-        rerun = self._run_with_timeout(derived, tools)
+        # Reference distributions are whole-genome: only a whole-genome re-run is ranked.
+        rerun = self._run_with_timeout(derived, tools, self.reference if whole_genome else None)
         self.gate.protect_results(rerun)
         self._reruns += 1
         summary, values = build_summary(
             rerun, self.pseudonyms, id_prefix=f"x{self._reruns}:", exploratory=True
         )
         self.values.update(values)
-        scope = (
-            "whole genome"
-            if set(args.chromosomes) == set(CHROMOSOMES)
-            else "chromosomes " + ", ".join(args.chromosomes)
-        )
+        self.ref_status.update(ref_statuses(rerun, self.pseudonyms, exploratory=True))
+        note = " ".join(notes_for_model)
+        scope = "whole genome" if whole_genome else "chromosomes " + ", ".join(args.chromosomes)
         ploidy = "" if args.ploidy is None else f", ploidy set to {args.ploidy:g}"
         notes.append(f"Ran an exploratory re-analysis ({scope}{ploidy}).")
         return json.dumps(
@@ -378,11 +390,13 @@ class ChatSession:
             comparison = self.reference.percentile(feature, value, code, result_id)
             if comparison is None:
                 continue
-            v: Value = percentile_value(comparison)
-            self.values[v.id] = v
+            v: Value = percentile_value(comparison, exploratory=True)
+            # The analysis's own comparison keeps its label; any other cohort is exploratory.
+            v = self.values.setdefault(v.id, v)
             shown[v.id] = v.display
         return json.dumps(
             {
+                "exploratory": any(self.values[k].exploratory for k in shown),
                 "cancer_type": code,
                 "values": shown,
                 "not_validated": [k for k in shown if not self.values[k].validated],

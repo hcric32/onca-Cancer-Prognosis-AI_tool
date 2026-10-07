@@ -9,8 +9,10 @@ from onca.agent.summaries import (
     LOCAL_ONLY,
     SHARED,
     SKIPPED_REASON,
+    RefStatus,
     build_summary,
     format_scalar,
+    ref_statuses,
 )
 from onca.formatting import percentile_ordinal
 from onca.tools.base import ToolStatus
@@ -126,3 +128,49 @@ def test_format_scalar_cases() -> None:
     assert format_scalar("homdel_size_bp", 351838) == "351,838 bp"
     assert format_scalar("gained_arms", []) == "none"
     assert format_scalar("lost_arms", ["18p", "8p"]) == "18p, 8p"
+
+
+def test_local_only_keys_never_reach_the_summary() -> None:
+    results = make_results()
+    summary, values = build_summary(results, Pseudonyms())
+    blob = summary.model_dump_json()
+    for tool, keys in LOCAL_ONLY.items():
+        assert tool in results.tool_results
+        for key in keys:
+            assert key in results.tool_results[tool].data, (tool, key)
+            assert not any(v.startswith(f"{tool}.{key}") for v in values), (tool, key)
+            assert f"{tool}.{key}" not in blob
+
+
+def test_method_not_validated_flag_marks_values_unvalidated() -> None:
+    results = make_results()
+    ploidy = results.tool_results["ploidy"]
+    assert ploidy.qc_flags == []
+    flagged = ploidy.model_copy(update={"qc_flags": ["method_not_validated"]})
+    results = results.model_copy(
+        update={"tool_results": {**results.tool_results, "ploidy": flagged}}
+    )
+    summary, values = build_summary(results, Pseudonyms())
+    assert values["ploidy.ploidy"].validated is False
+    assert "ploidy.ploidy" in summary.not_validated
+
+
+def test_exploratory_summary_marks_every_value_exploratory() -> None:
+    p = Pseudonyms()
+    _, original = build_summary(make_results(), p)
+    _, rerun = build_summary(make_results(), p, id_prefix="x1:", exploratory=True)
+    assert not any(v.exploratory for v in original.values())
+    assert rerun and all(v.exploratory for v in rerun.values())
+
+
+def test_ref_statuses_follow_tool_validation_and_exploratory() -> None:
+    p = Pseudonyms()
+    results = make_results()
+    summary, _ = build_summary(results, p)
+    status = ref_statuses(results, p)
+    refs = {t.tool: t.ref for t in summary.tools}
+    assert status[refs["ploidy"]] == RefStatus(validated=True, exploratory=False)
+    assert status[refs["wgii"]] == RefStatus(validated=False, exploratory=False)
+    assert all(not s.exploratory for s in status.values())
+    again = ref_statuses(results, p, exploratory=True)
+    assert all(s.exploratory for s in again.values())

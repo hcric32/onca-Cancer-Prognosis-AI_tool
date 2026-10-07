@@ -11,7 +11,7 @@ from onca.agent.report import Report, ReportAgent
 from onca.results import AnalysisResults
 from tests.agent.support import claim, draft_json, make_results
 from tests.agent_eval.cases import GOLD_TYPES, gold_names, pick_unrounded_sample
-from tests.agent_eval.checks import leaked, reground
+from tests.agent_eval.checks import digit_provenance, leaked, reground
 
 
 def _summary() -> pd.DataFrame:
@@ -68,6 +68,48 @@ def test_reground_detects_tampered_report(tmp_path: Path) -> None:
     )
     assert not reground(tampered, results, audit.entries())
     assert not reground(report, results, [])
+
+
+def test_digit_provenance_accepts_onca_inserted_numbers(tmp_path: Path) -> None:
+    text = draft_json(
+        claim("Ploidy is {ploidy.ploidy}; CX3 and 8q are named.", ["r1"]),
+        claim("Ploidy is 2.67 exactly.", ["r1"], section="genome_state"),
+        claim(
+            "Ploidy is at the {percentile:BRCA:ploidy.ploidy} on GRCh38.",
+            ["percentile:BRCA:ploidy.ploidy"],
+            section="reference_comparison",
+        ),
+        claim("Chromosomes 8 and 17 carry TP53 and wGII {wgii.wgii}.", ["r1"]),
+    )
+    report, results, audit = _report(tmp_path, text)
+    assert len(report.claims) == 3
+    bad = digit_provenance(report, results, audit.entries())
+    assert bad == []
+
+
+def test_digit_provenance_flags_a_digit_onca_did_not_insert(tmp_path: Path) -> None:
+    text = draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"]))
+    report, results, audit = _report(tmp_path, text)
+    tampered = report.model_copy(
+        update={
+            "claims": [
+                report.claims[0].model_copy(update={"text": report.claims[0].text + " Or 3."})
+            ]
+        }
+    )
+    assert digit_provenance(tampered, results, audit.entries()) == [tampered.claims[0].text]
+    # A rendered claim that matches no stored draft claim is also flagged.
+    assert digit_provenance(report, results, []) == [report.claims[0].text]
+
+
+def test_digit_provenance_only_allows_values_the_claim_inserts_or_cites(tmp_path: Path) -> None:
+    # The draft inserts ploidy (2.67); a rendered "83" (another value's digits) is not allowed.
+    text = draft_json(claim("Ploidy is {ploidy.ploidy} here.", ["r1"]))
+    report, results, audit = _report(tmp_path, text)
+    swapped = report.model_copy(
+        update={"claims": [report.claims[0].model_copy(update={"text": "Ploidy is 83% here."})]}
+    )
+    assert digit_provenance(swapped, results, audit.entries()) == ["Ploidy is 83% here."]
 
 
 def test_leaked_scans_only_given_entries(tmp_path: Path) -> None:

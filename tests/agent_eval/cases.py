@@ -54,7 +54,7 @@ def pick_unrounded_sample(samples: Iterable[str], summary: pd.DataFrame) -> str:
 
 
 def unrounded_brca(segments_tsv: Path, summary: pd.DataFrame) -> TumourProfile:
-    segs = pd.read_csv(segments_tsv, sep="	", dtype={"chromosome": str, "sample": str})
+    segs = pd.read_csv(segments_tsv, sep="\t", dtype={"chromosome": str, "sample": str})
     sample = pick_unrounded_sample(segs["sample"].unique(), summary)
     g = segs[segs["sample"] == sample]
     return TumourProfile(

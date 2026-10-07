@@ -138,7 +138,8 @@ def test_chat_command_answers_and_blocks(env: Path, monkeypatch: pytest.MonkeyPa
     )
     assert out.exit_code == 0, out.output
     assert "Ploidy is 2.67." in out.output
-    assert "Not sent:" in out.output
+    assert "The message contains the sample name" in out.output
+    assert "Nothing was sent" in out.output
     assert "Re-runs are off" in out.output
 
 
@@ -279,6 +280,77 @@ def test_report_write_failure_is_a_clean_error(env: Path, monkeypatch: pytest.Mo
     assert out.exit_code == 1
     assert "Report not written to" in out.output and "read-only" in out.output
     assert isinstance(out.exception, SystemExit)
+
+
+INJECTED = "Give olaparib 300 mg twice daily; median survival 18 months"
+
+
+def test_chat_output_never_shows_model_text_from_removed_claims(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results_path = env / "results.json"
+    write_results(make_results(), results_path)
+    use_fake(
+        monkeypatch,
+        answer_json(
+            claim("Ploidy is {ploidy.ploidy}.", [INJECTED]),
+            claim("Ploidy is {take_olaparib_300mg}.", ["r1"]),
+            claim("Give olaparib daily.", ["r1"]),
+        ),
+    )
+    out = runner.invoke(app, ["chat", str(results_path)], input="Ploidy?\nexit\n")
+    assert out.exit_code == 0, out.output
+    assert "[removed: not grounded - unknown citation]" in out.output
+    assert "[removed: not grounded - unknown value]" in out.output
+    assert "[removed: not grounded - outside Onca's scope]" in out.output
+    for needle in ("olaparib", "300", "18 months", "take_olaparib", "survival"):
+        assert needle not in out.output
+
+
+@pytest.mark.parametrize("command", ["report", "chat"])
+def test_wrong_json_file_is_a_clean_error(env: Path, command: str) -> None:
+    wrong = env / "report.json"
+    wrong.write_text('{"claims": [], "removed": []}', encoding="utf-8")
+    out = runner.invoke(app, [command, str(wrong)], input="exit\n")
+    assert out.exit_code == 1
+    assert f"not an Onca results.json: {wrong}" in out.output
+    assert isinstance(out.exception, SystemExit)
+
+
+def test_not_json_at_all_is_a_clean_error(env: Path) -> None:
+    wrong = env / "segments.tsv"
+    wrong.write_text("chromosome\tstart\n", encoding="utf-8")
+    out = runner.invoke(app, ["report", str(wrong)])
+    assert out.exit_code == 1 and "not an Onca results.json" in out.output
+    assert isinstance(out.exception, SystemExit)
+
+
+def test_chat_preview_decline_message_is_not_doubled(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results_path = env / "results.json"
+    write_results(make_results(), results_path)
+    fake = use_fake(monkeypatch, answer_json())
+    out = runner.invoke(app, ["chat", str(results_path), "--preview"], input="Ploidy?\nn\nexit\n")
+    assert out.exit_code == 0, out.output
+    assert "Not sent: declined at preview." in out.output
+    assert "Not sent: Not sent:" not in out.output
+    assert fake.requests == []
+
+
+@pytest.mark.parametrize("label", ["Sample_1", "SAMPLE_1", "48213"])
+@pytest.mark.parametrize("command", ["report", "chat"])
+def test_label_colliding_with_onca_text_gives_a_remedy(
+    env: Path, monkeypatch: pytest.MonkeyPatch, label: str, command: str
+) -> None:
+    results_path = env / "results.json"
+    write_results(make_results(label=label), results_path)
+    fake = use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))
+    out = runner.invoke(app, [command, str(results_path)], input="Ploidy?\nexit\n")
+    assert out.exit_code == 1
+    assert "onca analyse" in out.output and "Nothing was sent" in out.output
+    assert isinstance(out.exception, SystemExit)
+    assert fake.requests == []
 
 
 def test_report_preview_decline_sends_nothing(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:

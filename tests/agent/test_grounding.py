@@ -576,3 +576,35 @@ def test_policy_round4_removed(text: str) -> None:
 )
 def test_policy_round4_allowed(text: str) -> None:
     assert _reason(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "treated, as expected",
+        "The tumour was treated. As a result",
+        "treated.As",
+        "treated,as",
+        "treated.as",
+        "treated;as",
+        "treated , as",
+        "treated - , as",
+    ],
+)
+def test_treated_as_exemption_only_spans_space_hyphen_slash(text: str) -> None:
+    got = _reason(text)
+    assert got is not None and got.startswith("outside Onca's scope")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "treated as diploid",
+        "treated-as diploid",
+        "treated/as diploid",
+        "Treated as",
+        "treated - as",
+    ],
+)
+def test_treated_as_exemption_allowed(text: str) -> None:
+    assert _reason(text) is None

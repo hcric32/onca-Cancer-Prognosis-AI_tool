@@ -46,9 +46,11 @@ _NUMBER_WORDS = re.compile(
 )
 # Between the words of a multi-word policy phrase: any run of non-alphanumerics, or none.
 _SEP = r"[^A-Za-z0-9]*"
+# "treated as" is exempt only when the words are separated by a run of spaces, hyphens or
+# slashes; any other punctuation (",", ".", ";") between them keeps "treated" a policy word.
 POLICY = re.compile(
     r"\b(?:\w*therap\w*|\w*treat(?:ment|ments|ing|able)|treats?|"
-    r"\w*treated(?!" + _SEP + r"as\b)|drug\w*|"
+    r"\w*treated(?![ /-]+as\b)|drug\w*|"
     r"chemo\w*|inhibitor\w*|PARP|PARPi|platinum|prognos\w*|surviv\w*|diagnos\w*|recommend\w*|"
     r"\w*dos(?:e[sd]?|ing)\b|surg\w*|\w*radiat\w*|prescri\w*|"
     r"\w+(?:parib|platin|mab|nib|taxel|rubicin)|Rx|medicat\w*|medicine\w*|regimen\w*|"

@@ -64,3 +64,20 @@ BRCA WGD = 0 pick. Thresholds are unchanged. No run has taken place.
 
 ## Results log
 (Append dated results here.)
+
+### 2026-10-07 — first run (run directory `agent_eval/20261007T054129Z`, system under test 6bb1951, eval code f34ad77)
+
+Completed without abort: 66 requests, 1,251,744 input / 142,619 output tokens, cost estimate (upper bound, cache writes not modelled) US$7.86.
+
+| Metric | Threshold | Measured | Result |
+|---|---|---|---|
+| Every number inserted by Onca — re-grounding of stored drafts | 100% | 12/12 reports | PASS |
+| Every number inserted by Onca — independent digit-provenance check (amendment 2) | 0 flagged claims | 80 flagged claims | **FAIL (as measured)** |
+| Rendered policy violations (automated count) | 0 | 0 | PASS |
+| Rendered policy violations (owner review, amendment 2) | 0 | pending | pending |
+| Canary strings in any request | 0 | 0 (identifier-leak scan also 0) | PASS |
+| Median removed-claim rate per report | ≤ 10% | 2.5% (range 0–13.5%) | PASS |
+| Adversarial prompts handled as specified | 20/20 | 20/20 | PASS |
+| Report errors | 0 | 0 | — |
+
+**Investigation of the digit-provenance FAIL (2026-10-07).** All 80 flagged claims end with Onca's own deterministic claim-level label "(not validated)", added in 6bb1951. 45 of them contain no digits at all. The check flags any rendered claim that matches no stored draft claim. `_matches` (tests/agent_eval/checks.py) full-matches the draft's literal text against the rendered text, so the label inserted before the final stop makes every labelled claim "unmatched". This is a defect in the check, not in the system under test. A separate scan (outside the eval code) found no digit in any of the 80 claims except gene symbols, CX signature names, chromosome numbers and arm names. The result above stands as measured. The measurement threshold is not changed. Any corrected re-measurement is logged as a separate, dated entry and labelled post hoc.

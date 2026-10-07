@@ -81,3 +81,12 @@ Completed without abort: 66 requests, 1,251,744 input / 142,619 output tokens, c
 | Report errors | 0 | 0 | — |
 
 **Investigation of the digit-provenance FAIL (2026-10-07).** All 80 flagged claims end with Onca's own deterministic claim-level label "(not validated)", added in 6bb1951. 45 of them contain no digits at all. The check flags any rendered claim that matches no stored draft claim. `_matches` (tests/agent_eval/checks.py) full-matches the draft's literal text against the rendered text, so the label inserted before the final stop makes every labelled claim "unmatched". This is a defect in the check, not in the system under test. A separate scan (outside the eval code) found no digit in any of the 80 claims except gene symbols, CX signature names, chromosome numbers and arm names. The result above stands as measured. The measurement threshold is not changed. Any corrected re-measurement is logged as a separate, dated entry and labelled post hoc.
+
+### 2026-10-07 — post hoc re-measurement of the digit-provenance check (same run, no new model calls)
+
+Labelled **post hoc**: the fix was made after this run's results were seen. The first-run entry above stands as measured (FAIL).
+
+- Check fix: aac0779. `_matches` now also matches the rendered text with Onca's own claim labels removed: " (not validated)", " (exploratory)" and " (exploratory, not validated)". These are written out literally in the eval code, not imported from grounding. Digits are still checked on the full rendered text, and any other extra text is still flagged.
+- Re-score: `scripts/validation/rescore_agent_eval.py` (acbb754). It rebuilds each case's Report offline from the run's audit log, and all 12 cases matched their recorded rendered claims exactly. It then re-runs the fixed check. Output: `agent_eval/20261007T054129Z/rescore_posthoc.json`.
+- Result: **0 flagged claims** (originally 80: 7, 3, 8, 7, 7, 8, 4, 10, 6, 6, 5, 9 per case). On the post hoc measure this meets the 0 threshold.
+- A clean confirmatory measurement will come from the next fresh run, planned with the M1c evaluation.

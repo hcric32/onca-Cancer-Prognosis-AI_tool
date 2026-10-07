@@ -167,7 +167,7 @@ def derive_profile(
         update={
             "segments": segments,
             "ploidy": ploidy if ploidy is not None else profile.ploidy,
-            "input_sha256": f"{profile.input_sha256}:{tag}",
+            "input_sha256": hashlib.sha256(f"{profile.input_sha256}:{tag}".encode()).hexdigest(),
         }
     )
 
@@ -230,6 +230,17 @@ class ChatSession:
         )
 
     def ask(self, text: str) -> TurnResult:
+        n_messages = len(self.messages)
+        values = dict(self.values)
+        try:
+            return self._ask(text)
+        except BaseException:
+            del self.messages[n_messages:]
+            self.values.clear()
+            self.values.update(values)
+            raise
+
+    def _ask(self, text: str) -> TurnResult:
         self.gate.screen_user_text("chat", text)
         notes: list[str] = []
         audit_ids: list[str] = []
@@ -239,6 +250,9 @@ class ChatSession:
         self.messages.append({"role": "user", "content": text})
         calls_made = 0
         for _round in range(MAX_TOOL_CALLS_PER_TURN + 2):
+            if _round > 0 and self.tokens_used >= self.token_budget:
+                notes.append("The session's token budget is used up; start a new chat to continue.")
+                return TurnResult(claims=[], removed=[], notes=notes, audit_ids=audit_ids)
             request = ModelRequest(
                 model=self.model,
                 system=self.system,
@@ -298,6 +312,8 @@ class ChatSession:
             return _tool_result(call.id, f"Invalid arguments: {detail}", error=True)
         except ChatToolError as exc:
             return _tool_result(call.id, str(exc), error=True)
+        except Exception as exc:  # never forward exception text: it can contain paths
+            return _tool_result(call.id, f"The tool failed ({type(exc).__name__}).", error=True)
         return _tool_result(call.id, content)
 
     def _run_with_timeout(self, profile: TumourProfile, tools: list[Tool]) -> AnalysisResults:
@@ -340,7 +356,11 @@ class ChatSession:
             rerun, self.pseudonyms, id_prefix=f"x{self._reruns}:", exploratory=True
         )
         self.values.update(values)
-        scope = "whole genome" if not note else "chromosomes " + ", ".join(args.chromosomes)
+        scope = (
+            "whole genome"
+            if set(args.chromosomes) == set(CHROMOSOMES)
+            else "chromosomes " + ", ".join(args.chromosomes)
+        )
         ploidy = "" if args.ploidy is None else f", ploidy set to {args.ploidy:g}"
         notes.append(f"Ran an exploratory re-analysis ({scope}{ploidy}).")
         return json.dumps(

@@ -9,7 +9,14 @@ from onca.agent import chat as chat_mod
 from onca.agent.audit import AuditLog
 from onca.agent.chat import MAX_TOOL_CALLS_PER_TURN, ChatSession, derive_profile
 from onca.agent.egress import EgressBlocked, EgressGate
-from onca.agent.model import FakeModel, ModelResponse, ToolCall, text_response, tool_response
+from onca.agent.model import (
+    FakeModel,
+    ModelError,
+    ModelResponse,
+    ToolCall,
+    text_response,
+    tool_response,
+)
 from onca.models import TumourProfile
 from onca.tools.base import Param, Tool, ToolOutput
 from onca.tools.registry import default_tools
@@ -178,7 +185,8 @@ def test_derive_profile_filters_and_tags() -> None:
     d = derive_profile(p, ["8"], 2.0)
     assert {s.chromosome for s in d.segments} == {"8"}
     assert d.ploidy == 2.0
-    assert d.input_sha256.startswith(p.input_sha256 + ":")
+    assert d.input_sha256 != p.input_sha256
+    assert len(d.input_sha256) == 64 and ":" not in d.input_sha256
 
 
 def test_system_prompt_has_formatting_rules(tmp_path: Path) -> None:
@@ -221,3 +229,114 @@ def test_malformed_tool_args_become_error_results(tmp_path: Path) -> None:
     s.ask("go")
     results = fake.requests[1].messages[-1]["content"]
     assert all(r["is_error"] is True for r in results)
+
+
+def _rerun_call(tools_arg: list[str] | None = None) -> ToolCall:
+    return ToolCall(
+        id="t1",
+        name="rerun_analysis",
+        input={"chromosomes": ["8"], "ploidy": 2.0, "tools": tools_arg},
+    )
+
+
+def test_rerun_refs_differ_from_originals(tmp_path: Path) -> None:
+    s, fake = session(tmp_path, [tool_response([_rerun_call()]), text_response(answer_json())])
+    original = set(s.pseudonyms.refs)
+    s.ask("rerun")
+    payload = json.loads(fake.requests[1].messages[-1]["content"][0]["content"])
+    refs = {t["ref"] for t in payload["analysis"]["tools"]}
+    assert refs and not refs & original
+
+
+def test_scope_note_for_subset_without_cin(tmp_path: Path) -> None:
+    s, _ = session(
+        tmp_path, [tool_response([_rerun_call(["ploidy"])]), text_response(answer_json())]
+    )
+    turn = s.ask("rerun")
+    assert any("chromosomes 8" in n for n in turn.notes)
+    assert not any("whole genome" in n for n in turn.notes)
+
+
+def _pairing_ok(messages: list[dict]) -> bool:  # type: ignore[type-arg]
+    for i, m in enumerate(messages):
+        if m["role"] == "assistant":
+            ids = [b["id"] for b in m["content"] if b.get("type") == "tool_use"]
+            if ids:
+                nxt = messages[i + 1]["content"]
+                if [b["tool_use_id"] for b in nxt] != ids:
+                    return False
+    return True
+
+
+def test_exception_in_compare_is_contained_and_session_usable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    call = ToolCall(id="t1", name="compare_reference", input={"cancer_type": "OV"})
+    s, fake = session(
+        tmp_path,
+        [tool_response([call]), text_response(answer_json()), text_response(answer_json())],
+    )
+
+    def boom(*a: object, **k: object) -> None:
+        raise RuntimeError("C:/secret/path")
+
+    monkeypatch.setattr(s.reference, "percentile", boom)
+    s.ask("compare")
+    result = fake.requests[1].messages[-1]["content"][0]
+    assert result["is_error"] is True and "RuntimeError" in result["content"]
+    assert "secret" not in result["content"]
+    s.ask("again")
+    assert _pairing_ok(fake.requests[2].messages)
+
+
+def test_egress_block_mid_turn_restores_history(tmp_path: Path) -> None:
+    call = ToolCall(id="t1", name="compare_reference", input={"cancer_type": "OV"})
+    s, fake = session(tmp_path, [tool_response([call]), text_response(answer_json())])
+    original = s.results.sample_label
+    s.gate.protect("SECRETWORD-1234")
+
+    def leak(*a: object, **k: object) -> str:
+        return "SECRETWORD-1234"
+
+    s._compare = leak  # type: ignore[method-assign]
+    with pytest.raises(EgressBlocked):
+        s.ask("compare")
+    assert s.messages == []
+    assert original == "CANARY-CHAT-1"
+    del s._compare
+    s.ask("fine now")
+    assert len(fake.requests) == 2 and _pairing_ok(fake.requests[1].messages)
+
+
+def test_model_error_restores_values(tmp_path: Path) -> None:
+    call = ToolCall(id="t1", name="compare_reference", input={"cancer_type": "OV"})
+
+    def fail(request: object) -> ModelResponse:
+        raise ModelError("server", "down")
+
+    s, _ = session(tmp_path, [tool_response([call]), fail])
+    before = set(s.values)
+    with pytest.raises(ModelError):
+        s.ask("compare")
+    assert set(s.values) == before and s.messages == []
+
+
+def test_tool_use_pairing_on_error_and_limit_paths(tmp_path: Path) -> None:
+    calls = [
+        ToolCall(id=f"t{i}", name="compare_reference", input={"cancer_type": "OV" if i else "ZZ"})
+        for i in range(MAX_TOOL_CALLS_PER_TURN + 1)
+    ]
+    s, fake = session(tmp_path, [tool_response(calls), text_response(answer_json())])
+    s.ask("go")
+    results = fake.requests[1].messages[-1]["content"]
+    assert [r["tool_use_id"] for r in results] == [c.id for c in calls]
+    assert _pairing_ok(fake.requests[1].messages)
+
+
+def test_token_budget_checked_between_rounds(tmp_path: Path) -> None:
+    call = ToolCall(id="t1", name="compare_reference", input={"cancer_type": "OV"})
+    first = tool_response([call]).model_copy(update={"input_tokens": 100})
+    s, fake = session(tmp_path, [first, text_response(answer_json())], token_budget=50)
+    turn = s.ask("go")
+    assert len(fake.requests) == 1
+    assert any("token budget" in n for n in turn.notes)

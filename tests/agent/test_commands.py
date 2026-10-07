@@ -7,10 +7,15 @@ from typer.testing import CliRunner
 from onca.agent import commands
 from onca.agent.audit import AuditLog
 from onca.agent.egress import EgressGate
-from onca.agent.model import FakeModel, ModelError, text_response
+from onca.agent.model import FakeModel, ModelError, ToolCall, text_response, tool_response
+from onca.analysis import run_analysis
 from onca.cli import app
+from onca.genome import GenomeBuild
+from onca.ingest.formats import load_profile
 from onca.results import write_results
+from onca.tools.registry import default_tools
 from tests.agent.support import answer_json, claim, draft_json, make_results
+from tests.test_cin_signatures import FakeBackend
 
 runner = CliRunner()
 
@@ -173,3 +178,114 @@ def test_egress_log_warns_about_unreadable_lines(env: Path) -> None:
         f.write(b"not json\n")
     out = runner.invoke(app, ["egress", "log"])
     assert "could not be read" in out.output
+
+
+def flaky_record(monkeypatch: pytest.MonkeyPatch, fail_on: int) -> None:
+    original = AuditLog.record
+    calls = {"n": 0}
+
+    def flaky(self: AuditLog, *args: Any, **kwargs: Any) -> Any:
+        calls["n"] += 1
+        if calls["n"] == fail_on:
+            raise OSError("disk full")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(AuditLog, "record", flaky)
+
+
+def test_report_retry_audit_failure_says_earlier_requests_were_sent(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results_path = env / "results.json"
+    write_results(make_results(), results_path)
+    use_fake(monkeypatch, "bad", draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))
+    flaky_record(monkeypatch, fail_on=3)  # sent, ok, then the retry's "sent" write fails
+    out = runner.invoke(app, ["report", str(results_path)])
+    assert out.exit_code == 1
+    assert "Earlier requests" in out.output and "was not sent" in out.output
+    assert "Nothing was sent" not in out.output
+
+
+def matching_input(env: Path) -> tuple[Path, Path]:
+    seg = env / "tumour.tsv"
+    rows = ["chromosome\tstart\tend\tlog2\tcn"]
+    rows += [f"{c}\t1\t1000000\t0.5\t3" for c in range(1, 8)]
+    seg.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    profile = load_profile(seg, GenomeBuild.GRCH38)
+    results = run_analysis(profile, default_tools(FakeBackend()), cancer_type="BRCA")
+    results_path = env / "results.json"
+    write_results(results, results_path)
+    return results_path, seg
+
+
+def test_chat_with_matching_input_enables_reruns(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results_path, seg = matching_input(env)
+    use_fake(monkeypatch)
+    out = runner.invoke(app, ["chat", str(results_path), "--input", str(seg)], input="exit\n")
+    assert out.exit_code == 0, out.output
+    assert "Re-runs are off" not in out.output
+
+
+def test_chat_second_round_audit_failure_says_earlier_requests_were_sent(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results_path, seg = matching_input(env)
+    rerun = ToolCall(
+        id="a", name="rerun_analysis", input={"chromosomes": ["1"], "ploidy": 2.0, "tools": None}
+    )
+    fake = FakeModel([tool_response([rerun]), text_response(answer_json())])
+    monkeypatch.setattr(commands, "AnthropicAdapter", lambda: fake)
+    flaky_record(monkeypatch, fail_on=3)  # sent, ok (tool call), then round 2's "sent" fails
+    out = runner.invoke(
+        app,
+        ["chat", str(results_path), "--input", str(seg)],
+        input="Re-run on chromosome 1\nexit\n",
+    )
+    assert "Earlier requests" in out.output and "was not sent" in out.output
+    assert "Nothing was sent" not in out.output
+
+
+def test_chat_unrecorded_outcome_says_request_was_sent(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results_path = env / "results.json"
+    write_results(make_results(), results_path)
+    use_fake(monkeypatch, answer_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))
+    flaky_record(monkeypatch, fail_on=2)
+    out = runner.invoke(app, ["chat", str(results_path)], input="Ploidy?\nexit\n")
+    assert "could not be recorded" in out.output and "Nothing was sent" not in out.output
+
+
+def test_chat_missing_input_file_is_a_clean_error(env: Path) -> None:
+    results_path = env / "results.json"
+    write_results(make_results(), results_path)
+    out = runner.invoke(app, ["chat", str(results_path), "--input", str(env / "nope.tsv")])
+    assert out.exit_code == 2
+    assert out.exception is None or isinstance(out.exception, SystemExit)
+
+
+def test_report_write_failure_is_a_clean_error(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    results_path = env / "results.json"
+    write_results(make_results(), results_path)
+    use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))
+
+    def boom(*_a: Any, **_k: Any) -> Any:
+        raise OSError("read-only file system")
+
+    monkeypatch.setattr(commands, "write_report", boom)
+    out = runner.invoke(app, ["report", str(results_path), "--out", str(env / "rep")])
+    assert out.exit_code == 1
+    assert "Report not written to" in out.output and "read-only" in out.output
+    assert isinstance(out.exception, SystemExit)
+
+
+def test_report_preview_decline_sends_nothing(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    results_path = env / "results.json"
+    write_results(make_results(), results_path)
+    fake = use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))
+    out = runner.invoke(app, ["report", str(results_path), "--preview"], input="n\n")
+    assert out.exit_code == 1
+    assert "declined" in out.output
+    assert fake.requests == []

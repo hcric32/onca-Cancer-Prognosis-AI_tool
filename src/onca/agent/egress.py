@@ -15,7 +15,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from onca.agent.audit import AuditLog, Command
+from onca.agent.audit import AuditLog, Command, Outcome
 from onca.agent.glossary import GlossaryEntry
 from onca.agent.model import ModelAdapter, ModelError, ModelRequest, ModelResponse
 from onca.agent.summaries import AnalysisSummary
@@ -144,6 +144,8 @@ class EgressGate:
         self._adapter = adapter
         self._audit = audit
         self._confirm = confirm
+        self.requests_sent = 0  # "sent" entries recorded, i.e. calls made or about to be
+        self.unrecorded_outcomes = 0  # calls whose response entry could not be written
         self._identifiers: set[str] = set()  # never in any request
         self._label_words: set[str] = set()  # plain-word labels: screened in user text only
 
@@ -208,15 +210,16 @@ class EgressGate:
             raise self._block(command, outbound.model, "Not sent: declined at preview.")
         # Audit before sending: if this write fails the exception propagates and nothing is sent.
         pending = self._audit.record(command, outbound.model, "sent", request=body)
+        self.requests_sent += 1
         try:
             response = self._adapter.complete(outbound)
         except ModelError as exc:
-            self._audit.record(
+            self._record_outcome(
                 command, outbound.model, "error", reason=str(exc), request_entry=pending.id
             )
             raise
         except BaseException as exc:
-            self._audit.record(
+            self._record_outcome(
                 command,
                 outbound.model,
                 "error",
@@ -224,7 +227,7 @@ class EgressGate:
                 request_entry=pending.id,
             )
             raise
-        entry = self._audit.record(
+        entry = self._record_outcome(
             command,
             outbound.model,
             "refused" if response.stop_reason == "refusal" else "ok",
@@ -235,3 +238,11 @@ class EgressGate:
             request_entry=pending.id,
         )
         return Sent(response=response, audit_id=entry.id)
+
+    def _record_outcome(self, command: Command, model: str, outcome: Outcome, **kw: Any) -> Any:
+        """Write the response entry; if that fails after the call, count it and re-raise."""
+        try:
+            return self._audit.record(command, model, outcome, **kw)
+        except BaseException:
+            self.unrecorded_outcomes += 1
+            raise

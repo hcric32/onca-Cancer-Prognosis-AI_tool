@@ -42,18 +42,27 @@ def _unpaired_sent(entries: list[AuditEntry]) -> list[AuditEntry]:
     return [e for e in entries if e.outcome == "sent" and e.id not in answered]
 
 
-def _unpaired_ids() -> set[str]:
-    return {e.id for e in _unpaired_sent(AuditLog(default_audit_dir()).entries())}
+class _Snapshot:
+    """The gate's counters at the start of a command or chat turn."""
 
+    def __init__(self, gate: EgressGate) -> None:
+        self.gate = gate
+        self.sent = gate.requests_sent
+        self.unrecorded = gate.unrecorded_outcomes
 
-def _audit_failure_message(before: set[str], exc: OSError) -> str:
-    """Say what is true about an audit-log failure: whether the request had already gone out."""
-    if _unpaired_ids() - before:
-        return (
-            f"A request was sent to the model, but its outcome could not be recorded in the "
-            f"audit log ({exc}). Check `onca egress log`; the response was not used."
-        )
-    return f"The audit log could not be written ({exc}). Nothing was sent."
+    def audit_failure(self, exc: OSError) -> str:
+        """Say what is true about an audit-log failure: whether a request had gone out."""
+        if self.gate.unrecorded_outcomes > self.unrecorded:
+            return (
+                f"The request was sent to the model, but its outcome could not be recorded in "
+                f"the audit log ({exc}). Check `onca egress log`; the response was not used."
+            )
+        if self.gate.requests_sent > self.sent:
+            return (
+                "Earlier requests in this command were sent and recorded; the next one could "
+                f"not be audited and was not sent ({exc})."
+            )
+        return f"The audit log could not be written ({exc}). Nothing was sent."
 
 
 def report_command(
@@ -69,16 +78,25 @@ def report_command(
     results = read_results(results_path)
     gate = make_gate(preview)
     gate.protect(str(results_path), str(results_path.resolve()), results_path.name)
-    before = _unpaired_ids()
+    snap = _Snapshot(gate)
     try:
         report = ReportAgent(gate).generate(results)
     except (ModelError, ReportError, EgressBlocked) as exc:
         typer.echo(f"Report not written: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     except OSError as exc:
-        typer.echo(f"Report not written: {_audit_failure_message(before, exc)}", err=True)
+        typer.echo(f"Report not written: {snap.audit_failure(exc)}", err=True)
         raise typer.Exit(code=1) from exc
-    md, js = write_report(report, results, out or results_path.parent)
+    target = out or results_path.parent
+    try:
+        md, js = write_report(report, results, target)
+    except OSError as exc:
+        typer.echo(
+            f"Report not written to {target}: {exc}. The model call was made and is in the "
+            "audit log.",
+            err=True,
+        )
+        raise typer.Exit(code=1) from exc
     typer.echo(
         f"Report written to {md} ({len(report.claims)} statements; {len(report.removed)} "
         f"removed by grounding checks; details in {js})."
@@ -122,7 +140,11 @@ def chat_command(
     input_file: Annotated[
         Path | None,
         typer.Option(
-            "--input", help="The segments file results.json was made from (enables re-runs)"
+            "--input",
+            exists=True,
+            dir_okay=False,
+            readable=True,
+            help="The segments file results.json was made from (enables re-runs)",
         ),
     ] = None,
     preview: Annotated[
@@ -154,7 +176,7 @@ def chat_command(
             break
         if text.strip().lower() in {"exit", "quit"}:
             break
-        before = _unpaired_ids()
+        snap = _Snapshot(gate)
         try:
             print_turn(session.ask(text))
         except EgressBlocked as exc:
@@ -162,7 +184,7 @@ def chat_command(
         except ModelError as exc:
             typer.echo(f"Model problem: {exc}", err=True)
         except OSError as exc:
-            typer.echo(f"Audit problem: {_audit_failure_message(before, exc)}", err=True)
+            typer.echo(f"Audit problem: {snap.audit_failure(exc)}", err=True)
 
 
 @egress_app.command("log")

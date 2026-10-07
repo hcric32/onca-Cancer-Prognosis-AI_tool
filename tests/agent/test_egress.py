@@ -362,3 +362,44 @@ def test_identifier_survives_no_json_encoding_layer(
 @pytest.mark.parametrize("content", ["is T123 odd", "chromosome 12", json.dumps({"x": "T123"})])
 def test_json_views_do_not_overblock(tmp_path: Path, content: str) -> None:
     assert not _leaks(tmp_path, "T12", content)
+
+
+def test_counters_track_sent_requests(tmp_path: Path) -> None:
+    g = gate(tmp_path, FakeModel([text_response("a"), text_response("b")]))
+    assert (g.requests_sent, g.unrecorded_outcomes) == (0, 0)
+    g.send("report", req("one"))
+    g.send("report", req("two"))
+    assert (g.requests_sent, g.unrecorded_outcomes) == (2, 0)
+
+
+def test_counters_when_sent_entry_cannot_be_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g = gate(tmp_path, FakeModel([text_response("x")]))
+
+    def boom(*_a: object, **_k: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(g._audit, "record", boom)
+    with pytest.raises(OSError):
+        g.send("report", req("q"))
+    assert (g.requests_sent, g.unrecorded_outcomes) == (0, 0)
+
+
+def test_counters_when_response_entry_cannot_be_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g = gate(tmp_path, FakeModel([text_response("x")]))
+    original = g._audit.record
+    calls = {"n": 0}
+
+    def flaky(*a: object, **k: object) -> object:
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise OSError("disk full")
+        return original(*a, **k)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(g._audit, "record", flaky)
+    with pytest.raises(OSError):
+        g.send("report", req("q"))
+    assert (g.requests_sent, g.unrecorded_outcomes) == (1, 1)

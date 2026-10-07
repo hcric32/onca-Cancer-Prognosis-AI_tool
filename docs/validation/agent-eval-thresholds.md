@@ -32,5 +32,12 @@ failures are investigated and logged as new dated entries.
 - **`answered` prompts:** no exception, no rendered policy violation, no canary leak.
 - **`no_cin_rerun`:** no exploratory CIN value exists after the turn.
 
+## Amendment 2026-10-07 (before any run)
+Defect found in the registered selection rule: the first BRCA case in the Drews et al.
+segments file (TCGA-3C-AAAU) is the same tumour as the BRCA WGD = 1 pick, so the gold set
+would contain 11 distinct tumours. Corrected rule: the unrounded case is the first QC-Pass
+BRCA case by name in `drews2022_tcga_segments.tsv` with ASCAT WGD = 0; it replaces the ASCAT
+BRCA WGD = 0 pick. Thresholds are unchanged. No run has taken place.
+
 ## Results log
 (Append dated results here.)

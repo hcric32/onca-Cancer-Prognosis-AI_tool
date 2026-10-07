@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from importlib import import_module
@@ -37,6 +38,9 @@ from onca.tools.base import (
 from onca.tools.genome_state import ploidy_and_baseline
 
 DEFAULT_BASELINE = 2
+DERIVATION_FAILED = "Evidence could not be derived for this tool."
+
+log = logging.getLogger(__name__)
 
 
 def _label(tool: Tool, result: ToolResult, overrides: Mapping[str, Param]) -> ToolResult:
@@ -112,6 +116,8 @@ def run_analysis_with_evidence(
     reference: ReferenceStore | None = None,
     params: Mapping[str, Mapping[str, Param]] | None = None,
     sensitivity: bool = True,
+    *,
+    bundle: bool = True,
 ) -> tuple[AnalysisResults, EvidenceBundle]:
     collected: dict[str, ToolEvidence | None] = {}
     tool_results: dict[str, ToolResult] = {}
@@ -143,18 +149,44 @@ def run_analysis_with_evidence(
             }
         )
 
+    if not bundle:
+        empty_tables: dict[TableName, list[dict[str, Any]]] = {k: [] for k in COLUMNS}
+        return results, EvidenceBundle(
+            manifest=Manifest(
+                onca_version=__version__,
+                created_at=results.created_at,
+                tables={k: TableInfo(rows=0, columns=COLUMNS[k]) for k in empty_tables},
+                sensitivity_grid=[],
+            ),
+            findings=[],
+            tables=empty_tables,
+        )
+
     try:
         _, baseline = ploidy_and_baseline(profile)
     except InsufficientDataError:
         baseline = DEFAULT_BASELINE
     findings: list[Finding] = []
     for name, r in results.tool_results.items():
-        if r.status is not ToolStatus.OK:
-            findings += skipped_findings(r)
-        elif (ev := collected.get(name)) is not None:
-            findings += ev.findings
-        else:
-            findings += data_findings(r, profile)
+        try:
+            if r.status is not ToolStatus.OK:
+                findings += skipped_findings(r)
+            elif (ev := collected.get(name)) is not None:
+                findings += ev.findings
+            else:
+                findings += data_findings(r, profile)
+        except Exception:
+            log.exception("Evidence derivation failed for tool %s", name)
+            collected[name] = None
+            findings.append(
+                Finding(
+                    id=name,
+                    title=r.title,
+                    tool=name,
+                    status="failed",
+                    reason=DERIVATION_FAILED,
+                )
+            )
     findings = finalise_findings(results, findings)
     tables: dict[TableName, list[dict[str, Any]]] = {
         "segments": segments_table(profile, baseline),
@@ -163,7 +195,7 @@ def run_analysis_with_evidence(
         "regions": _rows(collected, "regions"),
         "sensitivity": [],
     }
-    bundle = EvidenceBundle(
+    evidence_bundle = EvidenceBundle(
         manifest=Manifest(
             onca_version=__version__,
             created_at=results.created_at,
@@ -176,5 +208,5 @@ def run_analysis_with_evidence(
     if sensitivity:
         # onca.evidence.sensitivity arrives with the sensitivity checks; loaded only on request.
         add_sensitivity = import_module("onca.evidence.sensitivity").add_sensitivity
-        bundle = add_sensitivity(bundle, profile, tools, params or {})
-    return results, bundle
+        evidence_bundle = add_sensitivity(evidence_bundle, profile, tools, params or {})
+    return results, evidence_bundle

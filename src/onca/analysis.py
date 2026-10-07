@@ -39,4 +39,5 @@ def run_analysis(
         reference=reference,
         params=params,
         sensitivity=False,
+        bundle=False,
     )[0]

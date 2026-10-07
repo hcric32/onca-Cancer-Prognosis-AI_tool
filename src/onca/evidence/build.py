@@ -6,7 +6,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from importlib import import_module
 from typing import Any, Literal
 
 from onca import __version__, validation_status
@@ -24,6 +23,7 @@ from onca.evidence.model import (
     ToolEvidence,
 )
 from onca.evidence.segments import segments_table
+from onca.evidence.sensitivity import add_sensitivity
 from onca.models import TumourProfile
 from onca.reference.store import ReferenceStore, compare_results
 from onca.results import AnalysisResults
@@ -206,7 +206,5 @@ def run_analysis_with_evidence(
         tables=tables,
     )
     if sensitivity:
-        # onca.evidence.sensitivity arrives with the sensitivity checks; loaded only on request.
-        add_sensitivity = import_module("onca.evidence.sensitivity").add_sensitivity
         evidence_bundle = add_sensitivity(evidence_bundle, profile, tools, params or {})
     return results, evidence_bundle

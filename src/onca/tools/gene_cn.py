@@ -201,12 +201,14 @@ class GeneCnTool:
                 self._gene_finding(g, row, seg_ids, ploidy, baseline, cut, border, threshold)
             )
         runs = regions(profile, ploidy, cut, panel)
-        gene_region: dict[str, str] = {}
+        gene_region: dict[tuple[str, str], str] = {}
         for r in runs:
             for sym in r["genes"]:
-                gene_region.setdefault(sym, r["region_id"])
+                gene_region.setdefault((sym, r["type"]), r["region_id"])
         for row in rows:
-            row["region_id"] = gene_region.get(row["symbol"])
+            # Only a gene in the region's own state is assigned to it; a partly overlapping
+            # gene in another state keeps None (the region's genes list still names it).
+            row["region_id"] = gene_region.get((row["symbol"], str(row["state"])))
         findings = gene_findings + [self._region_finding(r, ploidy, cut) for r in runs]
         return ToolOutput(
             data={

@@ -156,7 +156,8 @@ COLUMNS: dict[TableName, dict[str, str]] = {
         "partial": "true when overlapping segments disagree in state",
         "margin": "signed distance from the deciding cutoff (copies)",
         "borderline": "true when |margin| <= gene.borderline",
-        "region_id": "amplified or deep-deleted region containing the gene, if any",
+        "region_id": "amplified or deep-deleted region containing the gene, when the gene is in "
+        "that state",
     },
     "regions": {
         "region_id": "stable region identifier <type>-<chromosome>-<start>",

@@ -124,3 +124,27 @@ def test_custom_cutoff_is_noted_in_rule() -> None:
     out = GeneCnTool().run(_amplicon_profile(), {"gene.amp_ploidy_factor": 3.0})
     f = next(f for f in out.evidence.findings if f.id == "gene:CCND1")
     assert "custom; standard 2" in f.rule and f.call == "amplification"
+
+
+def test_region_id_only_for_genes_in_the_regions_state() -> None:
+    g = _gene("CCND1")
+    half = (g.start + g.end) // 2
+    prof = make_profile(
+        [
+            ("11", 1, g.start - 1001, 2.0, 1.0, 1.0),
+            ("11", g.start - 1000, half, 9.0, 8.0, 1.0),
+            ("11", half + 1, 135_000_000, 2.0, 1.0, 1.0),
+            ("2", 1, 240_000_000, 2.0, 1.0, 1.0),
+        ]
+    )
+    out = GeneCnTool().run(prof, {})
+    reg = next(r for r in out.evidence.regions if r["type"] == "amplification")
+    row = next(r for r in out.evidence.genes if r["symbol"] == "CCND1")
+    assert "CCND1" in reg["genes"]
+    assert row["state"] == "gain" and row["region_id"] is None
+    kinds = {r["region_id"]: r["type"] for r in out.evidence.regions}
+    for r in out.evidence.genes:
+        if r["state"] in ("amplification", "deep_deletion"):
+            assert kinds[r["region_id"]] == r["state"]
+        else:
+            assert r["region_id"] is None

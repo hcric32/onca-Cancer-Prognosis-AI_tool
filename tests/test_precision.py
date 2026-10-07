@@ -51,7 +51,7 @@ def test_no_module_formats_numbers_on_its_own() -> None:
 
 
 def test_summary_display_changes_approved_2026_10_07() -> None:
-    """Display change 1: gene copy number 1 -> 2 decimals; change 2: purity keeps supplied decimals."""
+    """Display change 1: gene CN 1 -> 2 decimals; change 2: purity keeps supplied decimals."""
     from onca.agent.summaries import _tool_values, format_scalar
 
     genes = {"genes": {"MYC": {"state": "amplification", "copy_number": 6.04}}}

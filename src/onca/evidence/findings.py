@@ -133,6 +133,7 @@ def _cin_findings(result: ToolResult) -> list[Finding]:
             value=activity,
             id=f"cin:{sig}",
             title=f"CIN signature {sig.removeprefix('CX')} ({sig})",
+            evidence=[_segments("all segments")],
             **common,
         )
         for sig, activity in result.data.get("activities", {}).items()

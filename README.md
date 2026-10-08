@@ -19,3 +19,17 @@ pre-registered validation, with any caveats, is in `src/onca/data/validation_sta
 `docs/validation/concordance-thresholds.md`.
 
 Outputs are written to `results.json`, the contract used by the Onca agent and UI.
+
+## Evidence behind each finding
+
+Every finding comes with the evidence it was based on: the rule, how far the value is from the cutoff, whether the call changes under small changes to ploidy or thresholds, and the segments it came from.
+
+    pixi run onca explain results.json --list          # every finding
+    pixi run onca explain results.json wgd             # one finding: rule, margin, sensitivity, rows
+    pixi run onca explain results.json arm 17p
+    pixi run onca evidence build results.json --input my_segments.tsv   # rebuild the evidence bundle
+    pixi run onca params show                          # every analysis parameter, default and range
+    pixi run onca analyse my_segments.tsv --build hg38 --cancer-type PRAD --out out \
+        --set wgd.counted_major_cn=1.5                 # change a parameter (or --params file.toml)
+
+The evidence bundle (`evidence/` next to `results.json`) contains raw segments, so it stays on your machine. It is never sent to the model.

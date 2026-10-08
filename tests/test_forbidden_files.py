@@ -36,6 +36,12 @@ def test_allows_results_schema_and_generic_tsv() -> None:
     assert cff.find_forbidden(["docs/contracts/results.schema.json", "docs/table.tsv"]) == []
 
 
+def test_evidence_bundles_forbidden() -> None:
+    paths = ["out/evidence/segments.csv", "out/evidence/findings.json", "x/evidence/manifest.json"]
+    assert cff.find_forbidden(paths) == paths
+    assert cff.find_forbidden(["docs/evidence-notes.md"]) == []
+
+
 def test_gitignore_blocks_caller_outputs_and_results() -> None:
     patterns = set((Path(__file__).parents[1] / ".gitignore").read_text().splitlines())
     expected = {"*.cns", "*.cnr", "*.cncf", "*.cncf.txt", "*.cnv.somatic.tsv", "results.json"}

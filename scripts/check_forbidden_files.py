@@ -32,8 +32,26 @@ FORBIDDEN_SUFFIXES: tuple[str, ...] = (
 )
 
 
+EVIDENCE_FILES = frozenset(
+    {
+        "segments.csv",
+        "arms.csv",
+        "genes.csv",
+        "regions.csv",
+        "sensitivity.csv",
+        "findings.json",
+        "manifest.json",
+    }
+)
+
+
+def _is_evidence(p: str) -> bool:
+    parts = p.replace("\\", "/").lower().split("/")
+    return len(parts) >= 2 and parts[-2] == "evidence" and parts[-1] in EVIDENCE_FILES
+
+
 def find_forbidden(paths: Iterable[str]) -> list[str]:
-    return [p for p in paths if p.lower().endswith(FORBIDDEN_SUFFIXES)]
+    return [p for p in paths if p.lower().endswith(FORBIDDEN_SUFFIXES) or _is_evidence(p)]
 
 
 def main() -> int:

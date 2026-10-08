@@ -221,3 +221,23 @@ Notes on the columns:
 - Borderline margins: **decided** (§1).
 - Display-precision changes: **approved**. The plan lists each change for the record.
 - The plan proposes the **allowed range** of every user parameter (§5a), with a reason for each. The owner reviews the ranges as part of the plan.
+
+## 10. Clarifications from planning (2026-10-07)
+
+The code is authoritative where it differs from the text above.
+
+1. **Arm fractions are fractions of the whole arm length**, not of its covered length (`gained / arm.length`). Arm calls also have a **neutral** rule: an arm is neutral when both the gained and lost fractions are below 20%. An arm between 20% and 80% is `not_called`. The arm margin depends on the call:
+   - gain: `gained_fraction - altered_fraction`
+   - loss: `lost_fraction - altered_fraction`
+   - neutral: `neutral_fraction - max(gained, lost)`
+   - not_called (ambiguous): `max(gained, lost) - altered_fraction`, which is negative
+   - not_called (low coverage): no margin
+2. **The WGD "counted" major copy number is 1.5**, not 2: `major_cn >= 1.5`, which is "2 or more after rounding". The parameter default is therefore `wgd.counted_major_cn = 1.5`.
+3. **No M1 call depends on purity** (purity is only echoed back). The purity nudge is recorded once as "not applicable: no M1 call depends on purity" rather than run.
+4. **CIN signature evidence is derived from the stored activities.** There are no per-signature rows. The evidence pointer is the whole segment table, from which the activities are computed. Sensitivity is `not_checked`.
+5. **Refusal sentences and the "(not validated)" label.** The spec says the label never attaches to refusal sentences, but grounding cannot tell a refusal apart from a finding claim without risking unlabelled findings. The label was therefore removed from counts and chromosome numbers (the `descriptive` values), one label is placed per claim, and refusal-sentence handling in chat is deferred to sub-project 4. Update 2026-10-09: Task 12 also removed the label from refusal lines in the Onca-built Evidence section.
+
+**Display changes (owner-approved 2026-10-07):**
+
+1. Gene copy number in model summaries goes from 1 decimal to 2, matching the `gene_cn` data and its own summary text.
+2. Purity is shown as a percentage with as many decimals as were supplied beyond two: 0.77 is `77%` (unchanged) and 0.7712 is `77.12%` (was `77%`).

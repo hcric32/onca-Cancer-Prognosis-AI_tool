@@ -123,3 +123,25 @@ This log is the readable summary that links them. Entries for 2026-09-24 to 2026
   - an arm borderline margin of 5 percentage points;
   - user-settable analysis parameters with standard defaults (see the spec).
 - **Started this log.**
+
+---
+
+## 2026-10-09 — M1c evidence layer built
+
+- **Evidence layer** (sub-project 1 of M1c; spec `specs/2026-10-07-onca-evidence-layer-design.md`). Methods added:
+  - **Parameters:** analysis thresholds can be changed with `--set key=value` or `--params file.toml`. Defaults reproduce the earlier results exactly (checked on the 12 eval tumours). Unknown keys, wrong types and out-of-range values are refused before anything runs. `onca params show` lists each parameter with its default, range and source.
+  - **Evidence bundle:** a separate local folder (`evidence/`) written next to `results.json`. It holds segments, arms, genes, regions, sensitivity, findings and a manifest. It stays on the user's machine and is never sent to the model. `onca evidence build` rebuilds it for an existing `results.json`.
+  - **Margins:** each call records how far its deciding value is from the cutoff (for example arm gain: gained fraction minus the cutoff).
+  - **Regions:** neighbouring amplified or deleted genes are grouped into regions with stable IDs; gaps split regions.
+  - **Sensitivity:** each call is re-run with ploidy and thresholds nudged, and the report says where it changes. Purity is recorded as not applicable (no M1 call depends on it). CIN signatures and continuous measures are `not_checked`.
+  - **`onca explain`:** shows the rule, margin, sensitivity, evidence rows and source for one finding (`wgd`, `arm 17p`, `gene CCND1`, `cin 3`); `--list` and `--json` are available.
+  - **Report Evidence section:** built by Onca from the bundle, not by the model.
+  - **CIN names:** "CIN signature N (CXN)" everywhere.
+  - **One label per claim:** "(not validated)" is placed once per claim. It is no longer attached to counts, chromosome numbers or refusal lines in the Evidence section.
+- **Display changes (owner-approved 2026-10-07):**
+  - Gene copy number in model summaries now shows 2 decimals (was 1).
+  - Purity shows the decimals supplied: 0.7712 is `77.12%` (was `77%`); 0.77 is still `77%`.
+- **Spec clarifications** (spec section 10): arm fractions use the whole arm length and arms have a neutral rule; the WGD counted major copy number is 1.5; purity is not applicable to any M1 call; CIN evidence points at the whole segment table; the label rule for refusals is partly deferred to sub-project 4.
+- **Real-data check:** evidence built for the 12 pre-registered eval tumours. 12 of 12 passed (every OK finding has evidence rows, and gained arms, WGD margin sign and amplified genes agree with the stored results).
+  - The first run failed on 10 tumours because OK CIN findings had no evidence pointer. Fixed by pointing them at the whole segment table, as ploidy and FGA already do.
+- **Guard:** `check-files` now also refuses committed evidence bundles.

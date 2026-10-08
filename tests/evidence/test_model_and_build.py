@@ -173,3 +173,25 @@ def test_finding_derivation_failure_is_contained(monkeypatch: pytest.MonkeyPatch
     assert len(failed) == 1 and failed[0].status == "failed" and not failed[0].evidence
     assert failed[0].reason == "Evidence could not be derived for this tool."
     assert any(f.tool == "wgd" and f.status == "ok" for f in bundle.findings)
+
+
+def test_cin_ok_finding_points_at_all_segments_and_withheld_has_none() -> None:
+    from onca.evidence.findings import data_findings
+    from onca.tools.base import ToolResult
+    from tests.helpers import busy_profile
+
+    profile = busy_profile()
+    result = next(
+        r
+        for r in run_analysis_with_evidence(profile, default_tools(FakeBackend()))[
+            0
+        ].tool_results.values()
+        if r.tool_name == "cin_signatures"
+    )
+    assert isinstance(result, ToolResult)
+    patched = result.model_copy(update={"data": {**result.data, "withheld": {"CX7": "x"}}})
+    by_id = {f.id: f for f in data_findings(patched, profile)}
+    ok = by_id["cin:CX1"]
+    assert len(ok.evidence) == 1
+    assert ok.evidence[0].table == "segments" and ok.evidence[0].filter == "all segments"
+    assert by_id["cin:CX7"].status == "withheld" and by_id["cin:CX7"].evidence == []

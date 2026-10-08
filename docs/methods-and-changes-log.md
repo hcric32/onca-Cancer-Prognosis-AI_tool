@@ -148,3 +148,19 @@ This log is the readable summary that links them. Entries for 2026-09-24 to 2026
 - **Real-data check:** evidence built for the 12 pre-registered eval tumours. 12 of 12 passed (every OK finding has evidence rows; gained and lost arms, the aneuploidy score, WGD margin sign, amplified and deep-deleted genes agree with the stored results; no two same-type regions on one arm lie within `region.max_gap` of each other).
   - The first run failed on 10 tumours because OK CIN findings had no evidence pointer. Fixed by pointing them at the whole segment table, as ploidy and FGA already do.
 - **Guard:** `check-files` now also refuses committed evidence bundles.
+- **Review:**
+  - Every one of the 13 tasks had its own spec-and-quality review. Copy and honesty fixes were made before or after review in Tasks 8, 11 and 12. For example, `onca explain` now prints a label only once, shows the arm fractions that were measured, and shows the deciding lowest copy number for amplified genes.
+  - The final whole-branch review (most capable model) found no critical issues. It confirmed:
+    - confidentiality is intact: the bundle never reaches a model request;
+    - grounding is not widened: ruleset "2" is unchanged and the eval digit-provenance check is not weakened;
+    - defaults are byte-identical on the 12 tumours.
+  - It found three important issues, all fixed in one fix wave (969 tests, real-data check 12/12, re-reviewed clean):
+    - regions did not merge on real data;
+    - some "holds" sensitivity verdicts were vacuous;
+    - in a mixed claim, the label could land on the validated value.
+- **Open items for the owner (parked, not blocking):**
+  - `region.max_gap`: the default of 100,000 bp was set as a controller ruling while the owner was away. Confirm it or change it.
+  - The centromere guard has no bounds for X or the acrocentric chromosomes (13, 14, 15, 21, 22), because the Taylor arm table has none for them. At the default gap this cannot matter, since array gaps there are megabases. A user `max_gap` of about 2.5 Mb or more could bridge them. Suggested fix: use the q-arm start as the boundary on acrocentric chromosomes and add X centromere bounds.
+  - Region findings' precision note says "length-weighted mean", but a region's value is its highest segment copy number.
+  - Sensitivity does not yet nudge the arm gain/loss offsets, the amplification factor, minimum coverage or `region.max_gap`.
+  - A custom `region.max_gap` labels the whole gene result as custom. This is safe, but noisier than needed.

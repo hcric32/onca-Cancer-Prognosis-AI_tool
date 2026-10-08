@@ -9,7 +9,8 @@ import typer
 
 from onca.agent.commands import _load_results, load_matching_profile
 from onca.evidence.build import rebuild_evidence
-from onca.evidence.bundle import EvidenceError, write_bundle
+from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
+from onca.evidence.explain import format_finding, format_list, resolve_finding_id
 from onca.params import PARAMS
 from onca.tools.registry import default_tools
 
@@ -55,3 +56,32 @@ def evidence_build(
         typer.echo(f"Evidence not written: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(f"Evidence written to {path}")
+
+
+def explain_command(
+    results_path: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
+    finding: Annotated[
+        list[str] | None, typer.Argument(help="e.g. wgd | arm 17p | gene CCND1 | cin 3")
+    ] = None,
+    list_all: Annotated[bool, typer.Option("--list", help="List every finding")] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Print the finding as JSON")] = False,
+) -> None:
+    """Show the evidence behind one finding."""
+    try:
+        bundle = read_bundle(results_path.parent / "evidence", results_path)
+    except EvidenceError as exc:
+        # Each kind (missing, mismatch, damaged) carries a plain message saying what to do.
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    if list_all or not finding:
+        typer.echo(format_list(bundle))
+        return
+    fid = resolve_finding_id(finding)
+    match = next((f for f in bundle.findings if f.id == fid), None)
+    if match is None:
+        typer.echo(
+            f"No finding called {fid}. Run `onca explain {results_path} --list` to see them.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    typer.echo(match.model_dump_json(indent=2) if as_json else format_finding(match, bundle))

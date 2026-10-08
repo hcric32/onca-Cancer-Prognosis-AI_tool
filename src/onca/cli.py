@@ -19,7 +19,7 @@ from onca.demo import demo_profile
 from onca.errors import InputError, ReferenceDataError
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import write_bundle
-from onca.evidence.cli import evidence_app, params_app
+from onca.evidence.cli import evidence_app, explain_command, params_app
 from onca.evidence.model import EvidenceBundle
 from onca.formatting import percentile_ordinal
 from onca.genome import parse_build
@@ -43,6 +43,7 @@ app.command("chat")(chat_command)
 app.add_typer(egress_app, name="egress")
 app.add_typer(params_app, name="params")
 app.add_typer(evidence_app, name="evidence")
+app.command("explain")(explain_command)
 
 PERCENT_SCALE = 100.0
 

@@ -80,8 +80,10 @@ def _panel() -> frozenset[str]:
 # appended after an inserted value or before a claim's final stop. They contain no digits.
 _LABEL = re.compile(r" \((?:exploratory|not validated|exploratory, not validated)\)")
 # Onca's CIN signature naming of a model-written CXN: "CIN signature N (CXN)" on first mention,
-# "CIN signature N" after. Undone (to CXN) before matching the rendered text to its draft.
+# "CIN signature N" after; a "signature " or "CIN signature " the model wrote before CXN is
+# absorbed. Both sides are reduced to a bare CXN before the rendered text is matched to its draft.
 _CIN_NAME = re.compile(r"\bCIN signature ([0-9]{1,2})(?: \(CX\1\))?(?![0-9])")
+_DRAFT_CIN = re.compile(r"\b(?:(?i:(?:CIN\s+)?signature)\s+)?CX([0-9]{1,2})\b")
 
 
 def _matches(draft: ReportClaim, rendered_text: str) -> bool:
@@ -90,7 +92,9 @@ def _matches(draft: ReportClaim, rendered_text: str) -> bool:
     own labels (" (not validated)", " (exploratory)") inserted and CIN signatures named.
     Any other extra text fails."""
     parts = _SLOT.split(draft.text)  # literal, slot id, literal, ...
-    pattern = "".join(re.escape(p) if i % 2 == 0 else ".+?" for i, p in enumerate(parts))
+    pattern = "".join(
+        re.escape(_DRAFT_CIN.sub(r"CX\1", p)) if i % 2 == 0 else ".+?" for i, p in enumerate(parts)
+    )
     unnamed = _CIN_NAME.sub(r"CX\1", rendered_text)
     return any(
         re.fullmatch(pattern, candidate, re.S) is not None

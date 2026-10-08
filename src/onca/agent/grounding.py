@@ -290,13 +290,21 @@ def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
     )
 
 
-_CX = re.compile(r"\bCX(\d{1,2})\b")
+# A signature token, absorbing a preceding "signature " or "CIN signature " so that the model's
+# "signature CX3" reads "CIN signature 3 (CX3)" rather than "signature CIN signature 3 (CX3)".
+_CX = re.compile(r"\b(?:(?i:(?:CIN\s+)?signature)\s+)?CX([0-9]{1,2})\b", re.ASCII)
 
 
-def apply_cin_names(rendered: list[RenderedClaim]) -> list[RenderedClaim]:
-    """Name CIN signatures the way a biologist reads them: the first mention of CXN across the
-    claims becomes "CIN signature N (CXN)", later mentions "CIN signature N". Applied by Onca to
-    rendered text after grounding, so the model never writes the signature number."""
+def apply_cin_names(
+    rendered: list[RenderedClaim], section_order: Sequence[str] | None = None
+) -> list[RenderedClaim]:
+    """Name CIN signatures the way a biologist reads them: the first mention of CXN becomes
+    "CIN signature N (CXN)", later mentions "CIN signature N". Applied by Onca to rendered text
+    after grounding, so the model never writes the signature number.
+
+    Claims are visited in the order a reader meets them: by `section_order` (sections first,
+    claim order within a section) when given, else in list order. The returned list keeps the
+    input order."""
     seen: set[str] = set()
 
     def name(m: re.Match[str]) -> str:
@@ -304,14 +312,23 @@ def apply_cin_names(rendered: list[RenderedClaim]) -> list[RenderedClaim]:
         if number in seen:
             return f"CIN signature {number}"
         seen.add(number)
-        return f"CIN signature {number} ({m.group(0)})"
+        return f"CIN signature {number} (CX{number})"
 
-    return [r.model_copy(update={"text": _CX.sub(name, r.text)}) for r in rendered]
+    order = list(range(len(rendered)))
+    if section_order is not None:
+        rank = {s: i for i, s in enumerate(section_order)}
+        order.sort(key=lambda i: (rank.get(rendered[i].section, len(rank)), i))
+    out = list(rendered)
+    for i in order:
+        out[i] = rendered[i].model_copy(update={"text": _CX.sub(name, rendered[i].text)})
+    return out
 
 
 def ground(
-    claims: Sequence[Claim], ctx: GroundingContext
+    claims: Sequence[Claim], ctx: GroundingContext, *, name_signatures: bool = True
 ) -> tuple[list[RenderedClaim], list[RemovedClaim]]:
+    """Check and render claims. CIN signatures are named in claim order unless
+    `name_signatures` is False (the report names them in section order instead)."""
     rendered: list[RenderedClaim] = []
     removed: list[RemovedClaim] = []
     for claim in claims:
@@ -321,4 +338,4 @@ def ground(
         else:
             reason, detail = failed
             removed.append(RemovedClaim(claim=claim, reason=reason, detail=detail))
-    return apply_cin_names(rendered), removed
+    return (apply_cin_names(rendered) if name_signatures else rendered), removed

@@ -169,3 +169,65 @@ def test_format_compact_lines() -> None:
     assert format_compact(skipped, bundle) == (
         "Whole-genome doubling: skipped — No alleles. (evidence/segments.csv)"
     )
+
+
+def test_margin_that_rounds_to_zero_shows_as_zero() -> None:
+    from onca.evidence.explain import _margin_text
+
+    assert _margin_text(-9.7e-9, "fraction of autosomal genome", signed=True) == "+0.0 points"
+    assert _margin_text(-0.0004, None, signed=True) == "+0.0 points"
+    assert _margin_text(-0.001, "copies", signed=True) == "+0.00 copies"
+    assert _margin_text(-0.002, None, signed=True) == "-0.2 points"
+    assert _margin_text(-0.0, "copies", signed=False) == "0.00 copies"
+
+
+def test_compact_and_full_wgd_lines_never_show_minus_zero() -> None:
+    from onca.evidence.build import run_analysis_with_evidence
+    from onca.evidence.explain import format_compact, format_finding
+    from onca.tools.registry import default_tools
+    from tests.helpers import busy_profile
+    from tests.test_cin_signatures import FakeBackend
+
+    _, bundle = run_analysis_with_evidence(busy_profile(), default_tools(FakeBackend()))
+    wgd = next(f for f in bundle.findings if f.id == "wgd")
+    assert wgd.margin is not None and -1e-6 < wgd.margin < 0  # rounds to zero, negative
+    assert "margin +0.0 points, borderline)" in format_compact(wgd, bundle)
+    assert "Margin: +0.0 points" in format_finding(wgd, bundle)
+    assert "-0.0" not in format_compact(wgd, bundle) + format_finding(wgd, bundle)
+
+
+def test_compact_sensitivity_names_parameters_for_a_biologist() -> None:
+    from onca.evidence.build import run_analysis_with_evidence
+    from onca.evidence.explain import PARAM_NAMES, format_compact, readable_point
+    from onca.params import PARAMS
+    from onca.tools.registry import default_tools
+    from tests.helpers import busy_profile
+    from tests.test_cin_signatures import FakeBackend
+
+    assert set(PARAM_NAMES) == set(PARAMS)
+    assert readable_point("wgd.fraction 45%") == "WGD genome-fraction cutoff 45%"
+    assert readable_point("ploidy 2.39") == "ploidy 2.39"
+    _, bundle = run_analysis_with_evidence(busy_profile(), default_tools(FakeBackend()))
+    wgd = next(f for f in bundle.findings if f.id == "wgd")
+    line = format_compact(wgd, bundle)
+    assert "changes under sensitivity at: WGD genome-fraction cutoff 45%" in line
+    assert "wgd.fraction" not in line
+
+
+def test_compact_refusal_line_has_no_validation_label() -> None:
+    from onca.evidence.build import run_analysis_with_evidence
+    from onca.evidence.explain import format_compact
+    from onca.tools.registry import default_tools
+    from tests.helpers import busy_profile
+    from tests.test_cin_signatures import FakeBackend
+
+    _, bundle = run_analysis_with_evidence(busy_profile(), default_tools(FakeBackend()))
+    withheld = next(f for f in bundle.findings if f.id == "cin:CX7")
+    assert withheld.status == "withheld" and not withheld.validation.validated
+    line = format_compact(withheld, bundle)
+    assert line.startswith("CIN signature 7 (CX7): withheld — ")
+    assert "not validated" not in line
+    region = withheld.model_copy(update={"id": "region:x", "status": "failed", "reason": "Broke."})
+    assert format_compact(region, bundle) == (
+        "CIN signature 7 (CX7): failed — Broke. (evidence/segments.csv)"
+    )

@@ -455,3 +455,16 @@ def test_report_command_without_evidence_is_quiet(
     out, md = _run_report(rp)
     assert _section(md, EVIDENCE_TITLE).strip() == EVIDENCE_UNAVAILABLE
     assert "evidence" not in out.stderr.lower()
+
+
+def test_report_names_cin_signatures_in_section_order() -> None:
+    _, _, ctx = report_context(make_results())
+    claims = [
+        Claim(section="caveats", kind="observation", text="CX3 may be noisy.", citations=["r1"]),
+        Claim(section="summary", kind="observation", text="CX3 is strongest.", citations=["r1"]),
+    ]
+    rendered, _ = ground_report(claims, ctx)
+    assert [c.section for c in rendered] == ["caveats", "summary"]  # the model's order is kept
+    md = render_markdown(_fake_report().model_copy(update={"claims": rendered}), make_results())
+    assert "- CIN signature 3 (CX3) is strongest." in _section(md, "Summary")
+    assert "- CIN signature 3 may be noisy." in _section(md, "Caveats")

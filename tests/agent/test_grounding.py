@@ -824,3 +824,45 @@ def test_apply_cin_names_keeps_other_fields_and_word_boundaries() -> None:
         "signatures."
     )
     assert out.model_dump(exclude={"text"}) == r.model_dump(exclude={"text"})
+
+
+def test_cin_names_absorb_a_preceding_signature_word() -> None:
+    rendered = ground(
+        [
+            c("Signature CX3 is strongest, then CIN signature CX1.", ["r1"]),
+            c("The signature CX3 recurs; cin Signature CX1 too.", ["r1"]),
+        ],
+        _ctx({}),
+    )[0]
+    assert rendered[0].text == "CIN signature 3 (CX3) is strongest, then CIN signature 1 (CX1)."
+    assert rendered[1].text == "The CIN signature 3 recurs; CIN signature 1 too."
+
+
+def test_apply_cin_names_follows_section_order_but_keeps_claim_order() -> None:
+    def r(section: str, text: str) -> RenderedClaim:
+        return RenderedClaim(
+            section=section,  # type: ignore[arg-type]
+            kind="observation",
+            text=text,
+            citations=["r1"],
+            not_validated=False,
+        )
+
+    claims = [r("caveats", "CX3 may be noisy."), r("summary", "CX3 is strongest.")]
+    out = apply_cin_names(claims, section_order=["summary", "genome_state", "caveats"])
+    assert [o.section for o in out] == ["caveats", "summary"]
+    assert out[1].text == "CIN signature 3 (CX3) is strongest."
+    assert out[0].text == "CIN signature 3 may be noisy."
+    # Without a section order, list order decides.
+    assert apply_cin_names(claims)[0].text == "CIN signature 3 (CX3) may be noisy."
+
+
+def test_cin_names_ignore_non_ascii_digits() -> None:
+    r = RenderedClaim(
+        section="summary",
+        kind="observation",
+        text="CX\u0663 is not a name.",
+        citations=[],
+        not_validated=False,
+    )
+    assert apply_cin_names([r])[0].text == r.text

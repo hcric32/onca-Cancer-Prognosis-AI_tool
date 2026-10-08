@@ -197,3 +197,19 @@ def test_digit_provenance_accepts_cin_signature_names(tmp_path: Path) -> None:
     assert reground(report, results, audit.entries())
     wrong = _relabel(report, "CIN signature 4 (CX3) is the strongest signature.")
     assert digit_provenance(wrong, results, audit.entries()) == [wrong.claims[0].text]
+
+
+def test_checks_reproduce_section_order_naming_and_absorbed_signature_word(
+    tmp_path: Path,
+) -> None:
+    text = draft_json(
+        claim("CX3 may be noisy here.", ["r1"], section="caveats"),
+        claim("Signature CX3 is the strongest.", ["r1"]),
+    )
+    report, results, audit = _report(tmp_path, text)
+    assert [c.text for c in report.claims] == [
+        "CIN signature 3 may be noisy here.",
+        "CIN signature 3 (CX3) is the strongest.",
+    ]
+    assert reground(report, results, audit.entries())
+    assert digit_provenance(report, results, audit.entries()) == []

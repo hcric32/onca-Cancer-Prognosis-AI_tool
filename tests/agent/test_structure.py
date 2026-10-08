@@ -150,13 +150,43 @@ def test_report_agent_never_references_the_evidence_layer() -> None:
     agent = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "ReportAgent")
     used = {n.id for n in ast.walk(agent) if isinstance(n, ast.Name)}
     used |= {n.attr for n in ast.walk(agent) if isinstance(n, ast.Attribute)}
-    used |= {a.arg for n in ast.walk(agent) if isinstance(n, ast.arguments) for a in n.args}
+    used |= {a.arg for n in ast.walk(agent) if isinstance(n, ast.arguments) for a in _params(n)}
     assert not used & evidence_names
     # Only the local renderers take the bundle.
     takers = {
         n.name
         for n in ast.walk(tree)
-        if isinstance(n, ast.FunctionDef)
-        and any(a.arg == "evidence" for a in n.args.kwonlyargs + n.args.args)
+        if isinstance(n, ast.FunctionDef) and any(a.arg == "evidence" for a in _params(n.args))
     }
     assert takers <= {"render_markdown", "write_report", "_evidence_lines"}
+
+
+def _params(args: ast.arguments) -> list[ast.arg]:
+    """Every parameter of a function: positional-only, ordinary, *args, keyword-only, **kwargs."""
+    extra = [a for a in (args.vararg, args.kwarg) if a is not None]
+    return [*args.posonlyargs, *args.args, *args.kwonlyargs, *extra]
+
+
+def _names(node: ast.AST) -> set[str]:
+    return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)} | {
+        n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)
+    }
+
+
+BUNDLE_LOADERS = {"read_bundle", "_load_evidence", "EvidenceBundle"}
+
+
+def test_chat_path_never_loads_the_evidence_bundle() -> None:
+    chat = ast.parse((AGENT / "chat.py").read_text("utf-8"))
+    assert not _names(chat) & BUNDLE_LOADERS
+    assert not _evidence_imports(chat)
+    commands = ast.parse((AGENT / "commands.py").read_text("utf-8"))
+    chat_command = next(
+        n for n in commands.body if isinstance(n, ast.FunctionDef) and n.name == "chat_command"
+    )
+    assert not _names(chat_command) & BUNDLE_LOADERS
+    # Sanity: the scan does see the report command's loader.
+    report_command = next(
+        n for n in commands.body if isinstance(n, ast.FunctionDef) and n.name == "report_command"
+    )
+    assert "_load_evidence" in _names(report_command)

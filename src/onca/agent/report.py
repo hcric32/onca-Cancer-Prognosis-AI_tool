@@ -20,6 +20,7 @@ from onca.agent.grounding import (
     Kind,
     RemovedClaim,
     RenderedClaim,
+    apply_cin_names,
     ground,
     panel_symbols,
 )
@@ -195,9 +196,14 @@ def report_context(
 def ground_report(
     claims: Sequence[Claim], ctx: GroundingContext
 ) -> tuple[list[RenderedClaim], list[RemovedClaim]]:
-    """Ground report claims; a claim outside the report's sections is removed, never dropped."""
+    """Ground report claims; a claim outside the report's sections is removed, never dropped.
+    CIN signatures are named in the order report.md shows the claims (by section), so the
+    first mention a reader meets carries the "(CXN)" form; the claims keep the model's order."""
     outside = [c for c in claims if c.section not in REPORT_SECTIONS]
-    rendered, removed = ground([c for c in claims if c.section in REPORT_SECTIONS], ctx)
+    rendered, removed = ground(
+        [c for c in claims if c.section in REPORT_SECTIONS], ctx, name_signatures=False
+    )
+    rendered = apply_cin_names(rendered, section_order=list(SECTION_TITLES))
     removed += [RemovedClaim(claim=c, reason=NOT_A_REPORT_SECTION) for c in outside]
     return rendered, removed
 

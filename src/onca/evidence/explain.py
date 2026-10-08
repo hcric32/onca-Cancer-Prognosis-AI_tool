@@ -45,10 +45,41 @@ def _margin_kind(units: str | None) -> Kind:
 
 
 def _margin_text(value: float, units: str | None, *, signed: bool) -> str:
+    """A margin in copies (2 decimals) or percentage points (1 decimal). A margin that rounds to
+    zero is shown as zero, never "-0.0"."""
     sign = "+" if signed else ""
-    if units == "copies":
-        return f"{value:{sign}.2f} copies"
-    return f"{100 * value:{sign}.1f} points"
+    copies = units == "copies"
+    shown, decimals = (value, 2) if copies else (100 * value, 1)
+    if round(shown, decimals) == 0:
+        shown = 0.0
+    return f"{shown:{sign}.{decimals}f} {'copies' if copies else 'points'}"
+
+
+# Biologist-facing names for the parameters a sensitivity check nudges (sensitivity labels are
+# "<parameter key> <value>"); one place, used by the report's Evidence lines.
+PARAM_NAMES: dict[str, str] = {
+    "arm.gain_offset": "arm gain offset",
+    "arm.loss_offset": "arm loss offset",
+    "arm.altered_fraction": "arm altered-fraction cutoff",
+    "arm.neutral_fraction": "arm neutral-fraction cutoff",
+    "arm.min_coverage": "arm minimum coverage",
+    "arm.borderline": "arm borderline margin",
+    "gene.gain_offset": "gene gain offset",
+    "gene.loss_offset": "gene loss offset",
+    "gene.deep_deletion_cn": "deep-deletion copy-number cutoff",
+    "gene.amp_ploidy_factor": "amplification ploidy factor",
+    "gene.borderline": "gene borderline margin",
+    "wgd.fraction": "WGD genome-fraction cutoff",
+    "wgd.counted_major_cn": "WGD major-allele copy-number cutoff",
+    "wgd.borderline": "WGD borderline margin",
+}
+
+
+def readable_point(label: str) -> str:
+    """A sensitivity grid label with its parameter key named for a biologist:
+    "wgd.fraction 45%" -> "WGD genome-fraction cutoff 45%"; "ploidy 2.39" is unchanged."""
+    key, sep, rest = label.partition(" ")
+    return f"{PARAM_NAMES[key]}{sep}{rest}" if key in PARAM_NAMES else label
 
 
 def _validation_word(f: Finding) -> str:
@@ -231,7 +262,8 @@ def _compact_sensitivity(f: Finding) -> str:
     if s.status == "holds":
         text = "holds under sensitivity"
     elif s.status == "changes":
-        text = f"changes under sensitivity at: {', '.join(s.changed_at)}"
+        points = ", ".join(readable_point(p) for p in s.changed_at)
+        text = f"changes under sensitivity at: {points}"
     else:
         return f"sensitivity not checked: {s.note or 'no reason recorded'}"
     return f"{text} ({s.note})" if s.note else text
@@ -247,11 +279,12 @@ def format_compact(f: Finding, bundle: EvidenceBundle) -> str:
     """One line for a finding in the report's Evidence section, ending with its evidence file.
     E.g. "Arm 8q: gain — 92% of the arm gained (cutoff 80%, margin +12.0 points); holds under
     sensitivity (evidence/arms.csv)"."""
-    word = _validation_word(f)
-    flag = "" if word.startswith("validated") else f" ({word})"
     source = f"(evidence/{_evidence_table(f)}.csv)"
     if f.status != "ok":
-        return f"{f.title}: {f.status} — {f.reason or 'no reason recorded'}{flag} {source}"
+        # A refusal sentence never carries a validation label.
+        return f"{f.title}: {f.status} — {f.reason or 'no reason recorded'} {source}"
+    word = _validation_word(f)
+    flag = "" if word.startswith("validated") else f" ({word})"
     measured = _compact_measured(f, bundle)
     if measured:
         call = (f.call or "").replace("_", " ")

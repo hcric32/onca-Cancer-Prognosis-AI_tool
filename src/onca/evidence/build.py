@@ -9,9 +9,10 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from onca import __version__, validation_status
-from onca.analysis import CUSTOM_PARAMS_FLAG
+from onca.analysis import CUSTOM_PARAMS_FLAG, params_from_results
 from onca.capability import assess_capabilities
 from onca.errors import InsufficientDataError
+from onca.evidence.bundle import EvidenceError
 from onca.evidence.findings import data_findings, skipped_findings
 from onca.evidence.model import (
     COLUMNS,
@@ -108,6 +109,63 @@ def _rows(
     return [row for ev in collected.values() if ev is not None for row in getattr(ev, table)]
 
 
+def _bundle_for(
+    results: AnalysisResults,
+    profile: TumourProfile,
+    tools: Sequence[Tool],
+    collected: dict[str, ToolEvidence | None],
+    params: Mapping[str, Mapping[str, Param]],
+    sensitivity: bool,
+) -> EvidenceBundle:
+    """Findings, tables and (optionally) sensitivity checks from one pass over the tools."""
+    try:
+        _, baseline = ploidy_and_baseline(profile)
+    except InsufficientDataError:
+        baseline = DEFAULT_BASELINE
+    findings: list[Finding] = []
+    for name, r in results.tool_results.items():
+        try:
+            if r.status is not ToolStatus.OK:
+                findings += skipped_findings(r)
+            elif (ev := collected.get(name)) is not None:
+                findings += ev.findings
+            else:
+                findings += data_findings(r, profile)
+        except Exception:
+            log.exception("Evidence derivation failed for tool %s", name)
+            collected[name] = None
+            findings.append(
+                Finding(
+                    id=name,
+                    title=r.title,
+                    tool=name,
+                    status="failed",
+                    reason=DERIVATION_FAILED,
+                )
+            )
+    findings = finalise_findings(results, findings)
+    tables: dict[TableName, list[dict[str, Any]]] = {
+        "segments": segments_table(profile, baseline),
+        "arms": _rows(collected, "arms"),
+        "genes": _rows(collected, "genes"),
+        "regions": _rows(collected, "regions"),
+        "sensitivity": [],
+    }
+    evidence_bundle = EvidenceBundle(
+        manifest=Manifest(
+            onca_version=__version__,
+            created_at=results.created_at,
+            tables={k: TableInfo(rows=len(v), columns=COLUMNS[k]) for k, v in tables.items()},
+            sensitivity_grid=[],
+        ),
+        findings=findings,
+        tables=tables,
+    )
+    if sensitivity:
+        evidence_bundle = add_sensitivity(evidence_bundle, profile, tools, params)
+    return evidence_bundle
+
+
 def run_analysis_with_evidence(
     profile: TumourProfile,
     tools: Sequence[Tool],
@@ -162,49 +220,31 @@ def run_analysis_with_evidence(
             tables=empty_tables,
         )
 
-    try:
-        _, baseline = ploidy_and_baseline(profile)
-    except InsufficientDataError:
-        baseline = DEFAULT_BASELINE
-    findings: list[Finding] = []
-    for name, r in results.tool_results.items():
-        try:
-            if r.status is not ToolStatus.OK:
-                findings += skipped_findings(r)
-            elif (ev := collected.get(name)) is not None:
-                findings += ev.findings
-            else:
-                findings += data_findings(r, profile)
-        except Exception:
-            log.exception("Evidence derivation failed for tool %s", name)
-            collected[name] = None
-            findings.append(
-                Finding(
-                    id=name,
-                    title=r.title,
-                    tool=name,
-                    status="failed",
-                    reason=DERIVATION_FAILED,
-                )
-            )
-    findings = finalise_findings(results, findings)
-    tables: dict[TableName, list[dict[str, Any]]] = {
-        "segments": segments_table(profile, baseline),
-        "arms": _rows(collected, "arms"),
-        "genes": _rows(collected, "genes"),
-        "regions": _rows(collected, "regions"),
-        "sensitivity": [],
-    }
-    evidence_bundle = EvidenceBundle(
-        manifest=Manifest(
-            onca_version=__version__,
-            created_at=results.created_at,
-            tables={k: TableInfo(rows=len(v), columns=COLUMNS[k]) for k, v in tables.items()},
-            sensitivity_grid=[],
-        ),
-        findings=findings,
-        tables=tables,
-    )
-    if sensitivity:
-        evidence_bundle = add_sensitivity(evidence_bundle, profile, tools, params or {})
-    return results, evidence_bundle
+    return results, _bundle_for(results, profile, tools, collected, params or {}, sensitivity)
+
+
+MISMATCH_MESSAGE = (
+    "results.json was produced by a different Onca version or settings; re-run `onca analyse`."
+)
+
+
+def rebuild_evidence(
+    results: AnalysisResults, profile: TumourProfile, tools: Sequence[Tool]
+) -> EvidenceBundle:
+    """Rebuild the evidence bundle for an existing results.json from its input file.
+
+    Every tool except cin_signatures is re-run with the stored parameters and must reproduce the
+    stored data exactly; CIN findings come from the stored result."""
+    params = params_from_results(results)
+    collected: dict[str, ToolEvidence | None] = {}
+    for t in tools:
+        if t.name == "cin_signatures":
+            continue
+        stored = results.tool_results.get(t.name)
+        if stored is None:
+            raise EvidenceError("mismatch", MISMATCH_MESSAGE)
+        result, ev = execute_tool_with_evidence(t, profile, params.get(t.name, {}))
+        if result.data != stored.data:
+            raise EvidenceError("mismatch", MISMATCH_MESSAGE)
+        collected[t.name] = ev
+    return _bundle_for(results, profile, tools, collected, params, sensitivity=True)

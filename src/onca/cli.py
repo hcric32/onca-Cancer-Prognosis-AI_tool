@@ -14,11 +14,13 @@ import typer
 
 from onca import __version__
 from onca.agent.commands import chat_command, egress_app, report_command
-from onca.analysis import run_analysis
 from onca.config import data_dir, location_warnings
 from onca.demo import demo_profile
 from onca.errors import InputError, ReferenceDataError
-from onca.evidence.cli import params_app
+from onca.evidence.build import run_analysis_with_evidence
+from onca.evidence.bundle import write_bundle
+from onca.evidence.cli import evidence_app, params_app
+from onca.evidence.model import EvidenceBundle
 from onca.formatting import percentile_ordinal
 from onca.genome import parse_build
 from onca.ingest.formats import load_profile
@@ -40,6 +42,7 @@ app.command("report")(report_command)
 app.command("chat")(chat_command)
 app.add_typer(egress_app, name="egress")
 app.add_typer(params_app, name="params")
+app.add_typer(evidence_app, name="evidence")
 
 PERCENT_SCALE = 100.0
 
@@ -129,10 +132,19 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
         )
 
 
-def _finish(results: AnalysisResults, out: Path) -> None:
+def _finish(results: AnalysisResults, out: Path, bundle: EvidenceBundle) -> None:
     out.mkdir(parents=True, exist_ok=True)
     write_results(results, out / "results.json")
     typer.echo(f"Results written to {out / 'results.json'}")
+    try:
+        path = write_bundle(bundle, out, out / "results.json")
+        typer.echo(f"Evidence written to {path}")
+    except OSError as exc:
+        typer.echo(
+            f"Evidence not written ({exc}); results.json is complete. "
+            "Run `onca evidence build` to retry.",
+            err=True,
+        )
     if any(r.status is ToolStatus.FAILED for r in results.tool_results.values()):
         raise typer.Exit(code=1)
 
@@ -187,13 +199,13 @@ def analyse(
     store = _load_reference()
     if store is None:
         typer.echo("Note: no reference cohort built; run `onca reference build` for comparisons.")
-    results = run_analysis(
+    results, bundle = run_analysis_with_evidence(
         profile, default_tools(), cancer_type=cancer_type, reference=store, params=user_params
     )
     if store is not None and results.cancer_type_in_reference is False:
         typer.echo(f"WARNING: {unknown_cancer_type_warning(cancer_type, store)}", err=True)
     _report(results, show_capability=True)
-    _finish(results, out)
+    _finish(results, out, bundle)
 
 
 @reference_app.command("fetch")
@@ -244,10 +256,12 @@ def demo(out: Annotated[Path, typer.Option(help="Output directory")]) -> None:
         typer.echo(f"Cannot run the demo: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     store = _load_reference()
-    results = run_analysis(profile, default_tools(), cancer_type=cancer, reference=store)
+    results, bundle = run_analysis_with_evidence(
+        profile, default_tools(), cancer_type=cancer, reference=store
+    )
     typer.echo(f"Demo tumour {profile.sample_label} ({cancer})")
     _report(results, show_capability=False)
-    _finish(results, out)
+    _finish(results, out, bundle)
     typer.echo(f"Next: onca report {out / 'results.json'}")
     segments = raw / "segments" / f"{profile.sample_label}.segments.txt"
     typer.echo(f"      onca chat {out / 'results.json'} --input {segments}")

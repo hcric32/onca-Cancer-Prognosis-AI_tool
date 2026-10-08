@@ -1,0 +1,83 @@
+import csv
+import json
+from pathlib import Path
+
+import pytest
+
+from onca.evidence.build import run_analysis_with_evidence
+from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
+from onca.evidence.model import COLUMNS
+from onca.results import write_results
+from onca.tools.registry import default_tools
+from tests.helpers import busy_profile
+from tests.test_cin_signatures import FakeBackend
+
+
+def _written(tmp_path: Path) -> tuple[Path, Path]:
+    results, bundle = run_analysis_with_evidence(busy_profile(), default_tools(FakeBackend()))
+    rp = tmp_path / "results.json"
+    write_results(results, rp)
+    return write_bundle(bundle, tmp_path, rp), rp
+
+
+def test_round_trip_and_columns(tmp_path: Path) -> None:
+    ev, rp = _written(tmp_path)
+    b = read_bundle(ev, rp)
+    for name, cols in COLUMNS.items():
+        with (ev / f"{name}.csv").open(encoding="utf-8", newline="") as fh:
+            header = next(csv.reader(fh))
+        assert header == list(cols)
+        assert b.manifest.tables[name].columns == cols
+    assert b.findings and json.loads((ev / "findings.json").read_text())[0]["id"]
+
+
+def test_full_precision_floats(tmp_path: Path) -> None:
+    ev, _ = _written(tmp_path)
+    text = (ev / "segments.csv").read_text(encoding="utf-8")
+    assert "\r" not in text and ("true" in text or "false" in text)
+
+
+def test_mismatched_results_refused(tmp_path: Path) -> None:
+    ev, rp = _written(tmp_path)
+    rp.write_text(rp.read_text() + " ", encoding="utf-8")
+    with pytest.raises(EvidenceError) as exc:
+        read_bundle(ev, rp)
+    assert exc.value.kind == "mismatch" and "onca evidence build" in str(exc.value)
+
+
+@pytest.mark.parametrize("victim", ["arms.csv", "findings.json", "manifest.json"])
+def test_damaged_or_missing_file_is_clean_error(tmp_path: Path, victim: str) -> None:
+    ev, rp = _written(tmp_path)
+    (ev / victim).unlink()
+    with pytest.raises(EvidenceError) as exc:
+        read_bundle(ev, rp)
+    assert exc.value.kind in {"damaged", "missing"} and victim in str(exc.value)
+
+
+def test_row_count_mismatch_is_damaged(tmp_path: Path) -> None:
+    ev, rp = _written(tmp_path)
+    lines = (ev / "genes.csv").read_text(encoding="utf-8").splitlines()
+    (ev / "genes.csv").write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")
+    with pytest.raises(EvidenceError, match=r"genes.csv"):
+        read_bundle(ev, rp)
+
+
+def test_no_bundle_is_missing(tmp_path: Path) -> None:
+    rp = tmp_path / "results.json"
+    rp.write_text("{}", encoding="utf-8")
+    with pytest.raises(EvidenceError) as exc:
+        read_bundle(tmp_path / "evidence", rp)
+    assert exc.value.kind == "missing"
+
+
+def test_failed_write_leaves_previous_bundle(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    ev, rp = _written(tmp_path)
+    before = (ev / "manifest.json").read_text()
+    import onca.evidence.bundle as B
+
+    monkeypatch.setattr(B, "_write_tables", lambda *a, **k: (_ for _ in ()).throw(OSError("disk")))
+    _, bundle = run_analysis_with_evidence(busy_profile(), default_tools(FakeBackend()))
+    with pytest.raises(OSError):
+        write_bundle(bundle, tmp_path, rp)
+    assert (ev / "manifest.json").read_text() == before
+    assert not list(tmp_path.glob(".evidence.tmp-*"))

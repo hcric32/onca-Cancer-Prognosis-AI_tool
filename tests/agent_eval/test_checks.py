@@ -174,3 +174,26 @@ def test_unsourced_digits_allows_chromosomes_1_to_22_x_and_other_tokens() -> Non
     ):
         assert unsourced_digits(text, [], _GENES) == [], text
     assert unsourced_digits("Ploidy is 2.67 here.", ["2.67"], _GENES) == []
+
+
+def test_unsourced_digits_allows_cin_signature_names() -> None:
+    assert unsourced_digits("CIN signature 3 (CX3) is strongest.", [], frozenset()) == []
+    assert unsourced_digits("CIN signature 3 and CIN signature 14.", [], frozenset()) == []
+    assert unsourced_digits("CIN signature 345 is invented.", [], frozenset()) == ["345"]
+    assert unsourced_digits("Signature 3 is not a name Onca writes.", [], frozenset()) == ["3"]
+
+
+def test_digit_provenance_accepts_cin_signature_names(tmp_path: Path) -> None:
+    text = draft_json(
+        claim("CX3 is the strongest signature.", ["r1"]),
+        claim("CX3 and CX1 follow.", ["r1"]),
+    )
+    report, results, audit = _report(tmp_path, text)
+    assert [c.text for c in report.claims] == [
+        "CIN signature 3 (CX3) is the strongest signature.",
+        "CIN signature 3 and CIN signature 1 (CX1) follow.",
+    ]
+    assert digit_provenance(report, results, audit.entries()) == []
+    assert reground(report, results, audit.entries())
+    wrong = _relabel(report, "CIN signature 4 (CX3) is the strongest signature.")
+    assert digit_provenance(wrong, results, audit.entries()) == [wrong.claims[0].text]

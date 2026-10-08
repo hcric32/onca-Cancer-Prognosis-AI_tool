@@ -62,6 +62,7 @@ _NOT_NUMBER = r"(?![0-9]|[.,][0-9]|\s*%)"  # not followed by a further digit, de
 _CHROM = _CHR + _NOT_NUMBER
 _ALLOWED = (
     re.compile(r"\bCX[0-9]{1,2}\b"),
+    re.compile(r"\bCIN signature [0-9]{1,2}\b"),
     re.compile(r"\b" + _CHR + r"[pq]\b"),
     re.compile(
         r"\bchromosomes?\s+" + _CHROM + r"(?:\s*(?:,|and|or|to|-)\s*" + _CHROM + r")*\b", re.I
@@ -78,17 +79,22 @@ def _panel() -> frozenset[str]:
 # Onca's deterministic claim labels, written out here on purpose (not imported from grounding):
 # appended after an inserted value or before a claim's final stop. They contain no digits.
 _LABEL = re.compile(r" \((?:exploratory|not validated|exploratory, not validated)\)")
+# Onca's CIN signature naming of a model-written CXN: "CIN signature N (CXN)" on first mention,
+# "CIN signature N" after. Undone (to CXN) before matching the rendered text to its draft.
+_CIN_NAME = re.compile(r"\bCIN signature ([0-9]{1,2})(?: \(CX\1\))?(?![0-9])")
 
 
 def _matches(draft: ReportClaim, rendered_text: str) -> bool:
     """Whether a rendered text could have come from this draft claim: the draft's literal
     text (outside its slots) appears, in order, in the rendered text, optionally with Onca's
-    own labels (" (not validated)", " (exploratory)") inserted. Any other extra text fails."""
+    own labels (" (not validated)", " (exploratory)") inserted and CIN signatures named.
+    Any other extra text fails."""
     parts = _SLOT.split(draft.text)  # literal, slot id, literal, ...
     pattern = "".join(re.escape(p) if i % 2 == 0 else ".+?" for i, p in enumerate(parts))
+    unnamed = _CIN_NAME.sub(r"CX\1", rendered_text)
     return any(
         re.fullmatch(pattern, candidate, re.S) is not None
-        for candidate in (rendered_text, _LABEL.sub("", rendered_text))
+        for candidate in (unnamed, _LABEL.sub("", unnamed))
     )
 
 

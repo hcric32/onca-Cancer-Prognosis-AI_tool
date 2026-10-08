@@ -16,6 +16,8 @@ from onca.agent.egress import EgressBlocked, EgressGate
 from onca.agent.model import AnthropicAdapter, ModelError, ModelRequest
 from onca.agent.report import ReportAgent, ReportError, write_report
 from onca.errors import InputError
+from onca.evidence.bundle import EvidenceError, read_bundle
+from onca.evidence.model import EvidenceBundle
 from onca.ingest.formats import load_profile
 from onca.models import TumourProfile
 from onca.results import AnalysisResults, read_results
@@ -75,6 +77,17 @@ class _Snapshot:
         return f"The audit log could not be written ({exc}). Nothing was sent."
 
 
+def _load_evidence(results_path: Path) -> EvidenceBundle | None:
+    """The evidence bundle next to results.json, or None. A stale or damaged bundle is not
+    used, with a note saying why; a missing one is left to the report's Evidence section."""
+    try:
+        return read_bundle(results_path.parent / "evidence", results_path)
+    except EvidenceError as exc:
+        if exc.kind != "missing":
+            typer.echo(f"Note: evidence not used: {exc}", err=True)
+        return None
+
+
 def report_command(
     results_path: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
     out: Annotated[
@@ -98,8 +111,11 @@ def report_command(
         typer.echo(f"Report not written: {snap.audit_failure(exc)}", err=True)
         raise typer.Exit(code=1) from exc
     target = out or results_path.parent
+    # The bundle is read only now, after every model request: it is local data and is used
+    # only to render the report's Evidence section.
+    evidence = _load_evidence(results_path)
     try:
-        md, js = write_report(report, results, target)
+        md, js = write_report(report, results, target, evidence)
     except OSError as exc:
         typer.echo(
             f"Report not written to {target}: {exc}. The model call was made and is in the "

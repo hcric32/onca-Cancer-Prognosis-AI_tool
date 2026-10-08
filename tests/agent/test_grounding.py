@@ -1,4 +1,6 @@
 # ruff: noqa: RUF001
+from typing import Any
+
 import pytest
 
 from onca.agent.glossary import load_glossary
@@ -7,6 +9,8 @@ from onca.agent.grounding import (
     REMOVAL_REASONS,
     Claim,
     GroundingContext,
+    RenderedClaim,
+    apply_cin_names,
     check_claim,
     ground,
     panel_symbols,
@@ -727,3 +731,96 @@ def test_inline_label_is_not_repeated_at_claim_level() -> None:
     ctx = _flags_ctx()
     r = render_claim(c("wGII {wgii.wgii}.", ["wgii.wgii"]), ctx)
     assert r.text == "wGII 0.83 (not validated)."
+
+
+# --- Task 12: one label per claim, descriptive values, CIN signature names -----------------
+
+
+def _ctx(values: dict[str, tuple[Any, ...]]) -> GroundingContext:
+    """A context from {id: (display, validated, descriptive[, exploratory])}, citing r1."""
+    return GroundingContext(
+        values={
+            vid: Value(
+                id=vid,
+                display=spec[0],
+                validated=spec[1],
+                descriptive=spec[2],
+                exploratory=spec[3] if len(spec) > 3 else False,
+                result_id="res",
+            )
+            for vid, spec in values.items()
+        },
+        result_refs=frozenset({"r1"}),
+        glossary_ids=frozenset(),
+        gene_symbols=frozenset(),
+    )
+
+
+def test_descriptive_values_never_labelled() -> None:
+    ctx = _ctx({"wgii.wgii": ("0.52", False, False), "wgii.chromosomes_used": ("22", False, True)})
+    r = render_claim(
+        c("wGII is {wgii.wgii} across {wgii.chromosomes_used} chromosomes.", ["wgii.wgii"]), ctx
+    )
+    assert r.text == "wGII is 0.52 across 22 chromosomes (not validated)."
+
+
+def test_descriptive_value_alone_sets_no_label() -> None:
+    ctx = _ctx({"wgii.chromosomes_used": ("22", False, True)})
+    r = render_claim(
+        c("Chromosomes used: {wgii.chromosomes_used}.", ["wgii.chromosomes_used"]), ctx
+    )
+    assert r.text == "Chromosomes used: 22." and r.not_validated is False
+
+
+def test_same_status_values_get_one_end_label() -> None:
+    ctx = _ctx({"a": ("1.0", False, False), "b": ("2.0", False, False)})
+    r = render_claim(c("A is {a} and B is {b}.", ["a", "b"]), ctx)
+    assert r.text == "A is 1.0 and B is 2.0 (not validated)."
+    assert r.not_validated is True
+
+
+def test_one_labelled_value_gets_one_end_label() -> None:
+    # Only b is labelled, so the labelled values share one label set: one label at the end.
+    ctx = _ctx({"a": ("1.0", True, False), "b": ("2.0", False, False)})
+    r = render_claim(c("A is {a} and B is {b}.", ["a", "b"]), ctx)
+    assert r.text == "A is 1.0 and B is 2.0 (not validated)."
+    r = render_claim(c("B is {b} and A is {a}.", ["a", "b"]), ctx)
+    assert r.text == "B is 2.0 and A is 1.0 (not validated)."
+
+
+def test_mixed_status_values_keep_inline_labels() -> None:
+    ctx = _ctx({"a": ("1.0", True, False, True), "b": ("2.0", False, False)})
+    r = render_claim(c("A is {a} and B is {b}.", ["a", "b"]), ctx)
+    assert r.text == "A is 1.0 (exploratory) and B is 2.0 (not validated)."
+    assert r.exploratory is True and r.not_validated is True
+
+
+def test_end_label_merges_with_citation_label() -> None:
+    ctx = _ctx({"a": ("1.0", True, False, True), "b": ("2.0", False, False)})
+    r = render_claim(c("A is {a}.", ["a", "b"]), ctx)
+    assert r.text == "A is 1.0 (exploratory, not validated)."
+
+
+def test_cin_names_first_mention_then_short() -> None:
+    rendered = ground([c("CX3 is strongest.", ["r1"]), c("CX3 and CX1 follow.", ["r1"])], _ctx({}))[
+        0
+    ]
+    assert rendered[0].text.startswith("CIN signature 3 (CX3) is strongest")
+    assert rendered[1].text == "CIN signature 3 and CIN signature 1 (CX1) follow."
+
+
+def test_apply_cin_names_keeps_other_fields_and_word_boundaries() -> None:
+    r = RenderedClaim(
+        section="caveats",
+        kind="interpretation",
+        text="CX14 and CX1 differ; XCX2 and CX123 are not signatures.",
+        citations=["r1"],
+        not_validated=True,
+        exploratory=True,
+    )
+    (out,) = apply_cin_names([r])
+    assert out.text == (
+        "CIN signature 14 (CX14) and CIN signature 1 (CX1) differ; XCX2 and CX123 are not "
+        "signatures."
+    )
+    assert out.model_dump(exclude={"text"}) == r.model_dump(exclude={"text"})

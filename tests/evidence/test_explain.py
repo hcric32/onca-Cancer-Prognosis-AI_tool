@@ -144,3 +144,28 @@ def test_borderline_wording(tmp_path: Path) -> None:
     out = _out(tmp_path, "wgd")
     assert "(borderline; borderline means within 5.0 points of the cutoff)" in out
     assert "borderline: yes" not in out
+
+
+def test_format_compact_lines() -> None:
+    from onca.evidence.build import run_analysis_with_evidence
+    from onca.evidence.explain import format_compact
+    from onca.tools.registry import default_tools
+    from tests.helpers import busy_profile
+    from tests.test_cin_signatures import FakeBackend
+
+    _, bundle = run_analysis_with_evidence(busy_profile(), default_tools(FakeBackend()))
+    by_id = {f.id: f for f in bundle.findings}
+    assert format_compact(by_id["arm:18p"], bundle) == (
+        "Arm 18p: loss — 87% of the arm lost (cutoff 80%, margin +7.0 points); changes under "
+        "sensitivity at: ploidy 2.47 (evidence/arms.csv)"
+    )
+    assert format_compact(by_id["wgd"], bundle).startswith(
+        "Whole-genome doubling: no — 50% of the autosomal genome doubled (cutoff 50%, "
+    )
+    assert format_compact(by_id["cin:CX1"], bundle).startswith(
+        "CIN signature 1 (CX1) — activity 0.50 (not validated); sensitivity not checked: "
+    )
+    skipped = by_id["wgd"].model_copy(update={"status": "skipped", "reason": "No alleles."})
+    assert format_compact(skipped, bundle) == (
+        "Whole-genome doubling: skipped — No alleles. (evidence/segments.csv)"
+    )

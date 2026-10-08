@@ -5,6 +5,7 @@ Local only: this module reads the bundle and formats it. It never builds a model
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from onca.evidence.model import EvidenceBundle, Finding, Pointer, param_text
@@ -199,6 +200,71 @@ def format_finding(f: Finding, bundle: EvidenceBundle) -> str:
     if notes:
         lines.append(f"Validation: {' '.join(notes)}")
     return NL.join(lines)
+
+
+def _compact_measured(f: Finding, bundle: EvidenceBundle) -> str | None:
+    """What was measured, in a few words: the deciding arm fraction for arms, the peak copy
+    number and genes for regions, the doubled fraction for WGD, the activity for CIN signatures;
+    None when the headline's value says enough."""
+    if f.id.startswith("arm:") and f.call in ("gain", "loss"):
+        row = _row(f, bundle, "arms")
+        column = "gained_fraction" if f.call == "gain" else "lost_fraction"
+        share = _fraction(row, column) if row else None
+        word = "gained" if f.call == "gain" else "lost"
+        return f"{share} of the arm {word}" if share else None
+    if f.id.startswith("region:"):
+        row = _row(f, bundle, "regions")
+        genes = row.get("genes") if row else None
+        names = genes.split(";") if isinstance(genes, str) else list(genes or [])
+        peak = "highest" if f.call == "amplification" else "lowest"
+        text = f"{peak} copy number {f.display}"
+        return f"{text}; genes: {', '.join(names)}" if any(names) else f"{text}; no panel genes"
+    if f.id == "wgd":
+        return f"{f.display} of the autosomal genome doubled"
+    if f.id.startswith("cin:"):
+        return f"activity {f.display}"
+    return None
+
+
+def _compact_sensitivity(f: Finding) -> str:
+    s = f.sensitivity
+    if s.status == "holds":
+        text = "holds under sensitivity"
+    elif s.status == "changes":
+        text = f"changes under sensitivity at: {', '.join(s.changed_at)}"
+    else:
+        return f"sensitivity not checked: {s.note or 'no reason recorded'}"
+    return f"{text} ({s.note})" if s.note else text
+
+
+def _evidence_table(f: Finding) -> str:
+    """The table that holds the rows behind a finding: its first summary table (arms, genes,
+    regions), else segments, the input every finding is computed from."""
+    return next((p.table for p in f.evidence if p.table != "segments"), "segments")
+
+
+def format_compact(f: Finding, bundle: EvidenceBundle) -> str:
+    """One line for a finding in the report's Evidence section, ending with its evidence file.
+    E.g. "Arm 8q: gain — 92% of the arm gained (cutoff 80%, margin +12.0 points); holds under
+    sensitivity (evidence/arms.csv)"."""
+    word = _validation_word(f)
+    flag = "" if word.startswith("validated") else f" ({word})"
+    source = f"(evidence/{_evidence_table(f)}.csv)"
+    if f.status != "ok":
+        return f"{f.title}: {f.status} — {f.reason or 'no reason recorded'}{flag} {source}"
+    measured = _compact_measured(f, bundle)
+    if measured:
+        call = (f.call or "").replace("_", " ")
+        named = not call or re.search(rf"\b{re.escape(call)}\b", f.title, re.I)
+        line = f"{f.title if named else f'{f.title}: {call}'} — {measured}"
+    else:
+        line = _headline(f.title, f.call or f.display)
+    if f.margin is not None and f.threshold is not None:
+        kind = _margin_kind(f.margin_units)
+        margin = _margin_text(f.margin, f.margin_units, signed=True)
+        borderline = ", borderline" if f.borderline else ""
+        line += f" (cutoff {display(kind, f.threshold)}, margin {margin}{borderline})"
+    return f"{line}{flag}; {_compact_sensitivity(f)} {source}"
 
 
 def format_list(bundle: EvidenceBundle) -> str:

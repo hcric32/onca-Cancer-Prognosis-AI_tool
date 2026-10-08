@@ -26,6 +26,8 @@ from onca.agent.grounding import (
 from onca.agent.model import ModelRequest, strict_json_schema
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import AnalysisSummary, build_summary, ref_statuses
+from onca.evidence.explain import format_compact
+from onca.evidence.model import EvidenceBundle, Finding
 from onca.params import PARAMS
 from onca.results import AnalysisResults
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
@@ -76,6 +78,15 @@ QC_CAVEATS: dict[str, str] = {
     ),
 }
 EMPTY_SECTION = "Nothing could be stated with grounding here."
+EVIDENCE_TITLE = "Evidence"
+EVIDENCE_INTRO = (
+    "Built by Onca from the local evidence bundle (no language model involved). Each line "
+    "names the file in the evidence folder that holds the rows behind it."
+)
+EVIDENCE_UNAVAILABLE = (
+    "Evidence is not available for this analysis. Run `onca evidence build` to create it."
+)
+TOP_CIN = 3
 FOOTER = (
     "Generated locally by Onca (research use only). Only pseudonymised summaries were sent to "
     "the language model; every request is recorded in the local audit log (`onca egress log`)."
@@ -279,7 +290,41 @@ class ReportAgent:
         )
 
 
-def render_markdown(report: Report, results: AnalysisResults) -> str:
+def _top_cin(findings: Sequence[Finding]) -> list[Finding]:
+    """The CIN signature findings with the highest activity (ties keep the bundle's order)."""
+    active = [
+        f
+        for f in findings
+        if f.id.startswith("cin:")
+        and f.status == "ok"
+        and isinstance(f.value, int | float)
+        and not isinstance(f.value, bool)
+    ]
+    return sorted(active, key=lambda f: -float(f.value or 0))[:TOP_CIN]
+
+
+def _evidence_lines(evidence: EvidenceBundle | None) -> list[str]:
+    """The Evidence section's body, built only from the local bundle: WGD and ploidy, the
+    aneuploidy score, every gained or lost arm, every region, and the strongest CIN signatures."""
+    if evidence is None:
+        return [EVIDENCE_UNAVAILABLE]
+    by_id = {f.id: f for f in evidence.findings}
+    chosen = [by_id[i] for i in ("wgd", "ploidy", "aneuploidy_score", "aneuploidy") if i in by_id]
+    chosen += [
+        f
+        for f in evidence.findings
+        if f.id.startswith("arm:") and f.status == "ok" and f.call in ("gain", "loss")
+    ]
+    chosen += [f for f in evidence.findings if f.id.startswith("region:")]
+    chosen += _top_cin(evidence.findings)
+    if not chosen:
+        return ["The evidence bundle holds no findings for this section."]
+    return [EVIDENCE_INTRO, "", *(f"- {format_compact(f, evidence)}" for f in chosen)]
+
+
+def render_markdown(
+    report: Report, results: AnalysisResults, evidence: EvidenceBundle | None = None
+) -> str:
     lines = [
         f"# Onca report — {results.sample_label}",
         "",
@@ -301,13 +346,21 @@ def render_markdown(report: Report, results: AnalysisResults) -> str:
             f"_{n} {noun} removed by Onca's grounding checks (details in report.json)._",
             "",
         ]
+    lines += [f"## {EVIDENCE_TITLE}", "", *_evidence_lines(evidence), ""]
     lines += ["## Methods", "", report.methods, "", "---", "", FOOTER, ""]
     return "\n".join(lines)
 
 
-def write_report(report: Report, results: AnalysisResults, out_dir: Path) -> tuple[Path, Path]:
+def write_report(
+    report: Report,
+    results: AnalysisResults,
+    out_dir: Path,
+    evidence: EvidenceBundle | None = None,
+) -> tuple[Path, Path]:
+    """Write report.md (with the Evidence section built from the local bundle, when given) and
+    report.json. The bundle is never part of report.json."""
     out_dir.mkdir(parents=True, exist_ok=True)
     md_path, json_path = out_dir / "report.md", out_dir / "report.json"
-    md_path.write_text(render_markdown(report, results), encoding="utf-8", newline="\n")
+    md_path.write_text(render_markdown(report, results, evidence), encoding="utf-8", newline="\n")
     json_path.write_text(report.model_dump_json(indent=2), encoding="utf-8", newline="\n")
     return md_path, json_path

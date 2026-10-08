@@ -1,6 +1,7 @@
 import ast
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -10,11 +11,14 @@ from onca.agent.grounding import RULESET_VERSION, Claim
 from onca.agent.model import FakeModel, strict_json_schema, text_response
 from onca.agent.report import (
     EMPTY_SECTION,
+    EVIDENCE_TITLE,
+    EVIDENCE_UNAVAILABLE,
     NOT_A_REPORT_SECTION,
     QC_CAVEATS,
     REPORT_SECTIONS,
     REPORT_SYSTEM,
     SECTION_TITLES,
+    Report,
     ReportAgent,
     ReportDraft,
     ReportError,
@@ -25,7 +29,7 @@ from onca.agent.report import (
     write_report,
 )
 from onca.analysis import run_analysis
-from onca.results import AnalysisResults
+from onca.results import AnalysisResults, write_results
 from onca.tools import base as tools_base
 from onca.tools.registry import default_tools
 from onca.validation_status import NOT_VALIDATED_NOTE, OUTSIDE_VALIDATED_INPUT_NOTE
@@ -295,3 +299,159 @@ def test_methods_paragraph_names_custom_parameters() -> None:
     text = methods_paragraph(r, "claude-opus-5-5")
     assert "custom parameters" in text.lower()
     assert "wgd.fraction = 0.55 (standard 0.5)" in text
+
+
+# --- Task 12: the Evidence section ---------------------------------------------------------
+
+
+def _fake_report() -> Report:
+    return Report(
+        claims=[],
+        removed=[],
+        caveats=[],
+        methods="Methods text.",
+        model="fake",
+        audit_ids=[],
+        ruleset_version=RULESET_VERSION,
+        generated_at="2026-01-01T00:00:00+00:00",
+    )
+
+
+def _section(md: str, title: str) -> str:
+    return md.split(f"## {title}\n")[1].split("\n## ")[0]
+
+
+def test_evidence_section_from_bundle(tmp_path: Path) -> None:
+    from onca.evidence.build import run_analysis_with_evidence
+
+    results, bundle = run_analysis_with_evidence(busy_profile(), default_tools(FakeBackend()))
+    md = render_markdown(_fake_report(), results, bundle)
+    assert "## Evidence" in md and "Whole-genome doubling" in md and "evidence/" in md
+
+
+def test_evidence_section_is_between_caveats_and_methods() -> None:
+    from onca.evidence.build import run_analysis_with_evidence
+
+    results, bundle = run_analysis_with_evidence(busy_profile(), default_tools(FakeBackend()))
+    md = render_markdown(_fake_report(), results, bundle)
+    assert md.index("## Caveats") < md.index(f"## {EVIDENCE_TITLE}") < md.index("## Methods")
+
+
+def test_evidence_lines_from_a_bundle_read_from_disk(tmp_path: Path) -> None:
+    from onca.evidence.build import run_analysis_with_evidence
+    from onca.evidence.bundle import read_bundle, write_bundle
+
+    results, bundle = run_analysis_with_evidence(busy_profile(), default_tools(FakeBackend()))
+    rp = tmp_path / "results.json"
+    write_results(results, rp)
+    on_disk = read_bundle(write_bundle(bundle, tmp_path, rp), rp)
+    section = _section(render_markdown(_fake_report(), results, on_disk), EVIDENCE_TITLE)
+    assert section == _section(render_markdown(_fake_report(), results, bundle), EVIDENCE_TITLE)
+    items = [line for line in section.splitlines() if line.startswith("- ")]
+    assert all(line.endswith(".csv)") and "(evidence/" in line for line in items)
+    order = [line.split(":")[0] for line in items]
+    assert order[:3] == ["- Whole-genome doubling", "- Ploidy", "- Aneuploidy score"]
+    arm = next(line for line in items if line.startswith("- Arm 18p"))
+    assert arm.startswith("- Arm 18p: loss — 87% of the arm lost (cutoff 80%, margin +7.0 points)")
+    assert arm.endswith("(evidence/arms.csv)")
+    assert not any("Arm 1p" in line for line in items)  # neutral and not-called arms are left out
+    cin = [line for line in items if line.startswith("- CIN signature")]
+    assert [line.split(" (CX")[0] for line in cin] == [
+        "- CIN signature 1",
+        "- CIN signature 3",
+        "- CIN signature 2",
+    ]
+
+
+def test_evidence_lines_list_regions() -> None:
+    from onca.evidence.build import run_analysis_with_evidence
+
+    profile = make_profile(
+        [
+            ("1", 1, 50_000_000, 2.0, 1, 1),
+            ("8", 127_000_000, 128_000_000, 20.0, 18, 2),
+            ("9", 21_000_000, 23_000_000, 0.0, 0, 0),
+            ("10", 1, 50_000_000, 2.0, 1, 1),
+        ]
+    )
+    results, bundle = run_analysis_with_evidence(profile, default_tools(FakeBackend()))
+    section = _section(render_markdown(_fake_report(), results, bundle), EVIDENCE_TITLE)
+    regions = [line for line in section.splitlines() if "region chr" in line]
+    assert len(regions) == len(bundle.tables["regions"]) >= 1
+    assert all(line.endswith("(evidence/regions.csv)") for line in regions)
+
+
+def test_evidence_section_absent_bundle_message() -> None:
+    md = render_markdown(_fake_report(), make_results())
+    assert "Run `onca evidence build`" in md
+    assert _section(md, EVIDENCE_TITLE).strip() == EVIDENCE_UNAVAILABLE
+
+
+def _evidence_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    from onca.agent import commands
+    from onca.evidence.build import run_analysis_with_evidence
+    from onca.evidence.bundle import write_bundle
+
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    fake = FakeModel([text_response(draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))])
+    monkeypatch.setattr(commands, "AnthropicAdapter", lambda: fake)
+    results, bundle = run_analysis_with_evidence(busy_profile(), default_tools(FakeBackend()))
+    rp = tmp_path / "results.json"
+    write_results(results, rp)
+    write_bundle(bundle, tmp_path, rp)
+    return rp
+
+
+def _run_report(rp: Path) -> tuple[Any, str]:
+    from typer.testing import CliRunner
+
+    from onca.cli import app
+
+    out = CliRunner().invoke(app, ["report", str(rp), "--out", str(rp.parent / "rep")])
+    assert out.exit_code == 0, out.output
+    assert "Traceback" not in out.output
+    return out, (rp.parent / "rep" / "report.md").read_text(encoding="utf-8")
+
+
+def test_report_command_uses_matching_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rp = _evidence_env(tmp_path, monkeypatch)
+    out, md = _run_report(rp)
+    assert "Whole-genome doubling" in _section(md, EVIDENCE_TITLE)
+    assert "evidence not used" not in out.output
+
+
+def test_report_command_ignores_mismatched_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # results.json edited after the bundle was written: the report is still written, the
+    # Evidence section says evidence is unavailable, and stderr says why.
+    rp = _evidence_env(tmp_path, monkeypatch)
+    rp.write_text(rp.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    out, md = _run_report(rp)
+    assert _section(md, EVIDENCE_TITLE).strip() == EVIDENCE_UNAVAILABLE
+    assert "Note: evidence not used: This evidence belongs to a different analysis" in out.stderr
+    assert "Ploidy is 2.67." in md
+
+
+def test_report_command_ignores_damaged_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rp = _evidence_env(tmp_path, monkeypatch)
+    (rp.parent / "evidence" / "findings.json").unlink()
+    out, md = _run_report(rp)
+    assert _section(md, EVIDENCE_TITLE).strip() == EVIDENCE_UNAVAILABLE
+    assert "Note: evidence not used: The evidence file findings.json" in out.stderr
+
+
+def test_report_command_without_evidence_is_quiet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shutil
+
+    rp = _evidence_env(tmp_path, monkeypatch)
+    shutil.rmtree(rp.parent / "evidence")
+    out, md = _run_report(rp)
+    assert _section(md, EVIDENCE_TITLE).strip() == EVIDENCE_UNAVAILABLE
+    assert "evidence" not in out.stderr.lower()

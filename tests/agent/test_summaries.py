@@ -5,6 +5,7 @@ import pytest
 
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import (
+    DESCRIPTIVE_KEYS,
     FAILED_REASON,
     LOCAL_ONLY,
     SHARED,
@@ -174,3 +175,13 @@ def test_ref_statuses_follow_tool_validation_and_exploratory() -> None:
     assert all(not s.exploratory for s in status.values())
     again = ref_statuses(results, p, exploratory=True)
     assert all(s.exploratory for s in again.values())
+
+
+def test_descriptive_values_are_marked() -> None:
+    _, values = build_summary(make_results(), Pseudonyms())
+    descriptive = {k for k, v in values.items() if v.descriptive}
+    assert descriptive == DESCRIPTIVE_KEYS & set(values)
+    assert {"wgii.chromosomes_used", "aneuploidy.arms_called"} <= descriptive
+    assert values["wgii.wgii"].descriptive is False
+    _, rerun = build_summary(make_results(), Pseudonyms(), id_prefix="x1:", exploratory=True)
+    assert rerun["x1:wgii.chromosomes_used"].descriptive is True

@@ -109,3 +109,54 @@ def test_no_dynamic_access_to_anthropic_or_complete() -> None:
             ):
                 offenders.add(rel)
     assert offenders == set()
+
+
+# --- The evidence bundle stays out of model requests (M1c Task 12) -------------------------
+
+AGENT = SRC / "agent"
+EVIDENCE_READERS = {"src/onca/agent/report.py", "src/onca/agent/commands.py"}
+
+
+def _evidence_imports(tree: ast.AST) -> dict[str, str]:
+    """Local name -> imported onca.evidence module or name, for every import of onca.evidence."""
+    names: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name == "onca.evidence" or a.name.startswith("onca.evidence."):
+                    names[(a.asname or a.name).split(".")[0]] = a.name
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            if node.module == "onca.evidence" or node.module.startswith("onca.evidence."):
+                for a in node.names:
+                    names[a.asname or a.name] = f"{node.module}.{a.name}"
+            elif node.module == "onca" and any(a.name == "evidence" for a in node.names):
+                names["evidence"] = "onca.evidence"
+    return names
+
+
+def test_only_report_and_commands_import_the_evidence_layer() -> None:
+    importers = {
+        p.relative_to(ROOT).as_posix()
+        for p in AGENT.rglob("*.py")
+        if _evidence_imports(ast.parse(p.read_text("utf-8")))
+    }
+    assert importers <= EVIDENCE_READERS
+    assert "src/onca/agent/report.py" in importers  # the scan finds the real import
+
+
+def test_report_agent_never_references_the_evidence_layer() -> None:
+    tree = ast.parse((AGENT / "report.py").read_text("utf-8"))
+    evidence_names = set(_evidence_imports(tree)) | {"EvidenceBundle", "evidence", "bundle"}
+    agent = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "ReportAgent")
+    used = {n.id for n in ast.walk(agent) if isinstance(n, ast.Name)}
+    used |= {n.attr for n in ast.walk(agent) if isinstance(n, ast.Attribute)}
+    used |= {a.arg for n in ast.walk(agent) if isinstance(n, ast.arguments) for a in n.args}
+    assert not used & evidence_names
+    # Only the local renderers take the bundle.
+    takers = {
+        n.name
+        for n in ast.walk(tree)
+        if isinstance(n, ast.FunctionDef)
+        and any(a.arg == "evidence" for a in n.args.kwonlyargs + n.args.args)
+    }
+    assert takers <= {"render_markdown", "write_report", "_evidence_lines"}

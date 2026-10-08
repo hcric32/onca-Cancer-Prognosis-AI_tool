@@ -95,6 +95,17 @@ PERCENT_KEYS = frozenset(
 )
 TWO_DP_KEYS = frozenset({"ploidy", "segment_weighted_ploidy", "wgii"})
 COUNT_KEYS = frozenset({"score", "arms_called", "chromosomes_used"})
+# Values that describe how a result was obtained (what was counted, which panel) rather than a
+# measurement: never labelled "not validated" or "exploratory" when a claim inserts them.
+DESCRIPTIVE_KEYS = frozenset(
+    {
+        "wgii.chromosomes_used",
+        "aneuploidy.arms_called",
+        "cin_signatures.withheld",
+        "ploidy.ploidy_source",
+        "gene_cn.panel_version",
+    }
+)
 
 
 class Value(BaseModel):
@@ -105,6 +116,7 @@ class Value(BaseModel):
     validated: bool
     result_id: str
     exploratory: bool = False
+    descriptive: bool = False
 
 
 class RefStatus(BaseModel):
@@ -267,6 +279,7 @@ def build_summary(
                     validated=validated,
                     result_id=r.result_id,
                     exploratory=exploratory,
+                    descriptive=vid in DESCRIPTIVE_KEYS,
                 )
                 ids.append(full)
         tools.append(

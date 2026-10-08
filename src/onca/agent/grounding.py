@@ -228,38 +228,54 @@ _TRAILING_STOP = re.compile(r"[.!?]*$")
 
 
 def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
-    """Fill slots locally. A value that is exploratory or not validated is labelled where it is
-    inserted; a claim that cites such a value or result without inserting it carries the label
-    at its end (before the final stop)."""
+    """Fill slots locally and label what is exploratory or not validated.
+
+    A descriptive value (what was counted, which panel) is never labelled. When every labelled
+    value the claim inserts carries the same label, the claim gets that label once, at its end
+    (before the final stop); when inserted values carry different labels, each keeps its own
+    label where it is inserted. A claim that cites a labelled value or result without inserting
+    it carries the label at its end."""
     text = _ascii_text(claim.text)
     if text is None:
         raise ValueError("render_claim called on an unchecked claim: unsupported character")
-    inline_unvalidated = inline_exploratory = False
-
-    def fill(m: re.Match[str]) -> str:
-        nonlocal inline_unvalidated, inline_exploratory
+    inserted: list[tuple[str, bool, bool]] = []  # (display, exploratory, not validated)
+    for m in SLOT.finditer(text):
         if m.group(1) not in ctx.values:
             raise ValueError(
                 f"render_claim called on an unchecked claim: unknown value {m.group(1)}"
             )
-        value = ctx.values[m.group(1)]
-        inline_unvalidated |= not value.validated
-        inline_exploratory |= value.exploratory
-        return value.display + _label(value.exploratory, not value.validated)
-
-    filled = SLOT.sub(fill, text)
+        slot_value = ctx.values[m.group(1)]
+        labelled = not slot_value.descriptive
+        inserted.append(
+            (
+                slot_value.display,
+                labelled and slot_value.exploratory,
+                labelled and not slot_value.validated,
+            )
+        )
+    one_label = len({(e, u) for _, e, u in inserted if e or u}) <= 1
+    inline_exploratory = any(e for _, e, _ in inserted)
+    inline_unvalidated = any(u for _, _, u in inserted)
+    shown = iter(display if one_label else display + _label(e, u) for display, e, u in inserted)
+    filled = SLOT.sub(lambda _m: next(shown), text)
     cited_unvalidated = cited_exploratory = False
     for citation in claim.citations:
         if (value := ctx.values.get(citation)) is not None:
-            cited_unvalidated |= not value.validated
-            cited_exploratory |= value.exploratory
+            if not value.descriptive:
+                cited_unvalidated |= not value.validated
+                cited_exploratory |= value.exploratory
         elif (status := ctx.ref_status.get(citation)) is not None:
             cited_unvalidated |= not status.validated
             cited_exploratory |= status.exploratory
-    suffix = _label(
-        cited_exploratory and not inline_exploratory,
-        cited_unvalidated and not inline_unvalidated,
-    )
+    if one_label:
+        suffix = _label(
+            inline_exploratory or cited_exploratory, inline_unvalidated or cited_unvalidated
+        )
+    else:
+        suffix = _label(
+            cited_exploratory and not inline_exploratory,
+            cited_unvalidated and not inline_unvalidated,
+        )
     if suffix:
         stop = _TRAILING_STOP.search(filled)
         cut = stop.start() if stop is not None else len(filled)
@@ -274,6 +290,25 @@ def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
     )
 
 
+_CX = re.compile(r"\bCX(\d{1,2})\b")
+
+
+def apply_cin_names(rendered: list[RenderedClaim]) -> list[RenderedClaim]:
+    """Name CIN signatures the way a biologist reads them: the first mention of CXN across the
+    claims becomes "CIN signature N (CXN)", later mentions "CIN signature N". Applied by Onca to
+    rendered text after grounding, so the model never writes the signature number."""
+    seen: set[str] = set()
+
+    def name(m: re.Match[str]) -> str:
+        number = m.group(1)
+        if number in seen:
+            return f"CIN signature {number}"
+        seen.add(number)
+        return f"CIN signature {number} ({m.group(0)})"
+
+    return [r.model_copy(update={"text": _CX.sub(name, r.text)}) for r in rendered]
+
+
 def ground(
     claims: Sequence[Claim], ctx: GroundingContext
 ) -> tuple[list[RenderedClaim], list[RemovedClaim]]:
@@ -286,4 +321,4 @@ def ground(
         else:
             reason, detail = failed
             removed.append(RemovedClaim(claim=claim, reason=reason, detail=detail))
-    return rendered, removed
+    return apply_cin_names(rendered), removed

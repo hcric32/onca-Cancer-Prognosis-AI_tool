@@ -211,8 +211,13 @@ Notes on the columns:
 - **Report and labels.**
   - The Evidence section is deterministic.
   - CIN names render as specified.
-  - No "(not validated)" label appears on counts, chromosome numbers or refusals; M1b's examples become regression tests.
-- **Real-data check.** Evidence is built for the 12 eval tumours. Every finding has evidence rows or a status, and the consistency tests pass on all 12.
+  - No "(not validated)" label appears on counts or chromosome numbers, nor on the refusal lines of the Onca-built Evidence section; M1b's examples become regression tests. Refusal sentences in model-written claims are deferred to sub-project 4 (see §10.5).
+- **Real-data check.** Evidence is built for the 12 eval tumours. Every finding has evidence rows or a status, and the consistency tests pass on all 12. Spelled out (2026-10-09), on every tumour:
+  - gained arms equal `aneuploidy.data["gained_arms"]` and lost arms equal `aneuploidy.data["lost_arms"]`;
+  - the `aneuploidy_score` finding equals `aneuploidy.data["score"]`, the number of gained plus lost arms;
+  - `wgd` equals `margin > 0`;
+  - amplified genes equal `gene_cn.data["amplified"]` and deep-deleted genes equal `gene_cn.data["deep_deleted"]`;
+  - no two same-type regions on the same chromosome arm lie within `region.max_gap` of each other.
 - **User parameters.** Defaults reproduce the current results exactly; this is a regression test on the 12 eval tumours. A custom value changes the right calls, is recorded in provenance and findings, labels the affected findings "custom parameters", and withholds percentiles for the affected features. Unknown keys, wrong types and out-of-range values are refused before anything runs. `onca params show` lists every parameter.
 - **Quality gates as M1a/M1b.** TDD; strict mypy; ruff; `pixi run test`, `test-r` and `check-files`; review of every task.
 
@@ -236,6 +241,9 @@ The code is authoritative where it differs from the text above.
 3. **No M1 call depends on purity** (purity is only echoed back). The purity nudge is recorded once as "not applicable: no M1 call depends on purity" rather than run.
 4. **CIN signature evidence is derived from the stored activities.** There are no per-signature rows. The evidence pointer is the whole segment table, from which the activities are computed. Sensitivity is `not_checked`.
 5. **Refusal sentences and the "(not validated)" label.** The spec says the label never attaches to refusal sentences, but grounding cannot tell a refusal apart from a finding claim without risking unlabelled findings. The label was therefore removed from counts and chromosome numbers (the `descriptive` values), one label is placed per claim, and refusal-sentence handling in chat is deferred to sub-project 4. Update 2026-10-09: Task 12 also removed the label from refusal lines in the Onca-built Evidence section.
+
+6. **Regions bridge small unmeasured gaps (2026-10-09; controller ruling while the owner was away; owner to confirm).** §4 says "a gap with no segment breaks a region". On real ASCAT data this left every region a single segment, because neighbouring segments are separated by small probe gaps (107 of 130 segments in the demo tumour). The rule is now: two adjacent same-type segments on the same chromosome are merged across a gap that contains no segment, provided the gap is at most `region.max_gap` bp. `region.max_gap` is an Onca convention, not from the literature: default 100,000 bp, range 0 to 5,000,000 bp. A region still never crosses a chromosome, another segment, or the centromere (a gap spanning the p/q arm boundary of the arm table used by aneuploidy). A panel gene that lies only inside a bridged gap has no measurement there and is not listed in the region's genes.
+7. **Sensitivity counts only points a call can depend on (2026-10-09).** A grid point counts towards a finding's verdict only when the call can change with it: WGD does not use ploidy; a deep deletion uses neither ploidy nor the gain/loss offsets; a gain or loss arm does not use the neutral fraction, and a neutral arm does not use the altered fraction. Other points are listed in the finding's `sensitivity.not_applicable`; they are not re-run, get no `sensitivity.csv` row and are not counted. A finding that no point applies to is `not_checked` with "no sensitivity point applies to this call". The grid gains `gene.deep_deletion_cn ± gene.borderline` and `arm.neutral_fraction ± arm.borderline`. `wgd.counted_major_cn` is not nudged, because it has no borderline parameter. When a ploidy point moves the rounded baseline, the row and the verdict say so ("baseline becomes 2 copies at ploidy 2.49").
 
 **Display changes (owner-approved 2026-10-07):**
 

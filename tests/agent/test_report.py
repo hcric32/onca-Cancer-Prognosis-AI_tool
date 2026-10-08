@@ -294,11 +294,15 @@ def test_methods_paragraph_names_custom_parameters() -> None:
     from onca.agent.report import methods_paragraph
 
     r = run_analysis(
-        busy_profile(), default_tools(FakeBackend()), params={"wgd": {"wgd.fraction": 0.55}}
+        busy_profile(),
+        default_tools(FakeBackend()),
+        params={"wgd": {"wgd.fraction": 0.55}, "gene_cn": {"region.max_gap": 250_000}},
     )
     text = methods_paragraph(r, "claude-opus-5-5")
     assert "custom parameters" in text.lower()
-    assert "wgd.fraction = 0.55 (standard 0.5)" in text
+    assert "wgd.fraction = 55% (standard 50%)" in text
+    assert "region.max_gap = 250,000 bp (standard 100,000 bp)" in text
+    assert "0.55" not in text
 
 
 # --- Task 12: the Evidence section ---------------------------------------------------------

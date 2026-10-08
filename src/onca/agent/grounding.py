@@ -230,15 +230,16 @@ _TRAILING_STOP = re.compile(r"[.!?]*$")
 def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
     """Fill slots locally and label what is exploratory or not validated.
 
-    A descriptive value (what was counted, which panel) is never labelled. When every labelled
-    value the claim inserts carries the same label, the claim gets that label once, at its end
-    (before the final stop); when inserted values carry different labels, each keeps its own
-    label where it is inserted. A claim that cites a labelled value or result without inserting
-    it carries the label at its end."""
+    A descriptive value (what was counted, which panel) is never labelled. When every
+    non-descriptive value the claim inserts has the same status, the claim gets that label (if
+    any) once, at its end (before the final stop); when they differ -- a validated value next
+    to an unvalidated one included -- each keeps its own label where it is inserted. A claim
+    that cites a labelled value or result without inserting it carries the label at its end."""
     text = _ascii_text(claim.text)
     if text is None:
         raise ValueError("render_claim called on an unchecked claim: unsupported character")
-    inserted: list[tuple[str, bool, bool]] = []  # (display, exploratory, not validated)
+    # (display, exploratory, not validated, descriptive)
+    inserted: list[tuple[str, bool, bool, bool]] = []
     for m in SLOT.finditer(text):
         if m.group(1) not in ctx.values:
             raise ValueError(
@@ -251,12 +252,15 @@ def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
                 slot_value.display,
                 labelled and slot_value.exploratory,
                 labelled and not slot_value.validated,
+                slot_value.descriptive,
             )
         )
-    one_label = len({(e, u) for _, e, u in inserted if e or u}) <= 1
-    inline_exploratory = any(e for _, e, _ in inserted)
-    inline_unvalidated = any(u for _, _, u in inserted)
-    shown = iter(display if one_label else display + _label(e, u) for display, e, u in inserted)
+    # Every non-descriptive value counts with its own status, a validated value (no label)
+    # included: one end label only when they all share it, else each keeps its own inline.
+    one_label = len({(e, u) for _, e, u, d in inserted if not d}) <= 1
+    inline_exploratory = any(e for _, e, _, _ in inserted)
+    inline_unvalidated = any(u for _, _, u, _ in inserted)
+    shown = iter(display if one_label else display + _label(e, u) for display, e, u, _ in inserted)
     filled = SLOT.sub(lambda _m: next(shown), text)
     cited_unvalidated = cited_exploratory = False
     for citation in claim.citations:
@@ -292,14 +296,17 @@ def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
 
 # A signature token, absorbing a preceding "signature " or "CIN signature " so that the model's
 # "signature CX3" reads "CIN signature 3 (CX3)" rather than "signature CIN signature 3 (CX3)".
+# The Drews et al. 2022 pan-cancer CIN signatures: CX1 to CX17. Other CX tokens are not named.
+CIN_NUMBERS = range(1, 18)
 _CX = re.compile(r"\b(?:(?i:(?:CIN\s+)?signature)\s+)?CX([0-9]{1,2})\b", re.ASCII)
 
 
 def apply_cin_names(
     rendered: list[RenderedClaim], section_order: Sequence[str] | None = None
 ) -> list[RenderedClaim]:
-    """Name CIN signatures the way a biologist reads them: the first mention of CXN becomes
-    "CIN signature N (CXN)", later mentions "CIN signature N". Applied by Onca to rendered text
+    """Name CIN signatures the way a biologist reads them: the first mention of CXN (N from 1 to
+    17) becomes "CIN signature N (CXN)", later mentions "CIN signature N"; any other CX token
+    (CX0, CX18, CX01) is left as written. Applied by Onca to rendered text
     after grounding, so the model never writes the signature number.
 
     Claims are visited in the order a reader meets them: by `section_order` (sections first,
@@ -309,6 +316,8 @@ def apply_cin_names(
 
     def name(m: re.Match[str]) -> str:
         number = m.group(1)
+        if number.startswith("0") or int(number) not in CIN_NUMBERS:
+            return m.group(0)  # not one of the Drews et al. signatures: left as written
         if number in seen:
             return f"CIN signature {number}"
         seen.add(number)

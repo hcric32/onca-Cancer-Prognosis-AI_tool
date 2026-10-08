@@ -38,7 +38,12 @@ def _final_draft(report: Report, entries: Sequence[AuditEntry]) -> ReportDraft |
 def reground(report: Report, results: AnalysisResults, entries: Sequence[AuditEntry]) -> bool:
     """Re-run the grounding checks on the stored draft (the last ok response of the report's
     own requests) and confirm the rendered claims are exactly the ones that were rendered and
-    every one of them passes check_claim."""
+    every one of them passes check_claim.
+
+    Re-renders with the current grounding code, so it reproduces reports made by this code.
+    A report stored before the 2026-10-09 label fix (a validated value now keeps the claim's
+    "not validated" label off its own clause) re-renders differently when one of its claims
+    mixed validated and unvalidated values, and would fail here."""
     draft = _final_draft(report, entries)
     if draft is None:
         return False

@@ -28,7 +28,7 @@ from onca.agent.model import ModelRequest, strict_json_schema
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import AnalysisSummary, build_summary, ref_statuses
 from onca.evidence.explain import format_compact
-from onca.evidence.model import EvidenceBundle, Finding
+from onca.evidence.model import EvidenceBundle, Finding, param_text
 from onca.params import PARAMS
 from onca.results import AnalysisResults
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
@@ -218,7 +218,7 @@ def methods_paragraph(results: AnalysisResults, model: str) -> str:
     if (m := results.reference) is not None:
         ref = f" Reference percentiles: {m.cohort} {m.version}, {m.n_cases} tumours."
     custom = [
-        f"{k} = {v:g} (standard {PARAMS[k].default:g})"
+        f"{k} = {param_text(k, float(v))} (standard {param_text(k, PARAMS[k].default)})"
         for r in results.tool_results.values()
         for k, v in sorted(r.provenance.params.items())
         if k in PARAMS and isinstance(v, int | float)

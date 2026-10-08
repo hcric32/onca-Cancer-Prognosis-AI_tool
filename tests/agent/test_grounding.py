@@ -779,13 +779,27 @@ def test_same_status_values_get_one_end_label() -> None:
     assert r.not_validated is True
 
 
-def test_one_labelled_value_gets_one_end_label() -> None:
-    # Only b is labelled, so the labelled values share one label set: one label at the end.
+def test_validated_and_unvalidated_values_keep_inline_labels() -> None:
+    # a is validated, b is not: the label stays on b, in either order, never on a's clause.
     ctx = _ctx({"a": ("1.0", True, False), "b": ("2.0", False, False)})
     r = render_claim(c("A is {a} and B is {b}.", ["a", "b"]), ctx)
     assert r.text == "A is 1.0 and B is 2.0 (not validated)."
+    assert r.not_validated is True
+    r = render_claim(c("B is {b} and A is {a}.", ["a", "b"]), ctx)
+    assert r.text == "B is 2.0 (not validated) and A is 1.0."
+    assert r.not_validated is True
+
+
+def test_all_unvalidated_values_get_one_end_label() -> None:
+    ctx = _ctx({"a": ("1.0", False, False), "b": ("2.0", False, False)})
     r = render_claim(c("B is {b} and A is {a}.", ["a", "b"]), ctx)
     assert r.text == "B is 2.0 and A is 1.0 (not validated)."
+
+
+def test_descriptive_value_does_not_split_one_end_label() -> None:
+    ctx = _ctx({"a": ("1.0", False, False), "n": ("22", True, True)})
+    r = render_claim(c("A is {a} over {n} chromosomes.", ["a"]), ctx)
+    assert r.text == "A is 1.0 over 22 chromosomes (not validated)."
 
 
 def test_mixed_status_values_keep_inline_labels() -> None:
@@ -866,3 +880,17 @@ def test_cin_names_ignore_non_ascii_digits() -> None:
         not_validated=False,
     )
     assert apply_cin_names([r])[0].text == r.text
+
+
+def test_cin_names_only_cx1_to_cx17() -> None:
+    r = RenderedClaim(
+        section="caveats",
+        kind="interpretation",
+        text="CX17 and CX18 differ from CX0 and CX01.",
+        citations=["r1"],
+        not_validated=False,
+    )
+    (out,) = apply_cin_names([r])
+    assert out.text == "CIN signature 17 (CX17) and CX18 differ from CX0 and CX01."
+    (out,) = apply_cin_names([r.model_copy(update={"text": "signature CX18 is not named."})])
+    assert out.text == "signature CX18 is not named."

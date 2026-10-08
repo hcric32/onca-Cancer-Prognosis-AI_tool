@@ -45,6 +45,10 @@ _TAYLOR = "Taylor et al., Cancer Cell 2018"
 _BIELSKI = "Bielski et al., Nature Genetics 2018"
 _GISTIC = "GISTIC-style five-level states (Onca gene panel v1.1)"
 _ONCA = "Onca evidence-layer spec 2026-10-07 (owner decision)"
+_ONCA_CONVENTION = (
+    "Onca convention, not from the literature (evidence-layer spec §10, 2026-10-09; "
+    "owner to confirm)"
+)
 
 PARAMS: dict[str, ParamSpec] = {
     s.key: s
@@ -160,6 +164,17 @@ PARAMS: dict[str, ParamSpec] = {
             _ONCA,
         ),
         _spec(
+            "region.max_gap",
+            "gene_cn",
+            100_000,
+            0,
+            5_000_000,
+            "bp",
+            "neighbouring amplified (or deep-deleted) segments are merged into one region across "
+            "an unmeasured gap of at most this many base pairs, never across the centromere",
+            _ONCA_CONVENTION,
+        ),
+        _spec(
             "wgd.fraction",
             "wgd",
             0.5,
@@ -211,8 +226,21 @@ def effective(tool: str, overrides: Mapping[str, Param]) -> dict[str, float]:
     return {s.key: value(overrides, s.key) for s in tool_params(tool)}
 
 
-def _fmt(x: float) -> str:
-    return f"{x:g}"
+def number_text(x: float) -> str:
+    """A number for an error message: whole numbers in full with separators (5,000,000)."""
+    return f"{int(x):,}" if x == int(x) else f"{x:g}"
+
+
+def _finite(val: object) -> float | None:
+    """`val` as a finite float, or None when it is not a number, is infinite or NaN, or is too
+    large to hold as a float (a huge TOML integer)."""
+    if isinstance(val, bool) or not isinstance(val, int | float):
+        return None
+    try:
+        number = float(val)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
 
 
 def resolve_user_params(raw: Mapping[str, object]) -> dict[str, dict[str, Param]]:
@@ -223,21 +251,24 @@ def resolve_user_params(raw: Mapping[str, object]) -> dict[str, dict[str, Param]
         if spec is None:
             problems.append(f"unknown parameter {key} (see `onca params show`)")
             continue
-        if isinstance(val, bool) or not isinstance(val, int | float) or not math.isfinite(val):
+        number = _finite(val)
+        if number is None:
             problems.append(f"{key} must be a number")
             continue
-        if not spec.minimum <= float(val) <= spec.maximum:
+        if not spec.minimum <= number <= spec.maximum:
             problems.append(
-                f"{key} must be between {_fmt(spec.minimum)} and {_fmt(spec.maximum)} "
-                f"{spec.units} (got {_fmt(float(val))})"
+                f"{key} must be between {number_text(spec.minimum)} and "
+                f"{number_text(spec.maximum)} {spec.units} (got {number_text(number)})"
             )
             continue
-        clean[key] = float(val)
+        clean[key] = number
     for lower, upper in _ORDERED:
         lo = clean.get(lower, PARAMS[lower].default)
         hi = clean.get(upper, PARAMS[upper].default)
         if (lower in clean or upper in clean) and not lo < hi:
-            problems.append(f"{lower} ({_fmt(lo)}) must be below {upper} ({_fmt(hi)})")
+            problems.append(
+                f"{lower} ({number_text(lo)}) must be below {upper} ({number_text(hi)})"
+            )
     if problems:
         raise ParamError(problems)
     out: dict[str, dict[str, Param]] = {}

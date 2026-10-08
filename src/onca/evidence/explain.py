@@ -69,6 +69,7 @@ PARAM_NAMES: dict[str, str] = {
     "gene.deep_deletion_cn": "deep-deletion copy-number cutoff",
     "gene.amp_ploidy_factor": "amplification ploidy factor",
     "gene.borderline": "gene borderline margin",
+    "region.max_gap": "largest unmeasured gap bridged within a region",
     "wgd.fraction": "WGD genome-fraction cutoff",
     "wgd.counted_major_cn": "WGD major-allele copy-number cutoff",
     "wgd.borderline": "WGD borderline margin",
@@ -91,6 +92,18 @@ def _validation_word(f: Finding) -> str:
     return "validated, see caveat" if v.caveat else "validated"
 
 
+def _not_applicable_text(f: Finding) -> str:
+    """ "; does not depend on ploidy" naming each parameter whose points cannot change the call
+    (they are not counted as checks)."""
+    names: list[str] = []
+    for label in f.sensitivity.not_applicable:
+        key = label.partition(" ")[0]
+        name = PARAM_NAMES.get(key, key)
+        if name not in names:
+            names.append(name)
+    return f"; does not depend on {', '.join(names)}" if names else ""
+
+
 def _sensitivity_text(f: Finding) -> str:
     s = f.sensitivity
     if s.status == "holds":
@@ -98,8 +111,9 @@ def _sensitivity_text(f: Finding) -> str:
     elif s.status == "changes":
         text = f"changes at: {', '.join(s.changed_at)}"
     else:
-        return f"not checked: {s.note or 'no reason recorded'}"
-    return f"{text} ({s.note})" if s.note else text
+        return f"not checked: {s.note or 'no reason recorded'}{_not_applicable_text(f)}"
+    text = f"{text} ({s.note})" if s.note else text
+    return text + _not_applicable_text(f)
 
 
 def _pointer_text(p: Pointer) -> str:
@@ -109,7 +123,7 @@ def _pointer_text(p: Pointer) -> str:
         more = f", and {extra} more" if extra > 0 else ""
         return f"{p.table}.csv rows {shown}{more}"
     if p.filter:
-        return f"{p.table}.csv where {p.filter}"
+        return f"{p.table}.csv ({p.filter})"
     return f"{p.table}.csv"
 
 
@@ -219,8 +233,9 @@ def format_finding(f: Finding, bundle: EvidenceBundle) -> str:
                 )
             lines.append(line)
         lines.append(f"Sensitivity: {_sensitivity_text(f)}")
-    for pointer in f.evidence:
-        lines.append(f"Evidence: {_pointer_text(pointer)}")
+    if f.status == "ok":  # a skipped, failed or withheld finding has no evidence rows
+        for pointer in f.evidence:
+            lines.append(f"Evidence: {_pointer_text(pointer)}")
     src = f.source
     lines.append(
         f"Source: {', '.join(src.input_columns)}; {f.tool} {f.tool_version}; {src.citation}"
@@ -279,10 +294,11 @@ def format_compact(f: Finding, bundle: EvidenceBundle) -> str:
     """One line for a finding in the report's Evidence section, ending with its evidence file.
     E.g. "Arm 8q: gain — 92% of the arm gained (cutoff 80%, margin +12.0 points); holds under
     sensitivity (evidence/arms.csv)"."""
-    source = f"(evidence/{_evidence_table(f)}.csv)"
     if f.status != "ok":
-        # A refusal sentence never carries a validation label.
-        return f"{f.title}: {f.status} — {f.reason or 'no reason recorded'} {source}"
+        # A refusal sentence never carries a validation label, and points at no file: a
+        # skipped, failed or withheld finding has no evidence rows.
+        return f"{f.title}: {f.status} — {f.reason or 'no reason recorded'}"
+    source = f"(evidence/{_evidence_table(f)}.csv)"
     word = _validation_word(f)
     flag = "" if word.startswith("validated") else f" ({word})"
     measured = _compact_measured(f, bundle)

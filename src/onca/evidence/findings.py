@@ -42,7 +42,7 @@ def _ploidy_findings(result: ToolResult, profile: TumourProfile) -> list[Finding
             rule=(
                 "length-weighted mean autosomal copy number (or the caller's ploidy when supplied)"
             ),
-            evidence=[_segments("autosomes")],
+            evidence=[_segments("autosomal segments")],
             source=Source(input_columns=columns, citation=""),
         ),
         make_finding(
@@ -54,7 +54,7 @@ def _ploidy_findings(result: ToolResult, profile: TumourProfile) -> list[Finding
             rule=(
                 "share of the autosomal genome whose rounded copy number differs from the baseline"
             ),
-            evidence=[_segments("autosomes, state != neutral")],
+            evidence=[_segments("autosomal segments with state gain or loss")],
             source=Source(input_columns=["total_cn"], citation=""),
         ),
     ]
@@ -84,7 +84,7 @@ def _wgii_findings(result: ToolResult, profile: TumourProfile) -> list[Finding]:
             title="Weighted genome instability index",
             tool=result.tool_name,
             rule=result.provenance.citation,
-            evidence=[_segments("autosomes")],
+            evidence=[_segments("autosomal segments")],
             source=Source(input_columns=["total_cn"], citation=""),
         )
     ]
@@ -103,7 +103,7 @@ def _loh_findings(result: ToolResult, profile: TumourProfile) -> list[Finding]:
                 "share of the autosomal genome with known alleles where the minor allele has "
                 "copy number below 0.5 and the total is at least 0.5"
             ),
-            evidence=[_segments("loh == true")],
+            evidence=[_segments("segments with loh true")],
             source=Source(input_columns=["total_cn", "minor_cn"], citation=""),
         ),
         make_finding(
@@ -113,7 +113,7 @@ def _loh_findings(result: ToolResult, profile: TumourProfile) -> list[Finding]:
             title="Homozygous deletions",
             tool=result.tool_name,
             rule="share of the autosomal genome with total copy number below 0.5",
-            evidence=[_segments("total_cn < 0.5")],
+            evidence=[_segments("segments with total_cn below 0.5")],
             source=Source(input_columns=["total_cn"], citation=""),
         ),
     ]

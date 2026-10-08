@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from onca.annotation import gene_panel
@@ -38,16 +40,94 @@ def test_adjacent_amplified_segments_merge_into_one_region_with_genes() -> None:
     assert ccnd1["margin"] > 0
 
 
-def test_gap_splits_regions() -> None:
-    prof = make_profile(
+def _amp_pair(gap: int, first_end: int = 2000):  # type: ignore[no-untyped-def]
+    return make_profile(
         [
-            ("11", 1000, 2000, 9.0, 8.0, 1.0),
-            ("11", 2100, 3000, 9.0, 8.0, 1.0),
+            ("11", 1000, first_end, 9.0, 8.0, 1.0),
+            ("11", first_end + gap + 1, first_end + gap + 1000, 9.0, 8.0, 1.0),
             ("2", 1, 240_000_000, 2.0, 1.0, 1.0),
         ]
     )
-    out = GeneCnTool().run(prof, {})
-    assert len([r for r in out.evidence.regions if r["type"] == "amplification"]) == 2
+
+
+def _amp_regions(prof, params=None):  # type: ignore[no-untyped-def]
+    out = GeneCnTool().run(prof, params or {})
+    return [r for r in out.evidence.regions if r["type"] == "amplification"]
+
+
+def test_small_unmeasured_gap_is_bridged() -> None:
+    regs = _amp_regions(_amp_pair(gap=5_000))
+    assert len(regs) == 1 and len(regs[0]["segment_ids"]) == 2
+    assert (regs[0]["start"], regs[0]["end"]) == (1000, 2000 + 5_000 + 1000)
+
+
+def test_gap_longer_than_max_gap_splits_regions() -> None:
+    assert len(_amp_regions(_amp_pair(gap=200_000))) == 2
+    # The cutoff is the user parameter: a 5 kb gap splits when max_gap is below it.
+    assert len(_amp_regions(_amp_pair(gap=5_000), {"region.max_gap": 1_000})) == 2
+    assert len(_amp_regions(_amp_pair(gap=5_000), {"region.max_gap": 5_000})) == 1
+
+
+def test_gap_across_the_centromere_is_never_bridged() -> None:
+    from onca.annotation import arms
+
+    p, q = (a for a in arms(GenomeBuild.GRCH38) if a.chromosome == "11")
+    # Segments end at the last p-arm base and start at the first q-arm base: the gap is the
+    # centromere, smaller than max_gap here.
+    gap = q.start - p.end - 1
+    prof = make_profile(
+        [
+            ("11", p.end - 999, p.end, 9.0, 8.0, 1.0),
+            ("11", q.start, q.start + 999, 9.0, 8.0, 1.0),
+            ("2", 1, 240_000_000, 2.0, 1.0, 1.0),
+        ]
+    )
+    assert len(_amp_regions(prof, {"region.max_gap": max(gap, 1) + 1})) == 2
+
+
+def test_regions_never_cross_chromosomes() -> None:
+    prof = make_profile(
+        [
+            ("11", 1000, 2000, 9.0, 8.0, 1.0),
+            ("12", 1, 1000, 9.0, 8.0, 1.0),
+            ("2", 1, 240_000_000, 2.0, 1.0, 1.0),
+        ]
+    )
+    assert {r["chromosome"] for r in _amp_regions(prof)} == {"11", "12"}
+
+
+def test_a_segment_in_between_breaks_a_region() -> None:
+    prof = make_profile(
+        [
+            ("11", 1000, 2000, 9.0, 8.0, 1.0),
+            ("11", 2001, 3000, 2.0, 1.0, 1.0),
+            ("11", 3001, 4000, 9.0, 8.0, 1.0),
+            ("2", 1, 240_000_000, 2.0, 1.0, 1.0),
+        ]
+    )
+    assert len(_amp_regions(prof)) == 2
+
+
+def test_a_gene_only_in_a_bridged_gap_is_not_listed() -> None:
+    g = _gene("CCND1")
+    prof = make_profile(
+        [
+            ("11", 1, g.start - 20_001, 2.0, 1.0, 1.0),
+            ("11", g.start - 20_000, g.start - 1, 9.0, 8.0, 1.0),
+            ("11", g.end + 1, g.end + 20_000, 9.0, 8.0, 1.0),
+            ("11", g.end + 20_001, 135_000_000, 2.0, 1.0, 1.0),
+            ("2", 1, 240_000_000, 2.0, 1.0, 1.0),
+        ]
+    )
+    regs = _amp_regions(prof)
+    assert len(regs) == 1 and "CCND1" not in regs[0]["genes"]
+
+
+def test_region_title_uses_exact_coordinates_with_separators() -> None:
+    out = GeneCnTool().run(_amplicon_profile(), {})
+    f = next(f for f in out.evidence.findings if f.id.startswith("region:amplification"))
+    assert re.fullmatch(r"Amplification region chr11:\d{1,3}(,\d{3})+-\d{1,3}(,\d{3})+", f.title)
+    assert "100,000 bp" in f.rule and "centromere" in f.rule
 
 
 def test_gain_exactly_on_cutoff_has_zero_margin() -> None:

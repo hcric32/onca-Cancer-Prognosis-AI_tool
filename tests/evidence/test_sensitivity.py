@@ -89,7 +89,7 @@ def test_skipped_points_are_stated_in_the_note() -> None:
     b = _bundle(busy_profile(), {"aneuploidy": {"arm.altered_fraction": 1.0}})
     arm = next(f for f in b.findings if f.id.startswith("arm:") and f.call is not None)
     assert arm.sensitivity.status in {"holds", "changes"}
-    assert arm.sensitivity.note and "of 6 checks not run" in arm.sensitivity.note
+    assert arm.sensitivity.note and "of 8 checks not run" in arm.sensitivity.note
     assert "allowed range" in arm.sensitivity.note
     clear = next(x for x in _bundle(wgd_profile(0.9)).findings if x.id == "wgd")
     assert clear.sensitivity.note is None
@@ -169,3 +169,99 @@ def test_boundary_note_uses_exact_coordinates_and_threshold_labels_read_like_rul
     assert any(
         t.startswith("arm.altered_fraction ") and t.endswith("%") for t in arm.sensitivity.tested
     )
+
+
+# --- Final fix wave: applicability, new nudges, baseline notes ---------------------------
+
+
+def test_wgd_count_excludes_ploidy_points() -> None:
+    f = next(x for x in _bundle(wgd_profile(0.9)).findings if x.id == "wgd")
+    assert f.sensitivity.status == "holds"
+    assert f.sensitivity.tested and all(t.startswith("wgd.fraction") for t in f.sensitivity.tested)
+    assert len(f.sensitivity.tested) == 2
+    assert [t for t in f.sensitivity.not_applicable if t.startswith("ploidy")]
+    assert f.sensitivity.note is None  # not-applicable points are not "not run"
+
+
+def _deep_profile(min_cn: float):  # type: ignore[no-untyped-def]
+    g = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "CDKN2A")
+    return make_profile(
+        [
+            ("9", 1, g.start - 1, 2.0, 1.0, 1.0),
+            ("9", g.start, g.end, min_cn, min_cn, 0.0),
+            ("9", g.end + 1, 138_000_000, 2.0, 1.0, 1.0),
+            ("2", 1, 240_000_000, 2.0, 1.0, 1.0),
+        ]
+    )
+
+
+def test_deep_deleted_gene_changes_under_the_deep_cutoff_nudge() -> None:
+    b = _bundle(_deep_profile(0.49))
+    f = next(x for x in b.findings if x.id == "gene:CDKN2A")
+    assert f.call == "deep_deletion"
+    assert f.sensitivity.status == "changes"
+    assert f.sensitivity.changed_at == ["gene.deep_deletion_cn 0.4"]
+    assert sorted(f.sensitivity.tested) == [
+        "gene.deep_deletion_cn 0.4",
+        "gene.deep_deletion_cn 0.6",
+    ]
+    na = f.sensitivity.not_applicable
+    assert any(t.startswith("ploidy") for t in na) and any(t.startswith("gene.gain") for t in na)
+    region = next(x for x in b.findings if x.id.startswith("region:deep_deletion"))
+    assert region.sensitivity.status == "changes"
+    assert all(t.startswith("gene.deep_deletion_cn") for t in region.sensitivity.tested)
+
+
+def test_neutral_arm_near_cutoff_changes_under_the_neutral_fraction_nudge() -> None:
+    from onca.annotation import arms
+
+    p = next(a for a in arms(GenomeBuild.GRCH38) if a.name == "17p")
+    cut = p.start + int(0.18 * p.length)
+    prof = make_profile(
+        [
+            ("17", p.start, cut, 3.0, 2.0, 1.0),
+            ("17", cut + 1, 83_000_000, 2.0, 1.0, 1.0),
+            *[(c, 1, 100_000_000, 2.0, 1.0, 1.0) for c in ("1", "2", "3", "4", "5")],
+        ]
+    )
+    f = next(x for x in _bundle(prof).findings if x.id == "arm:17p")
+    assert f.call == "neutral"
+    assert f.sensitivity.status == "changes"
+    assert f.sensitivity.changed_at == ["arm.neutral_fraction 15%"]
+    assert not any(t.startswith("arm.altered_fraction") for t in f.sensitivity.tested)
+
+
+def test_not_applicable_points_are_not_counted_or_written() -> None:
+    b = _bundle(busy_profile())
+    for f in b.findings:
+        s = f.sensitivity
+        assert not set(s.tested) & set(s.not_applicable), f.id
+        rows = {r["parameter"] for r in b.tables["sensitivity"] if r["finding_id"] == f.id}
+        assert all(not t.startswith(tuple(rows)) for t in s.not_applicable if rows), f.id
+    gain = next(f for f in b.findings if f.id.startswith("arm:") and f.call in ("gain", "loss"))
+    assert not any(t.startswith("arm.neutral_fraction") for t in gain.sensitivity.tested)
+    assert any(t.startswith("arm.neutral_fraction") for t in gain.sensitivity.not_applicable)
+
+
+def test_a_call_with_no_applicable_point_is_not_checked() -> None:
+    b = _bundle(_deep_profile(0.49))
+    f = next(x for x in b.findings if x.call == "not_covered")
+    assert f.sensitivity.status == "not_checked"
+    assert f.sensitivity.note == "no sensitivity point applies to this call"
+    assert not f.sensitivity.tested
+
+
+def test_ploidy_point_that_moves_the_baseline_says_so() -> None:
+    b = _bundle(busy_profile())  # ploidy about 2.67: baseline 3, and 2 at ploidy 2.47
+    arm = next(f for f in b.findings if f.id.startswith("arm:") and f.call is not None)
+    assert arm.sensitivity.note and "baseline becomes 2 copies at ploidy 2.47" in (
+        arm.sensitivity.note
+    )
+    rows = [
+        r
+        for r in b.tables["sensitivity"]
+        if r["finding_id"] == arm.id and r["parameter"] == "ploidy" and r["tested_value"] < 2.5
+    ]
+    assert rows and all(r["note"].startswith("baseline becomes 2 copies") for r in rows)
+    wgd = next(f for f in b.findings if f.id == "wgd")
+    assert not (wgd.sensitivity.note or "").count("baseline")

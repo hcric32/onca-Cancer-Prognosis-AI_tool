@@ -11,7 +11,7 @@ from onca.agent.commands import _load_results, load_matching_profile
 from onca.evidence.build import rebuild_evidence
 from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
 from onca.evidence.explain import format_finding, format_list, resolve_finding_id
-from onca.params import PARAMS
+from onca.params import PARAMS, number_text
 from onca.tools.registry import default_tools
 
 params_app = typer.Typer(help="Analysis parameters and their standard defaults.")
@@ -22,7 +22,8 @@ evidence_app = typer.Typer(help="Evidence bundles behind each finding.")
 def params_show() -> None:
     """List every analysis parameter with its default, allowed range, units and source."""
     for s in PARAMS.values():
-        typer.echo(f"{s.key} = {s.default:g}  [{s.minimum:g} to {s.maximum:g}] {s.units}")
+        default, lo, hi = (number_text(x) for x in (s.default, s.minimum, s.maximum))
+        typer.echo(f"{s.key} = {default}  [{lo} to {hi}] {s.units}")
         typer.echo(f"    {s.meaning}. Source: {s.source}.")
 
 

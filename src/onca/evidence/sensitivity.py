@@ -19,14 +19,41 @@ from onca.tools.genome_state import ploidy_and_baseline
 
 PLOIDY_DELTAS = (-0.2, -0.1, 0.1, 0.2)
 CALL_TOOLS = ("wgd", "aneuploidy", "gene_cn")
+# (parameter, the borderline margin it is nudged by). wgd.counted_major_cn is not nudged: it
+# has no borderline parameter of its own.
 THRESHOLD_KEYS: dict[str, list[tuple[str, str]]] = {
     "wgd": [("wgd.fraction", "wgd.borderline")],
-    "aneuploidy": [("arm.altered_fraction", "arm.borderline")],
+    "aneuploidy": [
+        ("arm.altered_fraction", "arm.borderline"),
+        ("arm.neutral_fraction", "arm.borderline"),
+    ],
     "gene_cn": [
         ("gene.gain_offset", "gene.borderline"),
         ("gene.loss_offset", "gene.borderline"),
+        ("gene.deep_deletion_cn", "gene.borderline"),
     ],
 }
+_PLOIDY = "ploidy"
+_ARM_ALTERED, _ARM_NEUTRAL = "arm.altered_fraction", "arm.neutral_fraction"
+_DEEP = "gene.deep_deletion_cn"
+# What each call can depend on, following the order the tool decides in. A point outside this
+# set cannot change the call, so it is recorded as not applicable and never counted.
+_ARM_DEPENDS: dict[str, frozenset[str]] = {
+    "gain": frozenset({_PLOIDY, _ARM_ALTERED}),
+    "loss": frozenset({_PLOIDY, _ARM_ALTERED}),
+    "neutral": frozenset({_PLOIDY, _ARM_NEUTRAL}),
+    "not_called": frozenset({_PLOIDY, _ARM_ALTERED, _ARM_NEUTRAL}),  # between the cutoffs
+}
+_GENE_DEPENDS: dict[str, frozenset[str]] = {
+    "deep_deletion": frozenset({_DEEP}),  # any segment below the cutoff; no ploidy, no offsets
+    "amplification": frozenset({_PLOIDY}),  # lowest copy number >= factor x ploidy
+    "gain": frozenset({_PLOIDY, "gene.gain_offset", _DEEP}),
+    "loss": frozenset({_PLOIDY, "gene.loss_offset", _DEEP}),
+    "neutral": frozenset({_PLOIDY, "gene.gain_offset", "gene.loss_offset", _DEEP}),
+    "not_assessed": frozenset({_PLOIDY, _DEEP}),  # X/Y: only amplification or deep deletion
+}
+_BASELINE_GENE_CALLS = frozenset({"gain", "loss", "neutral"})
+NO_POINT_NOTE = "no sensitivity point applies to this call"
 CONTINUOUS_IDS = frozenset({"ploidy", "fga", "purity", "wgii", "loh_fraction", "homdel_fraction"})
 CONTINUOUS_NOTE = "continuous measure; sensitivity applies to calls"
 PURITY_NOTE = "not applicable: no M1 call depends on purity"
@@ -77,6 +104,41 @@ def _grid(
                 note = RANGE_NOTE
             points.append(_Point(key, v, f"{key} {param_text(key, v)}", profile, candidate, note))
     return points
+
+
+def depends_on(f: Finding, parameter: str) -> bool:
+    """Whether `f`'s call can change when `parameter` moves (WGD counts doubled major alleles
+    and never uses ploidy; a deep deletion uses neither ploidy nor the gain/loss offsets)."""
+    call = f.call or ""
+    if f.tool == "wgd":
+        return parameter == "wgd.fraction"
+    if f.tool == "aneuploidy":
+        if f.id == "aneuploidy_score":
+            return parameter in (_PLOIDY, _ARM_ALTERED)
+        if f.margin is None:  # not called for low coverage: coverage ignores every point
+            return False
+        return parameter in _ARM_DEPENDS.get(call, frozenset())
+    if f.id.startswith(REGION_PREFIX):
+        return parameter == (_DEEP if call == "deep_deletion" else _PLOIDY)
+    return parameter in _GENE_DEPENDS.get(call, frozenset())
+
+
+def _uses_baseline(f: Finding) -> bool:
+    """Calls made against the baseline (round(ploidy)): arms, the score, gene gain/loss."""
+    return f.tool == "aneuploidy" or (
+        f.tool == "gene_cn"
+        and not f.id.startswith(REGION_PREFIX)
+        and (f.call or "") in _BASELINE_GENE_CALLS
+    )
+
+
+def _baseline_note(moved: Mapping[int, list[str]]) -> str | None:
+    """ "baseline becomes 2 copies at ploidy 2.39, 2.49" for the points that moved it."""
+    parts = [
+        f"baseline becomes {b} copies at ploidy {', '.join(ploidies)}"
+        for b, ploidies in moved.items()
+    ]
+    return "; ".join(parts) or None
 
 
 def _span(r: Mapping[str, Any]) -> str:
@@ -144,7 +206,7 @@ def add_sensitivity(
     params: Mapping[str, Mapping[str, Param]],
 ) -> EvidenceBundle:
     try:
-        base_ploidy, _ = ploidy_and_baseline(profile)
+        base_ploidy, base_baseline = ploidy_and_baseline(profile)
     except InsufficientDataError:
         return bundle
     rows: list[dict[str, Any]] = []
@@ -154,7 +216,7 @@ def add_sensitivity(
         if tool.name not in CALL_TOOLS:
             continue
         base = {
-            f.id: f.call
+            f.id: f
             for f in bundle.findings
             if f.tool == tool.name and f.status == "ok" and f.call is not None
         }
@@ -162,14 +224,20 @@ def add_sensitivity(
             continue
         tested: dict[str, list[str]] = {fid: [] for fid in base}
         changed: dict[str, list[str]] = {fid: [] for fid in base}
+        not_applicable: dict[str, list[str]] = {fid: [] for fid in base}
         applicable: dict[str, int] = dict.fromkeys(base, 0)
         reasons: dict[str, list[str]] = {fid: [] for fid in base}
+        moved: dict[str, dict[int, list[str]]] = {fid: {} for fid in base}
         base_regions = {
             str(r["region_id"]): r for r in bundle.tables["regions"] if tool.name == "gene_cn"
         }
         for p in _grid(tool, profile, base_ploidy, params.get(tool.name, {})):
             if p.label not in grid:
                 grid.append(p.label)
+            if not any(depends_on(f, p.parameter) for f in base.values()):
+                for fid in base:
+                    not_applicable[fid].append(p.label)
+                continue  # no finding of this tool can change here: nothing to re-run
             calls: dict[str, str | None] | None = None
             new_regions: list[dict[str, Any]] = []
             note = p.skip_note
@@ -180,44 +248,58 @@ def add_sensitivity(
                     new_regions = list(ev.regions)
                 else:
                     note = RERUN_FAILED_NOTE
-            for fid, call in base.items():
-                is_region = fid.startswith(REGION_PREFIX)
-                if is_region and p.parameter != "ploidy":
-                    continue  # regions depend on ploidy, not on the gene offsets
+            new_baseline = (
+                round(p.value)
+                if p.parameter == _PLOIDY and p.value is not None and p.value > 0
+                else None
+            )
+            for fid, f in base.items():
+                if not depends_on(f, p.parameter):
+                    not_applicable[fid].append(p.label)
+                    continue
                 applicable[fid] += 1
                 if calls is None:
                     rows.append(_row(fid, p, None, "not_checked", note))
                     if note and note not in reasons[fid]:
                         reasons[fid].append(note)
                     continue
-                shift_note: str | None = None
-                if is_region:
-                    now, shift_note = _match_region(
+                row_note: str | None = None
+                if fid.startswith(REGION_PREFIX):
+                    now, row_note = _match_region(
                         base_regions.get(fid[len(REGION_PREFIX) :]), new_regions, p.label
                     )
                 else:
                     now = calls.get(fid)
-                same = now == call
+                if new_baseline is not None and new_baseline != base_baseline and _uses_baseline(f):
+                    shown = display("ploidy", p.value)
+                    moved[fid].setdefault(new_baseline, []).append(shown)
+                    row_note = f"baseline becomes {new_baseline} copies at ploidy {shown}"
+                same = now == f.call
                 tested[fid].append(p.label)
                 if not same:
                     changed[fid].append(p.label)
-                rows.append(_row(fid, p, now, "true" if same else "false", shift_note))
+                rows.append(_row(fid, p, now, "true" if same else "false", row_note))
         for fid in base:
             if tested[fid]:
                 skipped = applicable[fid] - len(tested[fid])
+                not_run = (
+                    f"{skipped} of {applicable[fid]} checks not run ({'; '.join(reasons[fid])})"
+                    if skipped
+                    else None
+                )
+                notes = [n for n in (_baseline_note(moved[fid]), not_run) if n]
                 updated[fid] = Sensitivity(
                     status="changes" if changed[fid] else "holds",
                     tested=tested[fid],
                     changed_at=changed[fid],
-                    note=(
-                        f"{skipped} of {applicable[fid]} checks not run ({'; '.join(reasons[fid])})"
-                        if skipped
-                        else None
-                    ),
+                    not_applicable=not_applicable[fid],
+                    note="; ".join(notes) or None,
                 )
             else:
                 updated[fid] = Sensitivity(
-                    status="not_checked", note="no grid point could be re-run"
+                    status="not_checked",
+                    not_applicable=not_applicable[fid],
+                    note="no grid point could be re-run" if applicable[fid] else NO_POINT_NOTE,
                 )
     purity = _Point("purity", None, "purity", profile, {})
     rows.append(_row("*", purity, None, "not_checked", PURITY_NOTE))

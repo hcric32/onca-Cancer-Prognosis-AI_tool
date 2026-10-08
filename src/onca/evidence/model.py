@@ -31,6 +31,8 @@ class Sensitivity(BaseModel):
     status: Literal["holds", "changes", "not_checked"]
     tested: list[str] = Field(default_factory=list)
     changed_at: list[str] = Field(default_factory=list)
+    # Grid points this call cannot depend on (e.g. ploidy for WGD): never counted or run.
+    not_applicable: list[str] = Field(default_factory=list)
     note: str | None = None
 
 
@@ -166,8 +168,9 @@ COLUMNS: dict[TableName, dict[str, str]] = {
         "start": "region start, 1-based",
         "end": "region end, 1-based",
         "peak_cn": "highest (amplification) or lowest (deep deletion) segment copy number",
-        "segment_ids": "segments merged into the region, separated by ;",
-        "genes": "panel genes overlapping the region, separated by ;",
+        "segment_ids": "segments merged into the region (across unmeasured gaps of up to "
+        "region.max_gap bp), separated by ;",
+        "genes": "panel genes overlapping the region's segments, separated by ;",
     },
     "sensitivity": {
         "finding_id": "finding re-tested",
@@ -175,7 +178,8 @@ COLUMNS: dict[TableName, dict[str, str]] = {
         "tested_value": "value used for the re-run",
         "call": "call at that value, empty when not checked",
         "holds": "true, false, or not_checked",
-        "note": "why a point was not checked",
+        "note": "why a point was not checked, or what moved (region boundaries, genes, "
+        "baseline)",
     },
 }
 
@@ -207,9 +211,13 @@ def make_finding(*, kind: Kind, value: object, **fields: Any) -> Finding:
 
 
 def param_text(key: str, value: float) -> str:
-    """A parameter value as shown in rule text: percent for fractions, else the plain number."""
-    if P.PARAMS[key].units.startswith("fraction"):
+    """A parameter value as shown in rule text: percent for fractions, base pairs with thousands
+    separators ("100,000 bp"), else the plain number."""
+    units = P.PARAMS[key].units
+    if units.startswith("fraction"):
         return display("fraction", value)
+    if units == "bp":
+        return f"{value:,.0f} bp" if value == int(value) else f"{value:,g} bp"
     return f"{value:g}"
 
 

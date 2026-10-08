@@ -157,7 +157,8 @@ def test_format_compact_lines() -> None:
     by_id = {f.id: f for f in bundle.findings}
     assert format_compact(by_id["arm:18p"], bundle) == (
         "Arm 18p: loss — 87% of the arm lost (cutoff 80%, margin +7.0 points); changes under "
-        "sensitivity at: ploidy 2.47 (evidence/arms.csv)"
+        "sensitivity at: ploidy 2.47 (baseline becomes 2 copies at ploidy 2.47) "
+        "(evidence/arms.csv)"
     )
     assert format_compact(by_id["wgd"], bundle).startswith(
         "Whole-genome doubling: no — 50% of the autosomal genome doubled (cutoff 50%, "
@@ -166,9 +167,7 @@ def test_format_compact_lines() -> None:
         "CIN signature 1 (CX1) — activity 0.50 (not validated); sensitivity not checked: "
     )
     skipped = by_id["wgd"].model_copy(update={"status": "skipped", "reason": "No alleles."})
-    assert format_compact(skipped, bundle) == (
-        "Whole-genome doubling: skipped — No alleles. (evidence/segments.csv)"
-    )
+    assert format_compact(skipped, bundle) == ("Whole-genome doubling: skipped — No alleles.")
 
 
 def test_margin_that_rounds_to_zero_shows_as_zero() -> None:
@@ -228,6 +227,60 @@ def test_compact_refusal_line_has_no_validation_label() -> None:
     assert line.startswith("CIN signature 7 (CX7): withheld — ")
     assert "not validated" not in line
     region = withheld.model_copy(update={"id": "region:x", "status": "failed", "reason": "Broke."})
-    assert format_compact(region, bundle) == (
-        "CIN signature 7 (CX7): failed — Broke. (evidence/segments.csv)"
-    )
+    assert format_compact(region, bundle) == ("CIN signature 7 (CX7): failed — Broke.")
+
+
+# --- Final fix wave: non-ok findings point at no file; plain filter wording; baseline and
+# not-applicable notes ------------------------------------------------------------------
+
+
+def _busy_bundle():  # type: ignore[no-untyped-def]
+    from onca.evidence.build import run_analysis_with_evidence
+    from onca.tools.registry import default_tools
+    from tests.helpers import busy_profile
+    from tests.test_cin_signatures import FakeBackend
+
+    return run_analysis_with_evidence(busy_profile(), default_tools(FakeBackend()))[1]
+
+
+def test_non_ok_findings_show_no_evidence_file() -> None:
+    from onca.evidence.explain import format_compact, format_finding
+    from onca.evidence.model import Pointer
+
+    bundle = _busy_bundle()
+    cin = next(f for f in bundle.findings if f.id.startswith("cin:"))
+    for status in ("skipped", "failed", "withheld"):
+        f = cin.model_copy(
+            update={
+                "status": status,
+                "reason": "Not run.",
+                "evidence": [Pointer(table="segments", key_column="segment_id", filter="x")],
+            }
+        )
+        assert "evidence/" not in format_compact(f, bundle)
+        assert "Evidence:" not in format_finding(f, bundle)
+
+
+def test_filter_pointers_read_as_plain_words() -> None:
+    from onca.evidence.explain import format_finding
+
+    bundle = _busy_bundle()
+    by_id = {f.id: f for f in bundle.findings}
+    assert "Evidence: segments.csv (all segments)" in format_finding(by_id["cin:CX1"], bundle)
+    assert "Evidence: segments.csv (autosomal segments)" in format_finding(by_id["ploidy"], bundle)
+    for f in bundle.findings:
+        evidence = [ln for ln in format_finding(f, bundle).splitlines() if ln.startswith("Ev")]
+        assert not any(" where " in ln for ln in evidence), f.id
+
+
+def test_explain_states_the_baseline_note_and_what_does_not_apply() -> None:
+    from onca.evidence.explain import format_finding
+
+    bundle = _busy_bundle()
+    by_id = {f.id: f for f in bundle.findings}
+    arm = format_finding(by_id["arm:18p"], bundle)
+    assert "baseline becomes 2 copies at ploidy 2.47" in arm
+    assert "does not depend on arm neutral-fraction cutoff" in arm
+    wgd = format_finding(by_id["wgd"], bundle)
+    assert "holds across 2 checks" in wgd or "changes at: WGD" in wgd or "changes at: wgd" in wgd
+    assert "does not depend on ploidy" in wgd

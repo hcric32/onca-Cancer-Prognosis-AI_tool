@@ -200,7 +200,8 @@ class GeneCnTool:
             gene_findings.append(
                 self._gene_finding(g, row, seg_ids, ploidy, baseline, cut, border, threshold)
             )
-        runs = regions(profile, ploidy, cut, panel)
+        max_gap = P.value(params, "region.max_gap")
+        runs = regions(profile, ploidy, cut, panel, max_gap)
         gene_region: dict[tuple[str, str], str] = {}
         for r in runs:
             for sym in r["genes"]:
@@ -209,7 +210,7 @@ class GeneCnTool:
             # Only a gene in the region's own state is assigned to it; a partly overlapping
             # gene in another state keeps None (the region's genes list still names it).
             row["region_id"] = gene_region.get((row["symbol"], str(row["state"])))
-        findings = gene_findings + [self._region_finding(r, ploidy, cut) for r in runs]
+        findings = gene_findings + [self._region_finding(r, ploidy, cut, max_gap) for r in runs]
         return ToolOutput(
             data={
                 "panel_version": panel_version(),
@@ -259,22 +260,29 @@ class GeneCnTool:
             finding = finding.model_copy(update={"display": "not covered"})
         return finding
 
-    def _region_finding(self, r: dict[str, Any], ploidy: float, cut: GeneCuts) -> Finding:
+    def _region_finding(
+        self, r: dict[str, Any], ploidy: float, cut: GeneCuts, max_gap: float
+    ) -> Finding:
         kind = str(r["type"])
+        merge = (
+            f"neighbouring segments merged into one region across unmeasured gaps of up to "
+            f"{param_text('region.max_gap', max_gap)}{custom_note('region.max_gap', max_gap)}, "
+            "never across another segment or the centromere"
+        )
         if kind == "amplification":
             factor = param_text("gene.amp_ploidy_factor", cut.amp_factor)
             amp_cut = display("copy_number", cut.amp_factor * ploidy)
             rule = (
-                f"touching segments, each at >= {factor} x ploidy ({amp_cut} copies)"
-                f"{custom_note('gene.amp_ploidy_factor', cut.amp_factor)}, merged into one "
-                "region; any gap starts a new region; the value is the highest copy number"
+                f"segments each at >= {factor} x ploidy ({amp_cut} copies)"
+                f"{custom_note('gene.amp_ploidy_factor', cut.amp_factor)}; {merge}; the value "
+                "is the highest copy number"
             )
         else:
             deep = param_text("gene.deep_deletion_cn", cut.deep_cn)
             rule = (
-                f"touching segments, each below {deep} copies"
-                f"{custom_note('gene.deep_deletion_cn', cut.deep_cn)}, merged into one region; "
-                "any gap starts a new region; the value is the lowest copy number"
+                f"segments each below {deep} copies"
+                f"{custom_note('gene.deep_deletion_cn', cut.deep_cn)}; {merge}; the value is "
+                "the lowest copy number"
             )
         return make_finding(
             kind="copy_number",
@@ -282,7 +290,7 @@ class GeneCnTool:
             id=f"region:{r['region_id']}",
             title=(
                 f"{kind.replace('_', ' ').capitalize()} region chr{r['chromosome']}:"
-                f"{r['start']}-{r['end']}"
+                f"{display('coordinate', r['start'])}-{display('coordinate', r['end'])}"
             ),
             tool=self.name,
             call=kind,

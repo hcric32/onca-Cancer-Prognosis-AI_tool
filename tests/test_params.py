@@ -120,3 +120,26 @@ def test_custom_arm_altered_fraction_changes_calls() -> None:
     strict = AneuploidyTool().run(prof, {"arm.altered_fraction": 1.0}).data["score"]
     loose = AneuploidyTool().run(prof, {"arm.altered_fraction": 0.5}).data["score"]
     assert strict <= AneuploidyTool().run(prof, {}).data["score"] <= loose
+
+
+@pytest.mark.parametrize("huge", [10**400, -(10**400)])
+def test_huge_integer_is_refused_as_not_a_number(huge: int) -> None:
+    with pytest.raises(P.ParamError, match=r"arm\.altered_fraction must be a number"):
+        P.resolve_user_params({"arm.altered_fraction": huge})
+
+
+def test_huge_integer_in_toml_is_a_clean_error(tmp_path: Path) -> None:
+    path = tmp_path / "p.toml"
+    path.write_text("[region]\nmax_gap = " + "9" * 400 + "\n", encoding="utf-8")
+    raw = P.load_params_file(path)
+    with pytest.raises(P.ParamError, match=r"region\.max_gap must be a number"):
+        P.resolve_user_params(raw)
+
+
+def test_region_max_gap_is_registered_as_an_onca_convention() -> None:
+    spec = P.PARAMS["region.max_gap"]
+    assert (spec.default, spec.minimum, spec.maximum, spec.units) == (100_000, 0, 5_000_000, "bp")
+    assert spec.tool == "gene_cn" and "convention" in spec.source.lower()
+    assert "literature" in spec.source.lower() and spec.meaning
+    with pytest.raises(P.ParamError, match="between 0 and 5,000,000 bp"):
+        P.resolve_user_params({"region.max_gap": 6_000_000})

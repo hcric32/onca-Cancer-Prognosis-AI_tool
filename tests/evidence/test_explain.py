@@ -87,3 +87,60 @@ def test_missing_evidence_says_how_to_build(tmp_path: Path) -> None:
     out = runner.invoke(app, ["explain", str(rp), "wgd"])
     assert out.exit_code == 1 and "onca evidence build" in out.output
     assert "Traceback" not in out.output
+
+
+def _out(tmp_path: Path, *words: str) -> str:
+    return runner.invoke(app, ["explain", str(_analysed(tmp_path)), *words]).output
+
+
+def test_measured_names_precision_once(tmp_path: Path) -> None:
+    out = _out(tmp_path, "wgd")
+    assert "shown as whole percent: a share of the genome" in out
+    assert "whole percent: whole percent" not in out
+    assert "(full value 0.5;" in out
+
+
+def test_title_not_repeated_in_heading_or_list(tmp_path: Path) -> None:
+    rp = _analysed(tmp_path)
+    head = runner.invoke(app, ["explain", str(rp), "arm", "22q"]).output.splitlines()[0]
+    assert head.startswith("Arm 22q: neutral  (") and "neutral: neutral" not in head
+    listed = runner.invoke(app, ["explain", str(rp), "--list"]).output
+    assert "neutral: neutral" not in listed and "not called: not_called" not in listed
+    assert "Whole-genome doubling: 50%" in listed
+
+
+def test_categorical_arm_shows_arm_fractions(tmp_path: Path) -> None:
+    out = _out(tmp_path, "arm", "17p")
+    assert "Measured: 88% of the arm gained, 0% lost, 100% covered" in out
+    assert "category: category" not in out
+
+
+def test_deciding_value_for_amplified_gene(tmp_path: Path) -> None:
+    from onca.evidence.bundle import read_bundle
+
+    rp = _analysed(tmp_path)
+    bundle = read_bundle(rp.parent / "evidence", rp)
+    from onca.evidence.explain import format_finding
+
+    gene = next(f for f in bundle.findings if f.id == "gene:NADK")
+    row = next(r for r in bundle.tables["genes"] if r["symbol"] == "NADK")
+    amp = gene.model_copy(update={"call": "amplification"})
+    row["min_cn"] = "8.0"
+    text = format_finding(amp, bundle)
+    assert (
+        "Deciding value: lowest overlapping copy number 8.00 (amplification uses the lowest)"
+        in text
+    )
+    assert "Deciding value" not in format_finding(gene, bundle)
+
+
+def test_no_full_value_none(tmp_path: Path) -> None:
+    out = _out(tmp_path, "gene", "ccnd1")
+    assert "None" not in out
+    assert "Measured: not measured: no input segment overlaps the gene" in out
+
+
+def test_borderline_wording(tmp_path: Path) -> None:
+    out = _out(tmp_path, "wgd")
+    assert "(borderline; borderline means within 5.0 points of the cutoff)" in out
+    assert "borderline: yes" not in out

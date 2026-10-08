@@ -5,11 +5,14 @@ Local only: this module reads the bundle and formats it. It never builds a model
 
 from __future__ import annotations
 
+from typing import Any
+
 from onca.evidence.model import EvidenceBundle, Finding, Pointer, param_text
 from onca.params import PARAMS
 from onca.precision import Kind, display
 
 _MAX_KEYS = 10
+NL = chr(10)
 
 
 def resolve_finding_id(words: list[str]) -> str:
@@ -89,20 +92,87 @@ def _parameter_text(f: Finding) -> str:
     return "; ".join(parts)
 
 
+def _plain(text: str) -> str:
+    return text.replace("_", " ").strip().lower()
+
+
+def _headline(title: str, result: str) -> str:
+    """`title: result`, unless the title already names the result."""
+    if not result or _plain(result) in _plain(title):
+        return title
+    return f"{title}: {result}"
+
+
+def _row(f: Finding, bundle: EvidenceBundle, table: str) -> dict[str, Any] | None:
+    """The row of `table` this finding points at (rows read from disk hold strings)."""
+    for p in f.evidence:
+        if p.table == table and p.keys:
+            for row in bundle.tables.get(p.table, []):
+                if str(row.get(p.key_column)) == p.keys[0]:
+                    return row
+    return None
+
+
+def _fraction(row: dict[str, Any], column: str) -> str | None:
+    try:
+        return display("fraction", float(row[column]))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _precision_text(f: Finding) -> str:
+    """How the value is shown, naming the precision once (the basis often starts with it)."""
+    label, basis = f.display_precision, f.precision_basis
+    if not label or basis.lower().startswith(label.lower()):
+        return basis or label
+    return f"{label}: {basis}"
+
+
+def _measured_line(f: Finding, bundle: EvidenceBundle) -> str:
+    if f.value is None:
+        why = f.reason or f.rule
+        return f"Measured: not measured{': ' + why if why else ''}"
+    if f.display_precision == "category":
+        row = _row(f, bundle, "arms")
+        parts = row and [
+            _fraction(row, "gained_fraction"),
+            _fraction(row, "lost_fraction"),
+            _fraction(row, "covered_fraction"),
+        ]
+        if parts and all(parts):
+            gained, lost, covered = parts
+            return f"Measured: {gained} of the arm gained, {lost} lost, {covered} covered"
+        return f"Measured: {f.display}"
+    return f"Measured: {f.display} (full value {f.value!r}; shown as {_precision_text(f)})"
+
+
+def _deciding_line(f: Finding, bundle: EvidenceBundle) -> str | None:
+    """Genes called from their lowest overlapping copy number, not the mean shown as Measured."""
+    if f.call not in ("amplification", "deep_deletion"):
+        return None
+    row = _row(f, bundle, "genes")
+    try:
+        lowest = display("copy_number", float(row["min_cn"])) if row else None
+    except (KeyError, TypeError, ValueError):
+        lowest = None
+    if lowest is None:
+        return None
+    call = f.call.replace("_", " ")
+    return f"Deciding value: lowest overlapping copy number {lowest} ({call} uses the lowest)"
+
+
 def format_finding(f: Finding, bundle: EvidenceBundle) -> str:
     """The evidence behind one finding as plain lines; omits lines that do not apply."""
-    del bundle  # the finding carries its own pointers; kept for a uniform formatter signature
-    head = f"{f.title}: {f.display}" if f.display else f.title
-    lines = [f"{head}  ({_validation_word(f)})"]
+    lines = [f"{_headline(f.title, f.display)}  ({_validation_word(f)})"]
     if f.status != "ok":
         lines.append(f"Status: {f.status} — {f.reason or 'no reason recorded'}")
     else:
         if f.rule:
             lines.append(f"Rule: {f.rule}")
-        lines.append(
-            f"Measured: {f.display} (full value {f.value!r}; "
-            f"{f.display_precision}: {f.precision_basis})"
-        )
+        lines.append(_measured_line(f, bundle))
+        deciding = _deciding_line(f, bundle)
+        if deciding:
+            lines.append(deciding)
         if f.margin is not None and f.threshold is not None:
             kind = _margin_kind(f.margin_units)
             line = (
@@ -111,7 +181,10 @@ def format_finding(f: Finding, bundle: EvidenceBundle) -> str:
             )
             if f.borderline is not None and f.borderline_margin is not None:
                 within = _margin_text(f.borderline_margin, f.margin_units, signed=False)
-                line += f" (borderline: {'yes' if f.borderline else 'no'}, within {within})"
+                meaning = f"borderline means within {within} of the cutoff"
+                line += (
+                    f" (borderline; {meaning})" if f.borderline else f" (not borderline; {meaning})"
+                )
             lines.append(line)
         lines.append(f"Sensitivity: {_sensitivity_text(f)}")
     for pointer in f.evidence:
@@ -125,7 +198,7 @@ def format_finding(f: Finding, bundle: EvidenceBundle) -> str:
     notes = [t for t in (f.validation.caveat, f.validation.note) if t]
     if notes:
         lines.append(f"Validation: {' '.join(notes)}")
-    return "\n".join(lines)
+    return NL.join(lines)
 
 
 def format_list(bundle: EvidenceBundle) -> str:
@@ -135,6 +208,6 @@ def format_list(bundle: EvidenceBundle) -> str:
     width = max(len(f.id) for f in bundle.findings)
     out = []
     for f in bundle.findings:
-        result = f.display if f.status == "ok" and f.display else f.status
-        out.append(f"{f.id:<{width}}  {f.title}: {result}")
-    return "\n".join(out)
+        result = f.display if f.status == "ok" else f.status
+        out.append(f"{f.id:<{width}}  {_headline(f.title, result)}")
+    return NL.join(out)

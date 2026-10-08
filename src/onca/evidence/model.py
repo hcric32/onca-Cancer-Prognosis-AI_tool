@@ -178,8 +178,7 @@ COLUMNS: dict[TableName, dict[str, str]] = {
         "tested_value": "value used for the re-run",
         "call": "call at that value, empty when not checked",
         "holds": "true, false, or not_checked",
-        "note": "why a point was not checked, or what moved (region boundaries, genes, "
-        "baseline)",
+        "note": "why a point was not checked, or what moved (region boundaries, genes, baseline)",
     },
 }
 

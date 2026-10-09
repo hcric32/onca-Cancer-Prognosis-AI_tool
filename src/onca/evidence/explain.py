@@ -83,7 +83,7 @@ def readable_point(label: str) -> str:
     return f"{PARAM_NAMES[key]}{sep}{rest}" if key in PARAM_NAMES else label
 
 
-def _validation_word(f: Finding) -> str:
+def validation_word(f: Finding) -> str:
     v = f.validation
     if v.note:
         return "custom parameters, outside validated settings"
@@ -209,7 +209,7 @@ def _deciding_line(f: Finding, bundle: EvidenceBundle) -> str | None:
 
 def format_finding(f: Finding, bundle: EvidenceBundle) -> str:
     """The evidence behind one finding as plain lines; omits lines that do not apply."""
-    lines = [f"{_headline(f.title, f.display)}  ({_validation_word(f)})"]
+    lines = [f"{_headline(f.title, f.display)}  ({validation_word(f)})"]
     if f.status != "ok":
         lines.append(f"Status: {f.status} — {f.reason or 'no reason recorded'}")
     else:
@@ -299,7 +299,7 @@ def format_compact(f: Finding, bundle: EvidenceBundle) -> str:
         # skipped, failed or withheld finding has no evidence rows.
         return f"{f.title}: {f.status} — {f.reason or 'no reason recorded'}"
     source = f"(evidence/{_evidence_table(f)}.csv)"
-    word = _validation_word(f)
+    word = validation_word(f)
     flag = "" if word.startswith("validated") else f" ({word})"
     measured = _compact_measured(f, bundle)
     if measured:

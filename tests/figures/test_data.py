@@ -1,0 +1,102 @@
+import shutil
+from pathlib import Path
+
+import pytest
+
+from onca.figures.data import (
+    FigureError,
+    cutoffs,
+    genome_axis,
+    has_allele_data,
+    header_facts,
+    load_figure_input,
+    reference_lines,
+    segment_rows,
+)
+from onca.figures.options import resolve_options
+from onca.genome import GenomeBuild, chromosome_length
+from tests.figures.helpers import figure_input, focal_profile, written
+
+
+def test_axis_lays_chromosomes_end_to_end_in_order() -> None:
+    axis = genome_axis(GenomeBuild.GRCH38, ("1", "2", "X"))
+    assert [a.chromosome for a in axis] == ["1", "2", "X"]
+    assert axis[1].offset == chromosome_length(GenomeBuild.GRCH38, "1")
+    assert axis[2].offset == axis[1].offset + axis[1].length
+    assert [a.band for a in axis] == [0, 1, 0]
+
+
+def test_axis_lengths_follow_the_build() -> None:
+    a19 = genome_axis(GenomeBuild.GRCH37, ("1",))[0].length
+    a38 = genome_axis(GenomeBuild.GRCH38, ("1",))[0].length
+    assert a19 != a38
+
+
+def test_missing_evidence_is_a_figure_error(tmp_path: Path) -> None:
+    results = written(tmp_path)
+    shutil.rmtree(results.parent / "evidence")
+    with pytest.raises(FigureError) as e:
+        load_figure_input(results)
+    assert e.value.kind == "missing" and "onca evidence build" in str(e.value)
+
+
+def test_unreadable_results_is_a_figure_error(tmp_path: Path) -> None:
+    p = tmp_path / "results.json"
+    p.write_text("{not json", encoding="utf-8")
+    with pytest.raises(FigureError) as e:
+        load_figure_input(p)
+    assert e.value.kind == "results"
+
+
+def test_segments_get_genome_positions_and_classes(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, focal_profile())
+    opts = resolve_options({}, {})
+    rows = segment_rows(inp, opts)
+    amp = next(r for r in rows if r["chromosome"] == "11" and r["total_cn"] == 10.0)
+    chroms = opts["fig.chromosomes"]
+    assert isinstance(chroms, tuple)
+    axis = {a.chromosome: a for a in genome_axis(GenomeBuild.GRCH38, chroms)}
+    assert (
+        amp["x"] == axis["11"].offset + 69_000_000 and amp["x2"] == axis["11"].offset + 70_500_000
+    )
+    assert amp["cls"] == "amplification"
+    deep = next(r for r in rows if r["chromosome"] == "9" and r["total_cn"] == 0.0)
+    assert deep["cls"] == "deep_deletion" and deep["loh"] is False
+    assert amp["where"] == "chr11:69,000,001-70,500,000"
+
+
+def test_cap_keeps_the_true_value(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, focal_profile())
+    rows = segment_rows(inp, resolve_options({}, {"fig.cn_cap": "6"}))
+    amp = next(r for r in rows if r["total_cn"] == 10.0)
+    assert amp["shown_cn"] == 6.0 and amp["capped"] is True and amp["cn_text"] == "10.00"
+    assert amp["shown_major"] == 6.0
+
+
+def test_chromosome_selection_filters_segments(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, focal_profile())
+    rows = segment_rows(inp, resolve_options({}, {"fig.chromosomes": "11"}))
+    assert {r["chromosome"] for r in rows} == {"11"}
+    assert rows[0]["x"] == 0  # chr11 is now first on the axis
+
+
+def test_reference_lines_use_the_values_actually_used(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, focal_profile())
+    lines = {r["name"]: r for r in reference_lines(inp)}
+    cut = cutoffs(inp)
+    assert lines["baseline"]["value"] == cut.baseline == 2
+    assert lines["amplification"]["value"] == pytest.approx(2 * cut.ploidy)
+    assert lines["deep_deletion"]["value"] == 0.5
+    assert "custom" not in lines["gain"]["label"]
+
+
+def test_header_facts_name_the_sample_and_validation(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, focal_profile(label="T1"))
+    h = header_facts(inp)
+    assert h["sample"] == "T1" and h["build"] == "hg38"
+    assert "validated" in h["wgd"] and h["custom"] == ""
+
+
+def test_allele_data_detection(tmp_path: Path) -> None:
+    assert has_allele_data(figure_input(tmp_path / "a", focal_profile()))
+    assert not has_allele_data(figure_input(tmp_path / "b", focal_profile(alleles=False)))

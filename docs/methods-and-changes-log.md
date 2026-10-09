@@ -175,10 +175,35 @@ This log is the readable summary that links them. Entries for 2026-09-24 to 2026
 - **Figure options and precedence:** options are listed by `onca figures options`. A house-style TOML file (`--style`) overrides defaults, and `--set key=value` overrides the file. The options used are recorded in `figures.json`. Figure options never change analysis results and never mark a result as custom.
 - **Rulings made in review:**
   - segment colours follow the same rule as the drawn cutoff lines;
-  - chromosome X is "not assessed" because sex is unknown;
+  - chromosomes X and Y are "not assessed" because sex is unknown (Y added in the final review);
   - every region gets a visible labelled mark;
   - capped values always show their true number;
   - validation wording comes from the findings;
   - the vega bundle is inserted into the page verbatim and only the chart JSON is escaped.
-- **Real-data check:** figures built for the 12 pre-registered eval tumours. 12 of 12 passed (every chart serialises; every region in the evidence has a row in the figure data; every amplified gene is listed). Manual checks done on 2026-10-09 on the demo tumour (TCGA-3C-AAAU), not automated: all four figures (the three plus the zoom view) render to SVG, PNG and PDF; the page opened in Chrome made no network requests beyond itself and logged no console errors; its menu offered only local "Save as SVG/PNG"; rendering worked with the network blocked.
-- **Open item for the owner:** the look of the figures is a first-pass default, to be tuned.
+- **Real-data check:** figures built for the 12 pre-registered eval tumours. 12 of 12 passed. The check covers:
+  - all four figures, with the zoom on the first region, or on chr1 when there is no region;
+  - every figure rendered to SVG;
+  - every region in the evidence has a row in the figure data;
+  - every amplified gene is listed. Manual checks done on 2026-10-09 on the demo tumour (TCGA-3C-AAAU), not automated: all four figures (the three plus the zoom view) render to SVG, PNG and PDF; the page opened in Chrome made no network requests beyond itself and logged no console errors; its menu offered only local "Save as SVG/PNG"; rendering worked with the network blocked.
+- **Review:**
+  - Each of the 8 tasks had its own spec-and-quality review. Honesty fixes made in review:
+    - colours match the drawn cutoff lines;
+    - regions that were invisible at genome scale now have a visible mark;
+    - capped values appear in static exports;
+    - legends use plain words;
+    - validation wording comes from the findings;
+    - a page-breaking escaping bug (found by the review, confirmed with node) is fixed.
+  - The final whole-branch review (most capable model) found no critical issues. It found five important ones, all fixed in one fix wave and re-reviewed clean (1093 tests, real-data check 12/12):
+    1. The damaged-evidence message could hide genuine bugs. There is now one figure data step, and only that step reports damaged evidence.
+    2. Chromosome Y was coloured gain/loss.
+    3. The allele track had no key and used the gain/loss colours. It now has neutral colours as options, plus a key.
+    4. `onca plot` could replace a user's own `figures/` folder. It now refuses unless the folder was made by Onca.
+    5. The real-data check skipped the zoom figure and did not render.
+  - A before/after comparison confirmed that the refactor changed no plotted value.
+- **Open items for the owner (parked, not blocking):**
+  - The look of the figures is a first-pass default, to be tuned:
+    - figure 3 and figure 4 labels collide in gene-dense regions;
+    - figure 2 sits beside figure 1 on the page.
+  - The allele key says "dark line" and "light dashed line". That is wrong if the allele colours are reversed; "solid"/"dashed" would always hold.
+  - The default minor-allele grey equals the neutral grey.
+  - On most arms of the demo tumour, the "changes" diamond appears because nudging ploidy moves the rounded baseline from 3 to 2. This is honest but visually busy.

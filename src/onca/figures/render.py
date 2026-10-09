@@ -47,20 +47,34 @@ def build_charts(inp: D.FigureInput, opts: Options, window: D.Window | None) -> 
     return out
 
 
-def _script_safe(text: str) -> str:
-    """Text placed inside <script> must not close the tag or open an HTML comment early."""
-    return text.replace("</", "<\\/").replace("<!--", "<\\!--")
+def _json_in_script(value: object) -> str:
+    """JSON for use inside <script>: angle brackets and ampersands become unicode escapes
+    (valid in JSON strings), so the text can never close the tag or open a comment."""
+    text = json.dumps(value)
+    return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+
+def _checked_bundle() -> str:
+    """The vega bundle, verbatim. It is JavaScript, so it must never be text-substituted."""
+    # the stub wrongly requires `snippet`; omitted, the bundle defines the vegaEmbed global
+    bundle: str = vlc.javascript_bundle()  # type: ignore[call-arg]
+    lowered = bundle.lower()
+    if "</script" in lowered or "<!--" in lowered:
+        raise RuntimeError(
+            "The bundled Vega library contains text that would end its <script> block early, "
+            "so the offline page cannot be written safely. Update vl-convert-python."
+        )
+    return bundle
 
 
 def html_page(specs: dict[str, dict[str, Any]], title: str) -> str:
     divs = "\n".join(f'<div id="{html.escape(name)}" class="figure"></div>' for name in specs)
-    options = json.dumps({"actions": EMBED_ACTIONS})
+    options = _json_in_script({"actions": EMBED_ACTIONS})
     calls = "\n".join(
-        f"vegaEmbed({json.dumps('#' + name)}, {_script_safe(json.dumps(spec))}, {options});"
+        f"vegaEmbed({_json_in_script('#' + name)}, {_json_in_script(spec)}, {options});"
         for name, spec in specs.items()
     )
-    # the stub wrongly requires `snippet`; omitted, the bundle defines the vegaEmbed global
-    bundle = _script_safe(vlc.javascript_bundle())  # type: ignore[call-arg]
+    bundle = _checked_bundle()
     return (
         '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
         f"<title>{html.escape(title)}</title>"
@@ -110,6 +124,11 @@ def write_figures(
     window: D.Window | None,
     formats: Sequence[str],
 ) -> RenderReport:
+    unknown = [f for f in formats if f not in FORMATS]
+    if unknown:
+        raise ValueError(
+            f"Unknown figure format {unknown[0]!r}. Choose from: {', '.join(FORMATS)}."
+        )
     charts = build_charts(inp, opts, window)
     specs = {name: chart.to_dict() for name, chart in charts.items()}
     written: list[str] = []
@@ -122,10 +141,14 @@ def write_figures(
 
         def put(name: str, payload: str | bytes) -> None:
             path = tmp / name
-            if isinstance(payload, bytes):
-                path.write_bytes(payload)
-            else:
-                path.write_text(payload, encoding="utf-8")
+            try:
+                if isinstance(payload, bytes):
+                    path.write_bytes(payload)
+                else:
+                    path.write_text(payload, encoding="utf-8")
+            except BaseException:
+                path.unlink(missing_ok=True)  # never leave a half-written, unlisted file
+                raise
             written.append(name)
 
         title = f"Onca figures - {inp.results.sample_label}"
@@ -138,7 +161,7 @@ def write_figures(
                         put(f"{name}.svg", vlc.vegalite_to_svg(spec))
                     elif fmt == "png":
                         put(f"{name}.png", vlc.vegalite_to_png(spec, scale=scale))
-                    else:
+                    elif fmt == "pdf":
                         put(f"{name}.pdf", vlc.vegalite_to_pdf(spec))
                 except (ValueError, RuntimeError, OSError) as exc:
                     failed.append(f"{name}.{fmt}: {exc}")

@@ -102,3 +102,59 @@ def test_large_segment_count_renders_one_self_contained_page(tmp_path: Path) -> 
     rep = render.write_figures(inp, DEFAULT, results, None, ())
     html = (rep.folder / "index.html").read_text(encoding="utf-8")
     assert len(specs) > 5000 and not _RESOURCE.search(html)
+
+
+def test_vega_bundle_is_inserted_verbatim(tmp_path: Path) -> None:
+    import vl_convert as vlc
+
+    rep = _render(tmp_path)
+    html = (rep.folder / "index.html").read_text(encoding="utf-8")
+    assert vlc.javascript_bundle() in html  # type: ignore[call-arg]
+
+
+def test_hostile_label_cannot_break_out_of_the_spec_scripts(tmp_path: Path) -> None:
+    rep = _render(tmp_path, label="a</script><!--b\u2028c")
+    html = (rep.folder / "index.html").read_text(encoding="utf-8")
+    assert html.count("</script>") == html.count("<script") == 2
+    calls = html.rsplit("<script>", 1)[1]
+    assert "<!--" not in calls and "\u2028" not in calls
+
+
+def test_inline_scripts_parse_as_javascript(tmp_path: Path) -> None:
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node not installed")
+    rep = _render(tmp_path, label="a</script><!--b")
+    html = (rep.folder / "index.html").read_text(encoding="utf-8")
+    scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
+    assert len(scripts) == 2
+    for body in scripts:
+        done = subprocess.run(
+            [node, "-e", "new (require('vm').Script)(require('fs').readFileSync(0,'utf8'))"],
+            input=body,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr
+
+
+def test_unknown_format_is_refused(tmp_path: Path) -> None:
+    results = written(tmp_path, focal_profile())
+    inp = load_figure_input(results)
+    with pytest.raises(ValueError, match="Unknown figure format"):
+        render.write_figures(inp, DEFAULT, results, None, ("svg", "tiff"))
+
+
+def test_a_partly_written_export_is_removed(tmp_path: Path, monkeypatch: Any) -> None:
+    def half(self: Path, data: bytes) -> int:
+        self.open("wb").write(data[:5])
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_bytes", half)
+    rep = _render(tmp_path, formats=("png",))
+    assert not list(rep.folder.glob("*.png"))
+    assert any(f.startswith("fig1.png") for f in rep.failed)

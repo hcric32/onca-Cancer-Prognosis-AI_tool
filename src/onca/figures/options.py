@@ -58,6 +58,8 @@ OPTIONS: dict[str, OptionSpec] = {
         _o("fig.colours.amplification", "colour", "colour of amplified segments and regions"),
         _o("fig.colours.deep_deletion", "colour", "colour of deep-deleted segments and regions"),
         _o("fig.colours.loh", "colour", "colour marking loss of heterozygosity"),
+        _o("fig.colours.major_allele", "colour", "colour of the major-allele line"),
+        _o("fig.colours.minor_allele", "colour", "colour of the minor-allele line (dashed)"),
         _o(
             "fig.genes",
             "choice",

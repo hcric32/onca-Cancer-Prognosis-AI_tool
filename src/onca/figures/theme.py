@@ -12,6 +12,8 @@ DEFAULTS: dict[str, object] = {
     "fig.colours.amplification": "#cc79a7",
     "fig.colours.deep_deletion": "#0072b2",
     "fig.colours.loh": "#009e73",
+    "fig.colours.major_allele": "#444444",
+    "fig.colours.minor_allele": "#999999",
     "fig.genes": "altered",
     "fig.max_gene_labels": 6,
     "fig.chromosomes": "1-22,X",
@@ -42,6 +44,7 @@ REFERENCE_TEXT_DX = 4.0
 REFERENCE_TEXT_DY = -4.0
 CAPPED_TEXT_DY = -10.0
 LOH_OPACITY = 0.25
+MINOR_ALLELE_DASH = [4, 3]  # the minor allele is dashed so the two allele lines differ in print
 ARM_TILE_STROKE = "black"
 BORDERLINE_STROKE_WIDTH = 2.5
 PLAIN_STROKE_WIDTH = 0.0

@@ -7,6 +7,7 @@ from typing import Any
 
 import altair as alt
 
+from onca.evidence.explain import validation_word
 from onca.figures import data as D
 from onca.figures import theme as T
 from onca.figures.options import Options
@@ -123,7 +124,7 @@ def _axis_layers(
 
 
 def _reference_layer(
-    inp: D.FigureInput, opts: Options, xscale: alt.Scale, scale: alt.Scale
+    inp: D.FigureInput, opts: Options, xscale: alt.Scale, scale: alt.Scale, label_x: float = 0
 ) -> list[alt.Chart]:
     if not opts["fig.show_reference_lines"]:
         return []
@@ -141,7 +142,7 @@ def _reference_layer(
         color=T.REFERENCE_COLOUR,
         font=T.FONT,
     ).encode(
-        x=alt.X(datum=0, type="quantitative", scale=xscale, axis=None),
+        x=alt.X(datum=label_x, type="quantitative", scale=xscale, axis=None),
         y=alt.Y("value:Q", scale=scale),
         text="label:N",
     )
@@ -359,3 +360,155 @@ def arm_map_chart(inp: D.FigureInput, opts: Options) -> Chart:
     return alt.layer(tiles, text, marks).properties(
         width=size * len(order), height=size * 2, title=title
     )
+
+
+NO_REGIONS = "No amplified or deep-deleted regions were called"
+NOT_VALIDATED_FALLBACK = "gene calls and regions are not validated"
+_ROW_ORDER = ["amplification", "gain", "loss", "deep_deletion"]
+
+
+def _regions_validation(inp: D.FigureInput) -> str:
+    """Validation wording for figure 3, taken from the region and gene findings."""
+    parts: list[str] = []
+    for prefix, label in (("region:", "Region calls"), ("gene:", "gene calls")):
+        words = sorted({validation_word(f) for f in inp.bundle.findings if f.id.startswith(prefix)})
+        if words:
+            parts.append(f"{label}: {', '.join(words)}")
+    return "; ".join(parts) or NOT_VALIDATED_FALLBACK
+
+
+def regions_chart(inp: D.FigureInput, opts: Options) -> Chart:
+    title = title_block(inp, opts, "Amplified and deleted regions", [_regions_validation(inp)])
+    regions = D.region_rows(inp, opts)
+    genes = D.gene_rows(inp, opts)
+    for part in (regions, genes):
+        if isinstance(part, D.Gap):
+            return gap_chart(part, opts).properties(title=title)
+    assert not isinstance(regions, D.Gap) and not isinstance(genes, D.Gap)
+    if not regions:
+        return gap_chart(D.Gap(NO_REGIONS), opts).properties(title=title)
+    width = _f(opts, "fig.width")
+    height = _f(opts, "fig.height") * T.REGIONS_HEIGHT_RATIO
+    present = {r["type"] for r in regions} | {g["state"] for g in genes}
+    rows = [s for s in _ROW_ORDER if s in present]
+    bands, labels, total = _axis_layers(inp, opts, 0)
+    labels = labels.encode(y=alt.value(0))  # chromosome names along the top edge of the plot
+    xscale = alt.Scale(domain=[0, total], nice=False)
+    y = alt.Y(
+        "type:N",
+        sort=rows,
+        title=None,
+        axis=alt.Axis(labelExpr=_label_expr(rows, [D.STATE_WORDS[s] for s in rows])),
+    )
+    zoom = alt.selection_interval(bind="scales", encodings=["x"], name="zoom_x3")
+    blocks = (
+        alt.Chart(_inline(regions))
+        .mark_rect()
+        .encode(
+            x=alt.X("x:Q", scale=xscale, axis=None),
+            x2="x2:Q",
+            y=y,
+            color=alt.Color("type:N", scale=class_scale(opts), legend=None),
+            tooltip=[
+                alt.Tooltip("title:N", title="region"),
+                alt.Tooltip("region_id:N", title="id"),
+                alt.Tooltip("genes:N", title="genes"),
+            ],
+        )
+    )
+    gbase = alt.Chart(_inline([g | {"type": g["state"]} for g in genes]))
+    ticks = gbase.mark_tick(color=T.GENE_TICK_COLOUR).encode(
+        x=alt.X("x:Q", scale=xscale, axis=None), y=y, tooltip=["tooltip:N"]
+    )
+    names = (
+        gbase.transform_filter("datum.label")
+        .mark_text(
+            dy=T.GENE_NAME_DY,
+            fontSize=_f(opts, "fig.font_size") - T.GENE_NAME_FONT_LESS,
+            font=T.FONT,
+        )
+        .encode(x=alt.X("x:Q", scale=xscale, axis=None), y=y, text="symbol:N")
+    )
+    chart: alt.LayerChart = (
+        alt.layer(bands, blocks, ticks, names, labels)
+        .resolve_scale(color="independent")
+        .properties(width=width, height=height, title=title)
+        .add_params(zoom)
+    )
+    return chart
+
+
+def zoom_chart(inp: D.FigureInput, window: D.Window, opts: Options) -> Chart:
+    rows = D.zoom_rows(inp, window, opts)
+    cap = _f(opts, "fig.cn_cap")
+    width, height = _f(opts, "fig.width"), _f(opts, "fig.height")
+    span = (
+        f"chr{window.chromosome}:{display('coordinate', window.start)}"
+        f"-{display('coordinate', window.end)}"
+    )
+    title = title_block(inp, opts, window.title, [span, D.COLOUR_RULE])
+    xscale = alt.Scale(domain=[window.start, window.end], nice=False)
+    yscale = alt.Scale(domain=[0, cap], nice=False)
+    x = alt.X(
+        "x:Q",
+        scale=xscale,
+        title=f"Position on chr{window.chromosome} (bp)",
+        axis=alt.Axis(format=",d"),
+    )
+    layers: list[alt.Chart] = []
+    if rows["regions"]:
+        layers.append(
+            alt.Chart(_inline(rows["regions"]))
+            .mark_rect(opacity=T.REGION_SHADE_OPACITY)
+            .encode(
+                x=x,
+                x2="x2:Q",
+                color=alt.Color("type:N", scale=class_scale(opts), legend=None),
+                tooltip=["region_id:N"],
+            )
+        )
+    seg_base = alt.Chart(_inline(rows["segments"]))
+    layers.append(
+        seg_base.mark_rule(strokeWidth=T.SEGMENT_WIDTH).encode(
+            x=x,
+            x2="x2:Q",
+            y=alt.Y("shown_cn:Q", scale=yscale, title="Total copy number"),
+            color=alt.Color(
+                "cls:N",
+                scale=class_scale(opts),
+                title="State",
+                legend=alt.Legend(
+                    labelExpr=_label_expr(CLASSES, CLASS_WORDS), description=D.COLOUR_RULE
+                ),
+            ),
+            tooltip=["where:N", "cn_text:N", "segment_id:N"],
+        )
+    )
+    layers.append(
+        seg_base.transform_filter("datum.capped")
+        .mark_point(shape=T.CAPPED_MARKER, filled=True, color=T.REFERENCE_COLOUR)
+        .encode(x=x, y=alt.Y("shown_cn:Q", scale=yscale), tooltip=["cn_text:N"])
+    )
+    layers += _reference_layer(inp, opts, xscale, yscale, window.start)
+    if rows["genes"]:
+        gbase = alt.Chart(_inline(rows["genes"]))
+        tick_y = alt.Y(datum=cap * T.ZOOM_GENE_TICK_FRACTION, type="quantitative", scale=yscale)
+        label_y = alt.Y(datum=cap * T.ZOOM_GENE_LABEL_FRACTION, type="quantitative", scale=yscale)
+        layers.append(
+            gbase.mark_tick(color=T.GENE_TICK_COLOUR).encode(x=x, y=tick_y, tooltip=["tooltip:N"])
+        )
+        layers.append(
+            gbase.mark_text(
+                angle=T.ZOOM_GENE_LABEL_ANGLE,
+                align="left",
+                dx=T.ZOOM_GENE_LABEL_DX,
+                fontSize=_f(opts, "fig.font_size") - T.SMALL_FONT_LESS,
+                font=T.FONT,
+            ).encode(x=x, y=label_y, text="label:N")
+        )
+    chart: alt.LayerChart = (
+        alt.layer(*layers)
+        .resolve_scale(color="independent")
+        .properties(width=width, height=height, title=title)
+    )
+    return chart

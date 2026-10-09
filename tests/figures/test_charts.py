@@ -2,12 +2,20 @@ import json
 from pathlib import Path
 from typing import Any
 
-from onca.figures.charts import arm_map_chart, class_scale, copy_number_chart
-from onca.figures.data import COLOUR_RULE, FigureInput
+from onca.figures.charts import (
+    NO_REGIONS,
+    arm_map_chart,
+    class_scale,
+    copy_number_chart,
+    regions_chart,
+    zoom_chart,
+)
+from onca.figures.data import COLOUR_RULE, FigureInput, parse_zoom, zoom_window
 from onca.figures.options import resolve_options
 from onca.figures.theme import NOT_CALLED_COLOUR
 from onca.tools.base import ToolStatus
 from tests.figures.helpers import figure_input, focal_profile
+from tests.helpers import busy_profile
 
 DEFAULT = resolve_options({}, {})
 
@@ -119,3 +127,36 @@ def test_arm_map_legend_and_notes_use_plain_words(tmp_path: Path) -> None:
     s = _text(spec)
     assert "'not_called' ? 'not called'" in s
     assert "Thick outline: borderline call" in s and "Diamond: call changes" in s
+
+
+def test_figure3_has_regions_genes_and_labels(tmp_path: Path) -> None:
+    spec = _spec(regions_chart(figure_input(tmp_path, focal_profile()), DEFAULT))
+    s = _text(spec)
+    assert "CCND1" in s and "CDKN2A" in s and "region_id" in s
+    assert "'deep_deletion' ? 'deep deletion'" in s
+    assert any("not validated" in line for line in spec["title"]["subtitle"])
+
+
+def test_figure3_validation_subtitle_is_derived_from_findings(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, focal_profile())
+    sub = _spec(regions_chart(inp, DEFAULT))["title"]["subtitle"]
+    assert any(line.startswith("Region calls:") and "gene calls:" in line for line in sub)
+    bare = FigureInput(inp.results, inp.bundle.model_copy(update={"findings": []}))
+    sub = _spec(regions_chart(bare, DEFAULT))["title"]["subtitle"]
+    assert "gene calls and regions are not validated" in sub
+
+
+def test_figure3_with_no_regions_says_so(tmp_path: Path) -> None:
+    s = _text(_spec(regions_chart(figure_input(tmp_path, busy_profile()), DEFAULT)))
+    assert NO_REGIONS in s
+
+
+def test_figure4_zoom_on_a_chromosome(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, focal_profile())
+    w = zoom_window(inp, parse_zoom(["chr11"]))
+    spec = _spec(zoom_chart(inp, w, DEFAULT))
+    s = _text(spec)
+    assert "Chromosome 11" in s and "CCND1 (amplification," in s
+    assert COLOUR_RULE in spec["title"]["subtitle"]
+    assert any(line.startswith("chr11:1-") and "," in line for line in spec["title"]["subtitle"])
+    assert "'deep_deletion' ? 'deep deletion'" in s

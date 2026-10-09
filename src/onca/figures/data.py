@@ -177,6 +177,10 @@ def segment_rows(inp: FigureInput, opts: Options) -> list[dict[str, Any]]:
                 "minor_cn": minor,
                 "shown_major": None if major is None else min(major, cap),
                 "shown_minor": None if minor is None else min(minor, cap),
+                "major_text": "" if major is None else display("copy_number", major),
+                "minor_text": "" if minor is None else display("copy_number", minor),
+                "capped_major": major is not None and major > cap,
+                "capped_minor": minor is not None and minor > cap,
                 "loh": _flag(r["loh"]),
                 "cls": _class(total, a.chromosome, cut),
                 "where": _where(a.chromosome, start, end),
@@ -261,7 +265,7 @@ GENE_SELECTION: dict[str, frozenset[str]] = {
     "changed": frozenset({"amplification", "deep_deletion", "gain", "loss"}),
     "none": frozenset(),
 }
-_STATE_WORDS = {
+STATE_WORDS = {
     "amplification": "amplification",
     "deep_deletion": "deep deletion",
     "gain": "gain",
@@ -315,7 +319,7 @@ def arm_rows(inp: FigureInput) -> list[dict[str, Any]] | Gap:
         elif call in ("gain", "loss"):
             detail = f"{call}, {pct} of the arm {'gained' if call == 'gain' else 'lost'}"
         else:
-            detail = _STATE_WORDS.get(call, call)
+            detail = STATE_WORDS.get(call, call)
         rows.append(
             {
                 "arm": arm,
@@ -362,7 +366,7 @@ def region_rows(inp: FigureInput, opts: Options) -> list[dict[str, Any]] | Gap:
                 "x2": a.offset + end,
                 "peak_cn": _num(r["peak_cn"]),
                 "genes": ", ".join(genes) if genes else "no panel genes",
-                "title": f"{_STATE_WORDS.get(str(r['type']), str(r['type']))} region "
+                "title": f"{STATE_WORDS.get(str(r['type']), str(r['type']))} region "
                 f"{_where(a.chromosome, start, end)} ({word})",
                 "label": rid,
             }
@@ -399,7 +403,7 @@ def gene_rows(inp: FigureInput, opts: Options) -> list[dict[str, Any]] | Gap:
                 "copy_number": cn,
                 "region_id": str(r["region_id"]) or None,
                 "label": False,
-                "tooltip": f"{r['symbol']}: {_STATE_WORDS.get(state, state)}, "
+                "tooltip": f"{r['symbol']}: {STATE_WORDS.get(state, state)}, "
                 f"{display('copy_number', cn)} copies ({_gene_word(found, str(r['symbol']))})",
             }
         )
@@ -518,9 +522,9 @@ def zoom_rows(inp: FigureInput, window: Window, opts: Options) -> dict[str, list
                 "x": (start + end) // 2,
                 "state": state,
                 "copy_number": cn,
-                "label": f"{r['symbol']} ({_STATE_WORDS.get(state, state)}, {word})",
+                "label": f"{r['symbol']} ({STATE_WORDS.get(state, state)}, {word})",
                 "tooltip": f"{r['symbol']} {_where(window.chromosome, start, end)}: "
-                f"{_STATE_WORDS.get(state, state)}, {display('copy_number', cn)} copies ({word})",
+                f"{STATE_WORDS.get(state, state)}, {display('copy_number', cn)} copies ({word})",
             }
         )
     regions = [

@@ -3,9 +3,10 @@ from pathlib import Path
 from typing import Any
 
 from onca.figures.charts import arm_map_chart, class_scale, copy_number_chart
-from onca.figures.data import COLOUR_RULE
+from onca.figures.data import COLOUR_RULE, FigureInput
 from onca.figures.options import resolve_options
 from onca.figures.theme import NOT_CALLED_COLOUR
+from onca.tools.base import ToolStatus
 from tests.figures.helpers import figure_input, focal_profile
 
 DEFAULT = resolve_options({}, {})
@@ -70,3 +71,51 @@ def test_class_scale_includes_not_assessed_with_theme_colour() -> None:
 def test_figure2_tiles_have_call_and_validation(tmp_path: Path) -> None:
     s = _text(_spec(arm_map_chart(figure_input(tmp_path, focal_profile()), DEFAULT)))
     assert "pct_text" in s and "Aneuploidy score" in s and "validated" in s
+
+
+def test_figure1_subtitle_has_validation_wording(tmp_path: Path) -> None:
+    spec = _spec(copy_number_chart(figure_input(tmp_path, focal_profile()), DEFAULT))
+    sub = spec["title"]["subtitle"]
+    assert any(s.startswith("Ploidy") and "validated" in s for s in sub)
+    assert any(s.startswith("Whole-genome doubling") and "validated" in s for s in sub)
+
+
+def test_figure1_says_when_a_reference_line_is_above_the_plotted_range(tmp_path: Path) -> None:
+    opts = resolve_options({}, {"fig.cn_cap": "3"})
+    spec = _spec(copy_number_chart(figure_input(tmp_path, focal_profile()), opts))
+    sub = spec["title"]["subtitle"]
+    assert any(
+        "amplification cutoff" in s and "above the plotted range (cap 3.00)" in s for s in sub
+    )
+    s = _text(spec)
+    assert '"name": "amplification"' not in s and '"name": "baseline"' in s
+
+
+def test_figure1_no_dropped_line_note_at_default_cap(tmp_path: Path) -> None:
+    spec = _spec(copy_number_chart(figure_input(tmp_path, focal_profile()), DEFAULT))
+    assert not any("plotted range" in s for s in spec["title"]["subtitle"])
+
+
+def test_allele_value_above_cap_shows_true_value_and_marker(tmp_path: Path) -> None:
+    opts = resolve_options({}, {"fig.cn_cap": "6"})
+    s = _text(_spec(copy_number_chart(figure_input(tmp_path, focal_profile()), opts)))
+    assert '"capped_major": true' in s and '"major_text": "8.00"' in s
+    assert "major copies" in s and "datum.capped_major" in s
+
+
+def test_arm_map_gap_renders_the_message(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, focal_profile())
+    r = inp.results.tool_results["aneuploidy"]
+    skipped = r.model_copy(update={"status": ToolStatus.SKIPPED, "reason": "too few arms"})
+    results = inp.results.model_copy(
+        update={"tool_results": {**inp.results.tool_results, "aneuploidy": skipped}}
+    )
+    s = _text(_spec(arm_map_chart(FigureInput(results, inp.bundle), DEFAULT)))
+    assert "arm calls not available: too few arms" in s
+
+
+def test_arm_map_legend_and_notes_use_plain_words(tmp_path: Path) -> None:
+    spec = _spec(arm_map_chart(figure_input(tmp_path, focal_profile()), DEFAULT))
+    s = _text(spec)
+    assert "'not_called' ? 'not called'" in s
+    assert "Thick outline: borderline call" in s and "Diamond: call changes" in s

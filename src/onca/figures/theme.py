@@ -33,3 +33,19 @@ REFERENCE_DASH = [4, 4]
 ALLELE_TRACK_RATIO = 0.5
 CAPPED_MARKER = "triangle-up"
 ARM_TILE_SIZE = 26.0
+GAP_HEIGHT = 40.0
+TITLE_FONT_EXTRA = 3.0  # title size = base font size + this
+SMALL_FONT_LESS = 2.0  # axis, reference and capped-value text = base font size - this
+ARM_TEXT_FONT_LESS = 3.0  # percentage text inside the arm tiles
+CHROMOSOME_LABEL_DY = 2.0
+REFERENCE_TEXT_DX = 4.0
+REFERENCE_TEXT_DY = -4.0
+CAPPED_TEXT_DY = -10.0
+LOH_OPACITY = 0.25
+ARM_TILE_STROKE = "black"
+BORDERLINE_STROKE_WIDTH = 2.5
+PLAIN_STROKE_WIDTH = 0.0
+CHANGES_MARKER_SHAPE = "diamond"
+CHANGES_MARKER_SIZE = 20.0
+CHANGES_MARKER_COLOUR = "black"
+CHANGES_MARKER_YOFFSET = -ARM_TILE_SIZE / 3

@@ -10,6 +10,7 @@ import altair as alt
 from onca.figures import data as D
 from onca.figures import theme as T
 from onca.figures.options import Options
+from onca.precision import display
 
 Chart = alt.TopLevelMixin
 CLASSES = ["amplification", "gain", "neutral", "loss", "deep_deletion", "not_assessed"]
@@ -21,6 +22,10 @@ CLASS_WORDS = [
     "deep deletion",
     "not assessed (X, sex unknown)",
 ]
+
+
+ARM_OUTLINE_NOTE = "Thick outline: borderline call (within the arm borderline margin)"
+ARM_MARK_NOTE = "Diamond: call changes under sensitivity checks"
 
 
 def _inline(rows: list[dict[str, Any]]) -> alt.InlineData:
@@ -55,7 +60,7 @@ def title_block(
         subtitle=sub,
         anchor="start",
         font=T.FONT,
-        fontSize=_f(opts, "fig.font_size") + 3,
+        fontSize=_f(opts, "fig.font_size") + T.TITLE_FONT_EXTRA,
     )
 
 
@@ -64,7 +69,7 @@ def gap_chart(gap: D.Gap, opts: Options) -> alt.Chart:
         alt.Chart(_inline([{"message": gap.message}]))
         .mark_text(align="left", fontSize=_f(opts, "fig.font_size"), font=T.FONT)
         .encode(text="message:N")
-        .properties(width=_f(opts, "fig.width"), height=40)
+        .properties(width=_f(opts, "fig.width"), height=T.GAP_HEIGHT)
     )
     return chart
 
@@ -102,7 +107,12 @@ def _axis_layers(
     )
     labels = (
         alt.Chart(_inline(rows))
-        .mark_text(baseline="top", dy=2, fontSize=_f(opts, "fig.font_size") - 2, font=T.FONT)
+        .mark_text(
+            baseline="top",
+            dy=T.CHROMOSOME_LABEL_DY,
+            fontSize=_f(opts, "fig.font_size") - T.SMALL_FONT_LESS,
+            font=T.FONT,
+        )
         .encode(
             x=alt.X("mid:Q", scale=alt.Scale(domain=[0, total], nice=False), axis=None),
             y=alt.datum(y_top),
@@ -125,9 +135,9 @@ def _reference_layer(
     )
     text = base.mark_text(
         align="left",
-        dx=4,
-        dy=-4,
-        fontSize=_f(opts, "fig.font_size") - 2,
+        dx=T.REFERENCE_TEXT_DX,
+        dy=T.REFERENCE_TEXT_DY,
+        fontSize=_f(opts, "fig.font_size") - T.SMALL_FONT_LESS,
         color=T.REFERENCE_COLOUR,
         font=T.FONT,
     ).encode(
@@ -138,11 +148,22 @@ def _reference_layer(
     return [rule, text]
 
 
-def _legend_expr() -> str:
-    pairs = " : ".join(
-        f"datum.label == '{c}' ? '{w}'" for c, w in zip(CLASSES, CLASS_WORDS, strict=True)
-    )
+def _label_expr(codes: list[str], words: list[str]) -> str:
+    """Vega expression that shows plain words in place of the raw codes in a legend."""
+    pairs = " : ".join(f"datum.label == '{c}' ? '{w}'" for c, w in zip(codes, words, strict=True))
     return f"{pairs} : datum.label"
+
+
+def _dropped_lines(inp: D.FigureInput, opts: Options) -> list[str]:
+    """Reference lines above the plotted range are not drawn, so say so."""
+    if not opts["fig.show_reference_lines"]:
+        return []
+    cap = _f(opts, "fig.cn_cap")
+    return [
+        f"{r['label']} is above the plotted range (cap {display('copy_number', cap)})"
+        for r in D.reference_lines(inp)
+        if r["value"] > cap
+    ]
 
 
 def copy_number_chart(inp: D.FigureInput, opts: Options) -> Chart:
@@ -168,7 +189,9 @@ def copy_number_chart(inp: D.FigureInput, opts: Options) -> Chart:
             "cls:N",
             scale=class_scale(opts),
             title="State",
-            legend=alt.Legend(labelExpr=_legend_expr(), description=D.COLOUR_RULE),
+            legend=alt.Legend(
+                labelExpr=_label_expr(CLASSES, CLASS_WORDS), description=D.COLOUR_RULE
+            ),
         ),
         tooltip=tip,
     )
@@ -183,7 +206,9 @@ def copy_number_chart(inp: D.FigureInput, opts: Options) -> Chart:
     )
     capped_text = (
         seg_base.transform_filter("datum.capped")
-        .mark_text(dy=-10, fontSize=_f(opts, "fig.font_size") - 2, font=T.FONT)
+        .mark_text(
+            dy=T.CAPPED_TEXT_DY, fontSize=_f(opts, "fig.font_size") - T.SMALL_FONT_LESS, font=T.FONT
+        )
         .encode(
             x=alt.X("x:Q", scale=xscale, axis=None),
             y=alt.Y("shown_cn:Q", scale=yscale),
@@ -203,7 +228,7 @@ def copy_number_chart(inp: D.FigureInput, opts: Options) -> Chart:
         inp,
         opts,
         "Genome-wide copy number",
-        [h["ploidy"], h["wgd"], h["fga"], D.COLOUR_RULE],
+        [h["ploidy"], h["wgd"], h["fga"], *_dropped_lines(inp, opts), D.COLOUR_RULE],
     )
     titled_main: alt.LayerChart = main.properties(title=title)
     if not opts["fig.show_allele_track"]:
@@ -228,7 +253,7 @@ def _allele_track(
     base = alt.Chart(_inline(segs))
     loh = (
         base.transform_filter("datum.loh")
-        .mark_rect(opacity=0.25, color=str(opts["fig.colours.loh"]))
+        .mark_rect(opacity=T.LOH_OPACITY, color=str(opts["fig.colours.loh"]))
         .encode(
             x=alt.X("x:Q", scale=xscale, axis=None),
             x2="x2:Q",
@@ -236,17 +261,40 @@ def _allele_track(
             y2=alt.datum(cap),
         )
     )
-    major = base.mark_rule(strokeWidth=T.SEGMENT_WIDTH, color=str(opts["fig.colours.gain"])).encode(
-        x=alt.X("x:Q", scale=xscale, axis=None),
-        x2="x2:Q",
-        y=alt.Y("shown_major:Q", scale=yscale, title="Major / minor"),
-    )
-    minor = base.mark_rule(strokeWidth=T.SEGMENT_WIDTH, color=str(opts["fig.colours.loss"])).encode(
-        x=alt.X("x:Q", scale=xscale, axis=None),
-        x2="x2:Q",
-        y=alt.Y("shown_minor:Q", scale=yscale),
-    )
-    track: alt.LayerChart | alt.FacetChart = alt.layer(loh, major, minor).properties(
+    tip = [
+        alt.Tooltip("where:N", title="segment"),
+        alt.Tooltip("major_text:N", title="major copies"),
+        alt.Tooltip("minor_text:N", title="minor copies"),
+    ]
+    layers = [loh]
+    for field, colour_key, flag, text in (
+        ("shown_major", "gain", "capped_major", "major_text"),
+        ("shown_minor", "loss", "capped_minor", "minor_text"),
+    ):
+        colour = str(opts[f"fig.colours.{colour_key}"])
+        y = alt.Y(f"{field}:Q", scale=yscale, title="Major / minor")
+        x = alt.X("x:Q", scale=xscale, axis=None)
+        layers.append(
+            base.mark_rule(strokeWidth=T.SEGMENT_WIDTH, color=colour).encode(
+                x=x, x2="x2:Q", y=y, tooltip=tip
+            )
+        )
+        capped = base.transform_filter(f"datum.{flag}")
+        layers.append(
+            capped.mark_point(shape=T.CAPPED_MARKER, filled=True, color=T.REFERENCE_COLOUR).encode(
+                x=x, y=alt.Y(f"{field}:Q", scale=yscale, title="Major / minor"), tooltip=tip
+            )
+        )
+        layers.append(
+            capped.mark_text(
+                dy=T.CAPPED_TEXT_DY,
+                fontSize=_f(opts, "fig.font_size") - T.SMALL_FONT_LESS,
+                font=T.FONT,
+            ).encode(
+                x=x, y=alt.Y(f"{field}:Q", scale=yscale, title="Major / minor"), text=f"{text}:N"
+            )
+        )
+    track: alt.LayerChart | alt.FacetChart = alt.layer(*layers).properties(
         width=width, height=height
     )
     return track
@@ -254,7 +302,12 @@ def _allele_track(
 
 def arm_map_chart(inp: D.FigureInput, opts: Options) -> Chart:
     h = D.header_facts(inp)
-    title = title_block(inp, opts, "Chromosome-arm calls", [h["aneuploidy_score"]])
+    title = title_block(
+        inp,
+        opts,
+        "Chromosome-arm calls",
+        [h["aneuploidy_score"], ARM_OUTLINE_NOTE, ARM_MARK_NOTE],
+    )
     rows = D.arm_rows(inp)
     if isinstance(rows, D.Gap):
         return gap_chart(rows, opts).properties(title=title)
@@ -264,6 +317,7 @@ def arm_map_chart(inp: D.FigureInput, opts: Options) -> Chart:
     order = [c for c in chroms if any(r["chromosome"] == c for r in rows)]
     size = T.ARM_TILE_SIZE
     calls = ["gain", "loss", "neutral", "not_called"]
+    call_words = [D.STATE_WORDS[c] for c in calls]
     colours = [
         str(opts["fig.colours.gain"]),
         str(opts["fig.colours.loss"]),
@@ -274,17 +328,32 @@ def arm_map_chart(inp: D.FigureInput, opts: Options) -> Chart:
         x=alt.X("chromosome:O", sort=order, title="Chromosome"),
         y=alt.Y("side:O", sort=["p", "q"], title="Arm"),
     )
-    tiles = base.mark_rect(stroke="black").encode(
-        color=alt.Color("call:N", scale=alt.Scale(domain=calls, range=colours), title="Call"),
-        strokeWidth=alt.condition("datum.borderline", alt.value(2.5), alt.value(0)),
+    tiles = base.mark_rect(stroke=T.ARM_TILE_STROKE).encode(
+        color=alt.Color(
+            "call:N",
+            scale=alt.Scale(domain=calls, range=colours),
+            title="Call",
+            legend=alt.Legend(labelExpr=_label_expr(calls, call_words)),
+        ),
+        strokeWidth=alt.condition(
+            "datum.borderline",
+            alt.value(T.BORDERLINE_STROKE_WIDTH),
+            alt.value(T.PLAIN_STROKE_WIDTH),
+        ),
         tooltip=["tooltip:N"],
     )
-    text = base.mark_text(fontSize=_f(opts, "fig.font_size") - 3, font=T.FONT).encode(
-        text="pct_text:N"
-    )
+    text = base.mark_text(
+        fontSize=_f(opts, "fig.font_size") - T.ARM_TEXT_FONT_LESS, font=T.FONT
+    ).encode(text="pct_text:N")
     marks = (
         base.transform_filter("datum.changes")
-        .mark_point(shape="diamond", filled=True, size=20, yOffset=-size / 3, color="black")
+        .mark_point(
+            shape=T.CHANGES_MARKER_SHAPE,
+            filled=True,
+            size=T.CHANGES_MARKER_SIZE,
+            yOffset=T.CHANGES_MARKER_YOFFSET,
+            color=T.CHANGES_MARKER_COLOUR,
+        )
         .encode(tooltip=["tooltip:N"])
     )
     return alt.layer(tiles, text, marks).properties(

@@ -370,7 +370,7 @@ NOT_VALIDATED_FALLBACK = "gene calls and regions are not validated"
 _ROW_ORDER = ["amplification", "gain", "loss", "deep_deletion"]
 
 
-def _regions_validation(inp: D.FigureInput) -> str:
+def regions_validation(inp: D.FigureInput) -> str:
     """Validation wording for figure 3, taken from the region and gene findings."""
     parts: list[str] = []
     for prefix, label in (("region:", "Region calls"), ("gene:", "gene calls")):
@@ -381,7 +381,7 @@ def _regions_validation(inp: D.FigureInput) -> str:
 
 
 def regions_chart(inp: D.FigureInput, opts: Options) -> Chart:
-    title = title_block(inp, opts, "Amplified and deleted regions", [_regions_validation(inp)])
+    title = title_block(inp, opts, "Amplified and deleted regions", [regions_validation(inp)])
     regions = D.region_rows(inp, opts)
     genes = D.gene_rows(inp, opts)
     for part in (regions, genes):

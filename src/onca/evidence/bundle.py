@@ -9,13 +9,12 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
-import os
-import shutil
 from pathlib import Path
 from typing import Any, Literal, cast
 
 from pydantic import TypeAdapter, ValidationError
 
+from onca.atomic import write_directory
 from onca.evidence.model import COLUMNS, EvidenceBundle, Finding, Manifest, TableName
 
 ErrorKind = Literal["missing", "mismatch", "damaged"]
@@ -59,13 +58,8 @@ def _write_tables(tmp_dir: Path, bundle: EvidenceBundle) -> None:
 
 def write_bundle(bundle: EvidenceBundle, out_dir: Path, results_path: Path) -> Path:
     """Write `out_dir/evidence`, replacing any previous bundle atomically; returns its path."""
-    final = out_dir / "evidence"
-    tmp = out_dir / f".evidence.tmp-{os.getpid()}"
-    old = out_dir / f".evidence.old-{os.getpid()}"
-    try:
-        if tmp.exists():
-            shutil.rmtree(tmp)
-        tmp.mkdir(parents=True)
+
+    def fill(tmp: Path) -> None:
         _write_tables(tmp, bundle)
         findings = [f.model_dump(mode="json") for f in bundle.findings]
         (tmp / "findings.json").write_text(
@@ -76,20 +70,8 @@ def write_bundle(bundle: EvidenceBundle, out_dir: Path, results_path: Path) -> P
             json.dumps(manifest.model_dump(mode="json"), indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
-        if final.exists():
-            os.replace(final, old)
-        try:
-            os.replace(tmp, final)
-        except BaseException:
-            if old.exists() and not final.exists():
-                os.replace(old, final)
-            raise
-        if old.exists():
-            shutil.rmtree(old, ignore_errors=True)
-    except BaseException:
-        shutil.rmtree(tmp, ignore_errors=True)
-        raise
-    return final
+
+    return write_directory(out_dir / "evidence", fill)
 
 
 def _damaged(name: str, detail: object) -> EvidenceError:

@@ -8,7 +8,13 @@ from typing import Annotated
 
 import typer
 
-from onca.figures.data import FigureError, load_figure_input, parse_zoom, zoom_window
+from onca.figures.data import (
+    FigureError,
+    figure_tables,
+    load_figure_input,
+    parse_zoom,
+    zoom_window,
+)
 from onca.figures.options import (
     OPTIONS,
     OptionError,
@@ -49,13 +55,7 @@ def _zoom_words(text: str) -> list[str]:
     return [w for w in re.split(r"[\s:]+", text.strip()) if w]
 
 
-def _damaged(exc: Exception) -> typer.Exit:
-    typer.echo(
-        f"Figures not drawn: The evidence files look damaged ({type(exc).__name__}: {exc}). "
-        "Run `onca evidence build <results.json> --input <segments file>` to rebuild them.",
-        err=True,
-    )
-    return typer.Exit(code=1)
+OPEN_FILE_HINT = "If a figure file is open in another program, close it and try again."
 
 
 def plot_command(
@@ -83,6 +83,7 @@ def plot_command(
         fmts = _formats(formats)
         inp = load_figure_input(results_path)
         window = zoom_window(inp, parse_zoom(_zoom_words(zoom))) if zoom is not None else None
+        tables = figure_tables(inp, opts, window)
     except OptionError as exc:
         for p in exc.problems:
             typer.echo(f"Figures not drawn: {p}", err=True)
@@ -90,13 +91,17 @@ def plot_command(
     except FigureError as exc:
         typer.echo(f"Figures not drawn: {exc}", err=True)
         raise typer.Exit(code=1) from exc
-    except (ValueError, KeyError, TypeError) as exc:
-        raise _damaged(exc) from exc
+    # Drawing reads only the converted tables, so any other exception here is a fault in
+    # Onca, not damaged evidence, and is left to surface as one.
     try:
-        report = write_figures(inp, opts, results_path, window, fmts)
-    except (ValueError, KeyError, TypeError) as exc:
-        raise _damaged(exc) from exc
-    except (OSError, RuntimeError) as exc:
+        report = write_figures(tables, opts, results_path, fmts)
+    except FigureError as exc:  # a figures/ folder that onca plot did not make
+        typer.echo(f"Figures not written: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    except OSError as exc:
+        typer.echo(f"Figures not written: {exc}. {OPEN_FILE_HINT}", err=True)
+        raise typer.Exit(code=1) from exc
+    except RuntimeError as exc:
         typer.echo(f"Figures not written: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(f"Figures written to {report.folder}")

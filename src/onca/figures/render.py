@@ -19,6 +19,7 @@ from onca.atomic import write_directory
 from onca.figures import charts as C
 from onca.figures import data as D
 from onca.figures.options import Options
+from onca.precision import display
 
 FORMATS: tuple[str, ...] = ("svg", "png", "pdf")
 EMBED_ACTIONS: dict[str, bool] = {
@@ -36,15 +37,40 @@ class RenderReport:
     failed: list[str] = field(default_factory=list)
 
 
-def build_charts(inp: D.FigureInput, opts: Options, window: D.Window | None) -> dict[str, C.Chart]:
+def build_charts(t: D.FigureTables, opts: Options) -> dict[str, C.Chart]:
     out = {
-        "fig1": C.copy_number_chart(inp, opts),
-        "fig2": C.arm_map_chart(inp, opts),
-        "fig3": C.regions_chart(inp, opts),
+        "fig1": C.copy_number_chart(t, opts),
+        "fig2": C.arm_map_chart(t, opts),
+        "fig3": C.regions_chart(t, opts),
     }
-    if window is not None:
-        out["fig4"] = C.zoom_chart(inp, window, opts)
+    if t.window is not None:
+        out["fig4"] = C.zoom_chart(t, opts)
     return out
+
+
+MANIFEST_KEYS = frozenset({"schema_version", "onca_version", "results_sha256", "options", "files"})
+
+
+def made_by_onca(folder: Path) -> bool:
+    """True when folder holds a figures.json that onca plot wrote (schema 1, Onca's keys)."""
+    try:
+        manifest = json.loads((folder / "figures.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return False
+    return (
+        isinstance(manifest, dict)
+        and manifest.keys() >= MANIFEST_KEYS
+        and manifest["schema_version"] == "1"
+    )
+
+
+def check_replaceable(folder: Path) -> None:
+    """Never replace a figures/ folder that onca plot did not make: it may be the user's."""
+    if folder.exists() and not (folder.is_dir() and made_by_onca(folder)):
+        raise D.FigureError(
+            "folder",
+            f"{folder} exists and was not made by onca plot. Move or rename it and run again.",
+        )
 
 
 def _json_in_script(value: object) -> str:
@@ -85,23 +111,37 @@ def html_page(specs: dict[str, dict[str, Any]], title: str) -> str:
     )
 
 
-def _notes(inp: D.FigureInput, opts: Options, window: D.Window | None) -> str:
-    lines = [f"Figures for {inp.results.sample_label}", ""]
-    capped = [s for s in D.segment_rows(inp, opts) if s["capped"]]
+def _capped_lines(rows: list[dict[str, Any]], cap_text: str) -> list[str]:
+    """Every value drawn at the cap, with its true value (spec §7)."""
+    out = []
+    for s in rows:
+        if s["capped"]:
+            out.append(f"  capped at {cap_text}: {s['where']} has {s['cn_text']} copies")
+        for allele in ("major", "minor"):
+            if s.get(f"capped_{allele}"):
+                out.append(
+                    f"  capped at {cap_text}: {s['where']} has {s[f'{allele}_text']} "
+                    f"{allele}-allele copies"
+                )
+    return out
+
+
+def _notes(t: D.FigureTables, opts: Options) -> str:
+    cap_text = display("copy_number", opts["fig.cn_cap"])
+    lines = [f"Figures for {t.header['sample']}", ""]
     lines.append("Figure 1 - genome-wide copy number")
-    lines += [
-        f"  capped at {opts['fig.cn_cap']}: {s['where']} has {s['cn_text']} copies" for s in capped
-    ] or ["  no segment above the copy-number cap"]
-    lines.append(f"  {D.COLOUR_RULE}")
-    arms = D.arm_rows(inp)
-    lines += [
-        "",
-        "Figure 2 - chromosome-arm calls",
-        f"  {arms.message}" if isinstance(arms, D.Gap) else f"  {len(arms)} arms drawn",
-    ]
-    lines += ["", f"Figure 3 - amplified and deleted regions ({C.regions_validation(inp)})"]
-    regions = D.region_rows(inp, opts)
-    genes = D.gene_rows(inp, opts)
+    lines += _capped_lines(t.segments, cap_text) or ["  no value above the copy-number cap"]
+    lines.append(f"  {t.colour_rule}")
+    if C.shows_allele_track(t, opts):
+        lines.append(f"  {C.ALLELE_KEY}")
+    arms = t.arms
+    lines += ["", "Figure 2 - chromosome-arm calls"]
+    if isinstance(arms, D.Gap):
+        lines.append(f"  {arms.message}")
+    else:
+        lines += [f"  {len(arms)} arms drawn", f"  {D.ARM_TEXT_NOTE}"]
+    lines += ["", f"Figure 3 - amplified and deleted regions ({t.regions_validation})"]
+    regions, genes = t.regions, t.genes
     if isinstance(regions, D.Gap):
         lines.append(f"  {regions.message}")
     elif not regions:
@@ -110,18 +150,21 @@ def _notes(inp: D.FigureInput, opts: Options, window: D.Window | None) -> str:
         lines += [f"  {r['region_id']}: {r['title']}; genes: {r['genes']}" for r in regions]
     if isinstance(genes, D.Gap):
         lines.append(f"  {genes.message}")
-    if window is not None:
-        zoom_genes = D.zoom_rows(inp, window, opts)["genes"]
-        lines += ["", f"Figure 4 - {window.title}", f"  {D.COLOUR_RULE}"]
-        lines += [f"  {g['tooltip']}" for g in zoom_genes]
+    else:
+        lines.append(f"  Genes marked (fig.genes = {opts['fig.genes']}): {len(genes)}")
+        lines += [f"    {g['tooltip']}" for g in genes]
+    if t.window is not None and t.zoom is not None:
+        lines += ["", f"Figure 4 - {t.window.title}", f"  {t.colour_rule}"]
+        lines += _capped_lines(t.zoom["segments"], cap_text)
+        lines += [f"  {r['region_id']}: {r['title']}" for r in t.zoom["regions"]]
+        lines += [f"  {g['tooltip']}" for g in t.zoom["genes"]]
     return "\n".join(lines) + "\n"
 
 
 def write_figures(
-    inp: D.FigureInput,
+    t: D.FigureTables,
     opts: Options,
     results_path: Path,
-    window: D.Window | None,
     formats: Sequence[str],
 ) -> RenderReport:
     unknown = [f for f in formats if f not in FORMATS]
@@ -129,7 +172,9 @@ def write_figures(
         raise ValueError(
             f"Unknown figure format {unknown[0]!r}. Choose from: {', '.join(FORMATS)}."
         )
-    charts = build_charts(inp, opts, window)
+    folder = results_path.parent / "figures"
+    check_replaceable(folder)
+    charts = build_charts(t, opts)
     specs = {name: chart.to_dict() for name, chart in charts.items()}
     written: list[str] = []
     failed: list[str] = []
@@ -151,7 +196,7 @@ def write_figures(
                 raise
             written.append(name)
 
-        title = f"Onca figures - {inp.results.sample_label}"
+        title = f"Onca figures - {t.header['sample']}"
         put("index.html", html_page(specs, title))
         for name, spec in specs.items():
             put(f"{name}.vl.json", json.dumps(spec, indent=2) + "\n")
@@ -165,18 +210,18 @@ def write_figures(
                         put(f"{name}.pdf", vlc.vegalite_to_pdf(spec))
                 except (ValueError, RuntimeError, OSError) as exc:
                     failed.append(f"{name}.{fmt}: {exc}")
-        put("notes.txt", _notes(inp, opts, window))
+        put("notes.txt", _notes(t, opts))
         manifest = {
             "schema_version": "1",
-            "onca_version": inp.results.onca_version,
+            "onca_version": t.header["onca_version"],
             "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "results_sha256": hashlib.sha256(results_path.read_bytes()).hexdigest(),
             "options": {k: list(v) if isinstance(v, tuple) else v for k, v in opts.items()},
-            "zoom": window.title if window else None,
+            "zoom": t.window.title if t.window else None,
             "files": sorted([*written, "figures.json"]),
             "failed": failed,
         }
         (tmp / "figures.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
-    folder = write_directory(results_path.parent / "figures", fill)
+    folder = write_directory(folder, fill)
     return RenderReport(folder, sorted([*written, "figures.json"]), list(failed))

@@ -160,3 +160,113 @@ def test_set_without_equals_is_a_plain_error(tmp_path: Path) -> None:
     out = runner.invoke(app, ["plot", str(results), "--set", "fig.cn_cap"])
     assert out.exit_code == 1 and "key=value" in out.output
     assert "Traceback" not in out.output
+
+
+def _rewrite(path: Path, change: dict[str, str]) -> None:
+    with path.open(encoding="utf-8", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    rows[0].update(change)
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+
+
+def test_damaged_region_start_with_region_zoom_is_a_clean_error(tmp_path: Path) -> None:
+    results = written(tmp_path, focal_profile())
+    regions = results.parent / "evidence" / "regions.csv"
+    with regions.open(encoding="utf-8") as fh:
+        rid = next(csv.DictReader(fh))["region_id"]
+    _rewrite(regions, {"start": "not-a-number"})
+    out = runner.invoke(app, ["plot", str(results), "--format", "none", "--zoom", f"region:{rid}"])
+    assert out.exit_code == 1 and "Traceback" not in out.output
+    assert "Figures not drawn: the evidence files look damaged" in out.output
+    assert "onca evidence build" in out.output
+
+
+def test_vega_bundle_problem_is_reported_as_not_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results = written(tmp_path, focal_profile())
+
+    def unsafe() -> str:
+        raise RuntimeError("the bundled Vega library is unsafe")
+
+    monkeypatch.setattr("onca.figures.render._checked_bundle", unsafe)
+    out = runner.invoke(app, ["plot", str(results), "--format", "none"])
+    assert out.exit_code == 1 and "Figures not written: the bundled Vega library" in out.output
+    assert "damaged" not in out.output
+
+
+def test_a_fault_in_chart_code_is_not_called_damaged_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results = written(tmp_path, focal_profile())
+
+    def buggy(*_a: object, **_k: object) -> None:
+        raise KeyError("a bug in the chart code")
+
+    monkeypatch.setattr("onca.figures.charts.arm_map_chart", buggy)
+    out = runner.invoke(app, ["plot", str(results), "--format", "none"])
+    assert out.exit_code != 0
+    assert isinstance(out.exception, KeyError)  # surfaces as the programming error it is
+    assert "damaged" not in out.output
+
+
+def test_a_folder_onca_did_not_make_is_refused_and_left_alone(tmp_path: Path) -> None:
+    results = written(tmp_path, focal_profile())
+    mine = results.parent / "figures"
+    mine.mkdir()
+    (mine / "my_plot.png").write_bytes(b"precious")
+    out = runner.invoke(app, ["plot", str(results), "--format", "none"])
+    assert out.exit_code == 1 and "Traceback" not in out.output
+    assert "exists and was not made by onca plot" in out.output
+    assert "Move or rename it and run again." in out.output
+    assert sorted(p.name for p in mine.iterdir()) == ["my_plot.png"]
+    assert (mine / "my_plot.png").read_bytes() == b"precious"
+
+
+def test_a_foreign_figures_json_does_not_count_as_onca_made(tmp_path: Path) -> None:
+    results = written(tmp_path, focal_profile())
+    mine = results.parent / "figures"
+    mine.mkdir()
+    (mine / "figures.json").write_text('{"schema_version": "1"}', encoding="utf-8")
+    out = runner.invoke(app, ["plot", str(results), "--format", "none"])
+    assert out.exit_code == 1 and "was not made by onca plot" in out.output
+    assert sorted(p.name for p in mine.iterdir()) == ["figures.json"]
+
+
+def test_an_onca_made_folder_is_replaced(tmp_path: Path) -> None:
+    results = written(tmp_path, focal_profile())
+    first = runner.invoke(app, ["plot", str(results), "--format", "svg"])
+    assert first.exit_code == 0, first.output
+    folder = results.parent / "figures"
+    (folder / "stray.txt").write_text("left over", encoding="utf-8")
+    again = runner.invoke(app, ["plot", str(results), "--format", "none"])
+    assert again.exit_code == 0, again.output
+    assert not (folder / "stray.txt").exists() and not list(folder.glob("*.svg"))
+    assert (folder / "figures.json").exists()
+
+
+def test_oserror_message_suggests_closing_open_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results = written(tmp_path, focal_profile())
+
+    def locked(*_a: object, **_k: object) -> None:
+        raise PermissionError("Access is denied")
+
+    monkeypatch.setattr("onca.figures.cli.write_figures", locked)
+    out = runner.invoke(app, ["plot", str(results)])
+    assert out.exit_code == 1 and "Access is denied" in out.output
+    assert "If a figure file is open in another program, close it and try again." in out.output
+
+
+def test_unknown_region_lists_up_to_ten_ids_and_points_to_explain(tmp_path: Path) -> None:
+    results = written(tmp_path, focal_profile())
+    out = runner.invoke(app, ["plot", str(results), "--zoom", "region:nope"])
+    assert out.exit_code == 1 and "No region called nope" in out.output
+    with (results.parent / "evidence" / "regions.csv").open(encoding="utf-8") as fh:
+        ids = [r["region_id"] for r in csv.DictReader(fh)]
+    assert all(i in out.output for i in ids)
+    assert "onca explain <results.json> --list" in out.output

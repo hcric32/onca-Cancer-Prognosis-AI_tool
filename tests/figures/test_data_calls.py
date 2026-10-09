@@ -6,6 +6,8 @@ from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import write_bundle
 from onca.evidence.explain import validation_word
 from onca.figures.data import (
+    GAIN_SIGN,
+    LOSS_SIGN,
     FigureError,
     FigureInput,
     Gap,
@@ -162,8 +164,9 @@ def test_arm_percentage_is_the_deciding_fraction(tmp_path: Path) -> None:
     ):
         raw = _first_arm(inp, call)
         row = by[raw["arm"]]
-        assert row["pct_text"] == display("fraction", float(raw[col]))
-        assert f"{row['pct_text']} of the arm {word}" in row["tooltip"]
+        assert row["pct"] == display("fraction", float(raw[col]))
+        assert row["pct_text"] == (GAIN_SIGN if call == "gain" else LOSS_SIGN) + row["pct"]
+        assert f"{row['pct']} of the arm {word}" in row["tooltip"]
 
 
 def test_arm_borderline_flag_matches_its_row(tmp_path: Path) -> None:
@@ -212,3 +215,60 @@ def test_custom_gene_parameter_shows_in_gene_text(tmp_path: Path) -> None:
     w = zoom_window(inp, parse_zoom(["chr11"]))
     zg = zoom_rows(inp, w, DEFAULT)["genes"]
     assert zg and all(phrase in g["tooltip"] and phrase in g["label"] for g in zg)
+
+
+def _neutral_arm_input(tmp_path: Path) -> tuple[FigureInput, str]:
+    inp = figure_input(tmp_path, busy_profile())
+    arms = list(inp.bundle.tables["arms"])
+    i = next(i for i, r in enumerate(arms) if r["margin"])
+    arms[i] = {**arms[i], "call": "neutral", "gained_fraction": "0.1", "lost_fraction": "0.55"}
+    patched = FigureInput(
+        inp.results,
+        inp.bundle.model_copy(update={"tables": {**inp.bundle.tables, "arms": arms}}),
+    )
+    return patched, arms[i]["arm"]
+
+
+def test_neutral_arm_shows_no_tile_text_and_says_which_way_in_hover(tmp_path: Path) -> None:
+    inp, arm = _neutral_arm_input(tmp_path)
+    rows = arm_rows(inp)
+    assert not isinstance(rows, Gap)
+    row = next(r for r in rows if r["arm"] == arm)
+    assert row["pct_text"] == ""
+    assert "neutral, 55% of the arm lost" in row["tooltip"]
+
+
+def test_unknown_region_lists_ten_ids_and_how_many_more(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, focal_profile())
+    template = inp.bundle.tables["regions"][0]
+    many = [{**template, "region_id": f"r{i:02d}"} for i in range(13)]
+    patched = FigureInput(
+        inp.results,
+        inp.bundle.model_copy(update={"tables": {**inp.bundle.tables, "regions": many}}),
+    )
+    with pytest.raises(FigureError) as e:
+        zoom_window(patched, parse_zoom(["region", "nope"]))
+    msg = str(e.value)
+    assert "r00, r01" in msg and "r09 and 3 more" in msg and "r10" not in msg
+    assert "onca explain <results.json> --list" in msg
+
+
+def test_damaged_region_cell_in_zoom_is_a_damaged_figure_error(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, focal_profile())
+    regions = [{**r, "start": "x"} for r in inp.bundle.tables["regions"]]
+    patched = FigureInput(
+        inp.results,
+        inp.bundle.model_copy(update={"tables": {**inp.bundle.tables, "regions": regions}}),
+    )
+    with pytest.raises(FigureError) as e:
+        zoom_window(patched, parse_zoom(["region", regions[0]["region_id"]]))
+    assert e.value.kind == "damaged"
+
+
+def test_zoom_region_shading_carries_the_validation_word(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, focal_profile())
+    w = zoom_window(inp, parse_zoom(["chr11"]))
+    region = zoom_rows(inp, w, DEFAULT)["regions"][0]
+    word = validation_word(_findings(inp)[f"region:{region['region_id']}"])
+    assert region["title"].startswith("amplification region chr11:")
+    assert region["title"].endswith(f"({word})")

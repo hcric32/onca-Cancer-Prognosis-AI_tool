@@ -8,8 +8,11 @@ from onca.evidence.bundle import write_bundle
 from onca.figures.data import (
     Cutoffs,
     FigureError,
+    FigureInput,
     _class,
+    colour_rule,
     cutoffs,
+    figure_tables,
     genome_axis,
     has_allele_data,
     header_facts,
@@ -167,3 +170,37 @@ def test_custom_parameters_move_the_lines_and_are_labelled(tmp_path: Path) -> No
     assert header_facts(inp)["custom"] == "custom parameters"
     rows = segment_rows(inp, resolve_options({}, {}))
     assert all(r["cls"] != "gain" for r in rows if r["total_cn"] < 3.0)
+
+
+def test_chromosome_y_is_not_assessed_like_x() -> None:
+    cut = _cut()
+    assert _class(1.0, "Y", cut) == "not_assessed"
+    assert _class(3.0, "Y", cut) == "not_assessed"
+
+
+def test_colour_rule_names_the_dashed_lines_only_when_drawn() -> None:
+    assert "(the dashed lines)" in colour_rule(True)
+    assert "dashed" not in colour_rule(False)
+    assert "X and Y not assessed" in colour_rule(False)
+
+
+def test_figure_tables_reports_an_unconvertible_cell_as_damaged(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, focal_profile())
+    segs = [
+        {**r, "total_cn": "lots"} if i == 0 else r
+        for i, r in enumerate(inp.bundle.tables["segments"])
+    ]
+    bad = FigureInput(
+        inp.results,
+        inp.bundle.model_copy(update={"tables": {**inp.bundle.tables, "segments": segs}}),
+    )
+    with pytest.raises(FigureError) as e:
+        figure_tables(bad, resolve_options({}, {}))
+    assert e.value.kind == "damaged" and str(e.value).startswith("the evidence files look damaged")
+
+
+def test_segment_rows_carry_plain_state_words(tmp_path: Path) -> None:
+    rows = segment_rows(figure_input(tmp_path, focal_profile()), resolve_options({}, {}))
+    by = {r["cls"]: r["state_text"] for r in rows}
+    assert by["deep_deletion"] == "deep deletion"
+    assert by["not_assessed"] == "not assessed (X/Y, sex unknown)"

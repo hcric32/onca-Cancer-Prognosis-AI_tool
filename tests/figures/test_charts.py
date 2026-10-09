@@ -2,22 +2,47 @@ import json
 from pathlib import Path
 from typing import Any
 
-from onca.figures.charts import (
-    NO_REGIONS,
-    arm_map_chart,
-    class_scale,
-    copy_number_chart,
-    regions_chart,
-    zoom_chart,
+from onca.figures import charts as C
+from onca.figures.charts import ALLELE_KEY, NO_REGIONS, class_scale
+from onca.figures.data import (
+    ARM_TEXT_NOTE,
+    FigureInput,
+    Window,
+    colour_rule,
+    figure_tables,
+    parse_zoom,
+    zoom_window,
 )
-from onca.figures.data import COLOUR_RULE, FigureInput, parse_zoom, zoom_window
-from onca.figures.options import resolve_options
-from onca.figures.theme import CAPPED_TEXT_DY, NOT_CALLED_COLOUR, REGION_MIN_MARK
+from onca.figures.options import Options, resolve_options
+from onca.figures.theme import (
+    CAPPED_TEXT_DY,
+    MINOR_ALLELE_DASH,
+    NOT_CALLED_COLOUR,
+    REGION_MIN_MARK,
+)
 from onca.tools.base import ToolStatus
 from tests.figures.helpers import figure_input, focal_profile
 from tests.helpers import busy_profile
 
 DEFAULT = resolve_options({}, {})
+COLOUR_RULE = colour_rule(True)
+
+
+# The charts draw the tables from the one data step; these shims keep each test short.
+def copy_number_chart(inp: FigureInput, opts: Options) -> Any:
+    return C.copy_number_chart(figure_tables(inp, opts), opts)
+
+
+def arm_map_chart(inp: FigureInput, opts: Options) -> Any:
+    return C.arm_map_chart(figure_tables(inp, opts), opts)
+
+
+def regions_chart(inp: FigureInput, opts: Options) -> Any:
+    return C.regions_chart(figure_tables(inp, opts), opts)
+
+
+def zoom_chart(inp: FigureInput, window: Window, opts: Options) -> Any:
+    return C.zoom_chart(figure_tables(inp, opts, window), opts)
 
 
 def _spec(chart: Any) -> dict[str, Any]:
@@ -67,7 +92,7 @@ def test_figure1_uses_option_colours(tmp_path: Path) -> None:
 def test_figure1_explains_colours_and_not_assessed_class(tmp_path: Path) -> None:
     s = _text(_spec(copy_number_chart(figure_input(tmp_path, focal_profile()), DEFAULT)))
     assert COLOUR_RULE in s
-    assert "not assessed (X, sex unknown)" in s
+    assert "not assessed (X/Y, sex unknown)" in s
 
 
 def test_class_scale_includes_not_assessed_with_theme_colour() -> None:
@@ -216,3 +241,98 @@ def test_figure4_legend_only_lists_classes_in_the_window(tmp_path: Path) -> None
     full = class_scale(DEFAULT).to_dict()
     for c, rgb in zip(colour["scale"]["domain"], colour["scale"]["range"], strict=True):
         assert rgb == full["range"][full["domain"].index(c)]
+
+
+def test_allele_track_has_a_key_and_its_own_colours(tmp_path: Path) -> None:
+    opts = resolve_options(
+        {}, {"fig.colours.major_allele": "#101010", "fig.colours.minor_allele": "#a0a0a0"}
+    )
+    spec = _spec(copy_number_chart(figure_input(tmp_path, focal_profile()), opts))
+    assert ALLELE_KEY in spec["title"]["subtitle"]
+    allele = spec["vconcat"][1]["layer"]
+    colours = {
+        lyr["mark"].get("color"): lyr["mark"].get("strokeDash")
+        for lyr in allele
+        if lyr["mark"]["type"] == "rule"
+    }
+    assert colours == {"#101010": None, "#a0a0a0": list(MINOR_ALLELE_DASH)}
+    gain, loss = DEFAULT["fig.colours.gain"], DEFAULT["fig.colours.loss"]
+    assert gain not in colours and loss not in colours
+
+
+def test_no_allele_key_without_the_allele_track(tmp_path: Path) -> None:
+    opts = resolve_options({}, {"fig.show_allele_track": "false"})
+    spec = _spec(copy_number_chart(figure_input(tmp_path, focal_profile()), opts))
+    assert ALLELE_KEY not in spec["title"]["subtitle"]
+    bare = figure_input(tmp_path / "b", focal_profile(alleles=False))
+    assert ALLELE_KEY not in _spec(copy_number_chart(bare, DEFAULT))["title"]["subtitle"]
+
+
+def test_hidden_reference_lines_are_not_mentioned(tmp_path: Path) -> None:
+    opts = resolve_options({}, {"fig.show_reference_lines": "false"})
+    s = _text(_spec(copy_number_chart(figure_input(tmp_path, focal_profile()), opts)))
+    assert "dashed lines" not in s and colour_rule(False) in s
+
+
+def test_custom_title_is_a_prefix_and_keeps_the_sample(tmp_path: Path) -> None:
+    opts = resolve_options({}, {"fig.title": "Lab meeting"})
+    inp = figure_input(tmp_path, focal_profile(label="T9"))
+    titles = {
+        _spec(f(inp, opts))["title"]["text"]
+        for f in (copy_number_chart, arm_map_chart, regions_chart)
+    }
+    assert titles == {
+        "Lab meeting: Genome-wide copy number",
+        "Lab meeting: Chromosome-arm calls",
+        "Lab meeting: Amplified and deleted regions",
+    }
+    sub = _spec(copy_number_chart(inp, opts))["title"]["subtitle"]
+    assert sub[-1].startswith("Sample T9, hg38, Onca")
+
+
+def _tooltips(spec: dict[str, Any]) -> list[Any]:
+    found: list[Any] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            if "tooltip" in node.get("encoding", {}):
+                found.append(node["encoding"]["tooltip"])
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(spec)
+    return found
+
+
+def test_every_tooltip_field_has_a_title_and_no_raw_state_codes(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, focal_profile())
+    w = zoom_window(inp, parse_zoom(["chr11"]))
+    for chart in (
+        copy_number_chart(inp, DEFAULT),
+        arm_map_chart(inp, DEFAULT),
+        regions_chart(inp, DEFAULT),
+        zoom_chart(inp, w, DEFAULT),
+    ):
+        tips = _tooltips(_spec(chart))
+        assert tips
+        for tip in tips:
+            fields = tip if isinstance(tip, list) else [tip]
+            assert all("title" in f for f in fields), fields
+            assert all(f["field"] not in ("cls", "call", "state", "type") for f in fields)
+
+
+def test_figure4_region_shading_names_region_and_validation(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, focal_profile())
+    spec = _spec(zoom_chart(inp, zoom_window(inp, parse_zoom(["chr11"])), DEFAULT))
+    shade = next(lyr for lyr in _layers(spec) if lyr["mark"].get("type") == "rect")
+    assert [t["field"] for t in shade["encoding"]["tooltip"]] == ["title", "region_id"]
+    rows = spec["datasets"][shade["data"]["name"]]
+    assert all("validated" in r["title"] for r in rows)
+
+
+def test_arm_map_states_the_tile_text_rule(tmp_path: Path) -> None:
+    spec = _spec(arm_map_chart(figure_input(tmp_path, focal_profile()), DEFAULT))
+    assert ARM_TEXT_NOTE in spec["title"]["subtitle"]

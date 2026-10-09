@@ -5,12 +5,11 @@ from typing import Any
 
 import pytest
 
-from onca.figures import charts as C
 from onca.figures import data as D
 from onca.figures import render
 from onca.figures.data import load_figure_input, parse_zoom, zoom_window
 from onca.figures.options import resolve_options
-from onca.genome import GenomeBuild, chromosome_length
+from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from tests.figures.helpers import focal_profile, written
 from tests.helpers import make_profile
 
@@ -30,7 +29,7 @@ def _render(
     results = written(tmp_path, focal_profile(label=label))
     inp = load_figure_input(results)
     window = zoom_window(inp, parse_zoom(zoom)) if zoom else None
-    return render.write_figures(inp, DEFAULT, results, window, formats)
+    return render.write_figures(D.figure_tables(inp, DEFAULT, window), DEFAULT, results, formats)
 
 
 def test_html_is_self_contained_and_editor_is_off(tmp_path: Path) -> None:
@@ -70,10 +69,10 @@ def test_notes_state_the_colour_rule_and_derived_validation_wording(tmp_path: Pa
     results = written(tmp_path, focal_profile())
     inp = load_figure_input(results)
     window = zoom_window(inp, parse_zoom(["chr11"]))
-    rep = render.write_figures(inp, DEFAULT, results, window, ())
+    rep = render.write_figures(D.figure_tables(inp, DEFAULT, window), DEFAULT, results, ())
     notes = (rep.folder / "notes.txt").read_text(encoding="utf-8")
-    assert notes.count(D.COLOUR_RULE) == 2
-    assert f"Figure 3 - amplified and deleted regions ({C.regions_validation(inp)})" in notes
+    assert notes.count(D.colour_rule(True)) == 2
+    assert f"Figure 3 - amplified and deleted regions ({D.regions_validation(inp)})" in notes
 
 
 def test_a_failed_export_is_reported_and_the_rest_kept(tmp_path: Path, monkeypatch: Any) -> None:
@@ -99,7 +98,7 @@ def test_large_segment_count_renders_one_self_contained_page(tmp_path: Path) -> 
         ]
     results = written(tmp_path, make_profile(specs, build=b))
     inp = load_figure_input(results)
-    rep = render.write_figures(inp, DEFAULT, results, None, ())
+    rep = render.write_figures(D.figure_tables(inp, DEFAULT), DEFAULT, results, ())
     html = (rep.folder / "index.html").read_text(encoding="utf-8")
     assert len(specs) > 5000 and not _RESOURCE.search(html)
 
@@ -146,7 +145,7 @@ def test_unknown_format_is_refused(tmp_path: Path) -> None:
     results = written(tmp_path, focal_profile())
     inp = load_figure_input(results)
     with pytest.raises(ValueError, match="Unknown figure format"):
-        render.write_figures(inp, DEFAULT, results, None, ("svg", "tiff"))
+        render.write_figures(D.figure_tables(inp, DEFAULT), DEFAULT, results, ("svg", "tiff"))
 
 
 def test_a_partly_written_export_is_removed(tmp_path: Path, monkeypatch: Any) -> None:
@@ -158,3 +157,36 @@ def test_a_partly_written_export_is_removed(tmp_path: Path, monkeypatch: Any) ->
     rep = _render(tmp_path, formats=("png",))
     assert not list(rep.folder.glob("*.png"))
     assert any(f.startswith("fig1.png") for f in rep.failed)
+
+
+def test_notes_list_every_marked_gene_and_every_capped_value(tmp_path: Path) -> None:
+    b = GenomeBuild.GRCH38
+    specs = []
+    for c in (*AUTOSOMES, "X"):  # chr17 gained, away from any amplified region
+        n = chromosome_length(b, c)
+        if c == "11":
+            specs += [
+                (c, 1, 69_000_000, 2.0, 1.0, 1.0),
+                (c, 69_000_001, 70_500_000, 10.0, 8.0, 2.0),
+                (c, 70_500_001, n, 2.0, 1.0, 1.0),
+            ]
+        else:
+            specs.append((c, 1, n, 3.0, 2.0, 1.0) if c == "17" else (c, 1, n, 2.0, 1.0, 1.0))
+    results = written(tmp_path, make_profile(specs, build=b))
+    inp = load_figure_input(results)
+    opts = resolve_options({}, {"fig.cn_cap": "6", "fig.genes": "changed"})
+    window = zoom_window(inp, parse_zoom(["chr11"]))
+    t = D.figure_tables(inp, opts, window)
+    rep = render.write_figures(t, opts, results, ())
+    notes = (rep.folder / "notes.txt").read_text(encoding="utf-8")
+    genes = t.genes
+    assert not isinstance(genes, D.Gap)
+    outside = [g for g in genes if g["region_id"] is None]
+    assert outside  # genes away from any region are listed too
+    for g in genes:
+        assert g["tooltip"] in notes
+    assert "capped at 6.00:" in notes and "capped at 6.0:" not in notes
+    assert "has 10.00 copies" in notes
+    assert "has 8.00 major-allele copies" in notes
+    fig4 = notes.split("Figure 4 -", 1)[1]
+    assert "capped at 6.00:" in fig4 and "validated" in fig4

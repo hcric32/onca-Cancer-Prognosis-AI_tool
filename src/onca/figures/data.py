@@ -3,7 +3,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -19,13 +20,26 @@ from onca.precision import display
 from onca.results import AnalysisResults, read_results
 from onca.tools.base import ToolStatus
 
-FigureErrorKind = Literal["missing", "mismatch", "damaged", "results", "zoom"]
+FigureErrorKind = Literal["missing", "mismatch", "damaged", "results", "zoom", "folder"]
+REBUILD_HINT = "Run `onca evidence build <results.json> --input <segments file>` to rebuild them."
 
 
 class FigureError(Exception):
     def __init__(self, kind: FigureErrorKind, message: str) -> None:
         super().__init__(message)
         self.kind: FigureErrorKind = kind
+
+
+@contextmanager
+def _reading_cells() -> Iterator[None]:
+    """Bundle cells are strings: a cell that will not convert means damaged evidence."""
+    try:
+        yield
+    except (ValueError, KeyError, TypeError) as exc:
+        raise FigureError(
+            "damaged",
+            f"the evidence files look damaged ({type(exc).__name__}: {exc}). {REBUILD_HINT}",
+        ) from exc
 
 
 @dataclass(frozen=True)
@@ -121,21 +135,39 @@ def cutoffs(inp: FigureInput) -> Cutoffs:
     )
 
 
-COLOUR_RULE = (
-    "Segment colours: gain at or above baseline + the arm gain offset, loss at or below "
-    "baseline - the arm loss offset (the dashed lines); amplification at or above the "
-    "amplification cutoff; deep deletion below the deep-deletion cutoff; chromosome X not "
-    "assessed because the patient's sex is unknown."
-)
+NOT_ASSESSED_CHROMOSOMES = frozenset({"X", "Y"})
+
+
+def colour_rule(reference_lines: bool) -> str:
+    """How segments are coloured; names the dashed lines only when they are drawn."""
+    lines = " (the dashed lines)" if reference_lines else ""
+    return (
+        "Segment colours: gain at or above baseline + the arm gain offset, loss at or below "
+        f"baseline - the arm loss offset{lines}; amplification at or above the "
+        "amplification cutoff; deep deletion below the deep-deletion cutoff; chromosomes X and "
+        "Y not assessed because the patient's sex is unknown."
+    )
+
+
+CLASSES = ["amplification", "gain", "neutral", "loss", "deep_deletion", "not_assessed"]
+CLASS_WORDS = [
+    "amplification",
+    "gain",
+    "neutral",
+    "loss",
+    "deep deletion",
+    "not assessed (X/Y, sex unknown)",
+]
+CLASS_WORD = dict(zip(CLASSES, CLASS_WORDS, strict=True))
 
 
 def _class(total: float, chromosome: str, cut: Cutoffs) -> str:
-    """Colour class by the same cutoffs as the reference lines (see COLOUR_RULE)."""
+    """Colour class by the same cutoffs as the reference lines (see colour_rule)."""
     if total < cut.deep:
         return "deep_deletion"
     if cut.amplification is not None and total >= cut.amplification:
         return "amplification"
-    if chromosome == "X":
+    if chromosome in NOT_ASSESSED_CHROMOSOMES:
         return "not_assessed"
     if cut.gain is not None and total >= cut.gain:
         return "gain"
@@ -182,7 +214,8 @@ def segment_rows(inp: FigureInput, opts: Options) -> list[dict[str, Any]]:
                 "capped_major": major is not None and major > cap,
                 "capped_minor": minor is not None and minor > cap,
                 "loh": _flag(r["loh"]),
-                "cls": _class(total, a.chromosome, cut),
+                "cls": (cls := _class(total, a.chromosome, cut)),
+                "state_text": CLASS_WORD[cls],
                 "where": _where(a.chromosome, start, end),
                 "cn_text": display("copy_number", total),
             }
@@ -294,6 +327,14 @@ def _gene_word(found: dict[str, Finding], symbol: str) -> str:
     return validation_word(f) if f else "not validated"
 
 
+GAIN_SIGN = "+"
+LOSS_SIGN = "\N{MINUS SIGN}"
+ARM_TEXT_NOTE = (
+    "Tile text: the share of a gained arm that is gained (+) or of a lost arm that is lost "
+    f"({LOSS_SIGN}); neutral and not-called arms show no percentage (hover shows the larger share)"
+)
+
+
 def arm_rows(inp: FigureInput) -> list[dict[str, Any]] | Gap:
     gap = _gap(inp, "aneuploidy", "arm calls")
     if gap:
@@ -304,29 +345,34 @@ def arm_rows(inp: FigureInput) -> list[dict[str, Any]] | Gap:
         arm = str(r["arm"])
         call = str(r["call"]) or "not_called"
         gained, lost = _num(r["gained_fraction"]), _num(r["lost_fraction"])
-        if call == "gain":
-            measured = gained
-        elif call == "loss":
-            measured = lost
-        else:
-            measured = max(gained or 0.0, lost or 0.0) if gained is not None else None
         f = found.get(f"arm:{arm}")
         changes = f is not None and f.sensitivity.status == "changes"
         low_coverage = _num(r["margin"]) is None
-        pct = display("fraction", measured) if measured is not None and not low_coverage else ""
+        pct, tile = "", ""
         if low_coverage:
             detail = "not called (coverage below the minimum)"
         elif call in ("gain", "loss"):
-            detail = f"{call}, {pct} of the arm {'gained' if call == 'gain' else 'lost'}"
+            frac = gained if call == "gain" else lost
+            detail = STATE_WORDS[call]
+            if frac is not None:
+                pct = display("fraction", frac)
+                detail += f", {pct} of the arm {'gained' if call == 'gain' else 'lost'}"
+                tile = (GAIN_SIGN if call == "gain" else LOSS_SIGN) + pct
         else:
             detail = STATE_WORDS.get(call, call)
+            if gained is not None or lost is not None:
+                g, lo = gained or 0.0, lost or 0.0
+                frac, word = (g, "gained") if g >= lo else (lo, "lost")
+                pct = display("fraction", frac)
+                detail += f", {pct} of the arm {word}"
         rows.append(
             {
                 "arm": arm,
                 "chromosome": str(r["chromosome"]),
                 "side": arm[-1],
                 "call": call,
-                "pct_text": pct,
+                "pct": pct,
+                "pct_text": tile,
                 "borderline": _flag(r["borderline"]) is True,
                 "changes": changes,
                 "tooltip": f"Arm {arm}: {detail}"
@@ -436,7 +482,7 @@ def parse_zoom(words: Sequence[str]) -> Zoom:
     if len(words) == 1:
         w = words[0]
         name = w[3:] if w.lower().startswith("chr") else w
-        return Zoom("chromosome", name.upper() if name.lower() == "x" else name)
+        return Zoom("chromosome", name.upper() if name.lower() in ("x", "y") else name)
     raise FigureError("zoom", "Use --zoom chr<N> (e.g. chr11) or --zoom region <region id>.")
 
 
@@ -448,7 +494,31 @@ class Window:
     title: str
 
 
+ZOOM_LIST_LIMIT = 10
+
+
+def _no_region(target: str, ids: list[str]) -> FigureError:
+    if ids:
+        shown = ", ".join(ids[:ZOOM_LIST_LIMIT])
+        extra = len(ids) - ZOOM_LIST_LIMIT
+        listing = (
+            f"Region ids in this analysis: {shown}{f' and {extra} more' if extra > 0 else ''}."
+        )
+    else:
+        listing = "This analysis has no amplified or deep-deleted regions."
+    return FigureError(
+        "zoom",
+        f"No region called {target}. {listing} Run `onca explain <results.json> --list` "
+        "to see every finding with its id.",
+    )
+
+
 def zoom_window(inp: FigureInput, zoom: Zoom) -> Window:
+    with _reading_cells():
+        return _zoom_window(inp, zoom)
+
+
+def _zoom_window(inp: FigureInput, zoom: Zoom) -> Window:
     build = inp.results.build
     if zoom.kind == "chromosome":
         present = sorted(
@@ -466,11 +536,7 @@ def zoom_window(inp: FigureInput, zoom: Zoom) -> Window:
     regions = {str(r["region_id"]): r for r in inp.bundle.tables.get("regions", [])}
     r = regions.get(zoom.target)
     if r is None:
-        raise FigureError(
-            "zoom",
-            f"No region called {zoom.target}. Run `onca explain <results.json> --list` "
-            "to see the region ids.",
-        )
+        raise _no_region(zoom.target, list(regions))
     chrom, start, end = str(r["chromosome"]), int(float(r["start"])), int(float(r["end"]))
     pad = max(1_000_000, (end - start) // 2)
     n = chromosome_length(build, chrom)
@@ -503,7 +569,8 @@ def zoom_rows(inp: FigureInput, window: Window, opts: Options) -> dict[str, list
                 "total_cn": total,
                 "shown_cn": min(total, cap),
                 "capped": total > cap,
-                "cls": _class(total, window.chromosome, cut),
+                "cls": (cls := _class(total, window.chromosome, cut)),
+                "state_text": CLASS_WORD[cls],
                 "where": _where(window.chromosome, start, end),
                 "cn_text": display("copy_number", total),
             }
@@ -527,14 +594,77 @@ def zoom_rows(inp: FigureInput, window: Window, opts: Options) -> dict[str, list
                 f"{STATE_WORDS.get(state, state)}, {display('copy_number', cn)} copies ({word})",
             }
         )
-    regions = [
-        {
-            "region_id": str(r["region_id"]),
-            "type": str(r["type"]),
-            "x": max(int(float(r["start"])), window.start),
-            "x2": min(int(float(r["end"])), window.end),
-        }
-        for r in inp.bundle.tables.get("regions", [])
-        if inside(r)
-    ]
+    regions = []
+    for r in inp.bundle.tables.get("regions", []):
+        if not inside(r):
+            continue
+        rid, kind = str(r["region_id"]), str(r["type"])
+        start, end = int(float(r["start"])), int(float(r["end"]))
+        f = found.get(f"region:{rid}")
+        regions.append(
+            {
+                "region_id": rid,
+                "type": kind,
+                "x": max(start, window.start),
+                "x2": min(end, window.end),
+                "title": f"{STATE_WORDS.get(kind, kind)} region "
+                f"{_where(window.chromosome, start, end)} "
+                f"({validation_word(f) if f else 'not validated'})",
+            }
+        )
     return {"segments": segments, "genes": genes, "regions": regions}
+
+
+NOT_VALIDATED_FALLBACK = "gene calls and regions are not validated"
+
+
+def regions_validation(inp: FigureInput) -> str:
+    """Validation wording for figure 3, taken from the region and gene findings."""
+    parts: list[str] = []
+    for prefix, label in (("region:", "Region calls"), ("gene:", "gene calls")):
+        words = sorted({validation_word(f) for f in inp.bundle.findings if f.id.startswith(prefix)})
+        if words:
+            parts.append(f"{label}: {', '.join(words)}")
+    return "; ".join(parts) or NOT_VALIDATED_FALLBACK
+
+
+@dataclass(frozen=True)
+class FigureTables:
+    """Everything the charts and notes draw, read from the bundle once (see figure_tables)."""
+
+    build: GenomeBuild
+    chromosomes: tuple[str, ...]
+    header: dict[str, str]
+    colour_rule: str
+    segments: list[dict[str, Any]]
+    allele_data: bool
+    reference_lines: list[dict[str, Any]]
+    arms: list[dict[str, Any]] | Gap
+    regions: list[dict[str, Any]] | Gap
+    genes: list[dict[str, Any]] | Gap
+    regions_validation: str
+    window: Window | None = None
+    zoom: dict[str, list[dict[str, Any]]] | None = None
+
+
+def figure_tables(inp: FigureInput, opts: Options, window: Window | None = None) -> FigureTables:
+    """The one data step. Every bundle cell is read and converted here, so a cell that will
+    not convert is reported as damaged evidence, while a fault in drawing stays a fault."""
+    chroms = opts["fig.chromosomes"]
+    assert isinstance(chroms, tuple)
+    with _reading_cells():
+        return FigureTables(
+            build=inp.results.build,
+            chromosomes=chroms,
+            header=header_facts(inp),
+            colour_rule=colour_rule(bool(opts["fig.show_reference_lines"])),
+            segments=segment_rows(inp, opts),
+            allele_data=has_allele_data(inp),
+            reference_lines=reference_lines(inp),
+            arms=arm_rows(inp),
+            regions=region_rows(inp, opts),
+            genes=gene_rows(inp, opts),
+            regions_validation=regions_validation(inp),
+            window=window,
+            zoom=None if window is None else zoom_rows(inp, window, opts),
+        )

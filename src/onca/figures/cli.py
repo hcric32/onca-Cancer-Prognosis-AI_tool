@@ -49,6 +49,15 @@ def _zoom_words(text: str) -> list[str]:
     return [w for w in re.split(r"[\s:]+", text.strip()) if w]
 
 
+def _damaged(exc: Exception) -> typer.Exit:
+    typer.echo(
+        f"Figures not drawn: The evidence files look damaged ({type(exc).__name__}: {exc}). "
+        "Run `onca evidence build <results.json> --input <segments file>` to rebuild them.",
+        err=True,
+    )
+    return typer.Exit(code=1)
+
+
 def plot_command(
     results_path: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
     zoom: Annotated[
@@ -81,9 +90,13 @@ def plot_command(
     except FigureError as exc:
         typer.echo(f"Figures not drawn: {exc}", err=True)
         raise typer.Exit(code=1) from exc
+    except (ValueError, KeyError, TypeError) as exc:
+        raise _damaged(exc) from exc
     try:
         report = write_figures(inp, opts, results_path, window, fmts)
-    except OSError as exc:
+    except (ValueError, KeyError, TypeError) as exc:
+        raise _damaged(exc) from exc
+    except (OSError, RuntimeError) as exc:
         typer.echo(f"Figures not written: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(f"Figures written to {report.folder}")

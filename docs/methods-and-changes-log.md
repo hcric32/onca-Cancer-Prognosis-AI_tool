@@ -169,9 +169,9 @@ This log is the readable summary that links them. Entries for 2026-09-24 to 2026
 
 ## 2026-10-09 — M1c figures built
 
-- **Figures** (sub-project 2 of M1c): four figures from `results.json` and its evidence bundle, drawn by `onca plot`: copy-number profile, arm-level calls, amplified and deleted genes, and a zoom view (`--zoom chr11` or `--zoom region:<id>`). Values come from the full-precision evidence; displayed numbers use the usual display precision. A capped value always shows its true number.
+- **Figures** (sub-project 2 of M1c): three figures from `results.json` and its evidence bundle, drawn by `onca plot` (genome-wide copy number, arm calls, regions and genes), plus an optional zoom view with `--zoom` (`--zoom chr11` or `--zoom region:<id>`). Values come from the full-precision evidence; displayed numbers use the usual display precision. A capped value always shows its true number.
 - **Rendering method:** Vega-Lite specifications built with Altair. The interactive page is a single HTML file; SVG, PNG and PDF exports are made with vl-convert 1.9.0.post1. Each figure's specification is also saved as `.vl.json`.
-- **Offline, no editor (safeguard):** the page loads nothing from the network and its menu has the Vega editor, source and compiled-spec links switched off (the editor would upload the chart and its data to a public website). The figures package never imports the agent and the agent never imports it, so figures cannot reach a model request. `check-files` now refuses committed figure output.
+- **Offline, no editor (safeguard):** the page loads nothing from the network and its menu has the Vega editor, source and compiled-spec links switched off (the editor would upload the chart and its data to a public website). The agent package does not import the figures package, and the figures package does not import the agent package (checked by tests). `check-files` now refuses committed figure output.
 - **Figure options and precedence:** options are listed by `onca figures options`. A house-style TOML file (`--style`) overrides defaults, and `--set key=value` overrides the file. The options used are recorded in `figures.json`. Figure options never change analysis results and never mark a result as custom.
 - **Rulings made in review:**
   - segment colours follow the same rule as the drawn cutoff lines;
@@ -180,5 +180,5 @@ This log is the readable summary that links them. Entries for 2026-09-24 to 2026
   - capped values always show their true number;
   - validation wording comes from the findings;
   - the vega bundle is inserted into the page verbatim and only the chart JSON is escaped.
-- **Real-data check:** figures built for the 12 pre-registered eval tumours. 12 of 12 passed (every chart serialises; every region in the evidence is drawn; every amplified gene is listed). On the demo tumour (TCGA-3C-AAAU) all four figures render to SVG, PNG and PDF. The page opened in Chrome made no network requests beyond itself and logged no console errors, its menu offered only local "Save as SVG/PNG", and rendering worked with the network blocked.
+- **Real-data check:** figures built for the 12 pre-registered eval tumours. 12 of 12 passed (every chart serialises; every region in the evidence has a row in the figure data; every amplified gene is listed). Manual checks done on 2026-10-09 on the demo tumour (TCGA-3C-AAAU), not automated: all four figures (the three plus the zoom view) render to SVG, PNG and PDF; the page opened in Chrome made no network requests beyond itself and logged no console errors; its menu offered only local "Save as SVG/PNG"; rendering worked with the network blocked.
 - **Open item for the owner:** the look of the figures is a first-pass default, to be tuned.

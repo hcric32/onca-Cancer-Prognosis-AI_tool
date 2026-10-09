@@ -36,7 +36,7 @@ The evidence bundle (`evidence/` next to `results.json`) contains raw segments, 
 
 ## Figures
 
-Four figures from an analysis, drawn locally from `results.json` and its evidence bundle: the genome copy-number profile, the arm-level calls, the amplified and deleted genes, and a zoom view of one chromosome or region.
+Three figures from an analysis, drawn locally from `results.json` and its evidence bundle: genome-wide copy number, arm calls, and regions and genes. `--zoom` adds a fourth, a zoom view of one chromosome or region.
 
     pixi run onca plot results.json                       # writes figures/ next to results.json
     pixi run onca plot results.json --zoom chr11          # zoom on a chromosome
@@ -46,8 +46,8 @@ Four figures from an analysis, drawn locally from `results.json` and its evidenc
     pixi run onca plot results.json --style lab.toml      # house-style file
     pixi run onca figures options                         # every figure option, default and allowed values
 
-The `figures/` folder holds an interactive page (`index.html`), the SVG/PNG/PDF exports, a chart specification for each figure, `figures.json` (the options used) and `notes.txt`.
+The `figures/` folder holds an interactive page (`index.html`), the SVG/PNG/PDF exports, a chart specification for each figure drawn, `figures.json` (the options used) and `notes.txt`.
 
 - The page works offline: it loads nothing from the network, and its menu offers only local "Save as SVG/PNG" (no online editor, which would upload the chart and its data).
-- Figures stay on your machine. They are never sent to the model.
+- Figures are local files. The agent package does not import the figures package, and the figures package does not import the agent package (checked by tests), so nothing here is passed to the model.
 - The look (colours, sizes, layout) is a first-pass default that the owner will tune.

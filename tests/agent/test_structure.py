@@ -195,33 +195,57 @@ def test_chat_path_never_loads_the_evidence_bundle() -> None:
 # --- Figures stay out of model requests (M1c sub-project 2) ------------------------------
 
 
-def _imports_module(tree: ast.AST, prefix: str) -> bool:
+def _imports_module(tree: ast.AST, prefix: str, package: str = "onca.x") -> bool:
+    """True if the code imports `prefix` (absolute or relative); `package` is the importing
+    file's own package, used to resolve relative imports."""
+    last = prefix.split(".")[-1]
+    parent = prefix.rsplit(".", 1)[0]
+
+    def hits(name: str) -> bool:
+        return name == prefix or name.startswith(prefix + ".")
+
     for node in ast.walk(tree):
-        if isinstance(node, ast.Import) and any(
-            a.name == prefix or a.name.startswith(prefix + ".") for a in node.names
-        ):
+        if isinstance(node, ast.Import) and any(hits(a.name) for a in node.names):
             return True
-        if (
-            isinstance(node, ast.ImportFrom)
-            and node.module
-            and (
-                node.module == prefix
-                or node.module.startswith(prefix + ".")
-                or (
-                    node.module == "onca"
-                    and any(a.name == prefix.split(".")[-1] for a in node.names)
-                )
-            )
-        ):
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        if node.level:
+            base = package.split(".")
+            base = base[: len(base) - (node.level - 1)]
+            module = ".".join([*base, *([node.module] if node.module else [])])
+        else:
+            module = node.module or ""
+        if hits(module) or (module == parent and any(a.name == last for a in node.names)):
             return True
     return False
+
+
+def test_import_helper_catches_absolute_and_relative_imports() -> None:
+    def hit(code: str, package: str = "onca.agent") -> bool:
+        return _imports_module(ast.parse(code), "onca.figures", package)
+
+    assert hit("import onca.figures.charts")
+    assert hit("from onca.figures import charts")
+    assert hit("from onca import figures")
+    assert hit("from ..figures import charts")
+    assert hit("from ..figures.charts import x")
+    assert hit("from .. import figures")
+    assert hit("from ...figures import x", "onca.agent.sub")
+    assert not hit("from . import figures")  # onca.agent.figures, a different module
+    assert not hit("from .model import x")
+    assert not hit("from onca import precision")
+    assert _imports_module(ast.parse("from ..agent import x"), "onca.agent", "onca.figures")
 
 
 def test_agent_never_imports_figures() -> None:
     offenders = [
         p.relative_to(ROOT).as_posix()
         for p in AGENT.rglob("*.py")
-        if _imports_module(ast.parse(p.read_text("utf-8")), "onca.figures")
+        if _imports_module(
+            ast.parse(p.read_text("utf-8")),
+            "onca.figures",
+            ".".join(["onca", *p.relative_to(SRC).parts[:-1]]),
+        )
     ]
     assert not offenders
 
@@ -231,6 +255,10 @@ def test_figures_never_import_the_agent() -> None:
     offenders = [
         p.relative_to(ROOT).as_posix()
         for p in figures.rglob("*.py")
-        if _imports_module(ast.parse(p.read_text("utf-8")), "onca.agent")
+        if _imports_module(
+            ast.parse(p.read_text("utf-8")),
+            "onca.agent",
+            ".".join(["onca", *p.relative_to(SRC).parts[:-1]]),
+        )
     ]
     assert figures.exists() and not offenders

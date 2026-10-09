@@ -120,12 +120,27 @@ def cutoffs(inp: FigureInput) -> Cutoffs:
     )
 
 
-def _class(total: float, state: str, cut: Cutoffs) -> str:
+COLOUR_RULE = (
+    "Segment colours: gain at or above baseline + the arm gain offset, loss at or below "
+    "baseline - the arm loss offset (the dashed lines); amplification at or above the "
+    "amplification cutoff; deep deletion below the deep-deletion cutoff; chromosome X not "
+    "assessed because the patient's sex is unknown."
+)
+
+
+def _class(total: float, chromosome: str, cut: Cutoffs) -> str:
+    """Colour class by the same cutoffs as the reference lines (see COLOUR_RULE)."""
     if total < cut.deep:
         return "deep_deletion"
     if cut.amplification is not None and total >= cut.amplification:
         return "amplification"
-    return state
+    if chromosome == "X":
+        return "not_assessed"
+    if cut.gain is not None and total >= cut.gain:
+        return "gain"
+    if cut.loss is not None and total <= cut.loss:
+        return "loss"
+    return "neutral"
 
 
 def _where(chrom: str, start: int, end: int) -> str:
@@ -162,7 +177,7 @@ def segment_rows(inp: FigureInput, opts: Options) -> list[dict[str, Any]]:
                 "shown_major": None if major is None else min(major, cap),
                 "shown_minor": None if minor is None else min(minor, cap),
                 "loh": _flag(r["loh"]),
-                "cls": _class(total, str(r["state"]), cut),
+                "cls": _class(total, a.chromosome, cut),
                 "where": _where(a.chromosome, start, end),
                 "cn_text": display("copy_number", total),
             }

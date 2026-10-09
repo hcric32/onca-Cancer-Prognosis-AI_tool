@@ -3,8 +3,12 @@ from pathlib import Path
 
 import pytest
 
+from onca.evidence.build import run_analysis_with_evidence
+from onca.evidence.bundle import write_bundle
 from onca.figures.data import (
+    Cutoffs,
     FigureError,
+    _class,
     cutoffs,
     genome_axis,
     has_allele_data,
@@ -15,7 +19,12 @@ from onca.figures.data import (
 )
 from onca.figures.options import resolve_options
 from onca.genome import GenomeBuild, chromosome_length
+from onca.params import resolve_user_params
+from onca.results import write_results
+from onca.tools.registry import default_tools
 from tests.figures.helpers import figure_input, focal_profile, written
+from tests.helpers import make_profile
+from tests.test_cin_signatures import FakeBackend
 
 
 def test_axis_lays_chromosomes_end_to_end_in_order() -> None:
@@ -100,3 +109,61 @@ def test_header_facts_name_the_sample_and_validation(tmp_path: Path) -> None:
 def test_allele_data_detection(tmp_path: Path) -> None:
     assert has_allele_data(figure_input(tmp_path / "a", focal_profile()))
     assert not has_allele_data(figure_input(tmp_path / "b", focal_profile(alleles=False)))
+
+
+def _cut(**kw: float | None) -> Cutoffs:
+    base = {"ploidy": 2.0, "baseline": 2, "gain": 2.5, "loss": 1.5, "amplification": 4.0}
+    return Cutoffs(**{"deep": 0.5, **base, **kw})  # type: ignore[arg-type]
+
+
+def test_class_boundaries() -> None:
+    cut = _cut()
+    assert _class(4.0, "1", cut) == "amplification"
+    assert _class(0.49, "1", cut) == "deep_deletion"
+    assert _class(0.5, "1", cut) == "loss"
+    assert _class(2.5, "1", cut) == "gain"
+    assert _class(2.49, "1", cut) == "neutral"
+    assert _class(1.5, "1", cut) == "loss"
+    assert _class(1.51, "1", cut) == "neutral"
+    assert _class(3.0, "X", cut) == "not_assessed"
+    assert _class(4.0, "X", cut) == "amplification"
+    assert _class(0.1, "X", cut) == "deep_deletion"
+
+
+def test_segment_colours_follow_the_drawn_lines(tmp_path: Path) -> None:
+    prof = make_profile(
+        [("1", 1, 1000, 2.0, 1, 1), ("2", 1, 1000, 2.5, 2, 0.5), ("3", 1, 1000, 1.5, 1, 0.5)],
+        label="edge",
+    )
+    rows = segment_rows(figure_input(tmp_path, prof), resolve_options({}, {}))
+    cls = {r["chromosome"]: r["cls"] for r in rows}
+    assert cls == {"1": "neutral", "2": "gain", "3": "loss"}
+
+
+def test_caller_supplied_ploidy_sets_the_amplification_line(tmp_path: Path) -> None:
+    prof = make_profile([("1", 1, 1000, 3.0, 2, 1), ("2", 1, 1000, 3.0, 2, 1)], ploidy=3.0)
+    inp = figure_input(tmp_path, prof)
+    cut = cutoffs(inp)
+    assert cut.ploidy == 3.0 and cut.baseline == 3
+    lines = {r["name"]: r for r in reference_lines(inp)}
+    assert lines["amplification"]["value"] == pytest.approx(6.0)
+
+
+def test_custom_parameters_move_the_lines_and_are_labelled(tmp_path: Path) -> None:
+    params = resolve_user_params({"arm.gain_offset": 1.0, "gene.amp_ploidy_factor": 3})
+    results, bundle = run_analysis_with_evidence(
+        focal_profile(), default_tools(FakeBackend()), params=params
+    )
+    out = tmp_path / "o"
+    out.mkdir()
+    write_results(results, out / "results.json")
+    write_bundle(bundle, out, out / "results.json")
+    inp = load_figure_input(out / "results.json")
+    lines = {r["name"]: r for r in reference_lines(inp)}
+    assert lines["gain"]["value"] == 3.0 and "(custom)" in lines["gain"]["label"]
+    assert lines["amplification"]["value"] == pytest.approx(3 * cutoffs(inp).ploidy)  # type: ignore[operator]
+    assert "(custom)" in lines["amplification"]["label"]
+    assert "(custom)" not in lines["loss"]["label"]
+    assert header_facts(inp)["custom"] == "custom parameters"
+    rows = segment_rows(inp, resolve_options({}, {}))
+    assert all(r["cls"] != "gain" for r in rows if r["total_cn"] < 3.0)

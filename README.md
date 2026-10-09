@@ -40,13 +40,15 @@ Three figures from an analysis, drawn locally from `results.json` and its eviden
 
     pixi run onca plot results.json                       # writes figures/ next to results.json
     pixi run onca plot results.json --zoom chr11          # zoom on a chromosome
-    pixi run onca plot results.json --zoom region:<id>    # zoom on a region (IDs are in the evidence bundle)
+    pixi run onca plot results.json --zoom region:<id>    # zoom on a region (`onca explain results.json --list` shows the IDs)
     pixi run onca plot results.json --format svg,png      # exports: any of svg,png,pdf, or none
     pixi run onca plot results.json --set fig.cn_cap=6    # change a figure option
     pixi run onca plot results.json --style lab.toml      # house-style file
     pixi run onca figures options                         # every figure option, default and allowed values
 
 The `figures/` folder holds an interactive page (`index.html`), the SVG/PNG/PDF exports, a chart specification for each figure drawn, `figures.json` (the options used) and `notes.txt`.
+
+Running `onca plot` again replaces the `figures/` folder that Onca made last time. If a `figures/` folder exists that Onca did not make, nothing is written: move or rename it and run again.
 
 - The page works offline: it loads nothing from the network, and its menu offers only local "Save as SVG/PNG" (no online editor, which would upload the chart and its data).
 - Figures are local files. The agent package does not import the figures package, and the figures package does not import the agent package (checked by tests), so nothing here is passed to the model.

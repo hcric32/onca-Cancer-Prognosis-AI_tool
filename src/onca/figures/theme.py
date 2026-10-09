@@ -58,3 +58,6 @@ ZOOM_GENE_TICK_FRACTION = 0.05  # gene tick height as a share of the copy-number
 ZOOM_GENE_LABEL_FRACTION = 0.08  # gene label start height, same units
 ZOOM_GENE_LABEL_ANGLE = 270.0
 ZOOM_GENE_LABEL_DX = 6.0
+REGION_MIN_MARK = 3.0  # least visible width, in pixels, of a region mark at genome scale
+REGION_LABEL_DY = 14.0  # region id sits below its mark
+REGION_LABEL_LIMIT = 8  # region ids shown beside a labelled gene, before thinning

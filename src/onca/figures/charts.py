@@ -40,12 +40,14 @@ def _f(opts: Options, key: str) -> float:
     return float(v)
 
 
-def class_scale(opts: Options) -> alt.Scale:
+def class_scale(opts: Options, classes: list[str] | None = None) -> alt.Scale:
+    """Colour scale over the copy-number classes (or just the given ones, same colours)."""
+    chosen = [c for c in CLASSES if classes is None or c in classes]
     colours = [
         T.NOT_CALLED_COLOUR if c == "not_assessed" else str(opts[f"fig.colours.{c}"])
-        for c in CLASSES
+        for c in chosen
     ]
-    return alt.Scale(domain=CLASSES, range=colours)
+    return alt.Scale(domain=chosen, range=colours)
 
 
 def title_block(
@@ -429,8 +431,37 @@ def regions_chart(inp: D.FigureInput, opts: Options) -> Chart:
         )
         .encode(x=alt.X("x:Q", scale=xscale, axis=None), y=y, text="symbol:N")
     )
+    labelled = {g["region_id"] for g in genes if g["label"]}
+    crowded = 0
+    marks = []
+    for r in regions:  # a region with no labelled gene is always named; the rest are thinned
+        show = r["region_id"] not in labelled
+        if not show and crowded < T.REGION_LABEL_LIMIT:
+            show, crowded = True, crowded + 1
+        marks.append(r | {"show_label": show, "mid": (r["x"] + r["x2"]) / 2})
+    mbase = alt.Chart(_inline(marks))
+    mx = alt.X("mid:Q", scale=xscale, axis=None)
+    region_marks = mbase.mark_tick(thickness=T.REGION_MIN_MARK).encode(
+        x=mx,
+        y=y,
+        color=alt.Color("type:N", scale=class_scale(opts), legend=None),
+        tooltip=[
+            alt.Tooltip("title:N", title="region"),
+            alt.Tooltip("region_id:N", title="id"),
+            alt.Tooltip("genes:N", title="genes"),
+        ],
+    )
+    region_names = (
+        mbase.transform_filter("datum.show_label")
+        .mark_text(
+            dy=T.REGION_LABEL_DY,
+            fontSize=_f(opts, "fig.font_size") - T.GENE_NAME_FONT_LESS,
+            font=T.FONT,
+        )
+        .encode(x=mx, y=y, text="region_id:N")
+    )
     chart: alt.LayerChart = (
-        alt.layer(bands, blocks, ticks, names, labels)
+        alt.layer(bands, blocks, region_marks, ticks, names, region_names, labels)
         .resolve_scale(color="independent")
         .properties(width=width, height=height, title=title)
         .add_params(zoom)
@@ -468,6 +499,7 @@ def zoom_chart(inp: D.FigureInput, window: D.Window, opts: Options) -> Chart:
             )
         )
     seg_base = alt.Chart(_inline(rows["segments"]))
+    present = {str(s["cls"]) for s in rows["segments"]}
     layers.append(
         seg_base.mark_rule(strokeWidth=T.SEGMENT_WIDTH).encode(
             x=x,
@@ -475,14 +507,25 @@ def zoom_chart(inp: D.FigureInput, window: D.Window, opts: Options) -> Chart:
             y=alt.Y("shown_cn:Q", scale=yscale, title="Total copy number"),
             color=alt.Color(
                 "cls:N",
-                scale=class_scale(opts),
+                scale=class_scale(opts, present),
                 title="State",
                 legend=alt.Legend(
-                    labelExpr=_label_expr(CLASSES, CLASS_WORDS), description=D.COLOUR_RULE
+                    labelExpr=_label_expr(
+                        [c for c in CLASSES if c in present],
+                        [w for c, w in zip(CLASSES, CLASS_WORDS, strict=True) if c in present],
+                    ),
+                    description=D.COLOUR_RULE,
                 ),
             ),
             tooltip=["where:N", "cn_text:N", "segment_id:N"],
         )
+    )
+    layers.append(
+        seg_base.transform_filter("datum.capped")
+        .mark_text(
+            dy=T.CAPPED_TEXT_DY, fontSize=_f(opts, "fig.font_size") - T.SMALL_FONT_LESS, font=T.FONT
+        )
+        .encode(x=x, y=alt.Y("shown_cn:Q", scale=yscale), text="cn_text:N")
     )
     layers.append(
         seg_base.transform_filter("datum.capped")

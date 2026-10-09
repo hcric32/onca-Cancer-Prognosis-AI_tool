@@ -12,7 +12,7 @@ from onca.figures.charts import (
 )
 from onca.figures.data import COLOUR_RULE, FigureInput, parse_zoom, zoom_window
 from onca.figures.options import resolve_options
-from onca.figures.theme import NOT_CALLED_COLOUR
+from onca.figures.theme import CAPPED_TEXT_DY, NOT_CALLED_COLOUR, REGION_MIN_MARK
 from onca.tools.base import ToolStatus
 from tests.figures.helpers import figure_input, focal_profile
 from tests.helpers import busy_profile
@@ -146,6 +146,34 @@ def test_figure3_validation_subtitle_is_derived_from_findings(tmp_path: Path) ->
     assert "gene calls and regions are not validated" in sub
 
 
+def _layers(spec: dict[str, Any]) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = spec["layer"]
+    return found
+
+
+def test_figure3_region_without_genes_still_has_a_visible_labelled_mark(tmp_path: Path) -> None:
+    opts = resolve_options({}, {"fig.genes": "none"})
+    spec = _spec(regions_chart(figure_input(tmp_path, focal_profile()), opts))
+    layers = _layers(spec)
+    marks = [
+        lyr
+        for lyr in layers
+        if lyr["mark"]["type"] == "tick" and lyr["mark"].get("thickness") == REGION_MIN_MARK
+    ]
+    assert len(marks) == 1
+    tips = [t["field"] for t in marks[0]["encoding"]["tooltip"]]
+    assert "title" in tips and "region_id" in tips
+    names = [
+        lyr
+        for lyr in layers
+        if lyr["mark"]["type"] == "text" and lyr["encoding"]["text"].get("field") == "region_id"
+    ]
+    assert len(names) == 1
+    shown = [r for r in spec["datasets"][marks[0]["data"]["name"]] if r["show_label"]]
+    assert len(shown) == len(spec["datasets"][marks[0]["data"]["name"]]) > 0
+    assert "chr11:" in _text(spec)
+
+
 def test_figure3_with_no_regions_says_so(tmp_path: Path) -> None:
     s = _text(_spec(regions_chart(figure_input(tmp_path, busy_profile()), DEFAULT)))
     assert NO_REGIONS in s
@@ -159,4 +187,32 @@ def test_figure4_zoom_on_a_chromosome(tmp_path: Path) -> None:
     assert "Chromosome 11" in s and "CCND1 (amplification," in s
     assert COLOUR_RULE in spec["title"]["subtitle"]
     assert any(line.startswith("chr11:1-") and "," in line for line in spec["title"]["subtitle"])
-    assert "'deep_deletion' ? 'deep deletion'" in s
+    assert "legend" in s and "datum.label" in s  # plain-word legend labels
+
+
+def test_figure4_capped_value_is_written_as_text(tmp_path: Path) -> None:
+    opts = resolve_options({}, {"fig.cn_cap": "6"})
+    inp = figure_input(tmp_path, focal_profile())
+    spec = _spec(zoom_chart(inp, zoom_window(inp, parse_zoom(["chr11"])), opts))
+    texts = [
+        lyr
+        for lyr in _layers(spec)
+        if lyr["mark"]["type"] == "text"
+        and lyr["encoding"]["text"].get("field") == "cn_text"
+        and lyr["mark"].get("dy") == CAPPED_TEXT_DY
+    ]
+    assert len(texts) == 1
+    assert "datum.capped" in _text(texts[0]["transform"][0])
+    assert any(r["cn_text"] == "10.00" for r in spec["datasets"][texts[0]["data"]["name"]])
+
+
+def test_figure4_legend_only_lists_classes_in_the_window(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, focal_profile())
+    spec = _spec(zoom_chart(inp, zoom_window(inp, parse_zoom(["chr11"])), DEFAULT))
+    seg = next(lyr for lyr in _layers(spec) if lyr["encoding"].get("color", {}).get("title"))
+    colour = seg["encoding"]["color"]
+    assert "not_assessed" not in colour["scale"]["domain"]
+    assert "not assessed" not in colour["legend"]["labelExpr"]
+    full = class_scale(DEFAULT).to_dict()
+    for c, rgb in zip(colour["scale"]["domain"], colour["scale"]["range"], strict=True):
+        assert rgb == full["range"][full["domain"].index(c)]

@@ -2,21 +2,33 @@ from pathlib import Path
 
 import pytest
 
+from onca.evidence.build import run_analysis_with_evidence
+from onca.evidence.bundle import write_bundle
+from onca.evidence.explain import validation_word
 from onca.figures.data import (
     FigureError,
     FigureInput,
     Gap,
+    _findings,
     arm_rows,
     gene_rows,
+    load_figure_input,
     parse_zoom,
     region_rows,
     zoom_rows,
     zoom_window,
 )
 from onca.figures.options import resolve_options
+from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
+from onca.models import TumourProfile
+from onca.params import resolve_user_params
+from onca.precision import display
+from onca.results import write_results
 from onca.tools.base import ToolStatus
+from onca.tools.registry import default_tools
 from tests.figures.helpers import figure_input, focal_profile
-from tests.helpers import busy_profile
+from tests.helpers import SegmentSpec, busy_profile, make_profile
+from tests.test_cin_signatures import FakeBackend
 
 DEFAULT = resolve_options({}, {})
 
@@ -111,3 +123,92 @@ def test_unknown_zoom_target_lists_choices(tmp_path: Path) -> None:
     with pytest.raises(FigureError) as e2:
         zoom_window(inp, parse_zoom(["region", "nope"]))
     assert "onca explain" in str(e2.value)
+
+
+def _custom_gene_input(tmp_path: Path) -> FigureInput:
+    params = resolve_user_params({"gene.amp_ploidy_factor": 3})
+    results, bundle = run_analysis_with_evidence(
+        focal_profile(), default_tools(FakeBackend()), params=params
+    )
+    out = tmp_path / "c"
+    out.mkdir()
+    write_results(results, out / "results.json")
+    write_bundle(bundle, out, out / "results.json")
+    return load_figure_input(out / "results.json")
+
+
+def _first_arm(inp: FigureInput, call: str) -> dict[str, str]:
+    return next(r for r in inp.bundle.tables["arms"] if r["call"] == call)
+
+
+def _arm_changes_profile() -> TumourProfile:
+    b = GenomeBuild.GRCH38
+    specs: list[SegmentSpec] = []
+    for c in AUTOSOMES:
+        n = chromosome_length(b, c)
+        cn = 4.0 if c == "1" else 1.0 if c == "2" else 2.0
+        specs.append((c, 1, n, cn, None, None))
+    return make_profile(specs, build=b, label="arms")
+
+
+def test_arm_percentage_is_the_deciding_fraction(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, _arm_changes_profile())
+    rows = arm_rows(inp)
+    assert not isinstance(rows, Gap)
+    by = {r["arm"]: r for r in rows}
+    for call, col, word in (
+        ("gain", "gained_fraction", "gained"),
+        ("loss", "lost_fraction", "lost"),
+    ):
+        raw = _first_arm(inp, call)
+        row = by[raw["arm"]]
+        assert row["pct_text"] == display("fraction", float(raw[col]))
+        assert f"{row['pct_text']} of the arm {word}" in row["tooltip"]
+
+
+def test_arm_borderline_flag_matches_its_row(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, busy_profile())
+    rows = arm_rows(inp)
+    assert not isinstance(rows, Gap)
+    by = {r["arm"]: r for r in rows}
+    for raw in inp.bundle.tables["arms"]:
+        assert by[raw["arm"]]["borderline"] is (raw["borderline"] == "true")
+
+
+def test_low_coverage_arm_has_no_percentage(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, busy_profile())
+    arms = [
+        {**r, "margin": "", "call": "not_called", "borderline": ""} if i == 0 else r
+        for i, r in enumerate(inp.bundle.tables["arms"])
+    ]
+    patched = FigureInput(
+        inp.results,
+        inp.bundle.model_copy(update={"tables": {**inp.bundle.tables, "arms": arms}}),
+    )
+    rows = arm_rows(patched)
+    assert not isinstance(rows, Gap)
+    assert rows[0]["pct_text"] == ""
+    assert "not called (coverage below the minimum)" in rows[0]["tooltip"]
+
+
+def test_gene_tooltips_carry_the_validation_word(tmp_path: Path) -> None:
+    inp = figure_input(tmp_path, focal_profile())
+    word = validation_word(_findings(inp)["gene:CCND1"])
+    genes = gene_rows(inp, DEFAULT)
+    assert not isinstance(genes, Gap)
+    ccnd1 = next(g for g in genes if g["symbol"] == "CCND1")
+    assert ccnd1["tooltip"].endswith(f"({word})")
+    w = zoom_window(inp, parse_zoom(["chr11"]))
+    zg = next(g for g in zoom_rows(inp, w, DEFAULT)["genes"] if g["symbol"] == "CCND1")
+    assert zg["tooltip"].endswith(f"({word})") and zg["label"].endswith(f", {word})")
+
+
+def test_custom_gene_parameter_shows_in_gene_text(tmp_path: Path) -> None:
+    inp = _custom_gene_input(tmp_path)
+    genes = gene_rows(inp, resolve_options({}, {"fig.genes": "changed"}))
+    assert not isinstance(genes, Gap) and genes
+    phrase = "custom parameters, outside validated settings"
+    assert all(phrase in g["tooltip"] for g in genes)
+    w = zoom_window(inp, parse_zoom(["chr11"]))
+    zg = zoom_rows(inp, w, DEFAULT)["genes"]
+    assert zg and all(phrase in g["tooltip"] and phrase in g["label"] for g in zg)

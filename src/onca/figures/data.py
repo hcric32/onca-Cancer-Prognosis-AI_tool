@@ -285,6 +285,11 @@ def _gap(inp: FigureInput, tool: str, what: str) -> Gap | None:
     return None
 
 
+def _gene_word(found: dict[str, Finding], symbol: str) -> str:
+    f = found.get(f"gene:{symbol}")
+    return validation_word(f) if f else "not validated"
+
+
 def arm_rows(inp: FigureInput) -> list[dict[str, Any]] | Gap:
     gap = _gap(inp, "aneuploidy", "arm calls")
     if gap:
@@ -303,7 +308,14 @@ def arm_rows(inp: FigureInput) -> list[dict[str, Any]] | Gap:
             measured = max(gained or 0.0, lost or 0.0) if gained is not None else None
         f = found.get(f"arm:{arm}")
         changes = f is not None and f.sensitivity.status == "changes"
-        pct = display("fraction", measured) if measured is not None else ""
+        low_coverage = _num(r["margin"]) is None
+        pct = display("fraction", measured) if measured is not None and not low_coverage else ""
+        if low_coverage:
+            detail = "not called (coverage below the minimum)"
+        elif call in ("gain", "loss"):
+            detail = f"{call}, {pct} of the arm {'gained' if call == 'gain' else 'lost'}"
+        else:
+            detail = _STATE_WORDS.get(call, call)
         rows.append(
             {
                 "arm": arm,
@@ -313,8 +325,7 @@ def arm_rows(inp: FigureInput) -> list[dict[str, Any]] | Gap:
                 "pct_text": pct,
                 "borderline": _flag(r["borderline"]) is True,
                 "changes": changes,
-                "tooltip": f"Arm {arm}: {_STATE_WORDS.get(call, call)}"
-                + (f", {pct} of the arm" if pct else "")
+                "tooltip": f"Arm {arm}: {detail}"
                 + (" (borderline)" if _flag(r["borderline"]) else "")
                 + (" (changes under sensitivity)" if changes else ""),
             }
@@ -368,6 +379,7 @@ def gene_rows(inp: FigureInput, opts: Options) -> list[dict[str, Any]] | Gap:
     axis = {a.chromosome: a for a in genome_axis(inp.results.build, chroms)}
     wanted = GENE_SELECTION[str(opts["fig.genes"])]
     baseline = cutoffs(inp).baseline or 2
+    found = _findings(inp)
     rows: list[dict[str, Any]] = []
     for r in inp.bundle.tables.get("genes", []):
         state = str(r["state"])
@@ -388,7 +400,7 @@ def gene_rows(inp: FigureInput, opts: Options) -> list[dict[str, Any]] | Gap:
                 "region_id": str(r["region_id"]) or None,
                 "label": False,
                 "tooltip": f"{r['symbol']}: {_STATE_WORDS.get(state, state)}, "
-                f"{display('copy_number', cn)} copies (not validated)",
+                f"{display('copy_number', cn)} copies ({_gene_word(found, str(r['symbol']))})",
             }
         )
     limit = int(opts["fig.max_gene_labels"])  # type: ignore[call-overload]
@@ -464,6 +476,7 @@ def zoom_window(inp: FigureInput, zoom: Zoom) -> Window:
 def zoom_rows(inp: FigureInput, window: Window, opts: Options) -> dict[str, list[dict[str, Any]]]:
     cap = float(opts["fig.cn_cap"])  # type: ignore[arg-type]
     cut = cutoffs(inp)
+    found = _findings(inp)
 
     def inside(r: dict[str, Any]) -> bool:
         return (
@@ -498,15 +511,16 @@ def zoom_rows(inp: FigureInput, window: Window, opts: Options) -> dict[str, list
         start, end = int(float(r["start"])), int(float(r["end"]))
         state = str(r["state"])
         cn = _num(r["copy_number"])
+        word = _gene_word(found, str(r["symbol"]))
         genes.append(
             {
                 "symbol": str(r["symbol"]),
                 "x": (start + end) // 2,
                 "state": state,
                 "copy_number": cn,
-                "label": f"{r['symbol']} ({_STATE_WORDS.get(state, state)})",
+                "label": f"{r['symbol']} ({_STATE_WORDS.get(state, state)}, {word})",
                 "tooltip": f"{r['symbol']} {_where(window.chromosome, start, end)}: "
-                f"{_STATE_WORDS.get(state, state)}, {display('copy_number', cn)} copies",
+                f"{_STATE_WORDS.get(state, state)}, {display('copy_number', cn)} copies ({word})",
             }
         )
     regions = [

@@ -21,6 +21,7 @@ from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import write_bundle
 from onca.evidence.cli import evidence_app, explain_command, params_app
 from onca.evidence.model import EvidenceBundle
+from onca.figures.cli import figures_app, plot_command
 from onca.formatting import percentile_ordinal
 from onca.genome import parse_build
 from onca.ingest.formats import load_profile
@@ -44,6 +45,8 @@ app.add_typer(egress_app, name="egress")
 app.add_typer(params_app, name="params")
 app.add_typer(evidence_app, name="evidence")
 app.command("explain")(explain_command)
+app.command("plot")(plot_command)
+app.add_typer(figures_app, name="figures")
 
 PERCENT_SCALE = 100.0
 
@@ -140,6 +143,7 @@ def _finish(results: AnalysisResults, out: Path, bundle: EvidenceBundle) -> None
     try:
         path = write_bundle(bundle, out, out / "results.json")
         typer.echo(f"Evidence written to {path}")
+        typer.echo(f"Figures: onca plot {out / 'results.json'}")
     except OSError as exc:
         typer.echo(
             f"Evidence not written ({exc}); results.json is complete. "

@@ -3,6 +3,7 @@ comes from onca.figures.data, every visual constant from theme.py or the user's 
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
 import altair as alt
@@ -40,7 +41,7 @@ def _f(opts: Options, key: str) -> float:
     return float(v)
 
 
-def class_scale(opts: Options, classes: list[str] | None = None) -> alt.Scale:
+def class_scale(opts: Options, classes: Collection[str] | None = None) -> alt.Scale:
     """Colour scale over the copy-number classes (or just the given ones, same colours)."""
     chosen = [c for c in CLASSES if classes is None or c in classes]
     colours = [

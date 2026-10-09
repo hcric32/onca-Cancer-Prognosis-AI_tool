@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from collections.abc import Iterable
@@ -50,8 +51,20 @@ def _is_evidence(p: str) -> bool:
     return len(parts) >= 2 and parts[-2] == "evidence" and parts[-1] in EVIDENCE_FILES
 
 
+FIGURE_FILE = re.compile(r"^(index\.html|figures\.json|notes\.txt|fig\d+\.(svg|png|pdf|vl\.json))$")
+
+
+def _is_figure_output(p: str) -> bool:
+    parts = p.replace("\\", "/").lower().split("/")
+    return len(parts) >= 2 and parts[-2] == "figures" and bool(FIGURE_FILE.match(parts[-1]))
+
+
 def find_forbidden(paths: Iterable[str]) -> list[str]:
-    return [p for p in paths if p.lower().endswith(FORBIDDEN_SUFFIXES) or _is_evidence(p)]
+    return [
+        p
+        for p in paths
+        if p.lower().endswith(FORBIDDEN_SUFFIXES) or _is_evidence(p) or _is_figure_output(p)
+    ]
 
 
 def main() -> int:

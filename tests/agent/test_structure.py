@@ -190,3 +190,47 @@ def test_chat_path_never_loads_the_evidence_bundle() -> None:
         n for n in commands.body if isinstance(n, ast.FunctionDef) and n.name == "report_command"
     )
     assert "_load_evidence" in _names(report_command)
+
+
+# --- Figures stay out of model requests (M1c sub-project 2) ------------------------------
+
+
+def _imports_module(tree: ast.AST, prefix: str) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(
+            a.name == prefix or a.name.startswith(prefix + ".") for a in node.names
+        ):
+            return True
+        if (
+            isinstance(node, ast.ImportFrom)
+            and node.module
+            and (
+                node.module == prefix
+                or node.module.startswith(prefix + ".")
+                or (
+                    node.module == "onca"
+                    and any(a.name == prefix.split(".")[-1] for a in node.names)
+                )
+            )
+        ):
+            return True
+    return False
+
+
+def test_agent_never_imports_figures() -> None:
+    offenders = [
+        p.relative_to(ROOT).as_posix()
+        for p in AGENT.rglob("*.py")
+        if _imports_module(ast.parse(p.read_text("utf-8")), "onca.figures")
+    ]
+    assert not offenders
+
+
+def test_figures_never_import_the_agent() -> None:
+    figures = SRC / "figures"
+    offenders = [
+        p.relative_to(ROOT).as_posix()
+        for p in figures.rglob("*.py")
+        if _imports_module(ast.parse(p.read_text("utf-8")), "onca.agent")
+    ]
+    assert figures.exists() and not offenders

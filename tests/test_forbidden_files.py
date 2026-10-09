@@ -46,3 +46,18 @@ def test_gitignore_blocks_caller_outputs_and_results() -> None:
     patterns = set((Path(__file__).parents[1] / ".gitignore").read_text().splitlines())
     expected = {"*.cns", "*.cnr", "*.cncf", "*.cncf.txt", "*.cnv.somatic.tsv", "results.json"}
     assert expected <= patterns
+
+
+def test_figure_output_forbidden() -> None:
+    paths = [
+        "out/figures/index.html",
+        "out/figures/fig1.svg",
+        "out/figures/fig2.png",
+        "out/figures/fig3.pdf",
+        "out/figures/fig1.vl.json",
+        "out/figures/figures.json",
+        "out/figures/notes.txt",
+        "out\\figures\\fig4.svg",
+    ]
+    assert cff.find_forbidden(paths) == paths
+    assert cff.find_forbidden(["docs/figures-notes.md", "src/onca/figures/charts.py"]) == []

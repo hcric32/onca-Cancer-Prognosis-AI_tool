@@ -164,3 +164,21 @@ This log is the readable summary that links them. Entries for 2026-09-24 to 2026
   - Region findings' precision note says "length-weighted mean", but a region's value is its highest segment copy number.
   - Sensitivity does not yet nudge the arm gain/loss offsets, the amplification factor, minimum coverage or `region.max_gap`.
   - A custom `region.max_gap` labels the whole gene result as custom. This is safe, but noisier than needed.
+
+---
+
+## 2026-10-09 — M1c figures built
+
+- **Figures** (sub-project 2 of M1c): four figures from `results.json` and its evidence bundle, drawn by `onca plot`: copy-number profile, arm-level calls, amplified and deleted genes, and a zoom view (`--zoom chr11` or `--zoom region:<id>`). Values come from the full-precision evidence; displayed numbers use the usual display precision. A capped value always shows its true number.
+- **Rendering method:** Vega-Lite specifications built with Altair. The interactive page is a single HTML file; SVG, PNG and PDF exports are made with vl-convert 1.9.0.post1. Each figure's specification is also saved as `.vl.json`.
+- **Offline, no editor (safeguard):** the page loads nothing from the network and its menu has the Vega editor, source and compiled-spec links switched off (the editor would upload the chart and its data to a public website). The figures package never imports the agent and the agent never imports it, so figures cannot reach a model request. `check-files` now refuses committed figure output.
+- **Figure options and precedence:** options are listed by `onca figures options`. A house-style TOML file (`--style`) overrides defaults, and `--set key=value` overrides the file. The options used are recorded in `figures.json`. Figure options never change analysis results and never mark a result as custom.
+- **Rulings made in review:**
+  - segment colours follow the same rule as the drawn cutoff lines;
+  - chromosome X is "not assessed" because sex is unknown;
+  - every region gets a visible labelled mark;
+  - capped values always show their true number;
+  - validation wording comes from the findings;
+  - the vega bundle is inserted into the page verbatim and only the chart JSON is escaped.
+- **Real-data check:** figures built for the 12 pre-registered eval tumours. 12 of 12 passed (every chart serialises; every region in the evidence is drawn; every amplified gene is listed). On the demo tumour (TCGA-3C-AAAU) all four figures render to SVG, PNG and PDF. The page opened in Chrome made no network requests beyond itself and logged no console errors, its menu offered only local "Save as SVG/PNG", and rendering worked with the network blocked.
+- **Open item for the owner:** the look of the figures is a first-pass default, to be tuned.

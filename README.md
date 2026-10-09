@@ -33,3 +33,21 @@ Every finding comes with the evidence it was based on: the rule, how far the val
         --set wgd.counted_major_cn=1.5                 # change a parameter (or --params file.toml)
 
 The evidence bundle (`evidence/` next to `results.json`) contains raw segments, so it stays on your machine. It is never sent to the model.
+
+## Figures
+
+Four figures from an analysis, drawn locally from `results.json` and its evidence bundle: the genome copy-number profile, the arm-level calls, the amplified and deleted genes, and a zoom view of one chromosome or region.
+
+    pixi run onca plot results.json                       # writes figures/ next to results.json
+    pixi run onca plot results.json --zoom chr11          # zoom on a chromosome
+    pixi run onca plot results.json --zoom region:<id>    # zoom on a region (IDs are in the evidence bundle)
+    pixi run onca plot results.json --format svg,png      # exports: any of svg,png,pdf, or none
+    pixi run onca plot results.json --set fig.cn_cap=6    # change a figure option
+    pixi run onca plot results.json --style lab.toml      # house-style file
+    pixi run onca figures options                         # every figure option, default and allowed values
+
+The `figures/` folder holds an interactive page (`index.html`), the SVG/PNG/PDF exports, a chart specification for each figure, `figures.json` (the options used) and `notes.txt`.
+
+- The page works offline: it loads nothing from the network, and its menu offers only local "Save as SVG/PNG" (no online editor, which would upload the chart and its data).
+- Figures stay on your machine. They are never sent to the model.
+- The look (colours, sizes, layout) is a first-pass default that the owner will tune.

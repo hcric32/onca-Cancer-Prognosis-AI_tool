@@ -271,7 +271,7 @@ class ComparisonSession(ChatSession):
         self.tokens_used = 0
         self._reruns = 0
         self._tool_names: list[str] = []
-        self._pair_refs: dict[str, str] = {}  # lookup ref -> pair
+        self._pair_refs: dict[str, set[str]] = {}  # lookup ref -> every pair it bears on
         self._only_in_refs: set[str] = set()
 
     # --- text the model sees -------------------------------------------------------------
@@ -331,7 +331,7 @@ class ComparisonSession(ChatSession):
 
     def _frame(self, rendered: list[RenderedClaim]) -> tuple[list[str], list[str]]:
         cited = {c for r in rendered for c in r.citations}
-        pairs = {self._pair_refs[c] for c in cited if c in self._pair_refs}
+        pairs = set().union(*(self._pair_refs.get(c, set()) for c in cited))
         if not pairs and len(self._pairs) == 1:
             pairs = set(self._pairs)
         lead: list[str] = []
@@ -389,7 +389,7 @@ class ComparisonSession(ChatSession):
         self.ref_status.update(self.lookups.ref_status)
         for key, p in self._pairs.items():
             if t.label in (p.a, p.b):
-                self._pair_refs[out.ref] = key
+                self._pair_refs.setdefault(out.ref, set()).add(key)
         return out.model_dump_json()
 
     # --- compare_finding -----------------------------------------------------------------
@@ -489,7 +489,7 @@ class ComparisonSession(ChatSession):
                 values=self._side_values(prefix, tb, finding, c, c.b),
             ),
         )
-        self._pair_refs[ref] = pair
+        self._pair_refs[ref] = {pair}
         if c.verdict == "only_in":
             self._only_in_refs.add(ref)
         return out
@@ -531,5 +531,5 @@ class ComparisonSession(ChatSession):
             b=sides[1],
             values=diff,
         )
-        self._pair_refs[ref] = pair
+        self._pair_refs[ref] = {pair}
         return out

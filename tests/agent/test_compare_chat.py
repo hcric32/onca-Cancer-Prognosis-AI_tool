@@ -8,7 +8,12 @@ import pytest
 from typer.testing import CliRunner
 
 from onca.agent.audit import AuditLog
-from onca.agent.compare_chat import CompareFindingArgs, ComparisonSession, load_chat_comparison
+from onca.agent.compare_chat import (
+    STANDING,
+    CompareFindingArgs,
+    ComparisonSession,
+    load_chat_comparison,
+)
 from onca.agent.egress import EgressBlocked, EgressGate
 from onca.agent.model import (
     FakeModel,
@@ -216,3 +221,55 @@ def test_data_errors_are_not_reported_as_invalid_arguments(
     blocks = fake.requests[1].messages[-1]["content"]
     assert blocks[0]["content"].startswith("Invalid arguments")
     assert blocks[1]["content"] == "The tool failed (RuntimeError)."
+
+
+def test_lookup_ref_leads_with_caveats_of_every_pair_holding_the_tumour(tmp_path: Path) -> None:
+    specs = base_specs()
+    pa = analysed(tmp_path, "CANARY-3-A", specs)
+    tetra = [(c, s, e, 2 * t, 2 * a, 2 * b) for c, s, e, t, a, b in specs]
+    pb = analysed(tmp_path, "CANARY-3-B", tetra)
+    gained = [s for s in specs if s[0] != "8"] + [("8", 1, 145_138_636, 3.0, 2.0, 1.0)]
+    pc = analysed(tmp_path, "CANARY-3-C", gained)
+    out = tmp_path / "cmp"
+    r = runner.invoke(
+        app, ["compare", f"primary={pa}", f"met={pb}", f"relapse={pc}", "--out", str(out)]
+    )
+    assert r.exit_code == 0, r.output
+    call = ToolCall(id="c1", name="evidence", input={"finding": "arm:8q", "tumour": "A"})
+    s, _ = _session(out / "comparison.json", [tool_response([call]), _cite_tool_ref("Done.")])
+    assert list(s._pairs) == ["A-B", "A-C", "B-C"]
+    turn = s.ask("Evidence for 8q in the primary?")
+    for key in ("A-B", "A-C"):
+        for caveat in s._pairs[key].caveats:
+            if caveat not in STANDING:
+                assert caveat in turn.lead
+    only_bc = [c for c in s._pairs["B-C"].caveats if c not in STANDING]
+    assert only_bc and not set(only_bc) & set(turn.lead)
+    assert any("primary" in line and "baseline" in line for line in turn.lead)
+
+
+def test_alphabetic_label_never_leaves_through_tool_results(tmp_path: Path) -> None:
+    path = _comparison(tmp_path, a="Smith", b="TCGA-AB-1234-met")
+    cf, _ = load_chat_comparison(path)
+    region = next(c for c in cf.pairs[0].comparisons if c.kind == "region")
+    # The Onca-written reason really names both labels before the chat neutralises it.
+    assert "Smith" in region.reason and "TCGA-AB-1234-met" in region.reason
+    calls = [
+        ToolCall(
+            id="c1",
+            name="compare_finding",
+            input={"finding": f"region:{region.key}", "pair": None},
+        ),
+        ToolCall(id="c2", name="evidence", input={"finding": "no-such", "tumour": "B"}),
+    ]
+    final = text_response(answer_json(claim("{t.A} and {t.B}.", ["r1"])))
+    s, fake = _session(path, [tool_response(calls), final])
+    s.ask("Is the amplified region shared?")
+    assert len(fake.requests) == 2
+    results = fake.requests[1].messages[-1]["content"]
+    assert json.loads(results[0]["content"])["verdict"] in ("shared", "shared_split")
+    assert "tumour A" in json.loads(results[0]["content"])["reason"]
+    assert all(b.get("is_error") for b in results[1:])
+    for request in fake.requests:
+        sent = json.dumps(request.model_dump(mode="json"))
+        assert "Smith" not in sent and "TCGA-AB-1234" not in sent

@@ -1,0 +1,105 @@
+import shutil
+from pathlib import Path
+
+import pytest
+
+from onca.compare.output import build_comparison, write_comparison
+from onca.compare.output import comparison_tables as tables_of
+from onca.compare.tumourset import load_tumour_set
+from onca.figures.compare_data import (
+    comparison_chromosome,
+    comparison_tables,
+    is_comparison,
+    load_comparison_input,
+)
+from onca.figures.data import FigureError
+from onca.figures.options import resolve_options
+from onca.genome import GenomeBuild, chromosome_length
+from tests.compare.helpers import analysed, base_specs
+
+OPTS = resolve_options({}, {})
+
+
+def written(tmp_path: Path, specs_by_label: dict[str, object], baseline: str | None = None) -> Path:
+    paths = [(label, analysed(tmp_path, label, specs)) for label, specs in specs_by_label.items()]  # type: ignore[arg-type]
+    ts = load_tumour_set(paths, baseline, True)
+    cf = build_comparison(ts, {"compare.region_overlap": 0.5})
+    return write_comparison(cf, tables_of(cf, ts), tmp_path / "cmp")
+
+
+def no_amp() -> list[object]:
+    n = chromosome_length(GenomeBuild.GRCH38, "11")
+    return [s for s in base_specs() if s[0] != "11"] + [("11", 1, n, 2.0, 1.0, 1.0)]
+
+
+def test_detects_a_comparison_file(tmp_path: Path) -> None:
+    path = written(tmp_path, {"p": None, "m": None})
+    assert is_comparison(path)
+    assert not is_comparison(tmp_path / "p" / "results.json")
+    bad = tmp_path / "bad.json"
+    bad.write_text("{", encoding="utf-8")
+    assert not is_comparison(bad)
+
+
+def test_tables_stack_one_set_per_tumour(tmp_path: Path) -> None:
+    path = written(tmp_path, {"p": None, "m": no_amp()}, baseline="p")
+    t = comparison_tables(load_comparison_input(path, OPTS), OPTS)
+    assert t.labels == ("p", "m") and t.baseline == "p"
+    assert set(t.per_tumour) == {"p", "m"}
+    assert {r["label"] for r in t.arms} == {"p", "m"}
+    assert not any(r["differs"] for r in t.arms)
+    region = next(r for r in t.regions if r["type"] == "amplification")
+    assert (region["label"], region["verdict"]) == ("p", "only_in")
+    assert "only in p" in region["tooltip"]
+    ccnd1 = [g for g in t.genes if g["symbol"] == "CCND1"]
+    assert {g["label"] for g in ccnd1} == {"p", "m"} and {g["verdict"] for g in ccnd1} == {
+        "only_in"
+    }
+    diff = t.difference["p vs m"]
+    assert [d for d in diff if d["sign"] == "lower"] and all(
+        d["difference"] is not None for d in diff
+    )
+    assert any("segmented separately" in c for c in t.caveats)
+
+
+def test_a_moved_tumour_is_reported_plainly(tmp_path: Path) -> None:
+    path = written(tmp_path, {"p": None, "m": None})
+    shutil.rmtree(tmp_path / "m")
+    with pytest.raises(FigureError) as e:
+        load_comparison_input(path, OPTS)
+    assert e.value.kind == "stale" and "m" in str(e.value) and "onca compare" in str(e.value)
+
+
+def test_changed_results_are_refused(tmp_path: Path) -> None:
+    path = written(tmp_path, {"p": None, "m": None})
+    analysed(tmp_path, "m", no_amp())  # re-analysed after the comparison was made
+    with pytest.raises(FigureError) as e:
+        load_comparison_input(path, OPTS)
+    assert e.value.kind == "stale" and "re-run `onca compare`" in str(e.value)
+
+
+def test_too_many_tumours_for_a_stacked_figure(tmp_path: Path) -> None:
+    path = written(tmp_path, {"a": None, "b": None, "c": None})
+    with pytest.raises(FigureError) as e:
+        load_comparison_input(path, resolve_options({}, {"fig.max_tumours": "2"}))
+    assert (
+        e.value.kind == "cap" and "3 tumours" in str(e.value) and "fig.max_tumours" in str(e.value)
+    )
+
+
+def test_zoom_takes_a_chromosome_only() -> None:
+    assert comparison_chromosome("chr11") == "11"
+    assert comparison_chromosome("x") == "X"
+    with pytest.raises(FigureError, match="belongs to one tumour"):
+        comparison_chromosome("region:amplification-11-69000001")
+    with pytest.raises(FigureError, match="chr"):
+        comparison_chromosome("chr99")
+
+
+def test_two_tumours_with_no_regions_give_empty_tables(tmp_path: Path) -> None:
+    flat = [s for s in base_specs() if s[0] not in ("9", "11")] + [
+        (c, 1, chromosome_length(GenomeBuild.GRCH38, c), 2.0, 1.0, 1.0) for c in ("9", "11")
+    ]
+    path = written(tmp_path, {"x": flat, "y": flat})
+    t = comparison_tables(load_comparison_input(path, OPTS), OPTS)
+    assert t.regions == [] and t.genes == []

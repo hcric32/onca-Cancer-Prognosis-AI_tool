@@ -24,6 +24,7 @@ DEFAULTS: dict[str, object] = {
     "fig.font_size": 11.0,
     "fig.title": "",
     "fig.png_scale": 2.0,
+    "fig.max_tumours": 6,
 }
 
 BAND_COLOURS: tuple[str, str] = ("#ffffff", "#f2f2f2")

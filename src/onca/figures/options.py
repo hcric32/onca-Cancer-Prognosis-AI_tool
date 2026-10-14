@@ -81,6 +81,13 @@ OPTIONS: dict[str, OptionSpec] = {
         _o("fig.font_size", "number", "font size in points", minimum=6, maximum=32),
         _o("fig.title", "text", "title text (empty: Onca writes one)"),
         _o("fig.png_scale", "number", "PNG resolution multiplier", minimum=1, maximum=8),
+        _o(
+            "fig.max_tumours",
+            "integer",
+            "most tumours drawn in a stacked comparison figure",
+            minimum=2,
+            maximum=12,
+        ),
     )
 }
 

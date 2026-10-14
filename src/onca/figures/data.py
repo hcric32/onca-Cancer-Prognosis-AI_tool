@@ -20,7 +20,9 @@ from onca.precision import display
 from onca.results import AnalysisResults, read_results
 from onca.tools.base import ToolStatus
 
-FigureErrorKind = Literal["missing", "mismatch", "damaged", "results", "zoom", "folder"]
+FigureErrorKind = Literal[
+    "missing", "mismatch", "damaged", "results", "zoom", "folder", "comparison", "stale", "cap"
+]
 REBUILD_HINT = "Run `onca evidence build <results.json> --input <segments file>` to rebuild them."
 
 

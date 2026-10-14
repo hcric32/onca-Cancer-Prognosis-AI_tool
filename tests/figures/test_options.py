@@ -84,3 +84,10 @@ def test_parse_option_set() -> None:
     }
     with pytest.raises(OptionError):
         parse_option_set(["fig.cn_cap"])
+
+
+def test_max_tumours_option() -> None:
+    assert resolve_options({}, {})["fig.max_tumours"] == 6
+    assert resolve_options({}, {"fig.max_tumours": "3"})["fig.max_tumours"] == 3
+    with pytest.raises(OptionError, match="between 2 and 12"):
+        resolve_options({}, {"fig.max_tumours": "1"})

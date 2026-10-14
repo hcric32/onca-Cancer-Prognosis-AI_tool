@@ -120,6 +120,7 @@ EVIDENCE_READERS = {
     "src/onca/agent/commands.py",
     "src/onca/agent/lookups.py",  # local lookups: closed typed outputs, every number a value slot
     "src/onca/agent/index.py",  # per-turn index: closed typed lines built from findings only
+    "src/onca/agent/chat.py",  # holds the bundle only to call lookups/index; never serialises it
 }
 
 
@@ -179,18 +180,20 @@ def _names(node: ast.AST) -> set[str]:
     }
 
 
-BUNDLE_LOADERS = {"read_bundle", "_load_evidence", "EvidenceBundle"}
+BUNDLE_LOADERS = {"read_bundle", "_load_evidence"}
 
 
-def test_chat_path_never_loads_the_evidence_bundle() -> None:
+def test_chat_session_never_loads_the_evidence_bundle() -> None:
     chat = ast.parse((AGENT / "chat.py").read_text("utf-8"))
     assert not _names(chat) & BUNDLE_LOADERS
-    assert not _evidence_imports(chat)
+    # chat may import the bundle type only, to hand it to the typed local lookups.
+    assert set(_evidence_imports(chat).values()) <= {"onca.evidence.model.EvidenceBundle"}
     commands = ast.parse((AGENT / "commands.py").read_text("utf-8"))
     chat_command = next(
         n for n in commands.body if isinstance(n, ast.FunctionDef) and n.name == "chat_command"
     )
-    assert not _names(chat_command) & BUNDLE_LOADERS
+    # chat_command reads the bundle itself (read_bundle) but never via the report helper.
+    assert "_load_evidence" not in _names(chat_command)
     # Sanity: the scan does see the report command's loader.
     report_command = next(
         n for n in commands.body if isinstance(n, ast.FunctionDef) and n.name == "report_command"

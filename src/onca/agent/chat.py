@@ -18,13 +18,17 @@ from onca.agent.grounding import (
     GroundingContext,
     RemovedClaim,
     RenderedClaim,
+    closing_line,
     ground,
     panel_symbols,
 )
+from onca.agent.index import build_index
+from onca.agent.lookups import Lookups, ToolInputError
 from onca.agent.model import ModelRequest, ToolCall, ToolSpec, strict_json_schema
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import RefStatus, Value, build_summary, percentile_value, ref_statuses
 from onca.analysis import params_from_results, run_analysis
+from onca.evidence.model import EvidenceBundle
 from onca.genome import AUTOSOMES
 from onca.models import TumourProfile
 from onca.reference.store import PANCAN, ReferenceStore, comparable_features
@@ -33,7 +37,7 @@ from onca.tools.base import Tool
 from onca.tools.registry import default_tools
 
 CHAT_MODEL = "claude-opus-5-5"
-MAX_TOOL_CALLS_PER_TURN = 4
+MAX_TOOL_CALLS_PER_TURN = 6
 RERUN_TIMEOUT_S = 300.0
 DEFAULT_TOKEN_BUDGET = 400_000
 CHROMOSOMES: tuple[str, ...] = (*AUTOSOMES, "X")
@@ -58,6 +62,17 @@ Tools, when offered: rerun_analysis repeats the analysis on a subset of chromoso
 with a different ploidy; compare_reference recomputes percentiles against another cancer
 type. Their results are exploratory and use new value IDs (prefixed x1:, x2:, ... or
 percentile:<code>:...); say they are exploratory when you use them.
+
+The <analysis> JSON also has an `index`: one line per finding (id, call, borderline,
+sensitivity, validated) and counts of quiet findings. Use the lookup tools for depth:
+evidence(finding) gives the rule, its source, the measured value, the cutoff, the margin,
+borderline and the sensitivity checks; chromosome(chromosome) gives arm calls, regions with
+positions, altered genes and per-chromosome measures. Their results have a `ref` to cite and
+`values` to insert as {slots}, exactly like the analysis values. Explain the why: name the
+rule and its source, say how far the value was from the cutoff, and whether the call held
+when its inputs were nudged. CIN signatures are defined on the whole genome; never describe
+a per-chromosome CIN score, offer the chromosome measures instead. If the index says
+evidence is unavailable, say so and answer from the summary.
 
 Formatting rules that Onca checks mechanically (a claim that breaks them is removed):
 - Each claim is a single line of plain ASCII English.
@@ -101,11 +116,21 @@ class CompareArgs(BaseModel):
     cancer_type: str
 
 
+class LookupArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    finding: str | None = None
+    chromosome: str | None = None
+    tumour: str | None = None
+
+
 class TurnResult(BaseModel):
     claims: list[RenderedClaim]
     removed: list[RemovedClaim]
     notes: list[str]
     audit_ids: list[str]
+    lead: list[str] = []
+    closing: list[str] = []
 
 
 class ChatToolError(Exception):
@@ -154,6 +179,48 @@ def compare_tool_spec(codes: list[str]) -> ToolSpec:
     )
 
 
+def _tumour_prop(tumours: list[str] | None) -> dict[str, Any]:
+    if tumours is None:
+        return {"type": "null"}
+    return {"anyOf": [{"type": "string", "enum": tumours}, {"type": "null"}]}
+
+
+def evidence_tool_spec(tumours: list[str] | None) -> ToolSpec:
+    return ToolSpec(
+        name="evidence",
+        description=(
+            "The evidence behind one finding: rule, source, measured value, cutoff, margin, "
+            "borderline and sensitivity checks. finding is an id from the index (wgd, "
+            "arm:8q, gene:MYC, region:<id>, cin:CX3, ploidy, fga, ...)."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {"finding": {"type": "string"}, "tumour": _tumour_prop(tumours)},
+            "required": ["finding", "tumour"],
+            "additionalProperties": False,
+        },
+    )
+
+
+def chromosome_tool_spec(tumours: list[str] | None) -> ToolSpec:
+    return ToolSpec(
+        name="chromosome",
+        description=(
+            "One chromosome: arm calls, amplified and deleted regions with positions, altered "
+            "panel genes with their arm, and the share altered, LOH share and breakpoints."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "chromosome": {"type": "string", "enum": list(CHROMOSOMES)},
+                "tumour": _tumour_prop(tumours),
+            },
+            "required": ["chromosome", "tumour"],
+            "additionalProperties": False,
+        },
+    )
+
+
 def derive_profile(
     profile: TumourProfile, chromosomes: list[str], ploidy: float | None
 ) -> TumourProfile:
@@ -190,6 +257,8 @@ class ChatSession:
         tools_factory: Callable[[], list[Tool]] = default_tools,
         model: str = CHAT_MODEL,
         token_budget: int = DEFAULT_TOKEN_BUDGET,
+        bundle: EvidenceBundle | None = None,
+        evidence_unavailable: str | None = None,
     ) -> None:
         self.results = results
         self.gate = gate
@@ -203,7 +272,14 @@ class ChatSession:
         summary, self.values = build_summary(results, self.pseudonyms)
         self.ref_status: dict[str, RefStatus] = ref_statuses(results, self.pseudonyms)
         self.glossary = list(load_glossary())
-        payload = OutboundPayload(analysis=summary, glossary=self.glossary)
+        self.bundle = bundle
+        self.evidence_unavailable = evidence_unavailable
+        self.lookups = Lookups(self.pseudonyms)
+        payload = OutboundPayload(
+            analysis=summary,
+            glossary=self.glossary,
+            index=[build_index(bundle, unavailable=evidence_unavailable)],
+        )
         self.system = CHAT_SYSTEM + "\n<analysis>\n" + payload.model_dump_json() + "\n</analysis>"
         self.messages: list[dict[str, Any]] = []
         self.tokens_used = 0
@@ -220,6 +296,9 @@ class ChatSession:
             specs.append(rerun_tool_spec(self._tool_names))
         if self.reference is not None:
             specs.append(compare_tool_spec([*self.reference.cancer_types(), PANCAN]))
+        if self.bundle is not None:
+            specs.append(evidence_tool_spec(None))
+            specs.append(chromosome_tool_spec(None))
         return specs
 
     def _context(self) -> GroundingContext:
@@ -229,12 +308,33 @@ class ChatSession:
             glossary_ids=frozenset(e.id for e in self.glossary),
             gene_symbols=panel_symbols(),
             ref_status=dict(self.ref_status),
+            labels="closing_line",
         )
+
+    def _frame(self, rendered: list[RenderedClaim]) -> tuple[list[str], list[str]]:
+        """Local lead lines and extra closing lines around the answer (none for one tumour)."""
+        return [], []
+
+    def _lookup(self, call: ToolCall) -> str | None:
+        """The JSON content of an evidence or chromosome lookup, or None for another tool."""
+        if call.name not in ("evidence", "chromosome") or self.bundle is None:
+            return None
+        args = LookupArgs.model_validate(call.input)
+        out: BaseModel
+        if call.name == "evidence":
+            out = self.lookups.evidence(self.bundle, args.finding or "")
+        else:
+            out = self.lookups.chromosome(self.bundle, args.chromosome or "")
+        self.values.update(self.lookups.values)
+        self.ref_status.update(self.lookups.ref_status)
+        return out.model_dump_json()
 
     def ask(self, text: str) -> TurnResult:
         n_messages = len(self.messages)
         values = dict(self.values)
         ref_status = dict(self.ref_status)
+        look_values = dict(self.lookups.values)
+        look_status = dict(self.lookups.ref_status)
         try:
             return self._ask(text)
         except BaseException:
@@ -243,6 +343,10 @@ class ChatSession:
             self.values.update(values)
             self.ref_status.clear()
             self.ref_status.update(ref_status)
+            self.lookups.values.clear()
+            self.lookups.values.update(look_values)
+            self.lookups.ref_status.clear()
+            self.lookups.ref_status.update(look_status)
             raise
 
     def _ask(self, text: str) -> TurnResult:
@@ -300,12 +404,24 @@ class ChatSession:
                 for c in answer.claims
             ]
             rendered, removed = ground(claims, self._context())
-            return TurnResult(claims=rendered, removed=removed, notes=notes, audit_ids=audit_ids)
+            lead, extra = self._frame(rendered)
+            closing = [c for c in (closing_line(rendered),) if c] + extra
+            return TurnResult(
+                claims=rendered,
+                removed=removed,
+                notes=notes,
+                audit_ids=audit_ids,
+                lead=lead,
+                closing=closing,
+            )
         notes.append("The model kept calling tools without answering; stopped.")
         return TurnResult(claims=[], removed=[], notes=notes, audit_ids=audit_ids)
 
     def _run_call(self, call: ToolCall, notes: list[str]) -> dict[str, Any]:
         try:
+            looked_up = self._lookup(call)
+            if looked_up is not None:
+                return _tool_result(call.id, looked_up)
             if call.name == "rerun_analysis":
                 content = self._rerun(RerunArgs.model_validate(call.input), notes)
             elif call.name == "compare_reference":
@@ -315,7 +431,7 @@ class ChatSession:
         except ValidationError as exc:
             detail = "; ".join(str(e["msg"]) for e in exc.errors())
             return _tool_result(call.id, f"Invalid arguments: {detail}", error=True)
-        except ChatToolError as exc:
+        except (ChatToolError, ToolInputError) as exc:
             return _tool_result(call.id, str(exc), error=True)
         except Exception as exc:  # never forward exception text: it can contain paths
             return _tool_result(call.id, f"The tool failed ({type(exc).__name__}).", error=True)

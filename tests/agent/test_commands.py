@@ -361,3 +361,15 @@ def test_report_preview_decline_sends_nothing(env: Path, monkeypatch: pytest.Mon
     assert out.exit_code == 1
     assert "declined" in out.output
     assert fake.requests == []
+
+
+def test_chat_says_when_evidence_is_unavailable(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.compare.helpers import analysed
+
+    results_path = analysed(env, "EVID-CLI")
+    (results_path.parent / "evidence" / "findings.json").write_text("[]x", encoding="utf-8")
+    use_fake(monkeypatch)
+    out = runner.invoke(app, ["chat", str(results_path)], input="exit\n")
+    assert out.exit_code == 0, out.output
+    assert "Evidence unavailable" in out.output
+    assert "onca evidence build" in out.output

@@ -153,8 +153,12 @@ def load_matching_profile(
 
 
 def print_turn(turn: TurnResult) -> None:
+    for line in turn.lead:
+        typer.echo(f"! {line}")
     for claim in turn.claims:
         typer.echo(f"* {claim.text}")
+    for line in turn.closing:
+        typer.echo(line)
     for removed in turn.removed:
         typer.echo(f"[removed: not grounded - {removed.reason}]")
     for note in turn.notes:
@@ -190,8 +194,21 @@ def chat_command(
         profile, reason = load_matching_profile(input_file, results)
         if reason is not None:
             why_off = reason
+    bundle, unavailable = None, None
     try:
-        session = ChatSession(results, gate, profile=profile, reference=_load_reference())
+        bundle = read_bundle(results_path.parent / "evidence", results_path)
+    except EvidenceError as exc:
+        unavailable = exc.kind
+        typer.echo(f"Evidence unavailable: {exc}")
+    try:
+        session = ChatSession(
+            results,
+            gate,
+            profile=profile,
+            reference=_load_reference(),
+            bundle=bundle,
+            evidence_unavailable=unavailable,
+        )
     except EgressBlocked as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc

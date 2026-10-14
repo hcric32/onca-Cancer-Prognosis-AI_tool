@@ -230,6 +230,24 @@ def validation_fetch() -> None:
     typer.echo(f"Validation data ready in {dest}")
 
 
+@validation_app.command("fetch-pairs")
+def validation_fetch_pairs(
+    pairs: Annotated[
+        Path,
+        typer.Option(exists=True, dir_okay=False, help="The committed pair list (JSON)"),
+    ] = Path("tests/compare/gdc_pairs.json"),
+) -> None:
+    """Download and verify the pre-registered TCGA tumour pairs from the GDC."""
+    from onca.reference.gdc_pairs import fetch_pairs, load_picks
+
+    try:
+        dest = fetch_pairs(load_picks(pairs), data_dir() / "validation" / "gdc_pairs")
+    except ValueError as exc:
+        typer.echo(f"Pairs not fetched: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"Tumour pairs ready in {dest}")
+
+
 @reference_app.command("build")
 def reference_build(
     limit: Annotated[int | None, typer.Option(help="Only the first N cases (for testing)")] = None,

@@ -62,7 +62,7 @@ Running `onca plot` again replaces the `figures/` folder that Onca made last tim
 
     pixi run onca compare primary/results.json met/results.json --baseline primary --related --out cmp
     pixi run onca compare before=runs/a/results.json after=runs/b/results.json --out cmp   # give labels
-    pixi run onca compare cmp.toml --out cmp                  # three or more tumours, or a saved setup
+    pixi run onca compare cmp.toml --out cmp                  # a saved setup (any number of tumours)
     pixi run onca compare ... --set compare.region_overlap=0.6
     pixi run onca plot cmp/comparison.json                    # four stacked figures in cmp/figures/
     pixi run onca plot cmp/comparison.json --zoom chr11
@@ -81,12 +81,12 @@ Each finding in each pair gets exactly one verdict:
 
 A verdict is **clear** when, in both tumours, the finding is not borderline and its sensitivity check holds. Otherwise it is **borderline**, and the output shows both values, both margins and which tumour is near its cutoff. A finding whose sensitivity was not checked also makes the verdict borderline. No new threshold is involved.
 
-Measured values (ploidy, wGII, LOH fraction, CIN signature activities) are shown as both values and their difference, with no "same" or "different" label, because Onca has no measured figure for how much these vary between two samples of one tumour.
+Measured values (ploidy, FGA, wGII, LOH fraction, homozygous-deletion fraction, aneuploidy score, CIN signature activities) are shown as both values and their difference, with no "same" or "different" label, because Onca has no measured figure for how much these vary between two samples of one tumour.
 
 `--related` is your declaration that the tumours come from one patient. Onca reports it as "declared related by the user" and does not test it.
 
 Two cautions apply to every "only in" verdict. A call missing from one tumour can reflect lower tumour purity or sampling in that sample, so Onca never writes "acquired" or "lost in". And each tumour was segmented separately, so breakpoints are not expected to match exactly. Arm calls are relative to each tumour's own baseline copy number; when the tumours' genome-doubling calls or baselines differ, the output says so first.
 
-The four figures are the stacked copy number, the arm comparison, regions and genes, and a difference track. The difference track is a visual aid only: it is not a finding and has not been validated. Stacked figures draw at most 6 tumours (`fig.max_tumours`); a larger set is refused for plotting, and `onca compare` still writes its tables. `--zoom chr11` redraws all four figures for that chromosome; `--zoom region:<id>` is refused for a comparison.
+The four figures are the stacked copy number, the arm comparison, regions and genes, and a difference track. The difference track is a visual aid only: it is not a finding and has not been validated. Stacked figures draw at most 6 tumours by default (`fig.max_tumours`, up to 12); a larger set is refused for plotting, and `onca compare` still writes its tables. `--zoom chr11` redraws all four figures for that chromosome; `--zoom region:<id>` is refused for a comparison.
 
 Re-running `onca compare` replaces the output folder that Onca made last time, including its `figures/`. If the folder exists and Onca did not make it, nothing is written. Tumours analysed on different genome builds are refused: Onca does not convert coordinates.

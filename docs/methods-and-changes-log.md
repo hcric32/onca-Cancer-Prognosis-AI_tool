@@ -269,7 +269,7 @@ This log is the readable summary that links them. Entries for 2026-09-24 to 2026
   - **Figure 3 shows only verdicts that were made.** A region is styled by its verdict only when every pair it takes part in agrees; otherwise it has a dotted "verdict differs by pair" outline, with every pair's verdict in the hover text (genes likewise list every pair). Not assessed and not comparable regions are grey with no outline, never the partly-overlapping dash. A tumour whose regions were not assessed is named with its reason.
   - The real-data check prints its known limits when it runs; `onca validation fetch-pairs` finds the committed list from any folder; the planted-change tests assert one clear verdict.
   - Region overlap 0.5 and the 6-tumour cap are recorded as owner-confirmed in spec section 11.
-  - The real-data verdict counts above were made before this fix wave. The fix adds a verdict only where a whole arm or gene tool did not run, which the reference re-run checks structurally; the table was not recounted.
+  - The real-data verdict counts above were recounted after this fix wave (2026-10-14) and are unchanged: no arm, gene or region tool was skipped or failed in any of the 12 pairs.
 - **Open items for the owner (parked, not blocking):**
   - **A region found in only one tumour is always borderline.** Onca cannot test how close the other tumour came to calling a region there, so the absent side is marked unsteady and these verdicts are never "clear". Cost: less information on region "only in" verdicts. Could be refined later using segment margins.
   - **Parameter comparison uses effective values.** An explicit default equals an unset one.

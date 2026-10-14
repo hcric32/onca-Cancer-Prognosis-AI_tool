@@ -61,3 +61,19 @@ def test_figure_output_forbidden() -> None:
     ]
     assert cff.find_forbidden(paths) == paths
     assert cff.find_forbidden(["docs/figures-notes.md", "src/onca/figures/charts.py"]) == []
+
+
+def test_comparison_output_forbidden() -> None:
+    paths = [
+        "cmp/comparison.json",
+        "out/tables/arms.tsv",
+        "x/tables/difference.tsv",
+        "x/tables/columns.json",
+    ]
+    assert cff.find_forbidden(paths) == paths
+    assert cff.find_forbidden(["docs/tables/arms.md", "docs/arms.tsv"]) == []
+
+
+def test_gitignore_blocks_comparison_output() -> None:
+    patterns = set((Path(__file__).parents[1] / ".gitignore").read_text().splitlines())
+    assert "comparison.json" in patterns

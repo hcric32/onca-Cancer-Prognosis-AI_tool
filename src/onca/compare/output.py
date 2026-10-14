@@ -1,0 +1,283 @@
+"""Build, describe and write a comparison (comparison spec §5). The folder holds local data
+only and is written atomically; a folder onca compare did not make is never replaced."""
+
+from __future__ import annotations
+
+import csv
+import json
+from collections import Counter
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+
+from onca import __version__
+from onca.atomic import write_directory
+from onca.compare.difference import DIFFERENCE_COLUMNS, difference_rows
+from onca.compare.match import compare_pair
+from onca.compare.model import Comparison, ComparisonFile, Pair, TumourRef
+from onca.compare.tumourset import CompareError, TumourSet
+from onca.genome import to_ucsc
+
+RELATED_TEXT = "Declared related by the user; Onca has not tested this."
+UNRELATED_TEXT = "Not declared related."
+ALTERED = frozenset({"amplification", "deep_deletion"})
+KIND_WORDS = {"wgd": "Whole-genome doubling", "arm": "Arms", "gene": "Genes", "region": "Regions"}
+VERDICT_WORDS = {
+    "shared": "shared",
+    "only_in": "only in",
+    "different": "different",
+    "partly_overlapping": "partly overlapping",
+    "shared_split": "shared, split differently",
+    "not_comparable": "not comparable",
+    "not_assessed": "not assessed",
+}
+
+_PAIR = {
+    "a": "label of the first tumour of the pair",
+    "b": "label of the second tumour of the pair",
+}
+_CALLS = {
+    "a_call": "call in a",
+    "b_call": "call in b",
+    "a_value": "measured value in a (full precision)",
+    "b_value": "measured value in b (full precision)",
+    "a_margin": "a's signed distance from its deciding cutoff",
+    "b_margin": "b's signed distance from its deciding cutoff",
+}
+_VERDICT = {
+    "verdict": "shared, only_in, different, partly_overlapping, shared_split, not_comparable "
+    "or not_assessed",
+    "only_in": "label of the tumour that has the call, for an only_in verdict",
+    "confidence": "clear, or borderline when either call is near its cutoff or unstable; "
+    "empty for not_comparable and not_assessed",
+    "reason": "why the verdict is borderline, not comparable or not assessed",
+}
+TABLE_COLUMNS: dict[str, dict[str, str]] = {
+    "arms": {**_PAIR, "arm": "chromosome arm", **_CALLS, **_VERDICT},
+    "genes": {**_PAIR, "gene": "gene symbol (Onca panel)", **_CALLS, **_VERDICT},
+    "regions": {
+        **_PAIR,
+        "region": "type and span of the matched regions",
+        "a_regions": "a's region ids in this match, separated by ;",
+        "b_regions": "b's region ids in this match, separated by ;",
+        "a_where": "a's region coordinates",
+        "b_where": "b's region coordinates",
+        **_VERDICT,
+    },
+    "values": {
+        **_PAIR,
+        "key": "finding id",
+        "title": "what was measured",
+        "a_value": "value in a (full precision)",
+        "b_value": "value in b (full precision)",
+        "difference": "b_value - a_value; no same/different label is given",
+        "note": "why a value or the difference is missing",
+    },
+    "difference": DIFFERENCE_COLUMNS,
+}
+
+
+def build_comparison(
+    ts: TumourSet, params: Mapping[str, float], created_at: str | None = None
+) -> ComparisonFile:
+    overlap = params["compare.region_overlap"]
+    return ComparisonFile(
+        onca_version=__version__,
+        created_at=created_at or datetime.now(UTC).isoformat(timespec="seconds"),
+        related=ts.related,
+        relationship=RELATED_TEXT if ts.related else UNRELATED_TEXT,
+        baseline=ts.baseline,
+        params=dict(params),
+        tumours=[
+            TumourRef(
+                label=t.label,
+                results=str(t.results_path),
+                results_sha256=t.sha256,
+                build=to_ucsc(t.results.build),
+                onca_version=t.results.onca_version,
+            )
+            for t in ts.tumours
+        ],
+        pairs=[compare_pair(a, b, overlap) for a, b in ts.pairs()],
+    )
+
+
+def _call_row(p: Pair, c: Comparison, name: str) -> dict[str, Any]:
+    return {
+        "a": p.a,
+        "b": p.b,
+        name: c.key,
+        "a_call": c.a.call,
+        "b_call": c.b.call,
+        "a_value": c.a.value,
+        "b_value": c.b.value,
+        "a_margin": c.a.margin,
+        "b_margin": c.b.margin,
+        "verdict": c.verdict,
+        "only_in": c.only_in,
+        "confidence": c.confidence,
+        "reason": c.reason,
+    }
+
+
+def _region_row(p: Pair, c: Comparison) -> dict[str, Any]:
+    return {
+        "a": p.a,
+        "b": p.b,
+        "region": c.key,
+        "a_regions": [i.removeprefix("region:") for i in c.a.finding_ids],
+        "b_regions": [i.removeprefix("region:") for i in c.b.finding_ids],
+        "a_where": c.a.display,
+        "b_where": c.b.display,
+        "verdict": c.verdict,
+        "only_in": c.only_in,
+        "confidence": c.confidence,
+        "reason": c.reason,
+    }
+
+
+def comparison_tables(cf: ComparisonFile, ts: TumourSet) -> dict[str, list[dict[str, Any]]]:
+    by_label = {t.label: t for t in ts.tumours}
+    out: dict[str, list[dict[str, Any]]] = {name: [] for name in TABLE_COLUMNS}
+    for p in cf.pairs:
+        for c in p.comparisons:
+            if c.kind == "arm":
+                out["arms"].append(_call_row(p, c, "arm"))
+            if c.kind == "gene":
+                out["genes"].append(_call_row(p, c, "gene"))
+            if c.kind == "region":
+                out["regions"].append(_region_row(p, c))
+        for v in p.values:
+            out["values"].append(
+                {
+                    "a": p.a,
+                    "b": p.b,
+                    "key": v.key,
+                    "title": v.title,
+                    "a_value": v.a,
+                    "b_value": v.b,
+                    "difference": v.difference,
+                    "note": v.note,
+                }
+            )
+        out["difference"] += difference_rows(by_label[p.a], by_label[p.b])
+    return out
+
+
+def _counts(items: list[Comparison]) -> str:
+    events = [c for c in items if c.event or c.verdict in ("not_comparable", "not_assessed")]
+    tally = Counter((c.verdict, c.only_in, c.confidence) for c in events)
+    parts: list[str] = []
+    for verdict in VERDICT_WORDS:
+        for (v, only_in, confidence), n in sorted(tally.items(), key=str):
+            if v != verdict:
+                continue
+            word = VERDICT_WORDS[v] + (f" {only_in}" if only_in else "")
+            parts.append(f"{n} {word}" + (f" ({confidence})" if confidence else ""))
+    return ", ".join(parts) or "no events in either tumour"
+
+
+def _line(c: Comparison) -> str:
+    word = VERDICT_WORDS[c.verdict] + (f" {c.only_in}" if c.only_in else "")
+    na = "not available"
+    both = f"{c.a.label}: {c.a.display or na}; {c.b.label}: {c.b.display or na}"
+    tail = f" [{c.confidence}]" if c.confidence else ""
+    return f"  {c.title}: {word}{tail} ({both})" + (f" - {c.reason}" if c.reason else "")
+
+
+def _pair_text(p: Pair, baseline: str | None) -> list[str]:
+    mark = " (baseline)" if baseline == p.a else ""
+    lines = [f"Comparison of {p.a}{mark} and {p.b}"]
+    lines += [f"  Note: {c}" for c in p.caveats]
+    for kind, heading in KIND_WORDS.items():
+        items = [c for c in p.comparisons if c.kind == kind]
+        if kind == "wgd":
+            lines += [_line(c) for c in items]
+            continue
+        lines.append(f"{heading}: {_counts(items)}")
+        if kind == "region":
+            shown = items  # every region, shared or not
+        elif kind == "gene":
+            shown = [c for c in items if ALTERED & {c.a.call, c.b.call}]
+        else:
+            shown = [c for c in items if c.verdict != "shared"]
+        lines += [_line(c) for c in shown]
+    lines.append("Measured values (both shown with the difference; no same/different label):")
+    for v in p.values:
+        diff = "not available" if v.difference is None else f"{v.difference:+.4g}"
+        note = f" ({v.note})" if v.note else ""
+        lines.append(
+            f"  {v.title}: {p.a} {v.a_display}; {p.b} {v.b_display}; difference {diff}{note}"
+        )
+    return lines
+
+
+def summary_text(cf: ComparisonFile) -> str:
+    lines: list[str] = []
+    for i, p in enumerate(cf.pairs):
+        block = _pair_text(p, cf.baseline)
+        if i == 0:
+            block.insert(1, f"  {cf.relationship}")
+        lines += [*block, ""]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def read_comparison(path: Path) -> ComparisonFile:
+    try:
+        return ComparisonFile.model_validate_json(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValidationError, ValueError) as exc:
+        raise CompareError(
+            f"Cannot read {path.name} as a comparison ({type(exc).__name__}). "
+            "Re-run `onca compare` to write it again."
+        ) from exc
+
+
+def made_by_onca_compare(folder: Path) -> bool:
+    try:
+        read_comparison(folder / "comparison.json")
+    except CompareError:
+        return False
+    return True
+
+
+def _cell(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float):
+        return repr(value)
+    if isinstance(value, list | tuple):
+        return ";".join(str(v) for v in value)
+    return str(value)
+
+
+def write_comparison(
+    cf: ComparisonFile, tables: Mapping[str, list[dict[str, Any]]], out: Path
+) -> Path:
+    if out.exists() and not (out.is_dir() and made_by_onca_compare(out)):
+        raise CompareError(
+            f"{out} exists and was not made by onca compare. Choose a new folder for --out."
+        )
+
+    def fill(tmp: Path) -> None:
+        (tmp / "comparison.json").write_text(
+            json.dumps(cf.model_dump(mode="json"), indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        folder = tmp / "tables"
+        folder.mkdir()
+        for name, columns in TABLE_COLUMNS.items():
+            with (folder / f"{name}.tsv").open("w", encoding="utf-8", newline="") as fh:
+                writer = csv.writer(fh, delimiter="\t", lineterminator="\n")
+                writer.writerow(list(columns))
+                for row in tables.get(name, []):
+                    writer.writerow([_cell(row.get(k)) for k in columns])
+        (folder / "columns.json").write_text(
+            json.dumps(TABLE_COLUMNS, indent=2) + "\n", encoding="utf-8"
+        )
+
+    return write_directory(out, fill) / "comparison.json"

@@ -14,6 +14,7 @@ import typer
 
 from onca import __version__
 from onca.agent.commands import chat_command, egress_app, report_command
+from onca.compare.cli import compare_command
 from onca.config import data_dir, location_warnings
 from onca.demo import demo_profile
 from onca.errors import InputError, ReferenceDataError
@@ -46,6 +47,7 @@ app.add_typer(params_app, name="params")
 app.add_typer(evidence_app, name="evidence")
 app.command("explain")(explain_command)
 app.command("plot")(plot_command)
+app.command("compare")(compare_command)
 app.add_typer(figures_app, name="figures")
 
 PERCENT_SCALE = 100.0

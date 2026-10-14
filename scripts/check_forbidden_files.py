@@ -30,6 +30,7 @@ FORBIDDEN_SUFFIXES: tuple[str, ...] = (
     ".cncf.txt",
     ".cnv.somatic.tsv",
     "results.json",
+    "comparison.json",
 )
 
 
@@ -51,6 +52,16 @@ def _is_evidence(p: str) -> bool:
     return len(parts) >= 2 and parts[-2] == "evidence" and parts[-1] in EVIDENCE_FILES
 
 
+COMPARISON_TABLES = frozenset(
+    {"arms.tsv", "genes.tsv", "regions.tsv", "values.tsv", "difference.tsv", "columns.json"}
+)
+
+
+def _is_comparison_table(p: str) -> bool:
+    parts = p.replace("\\", "/").lower().split("/")
+    return len(parts) >= 2 and parts[-2] == "tables" and parts[-1] in COMPARISON_TABLES
+
+
 FIGURE_FILE = re.compile(r"^(index\.html|figures\.json|notes\.txt|fig\d+\.(svg|png|pdf|vl\.json))$")
 
 
@@ -63,7 +74,10 @@ def find_forbidden(paths: Iterable[str]) -> list[str]:
     return [
         p
         for p in paths
-        if p.lower().endswith(FORBIDDEN_SUFFIXES) or _is_evidence(p) or _is_figure_output(p)
+        if p.lower().endswith(FORBIDDEN_SUFFIXES)
+        or _is_evidence(p)
+        or _is_figure_output(p)
+        or _is_comparison_table(p)
     ]
 
 

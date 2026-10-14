@@ -21,6 +21,7 @@
 *.cncf.txt
 *.cnv.somatic.tsv
 results.json
+comparison.json
 *.parquet
 /data/
 onca-data/

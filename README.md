@@ -77,7 +77,9 @@ Each finding in each pair gets exactly one verdict:
 - **partly overlapping**: two regions of the same type overlap, but by less than `compare.region_overlap` (default 0.5, reciprocal) of one or both.
 - **shared, split differently**: one region in one tumour matches two or more regions in the other, which together meet the overlap rule.
 - **not comparable**: the two findings were made under different analysis parameters, tool versions or Onca versions; the verdict says which.
-- **not assessed**: at least one tumour has no result for the finding (a skipped tool, a withheld value, or chromosomes X and Y).
+- **not assessed**: at least one tumour has no result for the finding (a skipped tool, a withheld value, or chromosomes X and Y). When a whole tool (arm calls, or gene and region calls) did not run or failed in a tumour, that tool gets one "not assessed" verdict naming the tumour and the reason, and the summary heading starts "not assessed in <label>"; it never reads as "no events".
+
+Regions are matched within one type. An amplification in one tumour and a deep deletion (or another type) over the same span in the other give two "only in" verdicts, one for each tumour, not one "different": "only in A" does not mean nothing is there in B.
 
 A verdict is **clear** when, in both tumours, the finding is not borderline and its sensitivity check holds. Otherwise it is **borderline**, and the output shows both values, both margins and which tumour is near its cutoff. A finding whose sensitivity was not checked also makes the verdict borderline. No new threshold is involved.
 
@@ -87,6 +89,13 @@ Measured values (ploidy, FGA, wGII, LOH fraction, homozygous-deletion fraction, 
 
 Two cautions apply to every "only in" verdict. A call missing from one tumour can reflect lower tumour purity or sampling in that sample, so Onca never writes "acquired" or "lost in". And each tumour was segmented separately, so breakpoints are not expected to match exactly. Arm calls are relative to each tumour's own baseline copy number; when the tumours' genome-doubling calls or baselines differ, the output says so first.
 
-The four figures are the stacked copy number, the arm comparison, regions and genes, and a difference track. The difference track is a visual aid only: it is not a finding and has not been validated. Stacked figures draw at most 6 tumours by default (`fig.max_tumours`, up to 12); a larger set is refused for plotting, and `onca compare` still writes its tables. `--zoom chr11` redraws all four figures for that chromosome; `--zoom region:<id>` is refused for a comparison.
+The four figures are the stacked copy number, the arm comparison, regions and genes, and a difference track. In the regions figure a region is filled when it is shared in every pair it takes part in, has a dashed outline when partly overlapping or split differently, and a solid outline when only in its tumour. With three or more tumours a region can be shared with one tumour and only in its own against another; it then has a dotted outline, and the hover text gives every pair's verdict. Regions that are not assessed or not comparable are grey with no outline, and a tumour whose regions were not assessed is named with the reason. The difference track is a visual aid only: it is not a finding and has not been validated. Each tumour is taken relative to its own baseline, so a genome doubling alone shows little or no difference; when a tumour has no baseline recorded, the track is blank and the comparison says so. Stacked figures draw at most 6 tumours by default (`fig.max_tumours`, up to 12); a larger set is refused for plotting, and `onca compare` still writes its tables. `--zoom chr11` redraws all four figures for that chromosome; `--zoom region:<id>` is refused for a comparison.
 
-Re-running `onca compare` replaces the output folder that Onca made last time, including its `figures/`. If the folder exists and Onca did not make it, nothing is written. Tumours analysed on different genome builds are refused: Onca does not convert coordinates.
+Re-running `onca compare` replaces the output folder that Onca made last time as a whole, including its `figures/`. So `onca compare` refuses, and writes nothing, when:
+
+- the folder exists and Onca did not make it;
+- it holds anything besides `comparison.json`, `tables/` and `figures/` (the message lists what), so move your own files out first;
+- a tumour's folder (its `results.json` and `evidence/`) or the tumour-set `.toml` lies inside it;
+- it lies inside a tumour's folder (Onca never writes into a tumour's folder).
+
+Keep the `.toml` next to, not inside, the output folder. Tumours analysed on different genome builds are refused: Onca does not convert coordinates.

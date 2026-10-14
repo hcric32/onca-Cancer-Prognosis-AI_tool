@@ -186,6 +186,8 @@ All are reported in plain words, without a traceback, and name the tumour concer
 | Different parameters or versions between tumours | continue; affected findings get "not comparable" |
 | A tumour's `results.json` changed after `onca compare` ran | `onca plot` refuses; says to re-run `onca compare` |
 | Output folder exists and was not made by Onca | refuse |
+| Output folder holds anything besides `comparison.json`, `tables/` and `figures/` | refuse; list what (added 2026-10-14, final review) |
+| A tumour's folder or the tumour-set file lies inside the output folder, or the output folder lies inside a tumour's folder | refuse (added 2026-10-14, final review) |
 | More tumours than `fig.max_tumours` | `onca plot` refuses; tables are unaffected |
 
 Onca does not repair these on the user's behalf. Rebuilding evidence needs the original input file, and converting between builds would move breakpoints without validation.
@@ -214,8 +216,8 @@ Onca does not repair these on the user's behalf. Rebuilding evidence needs the o
 ## 11. Open items
 
 For the owner:
-- Confirm `compare.region_overlap = 0.5`. It is the controller's proposal, not a published value.
-- Confirm the cap of 6 tumours in stacked figures.
+- ~~Confirm `compare.region_overlap = 0.5`.~~ **Confirmed by the owner (Harry) on 2026-10-14**, in conversation ("ok all looks good go ahead"). It is the controller's proposal, not a published value; it is a new Onca convention.
+- ~~Confirm the cap of 6 tumours in stacked figures.~~ **Confirmed by the owner (Harry) on 2026-10-14**, in the same conversation.
 
 For the plan:
 - Read and record the GDC data-use terms (§9) as the first task.

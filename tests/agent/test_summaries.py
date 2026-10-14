@@ -170,8 +170,12 @@ def test_ref_statuses_follow_tool_validation_and_exploratory() -> None:
     summary, _ = build_summary(results, p)
     status = ref_statuses(results, p)
     refs = {t.tool: t.ref for t in summary.tools}
-    assert status[refs["ploidy"]] == RefStatus(validated=True, exploratory=False)
-    assert status[refs["wgii"]] == RefStatus(validated=False, exploratory=False)
+    assert status[refs["ploidy"]] == RefStatus(
+        validated=True, exploratory=False, name=results.tool_results["ploidy"].title
+    )
+    assert status[refs["wgii"]] == RefStatus(
+        validated=False, exploratory=False, name=results.tool_results["wgii"].title
+    )
     assert all(not s.exploratory for s in status.values())
     again = ref_statuses(results, p, exploratory=True)
     assert all(s.exploratory for s in again.values())

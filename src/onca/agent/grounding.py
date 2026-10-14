@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from functools import cache
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from onca.agent.summaries import RefStatus, Value
 from onca.annotation import gene_panel
@@ -63,6 +63,13 @@ POLICY = re.compile(
     r"(?:high|low|poor|favou?rable)" + _SEP + r"risk\w*)\b",
     re.I,
 )
+# Words that assert how a change arose or when; the comparison chat removes them (spec §5).
+EVOLUTION = re.compile(
+    r"\b(?:acquir\w*|gained" + _SEP + r"during|lost" + _SEP + r"during|"
+    r"progression" + _SEP + r"related|evolv\w*|evolution\w*|(?:sub)?clonal\w*|clone\w*|"
+    r"ancest\w*|came" + _SEP + r"from|derived" + _SEP + r"from|seed\w*)\b",
+    re.I,
+)
 # Every reason a claim can be removed for: fixed Onca text only. Model-written text (the
 # claim, an unknown slot or citation, the matched policy word) never appears in a reason; it
 # stays in the removed entry's local ``detail`` (report.json only, never shown on screen).
@@ -74,6 +81,7 @@ MALFORMED_SLOT = "malformed slot"
 MODEL_NUMBER = "number not inserted by Onca"
 NUMBER_WORDS = "number written in words"
 OUT_OF_SCOPE = "outside Onca's scope"
+EVOLUTIONARY = "evolutionary claim"
 REMOVAL_REASONS = frozenset(
     {
         UNSUPPORTED_CHARACTER,
@@ -84,6 +92,7 @@ REMOVAL_REASONS = frozenset(
         MODEL_NUMBER,
         NUMBER_WORDS,
         OUT_OF_SCOPE,
+        EVOLUTIONARY,
     }
 )
 # A small set of typographic characters is mapped to ASCII; anything else outside printable
@@ -123,6 +132,8 @@ class RenderedClaim(BaseModel):
     citations: list[str]
     not_validated: bool
     exploratory: bool = False
+    # Names of unvalidated items this claim rests on but does not label inline.
+    unvalidated: list[str] = Field(default_factory=list)
 
 
 class RemovedClaim(BaseModel):
@@ -138,6 +149,8 @@ class GroundingContext:
     glossary_ids: frozenset[str]
     gene_symbols: frozenset[str]
     ref_status: Mapping[str, RefStatus] = field(default_factory=dict)
+    labels: Literal["per_claim", "closing_line"] = "per_claim"
+    evolution_words: bool = False
 
     @property
     def citable(self) -> frozenset[str]:
@@ -209,6 +222,10 @@ def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None
     for variant in (t, _INTRAWORD_PUNCT.sub("", t)):
         if (m := POLICY.search(variant)) is not None:
             return OUT_OF_SCOPE, m.group(0)
+    if ctx.evolution_words:
+        for variant in (t, _INTRAWORD_PUNCT.sub("", t)):
+            if (m := EVOLUTION.search(SLOT.sub(" ", variant))) is not None:
+                return EVOLUTIONARY, m.group(0)
     return None
 
 
@@ -238,6 +255,33 @@ def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
     text = _ascii_text(claim.text)
     if text is None:
         raise ValueError("render_claim called on an unchecked claim: unsupported character")
+    names: list[str] = []
+    hide_unvalidated = False
+    if ctx.labels == "closing_line":
+        ids = [m.group(1) for m in SLOT.finditer(text)] + list(claim.citations)
+        unvalidated_values = list(
+            dict.fromkeys(
+                i
+                for i in ids
+                if i in ctx.values and not ctx.values[i].descriptive and not ctx.values[i].validated
+            )
+        )
+        unvalidated_refs = list(
+            dict.fromkeys(
+                i
+                for i in claim.citations
+                if i in ctx.ref_status and not ctx.ref_status[i].validated
+            )
+        )
+        names = list(
+            dict.fromkeys(
+                [ctx.values[i].name or i for i in unvalidated_values]
+                + [ctx.ref_status[i].name or i for i in unvalidated_refs]
+            )
+        )
+        # Inline only when the claim rests on exactly one unvalidated value and no bare
+        # unvalidated reference; otherwise the closing line names everything.
+        hide_unvalidated = not (len(unvalidated_values) == 1 and not unvalidated_refs)
     # (display, exploratory, not validated, descriptive)
     inserted: list[tuple[str, bool, bool, bool]] = []
     for m in SLOT.finditer(text):
@@ -251,7 +295,7 @@ def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
             (
                 slot_value.display,
                 labelled and slot_value.exploratory,
-                labelled and not slot_value.validated,
+                labelled and not slot_value.validated and not hide_unvalidated,
                 slot_value.descriptive,
             )
         )
@@ -266,10 +310,10 @@ def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
     for citation in claim.citations:
         if (value := ctx.values.get(citation)) is not None:
             if not value.descriptive:
-                cited_unvalidated |= not value.validated
+                cited_unvalidated |= not value.validated and not hide_unvalidated
                 cited_exploratory |= value.exploratory
         elif (status := ctx.ref_status.get(citation)) is not None:
-            cited_unvalidated |= not status.validated
+            cited_unvalidated |= not status.validated and not hide_unvalidated
             cited_exploratory |= status.exploratory
     if one_label:
         suffix = _label(
@@ -289,8 +333,9 @@ def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
         kind=claim.kind,
         text=filled,
         citations=list(claim.citations),
-        not_validated=inline_unvalidated or cited_unvalidated,
+        not_validated=inline_unvalidated or cited_unvalidated or bool(names),
         exploratory=inline_exploratory or cited_exploratory,
+        unvalidated=names if hide_unvalidated else [],
     )
 
 
@@ -348,3 +393,12 @@ def ground(
             reason, detail = failed
             removed.append(RemovedClaim(claim=claim, reason=reason, detail=detail))
     return (apply_cin_names(rendered) if name_signatures else rendered), removed
+
+
+CLOSING = "Not yet validated against a truth set: "
+
+
+def closing_line(rendered: Sequence[RenderedClaim]) -> str | None:
+    """Onca's one line naming the unvalidated items the answer rests on (spec §8)."""
+    names = list(dict.fromkeys(n for c in rendered for n in c.unvalidated))
+    return CLOSING + "; ".join(names) + "." if names else None

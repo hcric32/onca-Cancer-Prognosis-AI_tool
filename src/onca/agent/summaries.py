@@ -117,6 +117,7 @@ class Value(BaseModel):
     result_id: str
     exploratory: bool = False
     descriptive: bool = False
+    name: str = ""  # a reader's name for the chat's closing line
 
 
 class RefStatus(BaseModel):
@@ -124,6 +125,7 @@ class RefStatus(BaseModel):
 
     validated: bool
     exploratory: bool
+    name: str = ""  # a reader's name for the chat's closing line
 
 
 class ToolSummary(BaseModel):
@@ -229,7 +231,16 @@ def percentile_value(
         validated=c.validated,
         result_id=c.source_result_id,
         exploratory=exploratory,
+        name=f"{c.feature} percentile ({c.cancer_type})",
     )
+
+
+def _value_name(title: str, vid: str) -> str:
+    """A reader's name for a summary value, for the chat's closing line."""
+    parts = vid.split(".")
+    if vid.startswith(("gene_cn.genes.", "aneuploidy.calls.", "cin_signatures.activities.")):
+        return f"{title}: {parts[2]}"
+    return f"{title}: {parts[-1].replace('_', ' ')}"
 
 
 def _safe_reason(r: ToolResult) -> str | None:
@@ -251,7 +262,7 @@ def ref_statuses(
     """The labels each tool result's pseudonymous reference carries."""
     return {
         pseudonyms.result_ref(r.result_id): RefStatus(
-            validated=result_validated(r), exploratory=exploratory
+            validated=result_validated(r), exploratory=exploratory, name=r.title
         )
         for r in results.tool_results.values()
     }
@@ -280,6 +291,7 @@ def build_summary(
                     result_id=r.result_id,
                     exploratory=exploratory,
                     descriptive=vid in DESCRIPTIVE_KEYS,
+                    name=_value_name(r.title, vid),
                 )
                 ids.append(full)
         tools.append(

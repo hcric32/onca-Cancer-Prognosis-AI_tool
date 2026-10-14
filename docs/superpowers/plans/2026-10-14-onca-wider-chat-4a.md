@@ -934,15 +934,15 @@ def test_closing_line_names_unvalidated_items(tmp_path: Path) -> None:
     s, _ = _session(tmp_path, [final])
     turn = s.ask("Ploidy and FGA?")
     ids = ["ploidy.ploidy", "ploidy.fraction_genome_altered"]
-    unvalidated = [s.values[i].name for i in ids if not s.values[i].validated]
-    if not s.ref_status["r1"].validated:
-        unvalidated.append(s.ref_status["r1"].name)
-    if len(unvalidated) >= 2:
-        assert turn.closing[0] == (
-            "Not yet validated against a truth set: " + "; ".join(dict.fromkeys(unvalidated)) + "."
-        )
+    vals = [s.values[i].name for i in ids if not s.values[i].validated]
+    refs = [] if s.ref_status["r1"].validated else [s.ref_status["r1"].name]
+    inline = len(vals) == 1 and not refs
+    lines = [c for c in turn.closing if c.startswith("Not yet validated")]
+    if inline or not (vals or refs):
+        assert lines == []
     else:
-        assert not any(c.startswith("Not yet validated") for c in turn.closing)
+        names = "; ".join(dict.fromkeys(vals + refs))
+        assert lines == [f"Not yet validated against a truth set: {names}."]
 
 
 def test_mismatched_evidence_is_unavailable(tmp_path: Path) -> None:

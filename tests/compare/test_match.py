@@ -11,8 +11,9 @@ from onca.compare.match import (
     incomparable,
     unsteady,
 )
-from onca.compare.model import Comparison, Kind
-from onca.compare.tumourset import load_tumour_set
+from onca.compare.model import Comparison, Kind, Pair
+from onca.compare.output import summary_text
+from onca.compare.tumourset import Tumour, load_tumour_set
 from onca.evidence.model import Finding, Sensitivity, Source
 from tests.compare.helpers import analysed
 
@@ -239,6 +240,123 @@ def test_a_failed_region_tool_gives_not_assessed_not_only_in(tmp_path: Path) -> 
     genes = [c for c in pair.comparisons if c.kind == "gene"]
     assert genes and all(c.verdict == "not_assessed" for c in genes)
     assert all("evidence derivation failed" in c.reason for c in genes)
+
+
+def knock_out(t: Tumour, tool: str, status: str, reason: str) -> Tumour:
+    """The tumour as if `tool` had been skipped or had failed: its findings and evidence rows
+    are gone and one tool-level finding stands in their place, as onca analyse writes it."""
+    from dataclasses import replace
+
+    from onca.tools.base import ToolStatus
+
+    kept = [f for f in t.bundle.findings if f.tool != tool]
+    kept.append(Finding(id=tool, title=tool, tool=tool, status=status, reason=reason))  # type: ignore[arg-type]
+    owned = {"aneuploidy": ("arms",), "gene_cn": ("genes", "regions")}.get(tool, ())
+    tables = {**t.bundle.tables, **{name: [] for name in owned}}
+    tr = dict(t.results.tool_results)
+    tr[tool] = tr[tool].model_copy(update={"status": ToolStatus(status), "reason": reason})
+    return replace(
+        t,
+        bundle=t.bundle.model_copy(update={"findings": kept, "tables": tables}),
+        results=t.results.model_copy(update={"tool_results": tr}),
+    )
+
+
+def test_a_tool_skipped_in_both_tumours_gets_one_not_assessed_verdict(tmp_path: Path) -> None:
+    ts = load_tumour_set(
+        [("a", analysed(tmp_path, "a")), ("b", analysed(tmp_path, "b"))], None, False
+    )
+    a, b = (knock_out(t, "aneuploidy", "skipped", "no copy number") for t in ts.tumours)
+    pair = compare_pair(a, b, 0.5)
+    arms = [c for c in pair.comparisons if c.kind == "arm"]
+    assert len(arms) == 1
+    (c,) = arms
+    assert (c.verdict, c.confidence, c.key) == ("not_assessed", None, "tool:aneuploidy")
+    assert c.a.finding_ids == ["aneuploidy"] and c.b.finding_ids == ["aneuploidy"]
+    assert "a: no copy number" in c.reason and "b: no copy number" in c.reason
+    text = summary_text_of(pair)
+    arms_line = next(x for x in text.splitlines() if x.startswith("Arms:"))
+    assert arms_line.startswith("Arms: not assessed in a and b")
+    assert "no events" not in arms_line
+
+
+def test_a_tool_failed_in_one_tumour_gets_one_verdict_per_finding(tmp_path: Path) -> None:
+    ts = load_tumour_set(
+        [("a", analysed(tmp_path, "a")), ("b", analysed(tmp_path, "b"))], None, False
+    )
+    a, b = ts.tumours
+    b = knock_out(b, "aneuploidy", "failed", "the tool raised an error")
+    pair = compare_pair(a, b, 0.5)
+    tool = [c for c in pair.comparisons if c.key == "tool:aneuploidy"]
+    assert len(tool) == 1 and tool[0].verdict == "not_assessed"
+    assert tool[0].a.finding_ids == [] and tool[0].b.finding_ids == ["aneuploidy"]
+    assert tool[0].b.call == "not_assessed" and tool[0].a.call is None
+    arms = [c for c in pair.comparisons if c.kind == "arm" and c.key != "tool:aneuploidy"]
+    assert arms and all(c.verdict == "not_assessed" for c in arms)
+    for t, side in ((a, "a"), (b, "b")):
+        wanted = sorted(
+            i
+            for i, f in t.findings().items()
+            if i == "wgd"
+            or i.split(":")[0] in ("arm", "gene", "region")
+            or (i == f.tool and f.status != "ok" and i in ("aneuploidy", "gene_cn"))
+        )
+        got = sorted(i for c in pair.comparisons for i in getattr(c, side).finding_ids)
+        assert got == wanted
+    arms_line = next(x for x in summary_text_of(pair).splitlines() if x.startswith("Arms:"))
+    assert arms_line.startswith("Arms: not assessed in b")
+
+
+def test_regions_not_assessed_in_one_tumour_never_read_as_no_events(tmp_path: Path) -> None:
+    from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
+
+    flat = [(c, 1, chromosome_length(GenomeBuild.GRCH38, c), 2.0, 1.0, 1.0) for c in AUTOSOMES]
+    ts = load_tumour_set(
+        [("a", analysed(tmp_path, "a", flat)), ("b", analysed(tmp_path, "b"))], None, False
+    )
+    a, b = ts.tumours
+    b = knock_out(b, "gene_cn", "failed", "annotation failed")
+    pair = compare_pair(a, b, 0.5)
+    regions = [c for c in pair.comparisons if c.kind == "region"]
+    assert len(regions) == 1
+    (r,) = regions
+    assert (r.verdict, r.key) == ("not_assessed", "tool:gene_cn")
+    assert "b: annotation failed" in r.reason
+    genes_tool = [c for c in pair.comparisons if c.kind == "gene" and c.key == "tool:gene_cn"]
+    assert len(genes_tool) == 1 and genes_tool[0].b.finding_ids == ["gene_cn"]
+    assert sum("gene_cn" in c.b.finding_ids for c in pair.comparisons) == 1
+    lines = summary_text_of(pair).splitlines()
+    regions_line = next(x for x in lines if x.startswith("Regions:"))
+    assert regions_line.startswith("Regions: not assessed in b") and "no events" not in regions_line
+    genes_line = next(x for x in lines if x.startswith("Genes:"))
+    assert genes_line.startswith("Genes: not assessed in b")
+
+
+def test_a_value_tool_that_failed_in_both_is_listed_with_its_reason(tmp_path: Path) -> None:
+    ts = load_tumour_set(
+        [("a", analysed(tmp_path, "a")), ("b", analysed(tmp_path, "b"))], None, False
+    )
+    a, b = (knock_out(t, "loh", "failed", "loh broke") for t in ts.tumours)
+    pair = compare_pair(a, b, 0.5)
+    row = next(v for v in pair.values if v.key == "loh")
+    assert row.a is None and row.b is None and row.difference is None
+    assert "a: loh broke" in row.note and "b: loh broke" in row.note
+
+
+def summary_text_of(pair: Pair) -> str:
+    from onca.compare.model import ComparisonFile
+
+    cf = ComparisonFile(
+        onca_version="0",
+        created_at="now",
+        related=False,
+        relationship="",
+        baseline=None,
+        params={},
+        tumours=[],
+        pairs=[pair],
+    )
+    return summary_text(cf)
 
 
 def test_missing_item_uses_the_tool_level_reason() -> None:

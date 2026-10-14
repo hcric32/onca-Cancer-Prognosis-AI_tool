@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from onca import __version__
 from onca.atomic import write_directory
 from onca.compare.difference import DIFFERENCE_COLUMNS, difference_rows
-from onca.compare.match import compare_pair
+from onca.compare.match import TOOL_KEY, compare_pair
 from onca.compare.model import Comparison, ComparisonFile, Pair, TumourRef
 from onca.compare.tumourset import CompareError, TumourSet
 from onca.genome import to_ucsc
@@ -170,7 +170,15 @@ def comparison_tables(cf: ComparisonFile, ts: TumourSet) -> dict[str, list[dict[
 
 
 def _counts(items: list[Comparison]) -> str:
-    events = [c for c in items if c.event or c.verdict in ("not_comparable", "not_assessed")]
+    """Verdict counts. A tool that did not run or failed is named first ("not assessed in m"),
+    so its absence is never read as "no events"."""
+    whole = [c for c in items if c.key.startswith(TOOL_KEY)]
+    unassessed = [s.label for c in whole for s in (c.a, c.b) if s.call == "not_assessed"]
+    events = [
+        c
+        for c in items
+        if c not in whole and (c.event or c.verdict in ("not_comparable", "not_assessed"))
+    ]
     tally = Counter((c.verdict, c.only_in, c.confidence) for c in events)
     parts: list[str] = []
     for verdict in VERDICT_WORDS:
@@ -179,7 +187,11 @@ def _counts(items: list[Comparison]) -> str:
                 continue
             word = VERDICT_WORDS[v] + (f" {only_in}" if only_in else "")
             parts.append(f"{n} {word}" + (f" ({confidence})" if confidence else ""))
-    return ", ".join(parts) or "no events in either tumour"
+    counted = ", ".join(parts)
+    if unassessed:
+        named = " and ".join(dict.fromkeys(unassessed))
+        return f"not assessed in {named}" + (f"; {counted}" if counted else "")
+    return counted or "no events in either tumour"
 
 
 def _line(c: Comparison) -> str:
@@ -203,7 +215,9 @@ def _pair_text(p: Pair, baseline: str | None) -> list[str]:
         if kind == "region":
             shown = items  # every region, shared or not
         elif kind == "gene":
-            shown = [c for c in items if ALTERED & {c.a.call, c.b.call}]
+            shown = [
+                c for c in items if c.key.startswith(TOOL_KEY) or ALTERED & {c.a.call, c.b.call}
+            ]
         else:
             shown = [c for c in items if c.verdict != "shared"]
         lines += [_line(c) for c in shown]

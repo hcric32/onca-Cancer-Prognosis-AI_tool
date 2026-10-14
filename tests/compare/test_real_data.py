@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import vl_convert as vlc
 
+from onca.compare.match import VERDICT_TOOLS
 from onca.compare.output import build_comparison, write_comparison
 from onca.compare.output import comparison_tables as compare_tables
 from onca.compare.tumourset import load_tumour_set
@@ -60,11 +61,21 @@ def test_pair_compares_and_draws(pick: PairPick, tmp_path: Path) -> None:
     pair = cf.pairs[0]
     assert {c.verdict for c in pair.comparisons} <= VERDICTS
     for t, side in ((ts.tumours[0], "a"), (ts.tumours[1], "b")):
+        findings = t.findings()
         wanted = sorted(
-            i for i in t.findings() if i == "wgd" or i.split(":")[0] in ("arm", "gene", "region")
+            i
+            for i, f in findings.items()
+            if i == "wgd"
+            or i.split(":")[0] in ("arm", "gene", "region")
+            or (i == f.tool and f.status != "ok" and f.tool in VERDICT_TOOLS)
         )
         got = sorted(i for c in pair.comparisons for i in getattr(c, side).finding_ids)
-        assert got == wanted  # every finding has exactly one verdict
+        assert got == wanted  # every finding, tool-level ones included, has exactly one verdict
+        # A value tool that did not run or failed has no verdict (values never get one) but
+        # its reason is shown in the values, never silently dropped.
+        for i, f in findings.items():
+            if i == f.tool and f.status != "ok" and f.tool not in VERDICT_TOOLS:
+                assert any(t.label in v.note for v in pair.values if v.a is None or v.b is None), i
     for c in pair.comparisons:
         assert (c.confidence is None) == (c.verdict in ("not_comparable", "not_assessed"))
         assert (c.only_in is not None) == (c.verdict == "only_in")

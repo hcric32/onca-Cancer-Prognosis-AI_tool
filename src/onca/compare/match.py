@@ -33,6 +33,8 @@ EVENT_FREE: dict[str, frozenset[str]] = {
 UNASSESSED = frozenset({"not_called", "not_assessed", "not_covered"})
 VALUE_IDS = ("ploidy", "fga", "wgii", "loh_fraction", "homdel_fraction", "aneuploidy_score")
 REGION_TOOL = "gene_cn"
+TOOL_KEY = "tool:"  # key prefix of a comparison standing for a whole tool that did not run
+VERDICT_TOOLS = frozenset({"wgd", "aneuploidy", "gene_cn"})  # tools whose findings get verdicts
 ABSENT_REGION = "no matching region; Onca cannot test how close this tumour came to calling one"
 _RANK = {c: i for i, c in enumerate(CHROMOSOMES)}
 
@@ -204,9 +206,46 @@ def _tool_problem(t: Tumour, tool: str) -> str | None:
     return None
 
 
+def tool_comparison(
+    kind: Kind, tool: str, title: str, a: Tumour, b: Tumour, own_finding: bool = True
+) -> Comparison | None:
+    """One not_assessed verdict standing for a whole tool that did not run or failed in
+    either tumour, so a missing tool is never read as "no events". The side that was not
+    assessed has call "not_assessed" and, when `own_finding`, the tool-level finding's id
+    (kept to one comparison per tool, so that finding gets exactly one verdict)."""
+    problems = {t.label: p for t in (a, b) if (p := _tool_problem(t, tool))}
+    if not problems:
+        return None
+
+    def side(t: Tumour) -> Side:
+        if t.label not in problems:
+            return Side(label=t.label)
+        f = t.findings().get(tool)
+        ids = [tool] if own_finding and f is not None and f.status != "ok" else []
+        return Side(label=t.label, finding_ids=ids, call="not_assessed", display="not assessed")
+
+    return Comparison(
+        kind=kind,
+        key=f"{TOOL_KEY}{tool}",
+        title=title,
+        a=side(a),
+        b=side(b),
+        verdict="not_assessed",
+        event=False,
+        reason="; ".join(problems.values()),
+    )
+
+
 def _region_comparisons(a: Tumour, b: Tumour, overlap: float) -> list[Comparison]:
     spans_a = [span_of(r) for r in a.bundle.tables.get("regions", [])]
     spans_b = [span_of(r) for r in b.bundle.tables.get("regions", [])]
+    matches = match_regions(spans_a, spans_b, overlap)
+    if not matches:
+        # The finding itself is counted once, under genes (the same tool makes both).
+        whole = tool_comparison(
+            "region", REGION_TOOL, "Regions (gene_cn tool)", a, b, own_finding=False
+        )
+        return [whole] if whole is not None else []
     problems = [p for p in (_tool_problem(a, REGION_TOOL), _tool_problem(b, REGION_TOOL)) if p]
     fa = next((f for f in a.findings().values() if f.tool == REGION_TOOL), None)
     fb = next((f for f in b.findings().values() if f.tool == REGION_TOOL), None)
@@ -215,10 +254,7 @@ def _region_comparisons(a: Tumour, b: Tumour, overlap: float) -> list[Comparison
         if fa is not None and fb is not None
         else None
     )
-    return [
-        _region_comparison(a, b, m, overlap, "; ".join(problems), why)
-        for m in match_regions(spans_a, spans_b, overlap)
-    ]
+    return [_region_comparison(a, b, m, overlap, "; ".join(problems), why) for m in matches]
 
 
 def _region_comparison(
@@ -319,6 +355,40 @@ def _value_pair(key: str, a: Tumour, b: Tumour) -> ValuePair | None:
     )
 
 
+def _unmeasured_tools(a: Tumour, b: Tumour, values: Sequence[ValuePair]) -> list[ValuePair]:
+    """A row for each value tool (not wgd, arms or genes) that did not run or failed and has
+    no value row yet, so its reason is shown rather than the value silently left out."""
+    keys = {v.key for v in values}
+    measured = {f.tool for t in (a, b) for k in keys if (f := t.findings().get(k)) is not None}
+    tools = sorted(
+        {
+            f.id
+            for t in (a, b)
+            for f in t.findings().values()
+            if f.id == f.tool and f.status != "ok" and f.tool not in VERDICT_TOOLS
+        }
+        - measured
+        - keys
+    )
+    out: list[ValuePair] = []
+    for tool in tools:
+        notes = [p for t in (a, b) if (p := _tool_problem(t, tool))]
+        title = next(f.title for t in (a, b) if (f := t.findings().get(tool)) is not None)
+        out.append(
+            ValuePair(
+                key=tool,
+                title=title,
+                a=None,
+                b=None,
+                a_display="not available",
+                b_display="not available",
+                difference=None,
+                note="; ".join(notes),
+            )
+        )
+    return out
+
+
 def _caveats(a: Tumour, b: Tumour) -> list[str]:
     out: list[str] = []
     base_a, base_b = a.baseline(), b.baseline()
@@ -352,6 +422,8 @@ def compare_pair(a: Tumour, b: Tumour, region_overlap: float) -> Pair:
             vb,
         )
     ]
+    whole_arms = tool_comparison("arm", "aneuploidy", "Arms (aneuploidy tool)", a, b)
+    comparisons += [whole_arms] if whole_arms is not None else []
     for arm in sorted(_keys(a, b, "arm:"), key=_arm_order):
         comparisons.append(
             compare_calls(
@@ -368,6 +440,8 @@ def compare_pair(a: Tumour, b: Tumour, region_overlap: float) -> Pair:
                 _tool_level(b, "aneuploidy"),
             )
         )
+    whole_genes = tool_comparison("gene", REGION_TOOL, "Genes (gene_cn tool)", a, b)
+    comparisons += [whole_genes] if whole_genes is not None else []
     for gene in sorted(_keys(a, b, "gene:")):
         comparisons.append(
             compare_calls(
@@ -390,6 +464,7 @@ def compare_pair(a: Tumour, b: Tumour, region_overlap: float) -> Pair:
         key=lambda i: (len(i), i),
     )
     values = [v for key in (*VALUE_IDS, *cin) if (v := _value_pair(key, a, b)) is not None]
+    values += _unmeasured_tools(a, b, values)
     return Pair(
         a=a.label, b=b.label, caveats=_caveats(a, b), comparisons=comparisons, values=values
     )

@@ -1,7 +1,10 @@
 """Where two tumours' copy number differs along the genome (comparison spec §6).
 
 A visual aid only: it is not a finding and has no validation. Each tumour's copy number is
-taken relative to its own baseline, so a genome doubling does not differ everywhere."""
+taken relative to its own baseline (rounded ploidy), so a genome doubling alone shows little
+or no difference. It is not always none: a 2.6-ploidy tumour has baseline 3 and its doubled
+copy (ploidy 5.2) baseline 5, so a segment at 3 copies (relative 0) doubles to 6 (relative +1).
+When a tumour has no baseline recorded the track is blank and the pair carries a note."""
 
 from __future__ import annotations
 

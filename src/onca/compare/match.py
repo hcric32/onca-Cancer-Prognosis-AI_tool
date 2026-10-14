@@ -392,6 +392,12 @@ def _unmeasured_tools(a: Tumour, b: Tumour, values: Sequence[ValuePair]) -> list
 def _caveats(a: Tumour, b: Tumour) -> list[str]:
     out: list[str] = []
     base_a, base_b = a.baseline(), b.baseline()
+    missing = [t.label for t, base in ((a, base_a), (b, base_b)) if base is None]
+    if missing:
+        out.append(
+            f"No baseline copy number is recorded for {' and '.join(missing)}, so the "
+            "difference track is blank for this pair and the two baselines cannot be checked."
+        )
     if base_a is not None and base_b is not None and base_a != base_b:
         out.append(
             f"{a.label} has a baseline of {base_a} copies and {b.label} has {base_b}: a gain "

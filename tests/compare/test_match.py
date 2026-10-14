@@ -390,3 +390,23 @@ def test_an_explicit_default_parameter_equals_an_unset_one(tmp_path: Path) -> No
     )
     pair = compare_pair(*ts.pairs()[0], 0.5)
     assert not [c for c in pair.comparisons if c.verdict == "not_comparable"]
+
+
+def test_a_missing_baseline_is_stated(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    ts = load_tumour_set(
+        [("p", analysed(tmp_path, "p")), ("m", analysed(tmp_path, "m"))], "p", True
+    )
+    p, m = ts.tumours
+    rows = [{**r, "baseline": ""} for r in m.bundle.tables["segments"]]
+    bare = replace(
+        m, bundle=m.bundle.model_copy(update={"tables": {**m.bundle.tables, "segments": rows}})
+    )
+    pair = compare_pair(p, bare, 0.5)
+    assert any("No baseline copy number is recorded for m" in c for c in pair.caveats)
+    assert any("difference track is blank" in c for c in pair.caveats)
+    assert not any("No baseline" in c for c in compare_pair(p, m, 0.5).caveats)
+    from onca.compare.difference import difference_rows
+
+    assert all(r["difference"] is None for r in difference_rows(p, bare))

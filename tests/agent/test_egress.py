@@ -427,3 +427,14 @@ def test_counters_when_response_entry_cannot_be_written(
     with pytest.raises(OSError):
         g.send("report", req("q"))
     assert (g.requests_sent, g.unrecorded_outcomes) == (1, 1)
+
+
+def test_outbound_payload_is_closed_and_analysis_is_optional() -> None:
+    from pydantic import ValidationError
+
+    from onca.agent.egress import OutboundPayload
+
+    with pytest.raises(ValidationError):
+        OutboundPayload(analysis=None, glossary=[], index=[], unknown=1)  # type: ignore[call-arg]
+    payload = OutboundPayload(analysis=None, glossary=[])
+    assert payload.analysis is None and payload.index == [] and payload.analyses == {}

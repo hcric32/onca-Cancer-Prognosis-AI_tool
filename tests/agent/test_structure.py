@@ -119,6 +119,7 @@ EVIDENCE_READERS = {
     "src/onca/agent/report.py",
     "src/onca/agent/commands.py",
     "src/onca/agent/lookups.py",  # local lookups: closed typed outputs, every number a value slot
+    "src/onca/agent/index.py",  # per-turn index: closed typed lines built from findings only
 }
 
 

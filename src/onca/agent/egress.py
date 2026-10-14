@@ -13,10 +13,11 @@ import unicodedata
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from onca.agent.audit import AuditLog, Command, Outcome
 from onca.agent.glossary import GlossaryEntry
+from onca.agent.index import TumourIndex
 from onca.agent.model import ModelAdapter, ModelError, ModelRequest, ModelResponse
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import AnalysisSummary
@@ -63,8 +64,10 @@ class OutboundPayload(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    analysis: AnalysisSummary
+    analysis: AnalysisSummary | None = None
     glossary: list[GlossaryEntry]
+    index: list[TumourIndex] = Field(default_factory=list)
+    analyses: dict[str, AnalysisSummary] = Field(default_factory=dict)
 
 
 class EgressBlocked(Exception):

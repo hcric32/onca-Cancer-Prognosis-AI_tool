@@ -124,7 +124,7 @@ def test_pair_of_identical_tumours_shares_everything(tmp_path: Path) -> None:
     assert kinds == {"wgd", "arm", "gene", "region"}
     regions = [c for c in pair.comparisons if c.kind == "region"]
     assert len(regions) == 2 and all(c.verdict == "shared" for c in regions)
-    assert pair.caveats[:3] == [SEGMENTED_CAVEAT, PURITY_CAVEAT, ARM_BASELINE_CAVEAT]
+    assert pair.caveats == [SEGMENTED_CAVEAT, PURITY_CAVEAT, ARM_BASELINE_CAVEAT]
     ploidy = next(v for v in pair.values if v.key == "ploidy")
     assert ploidy.difference == 0.0 and ploidy.a_display == ploidy.b_display
 
@@ -154,6 +154,8 @@ def test_a_tumour_without_regions_compares(tmp_path: Path) -> None:
     regions = [c for c in pair.comparisons if c.kind == "region"]
     assert [c.verdict for c in regions] == ["only_in", "only_in"]
     assert {c.only_in for c in regions} == {"a"}
+    assert {c.confidence for c in regions} == {"borderline"}
+    assert all(c.reason.startswith("flat: no matching region;") for c in regions)
     both_flat = load_tumour_set(
         [("x", analysed(tmp_path, "x", flat)), ("y", analysed(tmp_path, "y", flat))], None, False
     )
@@ -191,3 +193,82 @@ def test_custom_parameters_touch_only_the_affected_tool(tmp_path: Path) -> None:
     assert "not_comparable" not in by_kind["gene"] | by_kind["wgd"]
     score = next(v for v in pair.values if v.key == "aneuploidy_score")
     assert score.difference is None and "not comparable" in score.note
+
+
+def test_conditional_caveats_come_before_the_standing_ones(tmp_path: Path) -> None:
+    from tests.compare.helpers import base_specs
+
+    doubled = [
+        (c, s_, e, t * 2, mj * 2 if mj is not None else None, mn * 2 if mn is not None else None)
+        for c, s_, e, t, mj, mn in base_specs()
+    ]
+    ts = load_tumour_set(
+        [("a", analysed(tmp_path, "a")), ("dbl", analysed(tmp_path, "dbl", doubled))], None, False
+    )
+    pair = compare_pair(*ts.pairs()[0], 0.5)
+    standing = [SEGMENTED_CAVEAT, PURITY_CAVEAT, ARM_BASELINE_CAVEAT]
+    assert pair.caveats[-3:] == standing
+    conditional = pair.caveats[:-3]
+    assert any("baseline" in c for c in conditional)
+    assert any("Whole-genome doubling differs" in c for c in conditional)
+
+
+def test_a_failed_region_tool_gives_not_assessed_not_only_in(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    ts = load_tumour_set(
+        [("a", analysed(tmp_path, "a")), ("b", analysed(tmp_path, "b"))], None, False
+    )
+    a, b = ts.pairs()[0]
+    kept = [f for f in b.bundle.findings if f.tool != "gene_cn"]
+    kept.append(
+        Finding(
+            id="gene_cn",
+            title="Genes",
+            tool="gene_cn",
+            status="failed",
+            reason="evidence derivation failed",
+        )
+    )
+    tables = {**b.bundle.tables, "regions": [], "genes": []}
+    broken = replace(b, bundle=b.bundle.model_copy(update={"findings": kept, "tables": tables}))
+    pair = compare_pair(a, broken, 0.5)
+    regions = [c for c in pair.comparisons if c.kind == "region"]
+    assert regions and all(c.verdict == "not_assessed" for c in regions)
+    assert all("b: evidence derivation failed" in c.reason for c in regions)
+    genes = [c for c in pair.comparisons if c.kind == "gene"]
+    assert genes and all(c.verdict == "not_assessed" for c in genes)
+    assert all("evidence derivation failed" in c.reason for c in genes)
+
+
+def test_missing_item_uses_the_tool_level_reason() -> None:
+    tool = finding("gain", id="aneuploidy", status="skipped", reason="no copy number")
+    c = compare_calls(
+        "arm", "17p", "Arm 17p", finding("gain"), None, "p", "m", "0.1.0", "0.1.0", None, tool
+    )
+    assert c.verdict == "not_assessed" and c.reason == "m: no copy number"
+
+
+def test_value_pair_note_uses_the_tool_level_reason(tmp_path: Path) -> None:
+    from tests.compare.helpers import base_specs
+
+    bare = [(c, s_, e, t, None, None) for c, s_, e, t, _, _ in base_specs()]
+    ts = load_tumour_set(
+        [("a", analysed(tmp_path, "a")), ("bare", analysed(tmp_path, "bare", bare))], None, False
+    )
+    pair = compare_pair(*ts.pairs()[0], 0.5)
+    loh = next(v for v in pair.values if v.key == "loh_fraction")
+    assert loh.difference is None and "no result" not in loh.note and "bare" in loh.note
+
+
+def test_an_explicit_default_parameter_equals_an_unset_one(tmp_path: Path) -> None:
+    ts = load_tumour_set(
+        [
+            ("a", analysed(tmp_path, "a")),
+            ("b", analysed(tmp_path, "b", params={"arm.altered_fraction": 0.8})),
+        ],
+        None,
+        False,
+    )
+    pair = compare_pair(*ts.pairs()[0], 0.5)
+    assert not [c for c in pair.comparisons if c.verdict == "not_comparable"]

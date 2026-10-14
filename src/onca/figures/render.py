@@ -7,7 +7,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -161,21 +161,25 @@ def _notes(t: D.FigureTables, opts: Options) -> str:
     return "\n".join(lines) + "\n"
 
 
-def write_figures(
-    t: D.FigureTables,
+def write_folder(
+    folder: Path,
+    specs: dict[str, dict[str, Any]],
+    title: str,
+    notes: str,
+    source: Path,
+    onca_version: str,
     opts: Options,
-    results_path: Path,
     formats: Sequence[str],
+    extra: Mapping[str, object],
 ) -> RenderReport:
+    """Write one figures folder atomically: the offline page, each chart's specification and
+    exports, notes.txt and the figures.json manifest (which marks the folder as Onca's)."""
     unknown = [f for f in formats if f not in FORMATS]
     if unknown:
         raise ValueError(
             f"Unknown figure format {unknown[0]!r}. Choose from: {', '.join(FORMATS)}."
         )
-    folder = results_path.parent / "figures"
     check_replaceable(folder)
-    charts = build_charts(t, opts)
-    specs = {name: chart.to_dict() for name, chart in charts.items()}
     written: list[str] = []
     failed: list[str] = []
     scale = float(opts["fig.png_scale"])  # type: ignore[arg-type]
@@ -196,7 +200,6 @@ def write_figures(
                 raise
             written.append(name)
 
-        title = f"Onca figures - {t.header['sample']}"
         put("index.html", html_page(specs, title))
         for name, spec in specs.items():
             put(f"{name}.vl.json", json.dumps(spec, indent=2) + "\n")
@@ -210,14 +213,14 @@ def write_figures(
                         put(f"{name}.pdf", vlc.vegalite_to_pdf(spec))
                 except (ValueError, RuntimeError, OSError) as exc:
                     failed.append(f"{name}.{fmt}: {exc}")
-        put("notes.txt", _notes(t, opts))
+        put("notes.txt", notes)
         manifest = {
             "schema_version": "1",
-            "onca_version": t.header["onca_version"],
+            "onca_version": onca_version,
             "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-            "results_sha256": hashlib.sha256(results_path.read_bytes()).hexdigest(),
+            "results_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
             "options": {k: list(v) if isinstance(v, tuple) else v for k, v in opts.items()},
-            "zoom": t.window.title if t.window else None,
+            **extra,
             "files": sorted([*written, "figures.json"]),
             "failed": failed,
         }
@@ -225,3 +228,23 @@ def write_figures(
 
     folder = write_directory(folder, fill)
     return RenderReport(folder, sorted([*written, "figures.json"]), list(failed))
+
+
+def write_figures(
+    t: D.FigureTables,
+    opts: Options,
+    results_path: Path,
+    formats: Sequence[str],
+) -> RenderReport:
+    charts = build_charts(t, opts)
+    return write_folder(
+        results_path.parent / "figures",
+        {name: chart.to_dict() for name, chart in charts.items()},
+        f"Onca figures - {t.header['sample']}",
+        _notes(t, opts),
+        results_path,
+        t.header["onca_version"],
+        opts,
+        formats,
+        {"zoom": t.window.title if t.window else None},
+    )

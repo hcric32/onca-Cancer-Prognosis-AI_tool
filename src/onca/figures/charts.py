@@ -180,14 +180,17 @@ def shows_allele_track(t: D.FigureTables, opts: Options) -> bool:
     return bool(opts["fig.show_allele_track"]) and t.allele_data
 
 
-def copy_number_chart(t: D.FigureTables, opts: Options) -> Chart:
+def cn_layer(
+    t: D.FigureTables, opts: Options, *, interactive: bool = True
+) -> tuple[alt.LayerChart, alt.Scale]:
+    """The copy-number track of one tumour and its x scale. `interactive` adds mouse pan and
+    zoom; stacked comparison rows leave it off (comparison spec §12)."""
     cap = _f(opts, "fig.cn_cap")
     width, height = _f(opts, "fig.width"), _f(opts, "fig.height")
     segs = t.segments
     bands, labels, total = _axis_layers(t, opts, cap)
     xscale = alt.Scale(domain=[0, total], nice=False)
     yscale = alt.Scale(domain=[0, cap], nice=False)
-    zoom = alt.selection_interval(bind="scales", encodings=["x"], name="zoom_x")
     tip = SEGMENT_TIP
     seg_base = alt.Chart(_inline(segs))
     seg = seg_base.mark_rule(strokeWidth=T.SEGMENT_WIDTH).encode(
@@ -230,8 +233,16 @@ def copy_number_chart(t: D.FigureTables, opts: Options) -> Chart:
         )
         .resolve_scale(color="independent")
         .properties(width=width, height=height)
-        .add_params(zoom)
     )
+    if interactive:
+        zoom = alt.selection_interval(bind="scales", encodings=["x"], name="zoom_x")
+        main = main.add_params(zoom)
+    return main, xscale
+
+
+def copy_number_chart(t: D.FigureTables, opts: Options) -> Chart:
+    main, xscale = cn_layer(t, opts)
+    segs = t.segments
     h = t.header
     key = [ALLELE_KEY] if shows_allele_track(t, opts) else []
     title = title_block(

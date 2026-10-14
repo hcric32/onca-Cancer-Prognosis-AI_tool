@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from onca.annotation import arms
 from onca.compare.output import build_comparison, write_comparison
 from onca.compare.output import comparison_tables as tables_of
 from onca.compare.tumourset import load_tumour_set
@@ -103,3 +104,83 @@ def test_two_tumours_with_no_regions_give_empty_tables(tmp_path: Path) -> None:
     path = written(tmp_path, {"x": flat, "y": flat})
     t = comparison_tables(load_comparison_input(path, OPTS), OPTS)
     assert t.regions == [] and t.genes == []
+
+
+def damage(path: Path, table: str, column: str, value: str) -> None:
+    import csv
+
+    f = path.parent / "evidence" / table
+    with f.open(encoding="utf-8", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+        names = list(rows[0])
+    for r in rows:
+        r[column] = value
+    with f.open("w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=names)
+        w.writeheader()
+        w.writerows(rows)
+
+
+def test_a_damaged_tumour_is_named_in_the_error(tmp_path: Path) -> None:
+    path = written(tmp_path, {"p": None, "m": None})
+    damage(tmp_path / "m" / "results.json", "segments.csv", "total_cn", "oops")
+    inp = load_comparison_input(path, OPTS)
+    with pytest.raises(FigureError) as e:
+        comparison_tables(inp, OPTS)
+    assert e.value.kind == "damaged" and str(e.value).startswith("m: ")
+
+
+def test_a_damaged_genes_table_is_a_clean_error(tmp_path: Path) -> None:
+    path = written(tmp_path, {"p": None, "m": no_amp()}, baseline="p")
+    damage(tmp_path / "p" / "results.json", "genes.csv", "start", "oops")
+    inp = load_comparison_input(path, OPTS)
+    with pytest.raises(FigureError) as e:
+        comparison_tables(inp, OPTS)
+    assert e.value.kind == "damaged" and str(e.value).startswith("p: ")
+
+
+def test_arm_differs_marks_only_the_changed_arm(tmp_path: Path) -> None:
+    p17 = next(a for a in arms(GenomeBuild.GRCH38) if a.name == "17p")
+    n = chromosome_length(GenomeBuild.GRCH38, "17")
+    loss = [s for s in base_specs() if s[0] != "17"] + [
+        ("17", 1, p17.end, 1.0, 1.0, 0.0),
+        ("17", p17.end + 1, n, 2.0, 1.0, 1.0),
+    ]
+    path = written(tmp_path, {"p": None, "m": loss}, baseline="p")
+    t = comparison_tables(load_comparison_input(path, OPTS), OPTS)
+    flagged = {(r["label"], r["arm"]) for r in t.arms if r["differs"]}
+    assert flagged == {("p", "17p"), ("m", "17p")}
+
+
+def test_difference_tracks_follow_baseline_and_count(tmp_path: Path) -> None:
+    three = {"a": None, "b": no_amp(), "c": None}
+    with_base = comparison_tables(
+        load_comparison_input(written(tmp_path / "x", three, baseline="a"), OPTS), OPTS
+    )
+    assert len(with_base.difference) == 2
+    no_base = comparison_tables(load_comparison_input(written(tmp_path / "y", three), OPTS), OPTS)
+    assert no_base.difference == {}
+    two = comparison_tables(
+        load_comparison_input(written(tmp_path / "z", {"a": None, "b": no_amp()}), OPTS), OPTS
+    )
+    assert len(two.difference) == 1
+
+
+@pytest.mark.parametrize("mode", ["non_numeric", "nan", "truncated"])
+def test_malformed_difference_table_is_a_comparison_error(tmp_path: Path, mode: str) -> None:
+    path = written(tmp_path, {"p": None, "m": no_amp()}, baseline="p")
+    f = path.parent / "tables" / "difference.tsv"
+    lines = f.read_text(encoding="utf-8").splitlines()
+    header = lines[0].split("\t")
+    cells = lines[1].split("\t")
+    i = header.index("difference")
+    if mode == "truncated":
+        lines[1] = "\t".join(cells[:1])
+    else:
+        cells[i] = "oops" if mode == "non_numeric" else "nan"
+        lines[1] = "\t".join(cells)
+    f.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    inp = load_comparison_input(path, OPTS)
+    with pytest.raises(FigureError) as e:
+        comparison_tables(inp, OPTS)
+    assert e.value.kind == "comparison"

@@ -6,6 +6,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from onca.compare.model import Comparison, ComparisonFile
 from onca.compare.output import VERDICT_WORDS, read_comparison
 from onca.compare.tumourset import CompareError
 from onca.figures.data import (
+    REBUILD_HINT,
     FigureError,
     FigureInput,
     FigureTables,
@@ -203,18 +205,25 @@ def _gene_rows(
                 if (side.label, c.key) in seen:
                     continue
                 seen.add((side.label, c.key))
-                row = next(
-                    (
-                        g
-                        for g in inputs[side.label].bundle.tables.get("genes", [])
-                        if str(g["symbol"]) == c.key
-                    ),
-                    None,
-                )
-                a = axis.get(str(row["chromosome"])) if row else None
-                if row is None or a is None:
-                    continue
-                mid = (int(float(row["start"])) + int(float(row["end"]))) // 2
+                try:
+                    row = next(
+                        (
+                            g
+                            for g in inputs[side.label].bundle.tables.get("genes", [])
+                            if str(g["symbol"]) == c.key
+                        ),
+                        None,
+                    )
+                    a = axis.get(str(row["chromosome"])) if row else None
+                    if row is None or a is None:
+                        continue
+                    mid = (int(float(row["start"])) + int(float(row["end"]))) // 2
+                except (ValueError, KeyError, TypeError) as exc:
+                    raise FigureError(
+                        "damaged",
+                        f"{side.label}: the evidence files look damaged "
+                        f"({type(exc).__name__}: {exc}). {REBUILD_HINT}",
+                    ) from exc
                 rows.append(
                     {
                         "label": side.label,
@@ -244,10 +253,14 @@ def _difference_rows(
         ) from exc
     try:
         for r in raw:
+            if None in r or None in r.values():
+                raise ValueError("a row has the wrong number of columns")
             a = axis.get(r["chromosome"])
             if a is None or r["difference"] == "":
                 continue
             start, end, diff = int(r["start"]), int(r["end"]), float(r["difference"])
+            if not math.isfinite(diff):
+                raise ValueError(f"difference {r['difference']!r} is not a finite number")
             where = (
                 f"chr{r['chromosome']}:{display('coordinate', start)}-{display('coordinate', end)}"
             )
@@ -265,7 +278,7 @@ def _difference_rows(
                     else f"{r['a']} and {r['b']} are equal relative to their baselines",
                 }
             )
-    except (KeyError, ValueError) as exc:
+    except (KeyError, ValueError, TypeError) as exc:
         raise FigureError(
             "comparison", f"The comparison's difference table looks damaged ({exc}). {RERUN}"
         ) from exc
@@ -275,7 +288,12 @@ def _difference_rows(
 def comparison_tables(inp: ComparisonInput, opts: Options) -> ComparisonTables:
     chroms = opts["fig.chromosomes"]
     assert isinstance(chroms, tuple)
-    per = {label: figure_tables(fi, opts) for label, fi in inp.tumours}
+    per: dict[str, FigureTables] = {}
+    for label, fi in inp.tumours:
+        try:
+            per[label] = figure_tables(fi, opts)
+        except FigureError as exc:
+            raise FigureError(exc.kind, f"{label}: {exc}") from exc
     inputs = dict(inp.tumours)
     build = inp.tumours[0][1].results.build
     caveats: list[str] = []

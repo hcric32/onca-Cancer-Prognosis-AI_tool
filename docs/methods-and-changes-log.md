@@ -226,3 +226,48 @@ This log is the readable summary that links them. Entries for 2026-09-24 to 2026
 - **Citation to use:** "Data from the NCI Genomic Data Commons (GDC, portal.gdc.cancer.gov), TCGA program, open-access Allele-specific Copy Number Segment files (ASCAT2 workflow), accessed 2026-10-14, used under the NIH Genomic Data Sharing Policy." Add the project accession (TCGA, phs000178) when files are named in a write-up.
 - **Caveats:** the page text was read through a summarising fetch tool, so the quoted sentences are as it returned them. The GDS policy itself (osp.od.nih.gov) was not read in full.
 - **No GDC file is committed to the repository.** Downloaded files live only in `~/onca-data`.
+
+---
+
+## 2026-10-14 — M1c comparison built
+
+- **Comparison** (sub-project 3 of M1c; spec `specs/2026-10-14-onca-comparison-design.md`, amendments in its section 12). `onca compare` reads each tumour's `results.json` and evidence bundle and never re-analyses a tumour. `onca plot` draws four comparison figures from `comparison.json`. `onca validation fetch-pairs` downloads the real-data pairs.
+- **What is compared and how findings are matched:**
+  - genome doubling: one per tumour;
+  - arm gain or loss: by arm name;
+  - genes: by symbol (every panel gene's call is compared and written to the table; the terminal summary lists only genes amplified or deep-deleted in at least one tumour);
+  - regions: by overlap on the genome (below);
+  - ploidy, wGII, LOH fraction and CIN signature activities: both values and their difference, no verdict.
+  - With `--baseline`, each other tumour is compared with the baseline only; without it every pair is compared. `--related` is the user's declaration and is not tested.
+- **Verdicts (seven):** shared, only in, different, partly overlapping, shared (split differently), not comparable, not assessed. Every finding gets exactly one verdict per pair. "Different" (both tumours have an event, not the same one) was added to the spec's first four verdicts during planning because arm and gene calls have more than two states; "partly overlapping" and "shared, split differently" are the region verdicts. "Shared" covers two neutral calls, which are not counted as shared events in the summary.
+- **Clear or borderline:** a verdict is clear when, in both tumours, the finding is not borderline and its sensitivity status is "holds". Otherwise it is borderline, and a finding whose sensitivity was not checked is borderline with that reason. No new threshold is introduced.
+- **Region rule:** two regions of the same type match when each covers at least `compare.region_overlap` of the other (reciprocal overlap). Default 0.5, confirmed by the owner on 2026-10-14; it is a new Onca convention, not a published value. A pair overlapping by less is "partly overlapping"; one region matching two or more regions in the other tumour that together meet the rule is "shared, split differently"; a region with no overlapping region of its type is "only in". The parameter lives in its own `compare` group, is shown by `onca params show` under a separate heading, is recorded in `comparison.json`, and is not accepted by `onca analyse`, so it can never mark a single-tumour result as custom.
+- **Why measured values get no verdict:** Onca has no measured figure for how much ploidy, wGII, LOH fraction or CIN activity vary between two samples of one tumour, so any "same" or "different" cutoff would be invented.
+- **Difference track (figure 4):** both tumours are cut at every breakpoint either has; each interval takes one copy number per tumour, each relative to its own tumour's baseline copy number (the baseline the arm calls use), and the two are subtracted. Intervals where either tumour has no data are blank. With a baseline there is one track per other tumour; without one the track is drawn only for exactly two tumours. It is a visual aid: its title says it is not a finding and has not been validated.
+- **Other figure rulings** (spec section 12): borderline arm calls use the thick outline of the single-tumour arm figure (Vega-Lite cannot hatch a fill) and arms that differ carry a marker; regions are not joined by lines but styled by verdict, with the match in hover text and `notes.txt`; `--zoom chr11` redraws all four figures and `--zoom region:<id>` is refused for a comparison; stacked rows do not pan or zoom with the mouse; at most 6 tumours are drawn (`fig.max_tumours`).
+- **Input format:** the GDC file layout (`Chromosome, Start, End, Copy_Number, Major_Copy_Number, Minor_Copy_Number`) was not readable by the loader, contrary to the spec's first draft. The loader now has a `gdc_ascat` format.
+- **Comparison parameters:** parameter values are compared as effective values with defaults filled in, so an explicitly set default equals an unset one and does not make findings "not comparable".
+- **Real-data source and selection:**
+  - Source: NCI Genomic Data Commons, open-access "Allele-specific Copy Number Segment" files, ASCAT2 workflow, hg38, TCGA program. Data-use terms were checked first (previous entry). The fetch verifies the MD5 the GDC publishes for each file. No GDC file is committed.
+  - Selection (`docs/validation/comparison-pairs.md`, code `select_pairs` in `src/onca/reference/gdc_pairs.py`): patients with exactly two tumour samples, a primary and a metastasis or recurrence. Per stratum, projects in name order, one patient at a time from each project in turn (patients in identifier order), until 6 are chosen; a sample with several files uses the lowest file id. Patients with two primaries, an additional new primary, or three or more tumour samples are left out.
+  - The GDC listing held 11,104 files; its SHA-256 (JSON, sorted keys) is `852d3ce20d0d1808e1c4988ff79194fe14250a5c76677d4f96bccf369801e3e6`. 12 pairs were chosen (6 metastasis, 6 recurrence) and committed before any pair file was downloaded or analysed.
+- **Real-data result:** 12 of 12 pairs passed. For each pair the check asserts structure only, not biology (no truth set exists): the pair compares without error, every finding has exactly one verdict, the verdict counts add up, and all four figures render to SVG. Copy numbers are whole numbers, so CIN signatures are withheld. Verdict counts over the 12 pairs (primary as baseline, all declared related), clear / borderline:
+
+  | Verdict | Clear | Borderline |
+  |---|---|---|
+  | shared | 4306 | 1254 |
+  | only in | 796 | 1471 |
+  | different | 167 | 107 |
+  | partly overlapping | 16 | 9 |
+  | shared, split differently | 7 | 3 |
+
+  Not assessed: 415 (no clear/borderline label). Total 8551 verdicts. Per-pair counts are in `.superpowers/sdd/2026-10-14-onca-comparison/task-11-report.md`. The rounded baselines differed in 4 of the 12 pairs, and one of those also differed in genome-doubling call; the output states this first for those pairs.
+- **Review:** each of tasks 1 to 11 had its own spec-and-quality review; fix rounds are in git history (for example the visible region marks, capped differences, chromosome labels and single legend in the comparison figures).
+- **Open items for the owner (parked, not blocking):**
+  - **A region found in only one tumour is always borderline.** Onca cannot test how close the other tumour came to calling a region there, so the absent side is marked unsteady and these verdicts are never "clear". Cost: less information on region "only in" verdicts. Could be refined later using segment margins.
+  - **Parameter comparison uses effective values.** An explicit default equals an unset one.
+  - **Arm verdicts are often borderline on real pairs because of the ploidy sensitivity check.** 115 of the 468 arm comparisons (12 pairs x 39 arms) were borderline (about 25%), and 169 had an unsteady call in either tumour. It varies sharply between pairs: 7 pairs had 1 to 4 borderline arms, 2 had 8 and 13, and 3 had 20, 28 and 29 of 39 (TCGA-DK-A1A6, TCGA-NH-A8F7, TCGA-DH-A669). The counts were not split by cause (margin versus sensitivity), so they do not show that the ploidy check is the only reason. Owner to decide whether arm verdicts need a different sensitivity treatment.
+  - **"Primary + primary" patients were left out** (46 patients with two samples both labelled primary): the GDC listing does not say whether they are separate regions or repeat profiling. Establish this before including them.
+  - **The 12 pairs are not representative of TCGA.** Each stratum is filled round-robin by project name, so the metastasis stratum came from BLCA, BRCA, CESC, COAD, ESCA and HNSC only, and the recurrence stratum from COAD, GBM, LGG, LIHC, LUAD and OV. The list was fixed before analysis and is not to be edited after seeing results.
+  - **Visual rough edges** (seen in Task 10, after one fix round): gene names a few kb apart still overlap in figure 3, long region ids run wide, chromosome labels collide on chr19 to 22, and the lowest region label slightly clips the plot bottom. The caveat subtitle is long and repeated on every figure. The look is a first-pass default to tune.
+  - Other deferred minor items from the task reviews are in `.superpowers/sdd/2026-10-14-onca-comparison/progress.md` (for example a hand-edited `comparison.json` with an unknown label gives a KeyError, and with three or more tumours the region tooltip shows only the first pair's verdict).

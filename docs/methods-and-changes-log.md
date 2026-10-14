@@ -207,3 +207,22 @@ This log is the readable summary that links them. Entries for 2026-09-24 to 2026
   - The allele key says "dark line" and "light dashed line". That is wrong if the allele colours are reversed; "solid"/"dashed" would always hold.
   - The default minor-allele grey equals the neutral grey.
   - On most arms of the demo tumour, the "changes" diamond appears because nudging ploidy moves the rounded baseline from 3 to 2. This is honest but visually busy.
+
+## 2026-10-14 — M1c comparison: GDC data-use terms
+- **Why:** the comparison real-data check will download about 12 pairs of open-access TCGA "Allele-specific Copy Number Segment" files (ASCAT2) from the NCI GDC into `~/onca-data`, outside the repository. This entry records whether the published terms allow that.
+- **Pages read on 2026-10-14:**
+  - https://gdc.cancer.gov/access-data/data-access-policies
+  - https://gdc.cancer.gov/about-gdc/gdc-policies
+  - https://docs.gdc.cancer.gov/API/Users_Guide/Downloading_Files
+  - https://gdc.cancer.gov/resources-tcga-users and https://gdc.cancer.gov/about-data/publications (no policy text; they only link back to the two policy pages above).
+  - The brief's "TCGA publication guidelines" URL does not exist as a separate page any more; the GDC folds it into the policy pages above.
+- **Answers:**
+  - May open-access files be downloaded without an account? Yes, as far as the pages show. The API docs say "Downloading controlled access data requires the use of an authentication token." and the open-access example sends no token. The policy pages themselves do not state the open-access case, so this rests on the API docs and their example.
+  - May they be used for research and method testing? Open data is conditional only on the NIH Genomic Data Sharing policy: "Any user accessing GDC open data must adhere to the NIH Genomic Data Sharing (GDS) Policy." The pages do not list or limit uses beyond that. Local research use is not forbidden.
+  - Citation asked for? Users should "Acknowledge in all oral or written presentations, disclosures, or publications the specific dataset(s)" used, with accession numbers and repositories.
+  - Restriction on identifying people? Users should "Not attempt to identify individual human research participants from whom the data were obtained."
+  - Restriction on storing derived results locally? None stated on any page read.
+- **Decision:** the download for Tasks 11 and 12 is permitted. No term forbids fetching open-access files to a local machine for research and testing.
+- **Citation to use:** "Data from the NCI Genomic Data Commons (GDC, portal.gdc.cancer.gov), TCGA program, open-access Allele-specific Copy Number Segment files (ASCAT2 workflow), accessed 2026-10-14, used under the NIH Genomic Data Sharing Policy." Add the project accession (TCGA, phs000178) when files are named in a write-up.
+- **Caveats:** the page text was read through a summarising fetch tool, so the quoted sentences are as it returned them. The GDS policy itself (osp.od.nih.gov) was not read in full.
+- **No GDC file is committed to the repository.** Downloaded files live only in `~/onca-data`.

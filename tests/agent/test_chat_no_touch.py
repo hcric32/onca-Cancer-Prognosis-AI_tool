@@ -43,7 +43,7 @@ def test_single_tumour_chat_with_lookups_writes_nothing(tmp_path: Path) -> None:
     results_path = analysed(tmp_path, "CANARY-NT-1")
     folder = results_path.parent
     before = _digest(folder)
-    assert "evidence/manifest.json" in before or any(k.startswith("evidence") for k in before)
+    assert any(Path(k).parts[0] == "evidence" for k in before)
     results = read_results(results_path)
     bundle = read_bundle(folder / "evidence", results_path)
     calls = [

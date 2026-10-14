@@ -131,6 +131,13 @@ def _blob(fake: FakeModel) -> str:
     return "\n".join(json.dumps(r.model_dump(mode="json")) for r in fake.requests)
 
 
+def _path_forms(tmp_path: Path) -> list[str]:
+    """The path as written natively, with forward slashes, JSON-escaped (what a request blob
+    holds on Windows) and its distinctive pytest directory name, which survives any quoting."""
+    assert tmp_path.name.startswith("test_") and len(tmp_path.name) > 8
+    return [str(tmp_path), tmp_path.as_posix(), json.dumps(str(tmp_path))[1:-1], tmp_path.name]
+
+
 def _plant(bundle: EvidenceBundle, failed_id: str) -> EvidenceBundle:
     """Data the lookups never output: an extra field on every table row, and a failed
     finding whose reason names the canary."""
@@ -205,7 +212,7 @@ def test_single_tumour_evidence_chat_carries_no_canary(tmp_path: Path) -> None:
     bundle = _plant(clean, failed)
     saved = results_path.read_text()
     # Present locally, so the absences below can bite.
-    assert "CANARY-LBL-1x" in saved and str(tmp_path) in str(results_path)
+    assert "CANARY-LBL-1x" in saved and tmp_path.name in str(results_path)
     assert BUNDLE_CANARY in bundle.model_dump_json()
     local = _local_canaries(results, saved, bundle)
     fake = FakeModel(
@@ -222,7 +229,7 @@ def test_single_tumour_evidence_chat_carries_no_canary(tmp_path: Path) -> None:
     assert len(returned) == 6 and not any(b.get("is_error") for b in returned)
     _assert_absent(
         fake,
-        ["CANARY-LBL-1x", str(tmp_path), tmp_path.as_posix(), BUNDLE_CANARY, "canary_col", *local],
+        ["CANARY-LBL-1x", *_path_forms(tmp_path), BUNDLE_CANARY, "canary_col", *local],
     )
     assert_no_canary(fake)
 
@@ -238,7 +245,7 @@ def test_comparison_chat_carries_no_canary(tmp_path: Path) -> None:
     saved = [Path(ref.results).read_text() for ref in cf.tumours]
     assert "CANARY-CMP-A" in saved[0] and "CANARY-CMP-B" in saved[1]
     comparison_text = path.read_text()
-    assert "CANARY-LBL-1x" in comparison_text and str(tmp_path) in comparison_text
+    assert "CANARY-LBL-1x" in comparison_text and tmp_path.name in comparison_text
     local = [
         v
         for t, text in zip(tumours, saved, strict=True)
@@ -269,8 +276,7 @@ def test_comparison_chat_carries_no_canary(tmp_path: Path) -> None:
             "CANARY-LBL-1x",
             "CANARY-CMP-A",
             "CANARY-CMP-B",
-            str(tmp_path),
-            tmp_path.as_posix(),
+            *_path_forms(tmp_path),
             BUNDLE_CANARY,
             "canary_col",
             *local,

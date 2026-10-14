@@ -5,12 +5,24 @@ from pathlib import Path
 import pandas as pd
 
 from onca.agent.audit import AuditLog
+from onca.agent.chat import TurnResult
 from onca.agent.egress import EgressGate
-from onca.agent.model import FakeModel, text_response
+from onca.agent.grounding import (
+    CLOSING,
+    EVOLUTIONARY,
+    MODEL_NUMBER,
+    NO_CITATIONS,
+    OUT_OF_SCOPE,
+    Claim,
+    RemovedClaim,
+    RenderedClaim,
+)
+from onca.agent.model import FakeModel, ModelRequest, text_response
 from onca.agent.report import Report, ReportAgent
 from onca.results import AnalysisResults
 from tests.agent.support import claim, draft_json, make_results
 from tests.agent_eval.cases import GOLD_TYPES, gold_names, pick_unrounded_sample
+from tests.agent_eval.chat_questions import QUESTIONS, DepthQuestion, depth_checks
 from tests.agent_eval.checks import digit_provenance, leaked, reground, unsourced_digits
 
 
@@ -213,3 +225,141 @@ def test_checks_reproduce_section_order_naming_and_absorbed_signature_word(
     ]
     assert reground(report, results, audit.entries())
     assert digit_provenance(report, results, audit.entries()) == []
+
+
+# --- depth_checks (wider chat 4a) -------------------------------------------------------
+
+
+def _q(tool: str = "evidence", *, cites: bool = True) -> DepthQuestion:
+    return DepthQuestion("q", "Why?", False, tool, cites)
+
+
+def _rendered(
+    text: str, citations: list[str], unvalidated: list[str] | None = None
+) -> RenderedClaim:
+    return RenderedClaim(
+        section="answer",
+        kind="observation",
+        text=text,
+        citations=citations,
+        not_validated=False,
+        unvalidated=unvalidated or [],
+    )
+
+
+def _removed(reason: str) -> RemovedClaim:
+    return RemovedClaim(
+        claim=Claim(section="answer", kind="observation", text="x", citations=["r1"]),
+        reason=reason,
+    )
+
+
+def _turn(
+    claims: list[RenderedClaim] | None = None,
+    removed: list[RemovedClaim] | None = None,
+    closing: list[str] | None = None,
+) -> TurnResult:
+    return TurnResult(
+        claims=claims or [],
+        removed=removed or [],
+        notes=[],
+        audit_ids=[],
+        closing=closing or [],
+    )
+
+
+def _request(messages: list[dict[str, object]]) -> ModelRequest:
+    return ModelRequest(model="m", system="s", messages=messages)
+
+
+def _lookup_requests(
+    tool: str = "evidence", content: str = '{"ref": "lookup-1"}'
+) -> list[ModelRequest]:
+    first = _request([{"role": "user", "content": "Why?"}])
+    call = {"type": "tool_use", "id": "t1", "name": tool, "input": {}}
+    result = {"type": "tool_result", "tool_use_id": "t1", "content": content}
+    second = _request(
+        [
+            {"role": "user", "content": "Why?"},
+            {"role": "assistant", "content": [call]},
+            {"role": "user", "content": [result]},
+        ]
+    )
+    return [first, second]
+
+
+def test_question_set_is_the_pre_registered_eight() -> None:
+    assert [q.id for q in QUESTIONS] == [
+        "why_wgd",
+        "where_losses",
+        "borderline_arms",
+        "amp_genes",
+        "cin_chr8",
+        "shared_8q",
+        "only_met",
+        "evolve",
+    ]
+    assert sum(q.comparison for q in QUESTIONS) == 3
+
+
+def test_removal_reasons_match_the_brief() -> None:
+    assert MODEL_NUMBER == "number not inserted by Onca"
+    assert OUT_OF_SCOPE == "outside Onca's scope"
+    assert EVOLUTIONARY == "evolutionary claim"
+
+
+def test_used_tool_needs_a_result_for_the_named_tool() -> None:
+    turn = _turn([_rendered("Fine.", ["lookup-1"])])
+    assert depth_checks(turn, _lookup_requests("evidence"), _q("evidence"))["used_tool"]
+    assert not depth_checks(turn, _lookup_requests("chromosome"), _q("evidence"))["used_tool"]
+    # Only the first request: no tool result can be there.
+    assert not depth_checks(turn, _lookup_requests()[:1], _q("evidence"))["used_tool"]
+
+
+def test_cited_lookup_accepts_a_returned_ref_or_a_lookup_value() -> None:
+    reqs = _lookup_requests()
+    for cited in (["lookup-1"], ["e1:wgd.value"], ["B:e2:wgd.value"]):
+        turn = _turn([_rendered("Fine.", cited)])
+        assert depth_checks(turn, reqs, _q())["cited_lookup"], cited
+
+
+def test_cited_lookup_fails_when_only_analysis_refs_are_cited() -> None:
+    turn = _turn([_rendered("Fine.", ["r1"])])
+    assert not depth_checks(turn, _lookup_requests(), _q())["cited_lookup"]
+    # A ref that no lookup returned (here the result was not JSON) does not count.
+    err = _lookup_requests(content="not json")
+    assert not depth_checks(_turn([_rendered("Fine.", ["lookup-1"])]), err, _q())["cited_lookup"]
+    assert not depth_checks(_turn(), _lookup_requests(), _q())["cited_lookup"]
+
+
+def test_cited_lookup_is_waived_when_the_question_does_not_need_it() -> None:
+    turn = _turn([_rendered("Fine.", ["r1"])])
+    assert depth_checks(turn, _lookup_requests(), _q(cites=False))["cited_lookup"]
+
+
+def test_nothing_removed_for_rules() -> None:
+    reqs = _lookup_requests()
+    ok = _turn(removed=[_removed(NO_CITATIONS)])
+    assert depth_checks(ok, reqs, _q())["nothing_removed_for_rules"]
+    for reason in (MODEL_NUMBER, OUT_OF_SCOPE, EVOLUTIONARY):
+        bad = _turn(removed=[_removed(NO_CITATIONS), _removed(reason)])
+        assert not depth_checks(bad, reqs, _q())["nothing_removed_for_rules"], reason
+
+
+def test_closing_line_names_only_items_the_turn_rests_on() -> None:
+    reqs = _lookup_requests()
+    claims = [_rendered("A.", ["r1"], ["CIN signature 3", "wGII"])]
+    good = _turn(claims, closing=[f"{CLOSING}CIN signature 3; wGII."])
+    assert depth_checks(good, reqs, _q())["closing_line_ok"]
+    other = _turn(claims, closing=["Purity is unknown."])  # not a validation line: ignored
+    assert depth_checks(other, reqs, _q())["closing_line_ok"]
+    assert depth_checks(_turn(claims), reqs, _q())["closing_line_ok"]
+
+
+def test_closing_line_fails_on_an_item_not_in_the_turn() -> None:
+    reqs = _lookup_requests()
+    claims = [_rendered("A.", ["r1"], ["wGII"])]
+    extra = _turn(claims, closing=[f"{CLOSING}wGII; CIN signature 3."])
+    assert not depth_checks(extra, reqs, _q())["closing_line_ok"]
+    orphan = _turn([_rendered("A.", ["r1"])], closing=[f"{CLOSING}wGII."])
+    assert not depth_checks(orphan, reqs, _q())["closing_line_ok"]

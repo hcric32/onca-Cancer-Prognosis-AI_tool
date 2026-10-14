@@ -74,3 +74,5 @@ REGION_ROW_HEIGHT = 34.0  # one tumour's row in the regions comparison
 ONLY_IN_STROKE = "black"
 ONLY_IN_STROKE_WIDTH = 2.0
 PARTIAL_DASH = [3, 2]
+COMPARE_MIN_MARK = 8.0  # least visible width, in pixels, of a region or difference mark
+DIFF_CAPPED_TEXT_DY = 10.0  # true-value text for a difference beyond the cap, below the marker

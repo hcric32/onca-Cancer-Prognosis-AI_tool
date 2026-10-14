@@ -181,7 +181,7 @@ def shows_allele_track(t: D.FigureTables, opts: Options) -> bool:
 
 
 def cn_layer(
-    t: D.FigureTables, opts: Options, *, interactive: bool = True
+    t: D.FigureTables, opts: Options, *, interactive: bool = True, legend: bool = True
 ) -> tuple[alt.LayerChart, alt.Scale]:
     """The copy-number track of one tumour and its x scale. `interactive` adds mouse pan and
     zoom; stacked comparison rows leave it off (comparison spec §12)."""
@@ -203,7 +203,9 @@ def cn_layer(
             title="State",
             legend=alt.Legend(
                 labelExpr=_label_expr(CLASSES, CLASS_WORDS), description=t.colour_rule
-            ),
+            )
+            if legend
+            else None,
         ),
         tooltip=tip,
     )

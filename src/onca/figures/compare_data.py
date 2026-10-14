@@ -182,6 +182,7 @@ def _region_rows(cf: ComparisonFile, per: dict[str, FigureTables]) -> list[dict[
                     "type": r["type"],
                     "x": r["x"],
                     "x2": r["x2"],
+                    "mid": (r["x"] + r["x2"]) / 2,
                     "verdict": v,
                     "match": match,
                     "tooltip": f"{label} - {r['title']}; {text}",
@@ -191,7 +192,10 @@ def _region_rows(cf: ComparisonFile, per: dict[str, FigureTables]) -> list[dict[
 
 
 def _gene_rows(
-    cf: ComparisonFile, inputs: dict[str, FigureInput], chromosomes: tuple[str, ...]
+    cf: ComparisonFile,
+    inputs: dict[str, FigureInput],
+    chromosomes: tuple[str, ...],
+    opts: Options,
 ) -> list[dict[str, Any]]:
     build = next(iter(inputs.values())).results.build
     axis = {a.chromosome: a for a in genome_axis(build, chromosomes)}
@@ -228,6 +232,8 @@ def _gene_rows(
                     {
                         "label": side.label,
                         "symbol": c.key,
+                        "chromosome": str(row["chromosome"]),
+                        "show_name": False,
                         "x": a.offset + mid,
                         "state": side.call,
                         "verdict": c.verdict,
@@ -236,11 +242,21 @@ def _gene_rows(
                         f"{p.a} and {p.b}: {_verdict_text(c)}",
                     }
                 )
+    # Names are thinned per tumour and chromosome, altered genes first, as in the
+    # single-tumour figure; the rest stay in the hover text and notes.
+    limit = int(opts["fig.max_gene_labels"])  # type: ignore[call-overload]
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for g in rows:
+        groups.setdefault((g["label"], g["chromosome"]), []).append(g)
+    for genes in groups.values():
+        genes.sort(key=lambda g: (g["state"] not in ALTERED, g["symbol"]))
+        for g in genes[:limit]:
+            g["show_name"] = True
     return rows
 
 
 def _difference_rows(
-    path: Path, build: GenomeBuild, chromosomes: tuple[str, ...]
+    path: Path, build: GenomeBuild, chromosomes: tuple[str, ...], cap: float
 ) -> dict[str, list[dict[str, Any]]]:
     axis = {a.chromosome: a for a in genome_axis(build, chromosomes)}
     out: dict[str, list[dict[str, Any]]] = {}
@@ -268,7 +284,11 @@ def _difference_rows(
                 {
                     "x": a.offset + start - 1,
                     "x2": a.offset + end,
+                    "mid": a.offset + (start - 1 + end) / 2,
                     "difference": diff,
+                    "shown": max(-cap, min(cap, diff)),
+                    "capped": abs(diff) > cap,
+                    "diff_text": f"{diff:+g}",
                     "sign": "higher" if diff > 0 else "lower" if diff < 0 else "equal",
                     "where": where,
                     "text": f"{r['b']} is {abs(diff):g} copies "
@@ -312,9 +332,9 @@ def comparison_tables(inp: ComparisonInput, opts: Options) -> ComparisonTables:
         per_tumour=per,
         arms=_arm_rows(inp.file, per),
         regions=_region_rows(inp.file, per),
-        genes=_gene_rows(inp.file, inputs, chroms),
+        genes=_gene_rows(inp.file, inputs, chroms, opts),
         # Without a baseline the track is drawn only for exactly two tumours (spec §6).
-        difference=_difference_rows(inp.path, build, chroms)
+        difference=_difference_rows(inp.path, build, chroms, float(opts["fig.cn_cap"]))  # type: ignore[arg-type]
         if inp.file.baseline is not None or len(inp.tumours) == 2
         else {},
     )

@@ -98,3 +98,114 @@ def test_figures_folder_is_written_next_to_the_comparison(tmp_path: Path) -> Non
     assert "only in p" in notes and "segmented separately" in notes
     manifest = json.loads((report.folder / "figures.json").read_text(encoding="utf-8"))
     assert manifest["comparison"] == ["p", "m"]
+
+
+def datasets(spec: dict) -> list[list[dict]]:  # type: ignore[type-arg]
+    """Every inline dataset of a spec (Altair hoists them into the top-level datasets)."""
+    return [v for v in spec.get("datasets", {}).values() if isinstance(v, list)]
+
+
+def with_key(spec: dict, key: str) -> list[list[dict]]:  # type: ignore[type-arg]
+    return [d for d in datasets(spec) if d and key in d[0]]
+
+
+def layers_of(spec: dict) -> list[dict]:  # type: ignore[type-arg]
+    out: list[dict] = []  # type: ignore[type-arg]
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            if "mark" in node:
+                out.append(node)
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(spec)
+    return out
+
+
+def test_regions_have_a_minimum_visible_width_and_verdict_styling(tmp_path: Path) -> None:
+    spec = specs(tmp_path, {"p": None, "m": no_amp()})["fig3"]
+    (rows,) = with_key(spec, "verdict")[:1]
+    least = 3_100_000_000 * 8.0 / 1200.0  # genome length x min pixels / width, roughly
+    assert rows and all(r["x2"] - r["x"] >= least * 0.9 for r in rows)
+    text = text_of(spec)
+    assert "datum.verdict == 'shared'" in text and "datum.verdict == 'only_in'" in text
+    assert {r["label"] for r in rows} == {"p", "m"}  # one mark per tumour, none dropped
+    names = [lay for lay in layers_of(spec) if lay["mark"]["type"] == "text"]
+    assert any(lay["encoding"].get("text", {}).get("field") == "region_id" for lay in names)
+
+
+def test_regions_and_difference_draw_chromosome_labels_and_one_row_axis(tmp_path: Path) -> None:
+    s = specs(tmp_path, {"p": None, "m": no_amp()})
+    for key in ("fig3", "fig4"):
+        assert any(d[0].get("label") == "chr1" for d in with_key(s[key], "label"))
+    assert '"y": "independent"' not in json.dumps(s["fig3"])
+
+
+def test_gene_names_are_thinned_per_chromosome(tmp_path: Path) -> None:
+    opts = resolve_options({}, {"fig.max_gene_labels": 1})
+    path = written(tmp_path, {"p": None, "m": no_amp()}, "p")
+    t = comparison_tables(load_comparison_input(path, opts), opts)
+    shown = [g for g in t.genes if g["show_name"]]
+    per = {(g["label"], g["chromosome"]) for g in shown}
+    assert len(shown) == len(per) and len(shown) <= len(t.genes)
+    assert any(not g["show_name"] for g in t.genes) or len(t.genes) == len(shown)
+
+
+def test_difference_beyond_the_cap_shows_its_true_value(tmp_path: Path) -> None:
+    opts = resolve_options({}, {"fig.cn_cap": 4.0})
+    path = written(tmp_path, {"p": None, "m": no_amp()}, "p")
+    t = comparison_tables(load_comparison_input(path, opts), opts)
+    spec = build_comparison_charts(t, opts)["fig4"].to_dict()
+    capped = [r for rows in t.difference.values() for r in rows if r["capped"]]
+    assert capped and all(abs(r["shown"]) == 4.0 and abs(r["difference"]) > 4.0 for r in capped)
+    text = text_of(spec)
+    assert "datum.capped && datum.difference < 0" in text and "diff_text" in text
+    assert all(r["diff_text"] == f"{r['difference']:+g}" for r in capped)
+    vlc.vegalite_to_svg(spec)
+
+
+def test_short_differences_get_a_minimum_mark(tmp_path: Path) -> None:
+    spec = specs(tmp_path, {"p": None, "m": no_amp()})["fig4"]
+    total = max(r["x2"] for d in with_key(spec, "band") for r in d)
+    least = total * 8.0 / 1200.0
+    spans = [[r["x2"] - r["x"] for r in d] for d in with_key(spec, "sign")]
+    # the chr11 interval is 1.5 Mb, far under 8 pixels; one dataset (the drawn line) widens it
+    assert any(s and min(s) < least for s in spans)
+    assert any(s and min(s) >= least * 0.999 for s in spans)
+
+
+def test_state_legend_is_shown_once_in_the_stacked_figure(tmp_path: Path) -> None:
+    rows = specs(tmp_path, {"p": None, "m": no_amp()})["fig1"]["vconcat"]
+
+    def class_legend(row: dict) -> object:  # type: ignore[type-arg]
+        (lay,) = [
+            x
+            for x in layers_of(row)
+            if x.get("encoding", {}).get("color", {}).get("field") == "cls"
+        ]
+        return lay["encoding"]["color"].get("legend", "absent")
+
+    assert class_legend(rows[0]) not in (None, "absent")
+    assert class_legend(rows[1]) is None
+
+
+def test_a_differing_arm_gets_its_dot(tmp_path: Path) -> None:
+    from onca.annotation import arms
+    from onca.genome import GenomeBuild, chromosome_length
+    from tests.compare.helpers import base_specs
+
+    p17 = next(a for a in arms(GenomeBuild.GRCH38) if a.name == "17p")
+    n = chromosome_length(GenomeBuild.GRCH38, "17")
+    loss = [s for s in base_specs() if s[0] != "17"] + [
+        ("17", 1, p17.end, 1.0, 1.0, 0.0),
+        ("17", p17.end + 1, n, 2.0, 1.0, 1.0),
+    ]
+    spec = specs(tmp_path, {"p": None, "m": loss})["fig2"]
+    (rows,) = with_key(spec, "differs")[:1]
+    assert any(r["differs"] and r["arm"] == "17p" for r in rows)
+    assert "datum.differs" in text_of(spec)
+    vlc.vegalite_to_svg(spec)

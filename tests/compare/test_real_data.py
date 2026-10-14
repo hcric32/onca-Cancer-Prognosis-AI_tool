@@ -28,6 +28,25 @@ from tests.test_cin_signatures import FakeBackend
 
 pytestmark = pytest.mark.reference
 
+# Spec §9: the known limits are stated in the output of the check, not only here.
+KNOWN_LIMITS = (
+    "Real-data comparison check, known limits: it asserts structure, not biology (no truth set "
+    "exists for these pairs); the copy numbers are whole numbers, so CIN signatures are "
+    "withheld; reference percentiles for these samples come from a different caller run than "
+    "the reference cohort and are not part of the comparison."
+)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _state_known_limits(pytestconfig: pytest.Config) -> None:
+    reporter = pytestconfig.pluginmanager.get_plugin("terminalreporter")
+    if reporter is not None:
+        reporter.write_line("")
+        reporter.write_line(KNOWN_LIMITS)
+    else:
+        print(KNOWN_LIMITS)
+
+
 PICKS = load_picks(Path(__file__).parent / "gdc_pairs.json")
 RAW = data_dir() / "validation" / "gdc_pairs"
 VERDICTS = {

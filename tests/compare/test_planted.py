@@ -50,6 +50,10 @@ def test_an_added_arm_loss_is_the_only_arm_change(tmp_path: Path) -> None:
         ),
     )
     assert changed(pair, "arm") == {("17p", "only_in", "edit")}
+    # Both calls are far from their cutoffs and hold under sensitivity, so the verdict is
+    # clear; a regression that made every verdict borderline would fail here.
+    loss = next(c for c in pair.comparisons if c.kind == "arm" and c.key == "17p")
+    assert (loss.confidence, loss.reason) == ("clear", "")
     assert changed(pair, "wgd") == set() and changed(pair, "region") == set()
     on_17p = {
         str(r["symbol"])

@@ -26,6 +26,7 @@ EGRESS = "src/onca/agent/egress.py"
 ALLOWED_NETWORK_IMPORTS: dict[str, set[str]] = {
     MODEL: {"anthropic"},
     "src/onca/reference/fetch.py": {"httpx"},  # downloads public reference data
+    "src/onca/reference/gdc_pairs.py": {"httpx"},  # downloads public GDC tumour pairs
     "scripts/build_arms.py": {"httpx"},  # downloads public cytoband data
     "scripts/build_gene_panel.py": {"httpx"},  # downloads public gene lists
 }

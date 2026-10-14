@@ -1,0 +1,206 @@
+[
+  {
+    "case": "TCGA-DK-A1A6",
+    "cancer_type": "BLCA",
+    "stratum": "metastasis",
+    "primary": {
+      "sample": "TCGA-DK-A1A6-01A",
+      "sample_type": "Primary Tumor",
+      "file_id": "eff636a7-3f58-4e5f-aa35-221c61c67132",
+      "md5": "b90a7dc67e590c2d2cd7ba19d5bb5d08"
+    },
+    "other": {
+      "sample": "TCGA-DK-A1A6-06A",
+      "sample_type": "Metastatic",
+      "file_id": "54522c07-4ef6-42ba-84f7-dabe9467e091",
+      "md5": "5a87792676fe630c757188579a6e2175"
+    }
+  },
+  {
+    "case": "TCGA-AC-A6IX",
+    "cancer_type": "BRCA",
+    "stratum": "metastasis",
+    "primary": {
+      "sample": "TCGA-AC-A6IX-01A",
+      "sample_type": "Primary Tumor",
+      "file_id": "0202c2c4-fe2f-4ab8-9d88-565c9ea34340",
+      "md5": "90b76874d884829f09c0ed4badfe1224"
+    },
+    "other": {
+      "sample": "TCGA-AC-A6IX-06A",
+      "sample_type": "Metastatic",
+      "file_id": "edc27ab1-f16d-4e0d-92d8-d6cc0de4b8cc",
+      "md5": "b83dc6436ce6286cf951b3a02a1f25ff"
+    }
+  },
+  {
+    "case": "TCGA-HM-A6W2",
+    "cancer_type": "CESC",
+    "stratum": "metastasis",
+    "primary": {
+      "sample": "TCGA-HM-A6W2-01A",
+      "sample_type": "Primary Tumor",
+      "file_id": "8d7a1721-9fb3-46cc-a95a-5e9a6f207c7e",
+      "md5": "cb5878accccf0e0c45b7fab795e2ecce"
+    },
+    "other": {
+      "sample": "TCGA-HM-A6W2-06A",
+      "sample_type": "Metastatic",
+      "file_id": "9d1bc4b1-f467-493f-ad59-4c39561df18e",
+      "md5": "e156009c23a1ffb0435efe5771955d18"
+    }
+  },
+  {
+    "case": "TCGA-NH-A8F7",
+    "cancer_type": "COAD",
+    "stratum": "metastasis",
+    "primary": {
+      "sample": "TCGA-NH-A8F7-01A",
+      "sample_type": "Primary Tumor",
+      "file_id": "f5a607ca-6e8c-42e4-9f99-78ffb70e8af0",
+      "md5": "5c3f16de0bcdee892e5945dd64ed9d4c"
+    },
+    "other": {
+      "sample": "TCGA-NH-A8F7-06A",
+      "sample_type": "Metastatic",
+      "file_id": "1cc076ed-b938-4328-8703-3a404ac5e49e",
+      "md5": "ac05159a244bb8bb90f4c14f1363b170"
+    }
+  },
+  {
+    "case": "TCGA-V5-A7RC",
+    "cancer_type": "ESCA",
+    "stratum": "metastasis",
+    "primary": {
+      "sample": "TCGA-V5-A7RC-01B",
+      "sample_type": "Primary Tumor",
+      "file_id": "8cff0c28-9d9c-47e9-b2be-1d0f4c58f026",
+      "md5": "5b42f5541e3956912ce55ab5d8010aaa"
+    },
+    "other": {
+      "sample": "TCGA-V5-A7RC-06A",
+      "sample_type": "Metastatic",
+      "file_id": "3977131a-f383-4099-aa94-089ce439d5ae",
+      "md5": "6bdd7392834020a51c494746417a1438"
+    }
+  },
+  {
+    "case": "TCGA-KU-A6H7",
+    "cancer_type": "HNSC",
+    "stratum": "metastasis",
+    "primary": {
+      "sample": "TCGA-KU-A6H7-01A",
+      "sample_type": "Primary Tumor",
+      "file_id": "b82f6498-070d-4514-bc45-07c63fff2630",
+      "md5": "bc1978ecd925b7b741c1fe9b6248f307"
+    },
+    "other": {
+      "sample": "TCGA-KU-A6H7-06A",
+      "sample_type": "Metastatic",
+      "file_id": "a905f4d1-cc6c-4523-8628-1e1e50e6b5fc",
+      "md5": "c5c6f908327740f4e7702cbf44b853af"
+    }
+  },
+  {
+    "case": "TCGA-G4-6317",
+    "cancer_type": "COAD",
+    "stratum": "recurrence",
+    "primary": {
+      "sample": "TCGA-G4-6317-01A",
+      "sample_type": "Primary Tumor",
+      "file_id": "3e34a519-01cf-4b6a-afd8-17a5c9fb0c22",
+      "md5": "b4be07438aa6025ee5d4a1cc47f9beb0"
+    },
+    "other": {
+      "sample": "TCGA-G4-6317-02A",
+      "sample_type": "Recurrent Tumor",
+      "file_id": "a119e095-74ff-478d-9b85-5ae601ca49c0",
+      "md5": "594fe6491eabaf5aaabe62ad0ab4d448"
+    }
+  },
+  {
+    "case": "TCGA-06-0125",
+    "cancer_type": "GBM",
+    "stratum": "recurrence",
+    "primary": {
+      "sample": "TCGA-06-0125-01A",
+      "sample_type": "Primary Tumor",
+      "file_id": "15dba426-1400-4016-a1b2-3df91af4db29",
+      "md5": "fdf18315aa9c32bcf616ec41a9d8d5d2"
+    },
+    "other": {
+      "sample": "TCGA-06-0125-02A",
+      "sample_type": "Recurrent Tumor",
+      "file_id": "edbf72e0-80aa-4f32-9fec-d9d00f6d08cf",
+      "md5": "57ea99aef8a01d0ec86fae8c5dd8bbbf"
+    }
+  },
+  {
+    "case": "TCGA-DH-A669",
+    "cancer_type": "LGG",
+    "stratum": "recurrence",
+    "primary": {
+      "sample": "TCGA-DH-A669-01A",
+      "sample_type": "Primary Tumor",
+      "file_id": "95998cb3-0243-41d4-89e3-8cb4a7988d5a",
+      "md5": "526edd31a42b04ddd479d02ac15fb555"
+    },
+    "other": {
+      "sample": "TCGA-DH-A669-02A",
+      "sample_type": "Recurrent Tumor",
+      "file_id": "043511d2-cb05-4b99-bd51-efb116051d11",
+      "md5": "8cb47dc5af377b9c52ec874f3e62f189"
+    }
+  },
+  {
+    "case": "TCGA-ZS-A9CF",
+    "cancer_type": "LIHC",
+    "stratum": "recurrence",
+    "primary": {
+      "sample": "TCGA-ZS-A9CF-01A",
+      "sample_type": "Primary Tumor",
+      "file_id": "b1b54c00-5662-4d36-b58d-3806ba7ec403",
+      "md5": "f45ca74198436a63150251d68c697b6f"
+    },
+    "other": {
+      "sample": "TCGA-ZS-A9CF-02A",
+      "sample_type": "Recurrent Tumor",
+      "file_id": "9b4efb8a-1247-477b-a515-4eccfc430d4e",
+      "md5": "9eec2a81192e217f025f1a0455b9cb8b"
+    }
+  },
+  {
+    "case": "TCGA-50-5066",
+    "cancer_type": "LUAD",
+    "stratum": "recurrence",
+    "primary": {
+      "sample": "TCGA-50-5066-01A",
+      "sample_type": "Primary Tumor",
+      "file_id": "2e412449-b3df-48bc-8387-030aab22e9f9",
+      "md5": "a462b44c772c23ea3a5469e556aa4c3d"
+    },
+    "other": {
+      "sample": "TCGA-50-5066-02A",
+      "sample_type": "Recurrent Tumor",
+      "file_id": "7435a9e6-bab0-46c0-93e0-956724cf207b",
+      "md5": "8456b38b46a54d0c5c886016b88f8fe2"
+    }
+  },
+  {
+    "case": "TCGA-13-0791",
+    "cancer_type": "OV",
+    "stratum": "recurrence",
+    "primary": {
+      "sample": "TCGA-13-0791-01A",
+      "sample_type": "Primary Tumor",
+      "file_id": "62e9c48d-3f80-48de-be2b-860a935d5ae1",
+      "md5": "7c83443e0c5f8be5340bd71eff01bd63"
+    },
+    "other": {
+      "sample": "TCGA-13-0791-02A",
+      "sample_type": "Recurrent Tumor",
+      "file_id": "579d3ed9-9ff9-4f40-8804-1572af34c37e",
+      "md5": "fcf04e91f1fc2189b8307ac043ca5da7"
+    }
+  }
+]

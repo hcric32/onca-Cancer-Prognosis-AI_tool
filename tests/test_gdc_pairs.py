@@ -1,0 +1,109 @@
+import hashlib
+from pathlib import Path
+
+import httpx
+import pytest
+
+from onca.reference.gdc_pairs import PER_STRATUM, fetch_pairs, select_pairs
+
+
+def hit(case: str, project: str, sample: str, kind: str, file_id: str) -> dict[str, object]:
+    return {
+        "file_id": file_id,
+        "md5sum": "0" * 32,
+        "cases": [
+            {
+                "submitter_id": case,
+                "project": {"project_id": project},
+                "samples": [
+                    {
+                        "submitter_id": f"{case}-10A",
+                        "sample_type": "Blood Derived Normal",
+                        "tissue_type": "Normal",
+                    },
+                    {"submitter_id": sample, "sample_type": kind, "tissue_type": "Tumor"},
+                ],
+            }
+        ],
+    }
+
+
+def pair(case: str, project: str, other: str, n: int = 0) -> list[dict[str, object]]:
+    code = "06A" if other == "Metastatic" else "02A"
+    return [
+        hit(case, project, f"{case}-01A", "Primary Tumor", f"f{n}a-{case}"),
+        hit(case, project, f"{case}-{code}", other, f"f{n}b-{case}"),
+    ]
+
+
+def test_picks_six_of_each_stratum_round_robin_by_project() -> None:
+    hits: list[dict[str, object]] = []
+    for i in range(4):
+        hits += pair(f"TCGA-AA-000{i}", "TCGA-BRCA", "Metastatic")
+        hits += pair(f"TCGA-BB-000{i}", "TCGA-SKCM", "Metastatic")
+        hits += pair(f"TCGA-CC-000{i}", "TCGA-OV", "Recurrent Tumor")
+        hits += pair(f"TCGA-DD-000{i}", "TCGA-GBM", "Recurrent Tumor")
+    picks = select_pairs(hits)
+    met = [p for p in picks if p.stratum == "metastasis"]
+    rec = [p for p in picks if p.stratum == "recurrence"]
+    assert len(met) == len(rec) == PER_STRATUM
+    assert [p.case for p in met] == [
+        "TCGA-AA-0000",
+        "TCGA-BB-0000",
+        "TCGA-AA-0001",
+        "TCGA-BB-0001",
+        "TCGA-AA-0002",
+        "TCGA-BB-0002",
+    ]
+    assert met[0].cancer_type == "BRCA" and met[0].primary.sample.endswith("-01A")
+    assert met[0].other.sample_type == "Metastatic"
+
+
+def test_selection_ignores_input_order() -> None:
+    hits = pair("TCGA-AA-0002", "TCGA-BRCA", "Metastatic") + pair(
+        "TCGA-AA-0001", "TCGA-BRCA", "Metastatic"
+    )
+    assert [p.case for p in select_pairs(hits)] == [p.case for p in select_pairs(hits[::-1])]
+
+
+def test_excluded_cases() -> None:
+    two_primaries = [
+        hit("TCGA-EE-0001", "TCGA-BRCA", "TCGA-EE-0001-01A", "Primary Tumor", "x1"),
+        hit("TCGA-EE-0001", "TCGA-BRCA", "TCGA-EE-0001-01B", "Primary Tumor", "x2"),
+    ]
+    three = [
+        *pair("TCGA-EE-0002", "TCGA-BRCA", "Metastatic"),
+        hit("TCGA-EE-0002", "TCGA-BRCA", "TCGA-EE-0002-02A", "Recurrent Tumor", "x3"),
+    ]
+    new_primary = [
+        hit("TCGA-EE-0003", "TCGA-BRCA", "TCGA-EE-0003-01A", "Primary Tumor", "x4"),
+        hit("TCGA-EE-0003", "TCGA-BRCA", "TCGA-EE-0003-05A", "Additional - New Primary", "x5"),
+    ]
+    assert select_pairs(two_primaries + three + new_primary) == []
+
+
+def test_a_sample_with_two_files_uses_the_first_file_id() -> None:
+    hits = [
+        *pair("TCGA-AA-0001", "TCGA-BRCA", "Metastatic"),
+        hit("TCGA-AA-0001", "TCGA-BRCA", "TCGA-AA-0001-01A", "Primary Tumor", "a-earlier"),
+    ]
+    assert select_pairs(hits)[0].primary.file_id == "a-earlier"
+
+
+def test_fetch_verifies_md5(tmp_path: Path) -> None:
+    body = b"GDC_Aliquot\tChromosome\n"
+    good = hashlib.md5(body).hexdigest()
+    hits = pair("TCGA-AA-0001", "TCGA-BRCA", "Metastatic")
+    for h in hits:
+        h["md5sum"] = good
+    picks = select_pairs(hits)
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda req: httpx.Response(200, content=body))
+    )
+    dest = fetch_pairs(picks, tmp_path, client)
+    assert (dest / "TCGA-AA-0001" / "TCGA-AA-0001-01A.seg.txt").read_bytes() == body
+    for h in hits:
+        h["md5sum"] = "f" * 32
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        fetch_pairs(select_pairs(hits), tmp_path / "bad", client)
+    assert not list((tmp_path / "bad").rglob("*.seg.txt"))

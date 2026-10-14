@@ -118,7 +118,7 @@ def test_fetch_pairs_finds_the_committed_list_from_any_folder(
     from onca.reference import gdc_pairs
 
     committed = Path(__file__).parent / "compare" / "gdc_pairs.json"
-    assert gdc_pairs.COMMITTED_PAIRS == committed.resolve()
+    assert committed.resolve() == gdc_pairs.COMMITTED_PAIRS
     seen: list[int] = []
     monkeypatch.setattr(
         gdc_pairs, "fetch_pairs", lambda picks, dest: seen.append(len(picks)) or dest

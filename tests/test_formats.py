@@ -184,3 +184,31 @@ def test_other_unknown_chromosome_names_still_error(tmp_path: Path) -> None:
 
 def test_no_notes_for_standard_file(tmp_path: Path) -> None:
     assert load_profile(write(tmp_path, "a.txt", ASCAT), GenomeBuild.GRCH38).ingest_notes == ()
+
+
+GDC = (
+    "GDC_Aliquot\tChromosome\tStart\tEnd\tCopy_Number\tMajor_Copy_Number\tMinor_Copy_Number\n"
+    "a1\tchr1\t62920\t121705338\t2\t1\t1\n"
+    "a1\tchr1\t143541857\t208745550\t4\t3\t1\n"
+)
+
+
+def test_detects_gdc_ascat() -> None:
+    cols = GDC.splitlines()[0].split("\t")
+    assert detect_format(cols) is SegmentFormat.GDC_ASCAT
+
+
+def test_parses_gdc_ascat(tmp_path: Path) -> None:
+    p = load_profile(write(tmp_path, "x.seg.txt", GDC), GenomeBuild.GRCH38)
+    assert p.source_format == "gdc_ascat"
+    assert p.sample_label == "a1"
+    s = p.segments[1]
+    assert (s.chromosome, s.start, s.end) == ("1", 143541857, 208745550)
+    assert (s.total_cn, s.major_cn, s.minor_cn) == (4.0, 3.0, 1.0)
+
+
+def test_gdc_ascat_total_must_equal_major_plus_minor(tmp_path: Path) -> None:
+    bad = GDC.replace("4\t3\t1", "5\t3\t1")
+    with pytest.raises(InputError) as e:
+        load_profile(write(tmp_path, "x.seg.txt", bad), GenomeBuild.GRCH38)
+    assert "row 3" in " ".join(e.value.problems)

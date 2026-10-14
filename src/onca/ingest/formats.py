@@ -23,6 +23,7 @@ MAX_LISTED_CONTIGS = 10
 
 class SegmentFormat(StrEnum):
     ASCAT = "ascat"
+    GDC_ASCAT = "gdc_ascat"
     FACETS = "facets"
     PURPLE = "purple"
     CNVKIT = "cnvkit"
@@ -81,6 +82,23 @@ _SPECS: dict[SegmentFormat, _Spec] = {
         None,
         True,
     ),
+    SegmentFormat.GDC_ASCAT: _Spec(
+        frozenset(
+            {
+                "Chromosome",
+                "Start",
+                "End",
+                "Copy_Number",
+                "Major_Copy_Number",
+                "Minor_Copy_Number",
+            }
+        ),
+        "Chromosome",
+        "Start",
+        "End",
+        "GDC_Aliquot",
+        False,
+    ),
     SegmentFormat.GENERIC: _Spec(
         frozenset({"chromosome", "start", "end", "total_cn"}),
         "chromosome",
@@ -94,9 +112,10 @@ _SPECS: dict[SegmentFormat, _Spec] = {
 _LOG2_COLUMNS = frozenset({"log2", "seg.mean", "Segment_Mean"})
 
 SUPPORTED_HELP = (
-    "Supported absolute copy-number formats: ASCAT segments, FACETS cncf, PURPLE "
-    "somatic CNV, CNVkit `call` output (.call.cns), or a generic table with columns "
-    "chromosome, start, end, total_cn (optionally major_cn, minor_cn, sample)."
+    "Supported absolute copy-number formats: ASCAT segments, GDC allele-specific copy "
+    "number segment files, FACETS cncf, PURPLE somatic CNV, CNVkit `call` output "
+    "(.call.cns), or a generic table with columns chromosome, start, end, total_cn "
+    "(optionally major_cn, minor_cn, sample)."
 )
 
 
@@ -182,6 +201,15 @@ def _alleles(
         if a is None or b is None:
             return total, None, None
         return total, max(a, b), min(a, b)
+    if fmt is SegmentFormat.GDC_ASCAT:
+        total = _num(row["Copy_Number"])
+        ma, mi = _num(row["Major_Copy_Number"]), _num(row["Minor_Copy_Number"])
+        if total is not None and ma is not None and mi is not None and total != ma + mi:
+            raise ValueError(
+                f"Copy_Number {total:g} is not Major_Copy_Number + Minor_Copy_Number "
+                f"({ma:g} + {mi:g})"
+            )
+        return total, ma, mi
     total = _num(row["total_cn"])
     ma = _num(row["major_cn"]) if "major_cn" in row.index else None
     mi = _num(row["minor_cn"]) if "minor_cn" in row.index else None

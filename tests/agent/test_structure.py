@@ -262,3 +262,29 @@ def test_figures_never_import_the_agent() -> None:
         )
     ]
     assert figures.exists() and not offenders
+
+
+# --- Comparison stays out of model requests (M1c sub-project 3) ---------------------------
+
+
+def _offenders(folder: Path, forbidden: str) -> list[str]:
+    return [
+        p.relative_to(ROOT).as_posix()
+        for p in folder.rglob("*.py")
+        if _imports_module(
+            ast.parse(p.read_text("utf-8")),
+            forbidden,
+            ".".join(["onca", *p.relative_to(SRC).parts[:-1]]),
+        )
+    ]
+
+
+def test_agent_never_imports_compare() -> None:
+    assert not _offenders(AGENT, "onca.compare")
+
+
+def test_compare_imports_neither_agent_nor_figures() -> None:
+    compare = SRC / "compare"
+    assert compare.exists()
+    assert not _offenders(compare, "onca.agent")
+    assert not _offenders(compare, "onca.figures")

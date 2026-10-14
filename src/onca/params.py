@@ -309,3 +309,51 @@ def parse_set(items: list[str]) -> dict[str, object]:
         except ValueError:
             out[key.strip()] = raw.strip()
     return out
+
+
+_ONCA_COMPARE = (
+    "Onca convention, not from the literature (comparison spec 2026-10-14; owner confirmed)"
+)
+
+# Comparison parameters. Kept apart from PARAMS: they are not analysis parameters, so
+# `onca analyse` does not accept them and they can never mark a result as custom.
+COMPARE_PARAMS: dict[str, ParamSpec] = {
+    s.key: s
+    for s in (
+        _spec(
+            "compare.region_overlap",
+            "compare",
+            0.5,
+            0.1,
+            1.0,
+            "fraction of region length",
+            "two tumours' regions of the same type match when the overlap covers at least "
+            "this share of each tumour's region",
+            _ONCA_COMPARE,
+        ),
+    )
+}
+
+
+def resolve_compare_params(raw: Mapping[str, object]) -> dict[str, float]:
+    """Every comparison parameter with the user's value or its default."""
+    problems: list[str] = []
+    out = {k: s.default for k, s in COMPARE_PARAMS.items()}
+    for key, val in raw.items():
+        spec = COMPARE_PARAMS.get(key)
+        if spec is None:
+            problems.append(f"unknown comparison parameter {key} (see `onca params show`)")
+            continue
+        number = _finite(val)
+        if number is None:
+            problems.append(f"{key} must be a number")
+        elif not spec.minimum <= number <= spec.maximum:
+            problems.append(
+                f"{key} must be between {number_text(spec.minimum)} and "
+                f"{number_text(spec.maximum)} {spec.units} (got {number_text(number)})"
+            )
+        else:
+            out[key] = number
+    if problems:
+        raise ParamError(problems)
+    return out

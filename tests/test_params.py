@@ -143,3 +143,37 @@ def test_region_max_gap_is_registered_as_an_onca_convention() -> None:
     assert "literature" in spec.source.lower() and spec.meaning
     with pytest.raises(P.ParamError, match="between 0 and 5,000,000 bp"):
         P.resolve_user_params({"region.max_gap": 6_000_000})
+
+
+def test_compare_params_have_their_own_registry() -> None:
+    from onca.params import COMPARE_PARAMS, PARAMS, resolve_compare_params
+
+    assert set(COMPARE_PARAMS) == {"compare.region_overlap"}
+    assert not set(COMPARE_PARAMS) & set(PARAMS)
+    assert resolve_compare_params({}) == {"compare.region_overlap": 0.5}
+    assert resolve_compare_params({"compare.region_overlap": 0.8}) == {
+        "compare.region_overlap": 0.8
+    }
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"compare.region_overlap": 0.05},
+        {"compare.region_overlap": "x"},
+        {"compare.nope": 1.0},
+        {"wgd.fraction": 0.4},
+    ],
+)
+def test_compare_params_refuse_bad_values(raw: dict[str, object]) -> None:
+    from onca.params import ParamError, resolve_compare_params
+
+    with pytest.raises(ParamError):
+        resolve_compare_params(raw)
+
+
+def test_analysis_refuses_a_compare_parameter() -> None:
+    from onca.params import ParamError, resolve_user_params
+
+    with pytest.raises(ParamError, match=r"unknown parameter compare.region_overlap"):
+        resolve_user_params({"compare.region_overlap": 0.8})

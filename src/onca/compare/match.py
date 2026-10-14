@@ -1,0 +1,357 @@
+"""Compare two analysed tumours finding by finding (comparison spec §4).
+
+Calls are compared as they were made; nothing is re-analysed. A verdict is clear only when
+neither tumour's call is borderline or unstable under its own sensitivity checks."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from onca.compare.model import Comparison, Confidence, Kind, Pair, Side, ValuePair, Verdict
+from onca.compare.regions import RegionMatch, Span, match_regions, span_of
+from onca.compare.tumourset import Tumour
+from onca.evidence.model import Finding
+from onca.genome import CHROMOSOMES
+from onca.precision import display
+from onca.tools.base import ToolStatus
+
+SEGMENTED_CAVEAT = (
+    "Each tumour was segmented separately, so breakpoints are not expected to match exactly."
+)
+PURITY_CAVEAT = (
+    '"Only in" can reflect lower tumour purity or sampling in the other sample, not a real absence.'
+)
+ARM_BASELINE_CAVEAT = "Arm calls are relative to each tumour's own baseline copy number."
+
+# Calls that mean "nothing happened here", per kind.
+EVENT_FREE: dict[str, frozenset[str]] = {
+    "wgd": frozenset({"no"}),
+    "arm": frozenset({"neutral"}),
+    "gene": frozenset({"neutral"}),
+}
+UNASSESSED = frozenset({"not_called", "not_assessed", "not_covered"})
+VALUE_IDS = ("ploidy", "fga", "wgii", "loh_fraction", "homdel_fraction", "aneuploidy_score")
+REGION_TOOL = "gene_cn"
+_RANK = {c: i for i, c in enumerate(CHROMOSOMES)}
+
+
+def unsteady(f: Finding) -> str | None:
+    """Why this call cannot support a clear verdict, or None when it can."""
+    if f.borderline:
+        return "within its borderline margin of the cutoff"
+    if f.sensitivity.status == "changes":
+        return "the call changes under sensitivity checks"
+    if f.sensitivity.status == "not_checked":
+        return "sensitivity was not checked"
+    return None
+
+
+def incomparable(fa: Finding, fb: Finding, va: str, vb: str) -> str | None:
+    """Why two findings were not made under the same rules, or None when they were."""
+    if va != vb:
+        return f"made with different Onca versions ({va} and {vb})"
+    if fa.tool_version != fb.tool_version:
+        return (
+            f"made with different versions of the {fa.tool} tool "
+            f"({fa.tool_version} and {fb.tool_version})"
+        )
+    pa, pb = fa.source.params, fb.source.params
+    if pa != pb:
+        keys = sorted(k for k in set(pa) | set(pb) if pa.get(k) != pb.get(k))
+        return f"analysed with different parameters ({', '.join(keys)})"
+    return None
+
+
+def _side(label: str, f: Finding | None) -> Side:
+    if f is None:
+        return Side(label=label)
+    return Side(
+        label=label,
+        finding_ids=[f.id],
+        call=f.call,
+        display=f.display,
+        value=f.value,
+        margin=f.margin,
+        margin_units=f.margin_units,
+        unsteady=unsteady(f) if f.status == "ok" else None,
+    )
+
+
+def _why_unassessed(label: str, f: Finding | None) -> str | None:
+    if f is None:
+        return f"{label}: no result"
+    if f.status != "ok":
+        return f"{label}: {f.reason or f.status}"
+    if f.call is None or f.call in UNASSESSED:
+        return f"{label}: {(f.call or 'no call').replace('_', ' ')}"
+    return None
+
+
+def _confidence(sides: Sequence[Side]) -> tuple[Confidence, str]:
+    reasons = [f"{s.label}: {s.unsteady}" for s in sides if s.unsteady]
+    return ("borderline" if reasons else "clear"), "; ".join(reasons)
+
+
+def compare_calls(
+    kind: Kind,
+    key: str,
+    title: str,
+    fa: Finding | None,
+    fb: Finding | None,
+    la: str,
+    lb: str,
+    va: str,
+    vb: str,
+) -> Comparison:
+    a, b = _side(la, fa), _side(lb, fb)
+
+    def result(
+        verdict: Verdict,
+        reason: str,
+        event: bool,
+        confidence: Confidence | None = None,
+        only_in: str | None = None,
+    ) -> Comparison:
+        return Comparison(
+            kind=kind,
+            key=key,
+            title=title,
+            a=a,
+            b=b,
+            verdict=verdict,
+            reason=reason,
+            event=event,
+            confidence=confidence,
+            only_in=only_in,
+        )
+
+    missing = [w for w in (_why_unassessed(la, fa), _why_unassessed(lb, fb)) if w]
+    if missing or fa is None or fb is None or fa.call is None or fb.call is None:
+        return result("not_assessed", "; ".join(missing), False)
+    why = incomparable(fa, fb, va, vb)
+    if why:
+        return result("not_comparable", why, False)
+    free = EVENT_FREE[kind]
+    event = fa.call not in free or fb.call not in free
+    confidence, reason = _confidence((a, b))
+    if fa.call == fb.call:
+        return result("shared", reason, event, confidence)
+    if fa.call in free:
+        return result("only_in", reason, True, confidence, lb)
+    if fb.call in free:
+        return result("only_in", reason, True, confidence, la)
+    return result("different", reason, True, confidence)
+
+
+def _arm_order(key: str) -> tuple[int, str]:
+    return (_RANK.get(key[:-1], len(_RANK)), key[-1])
+
+
+def _keys(a: Tumour, b: Tumour, prefix: str) -> list[str]:
+    ids = {i for t in (a, b) for i in t.findings() if i.startswith(prefix)}
+    return [i[len(prefix) :] for i in ids]
+
+
+def _where(spans: Sequence[Span]) -> str:
+    return "; ".join(
+        f"chr{s.chromosome}:{display('coordinate', s.start)}-{display('coordinate', s.end)}"
+        for s in spans
+    )
+
+
+def _region_side(t: Tumour, spans: Sequence[Span]) -> Side:
+    found = t.findings()
+    hits = [f for s in spans if (f := found.get(f"region:{s.region_id}")) is not None]
+    reasons = [u for f in hits if (u := unsteady(f)) is not None]
+    return Side(
+        label=t.label,
+        finding_ids=[f.id for f in hits],
+        call=spans[0].type if spans else None,
+        display=_where(spans),
+        value=hits[0].value if len(hits) == 1 else None,
+        unsteady=reasons[0] if reasons else None,
+    )
+
+
+def _tool_problem(t: Tumour, tool: str) -> str | None:
+    r = t.results.tool_results.get(tool)
+    if r is None:
+        return f"{t.label}: the {tool} tool was not run"
+    if r.status is not ToolStatus.OK:
+        return f"{t.label}: {r.reason or r.status.value}"
+    return None
+
+
+def _region_comparisons(a: Tumour, b: Tumour, overlap: float) -> list[Comparison]:
+    spans_a = [span_of(r) for r in a.bundle.tables.get("regions", [])]
+    spans_b = [span_of(r) for r in b.bundle.tables.get("regions", [])]
+    problems = [p for p in (_tool_problem(a, REGION_TOOL), _tool_problem(b, REGION_TOOL)) if p]
+    fa = next((f for f in a.findings().values() if f.tool == REGION_TOOL), None)
+    fb = next((f for f in b.findings().values() if f.tool == REGION_TOOL), None)
+    why = (
+        incomparable(fa, fb, a.results.onca_version, b.results.onca_version)
+        if fa is not None and fb is not None
+        else None
+    )
+    return [
+        _region_comparison(a, b, m, overlap, "; ".join(problems), why)
+        for m in match_regions(spans_a, spans_b, overlap)
+    ]
+
+
+def _region_comparison(
+    a: Tumour, b: Tumour, m: RegionMatch, overlap: float, problem: str, why: str | None
+) -> Comparison:
+    side_a, side_b = _region_side(a, m.a), _region_side(b, m.b)
+    first = (m.a or m.b)[0]
+    spans = [*m.a, *m.b]
+    key = (
+        f"{first.type}-chr{first.chromosome}:"
+        f"{min(s.start for s in spans)}-{max(s.end for s in spans)}"
+    )
+    title = f"{first.type.replace('_', ' ').capitalize()} region {_where(m.a or m.b)}"
+
+    def result(
+        verdict: Verdict,
+        reason: str,
+        event: bool,
+        confidence: Confidence | None = None,
+        only_in: str | None = None,
+    ) -> Comparison:
+        return Comparison(
+            kind="region",
+            key=key,
+            title=title,
+            a=side_a,
+            b=side_b,
+            verdict=verdict,
+            reason=reason,
+            event=event,
+            confidence=confidence,
+            only_in=only_in,
+        )
+
+    if problem:
+        return result("not_assessed", problem, False)
+    if why:
+        return result("not_comparable", why, False)
+    confidence, reason = _confidence((side_a, side_b))
+    if m.verdict == "only_a":
+        return result("only_in", reason, True, confidence, a.label)
+    if m.verdict == "only_b":
+        return result("only_in", reason, True, confidence, b.label)
+    assert m.cover_a is not None and m.cover_b is not None
+    cover = (
+        f"the overlap covers {display('fraction', m.cover_a)} of the {a.label} region(s) and "
+        f"{display('fraction', m.cover_b)} of the {b.label} region(s); "
+        f"{display('fraction', overlap)} of each is needed to match"
+    )
+    return result(m.verdict, "; ".join(x for x in (cover, reason) if x), True, confidence)
+
+
+def _number(f: Finding | None) -> float | None:
+    if f is None or f.status != "ok" or isinstance(f.value, bool):
+        return None
+    return float(f.value) if isinstance(f.value, int | float) else None
+
+
+def _value_pair(key: str, a: Tumour, b: Tumour) -> ValuePair | None:
+    fa, fb = a.findings().get(key), b.findings().get(key)
+    if fa is None and fb is None:
+        return None
+    va, vb = _number(fa), _number(fb)
+    notes = [
+        f"{t.label}: {f.reason or f.status if f else 'no result'}"
+        for t, f, v in ((a, fa, va), (b, fb, vb))
+        if v is None
+    ]
+    difference = None if va is None or vb is None else vb - va
+    if fa is not None and fb is not None and va is not None and vb is not None:
+        why = incomparable(fa, fb, a.results.onca_version, b.results.onca_version)
+        if why:
+            notes.append(f"not comparable: {why}")
+            difference = None
+    present = fa if fa is not None else fb
+    assert present is not None
+    return ValuePair(
+        key=key,
+        title=present.title,
+        a=va,
+        b=vb,
+        a_display=fa.display if fa and va is not None else "not available",
+        b_display=fb.display if fb and vb is not None else "not available",
+        difference=difference,
+        note="; ".join(notes),
+    )
+
+
+def _caveats(a: Tumour, b: Tumour) -> list[str]:
+    out = [SEGMENTED_CAVEAT, PURITY_CAVEAT, ARM_BASELINE_CAVEAT]
+    base_a, base_b = a.baseline(), b.baseline()
+    if base_a is not None and base_b is not None and base_a != base_b:
+        out.append(
+            f"{a.label} has a baseline of {base_a} copies and {b.label} has {base_b}: a gain "
+            "or loss is measured from a different starting point in each."
+        )
+    wa, wb = a.findings().get("wgd"), b.findings().get("wgd")
+    if wa and wb and wa.status == wb.status == "ok" and wa.call != wb.call:
+        out.append(
+            f"Whole-genome doubling differs ({a.label}: {wa.call}; {b.label}: {wb.call}), "
+            "so the two tumours' arm and gene calls start from different genome states."
+        )
+    return out
+
+
+def compare_pair(a: Tumour, b: Tumour, region_overlap: float) -> Pair:
+    fa, fb = a.findings(), b.findings()
+    va, vb = a.results.onca_version, b.results.onca_version
+    comparisons = [
+        compare_calls(
+            "wgd",
+            "wgd",
+            "Whole-genome doubling",
+            fa.get("wgd"),
+            fb.get("wgd"),
+            a.label,
+            b.label,
+            va,
+            vb,
+        )
+    ]
+    for arm in sorted(_keys(a, b, "arm:"), key=_arm_order):
+        comparisons.append(
+            compare_calls(
+                "arm",
+                arm,
+                f"Arm {arm}",
+                fa.get(f"arm:{arm}"),
+                fb.get(f"arm:{arm}"),
+                a.label,
+                b.label,
+                va,
+                vb,
+            )
+        )
+    for gene in sorted(_keys(a, b, "gene:")):
+        comparisons.append(
+            compare_calls(
+                "gene",
+                gene,
+                gene,
+                fa.get(f"gene:{gene}"),
+                fb.get(f"gene:{gene}"),
+                a.label,
+                b.label,
+                va,
+                vb,
+            )
+        )
+    comparisons += _region_comparisons(a, b, region_overlap)
+    cin = sorted(
+        {i for t in (a, b) for i in t.findings() if i.startswith("cin:")},
+        key=lambda i: (len(i), i),
+    )
+    values = [v for key in (*VALUE_IDS, *cin) if (v := _value_pair(key, a, b)) is not None]
+    return Pair(
+        a=a.label, b=b.label, caveats=_caveats(a, b), comparisons=comparisons, values=values
+    )

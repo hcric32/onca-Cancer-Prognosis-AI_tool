@@ -4,8 +4,11 @@ from pathlib import Path
 import vl_convert as vlc
 
 from onca.figures.compare_charts import (
+    DIFFERENCE_NOTE,
     DIFFERENCE_TITLE,
     NO_REGIONS_EITHER,
+    REGION_STYLE_NOTE,
+    REGION_STYLES,
     build_comparison_charts,
 )
 from onca.figures.compare_data import comparison_tables, load_comparison_input
@@ -56,6 +59,9 @@ def test_difference_track_says_it_is_not_a_finding(tmp_path: Path) -> None:
     assert DIFFERENCE_TITLE in text_of(s["fig4"])
     assert "visual aid, not a finding, not validated" in DIFFERENCE_TITLE
     assert "each relative to its own baseline" in text_of(s["fig4"])
+    assert "little or no difference" in DIFFERENCE_NOTE and "shows no difference" not in (
+        DIFFERENCE_NOTE
+    )
 
 
 def test_difference_track_needs_a_baseline_or_exactly_two(tmp_path: Path) -> None:
@@ -132,10 +138,47 @@ def test_regions_have_a_minimum_visible_width_and_verdict_styling(tmp_path: Path
     least = 3_100_000_000 * 8.0 / 1200.0  # genome length x min pixels / width, roughly
     assert rows and all(r["x2"] - r["x"] >= least * 0.9 for r in rows)
     text = text_of(spec)
-    assert "datum.verdict == 'shared'" in text and "datum.verdict == 'only_in'" in text
+    assert "datum.style == 'neutral'" in text
+    marks = [lay for lay in layers_of(spec) if lay["encoding"].get("strokeDash")]
+    (enc,) = [lay["encoding"] for lay in marks]
+    for channel in ("strokeDash", "strokeWidth", "fillOpacity"):
+        assert enc[channel]["field"] == "style"
+        assert enc[channel]["scale"]["domain"] == REGION_STYLES
+    dash = dict(zip(REGION_STYLES, enc["strokeDash"]["scale"]["range"], strict=True))
+    width = dict(zip(REGION_STYLES, enc["strokeWidth"]["scale"]["range"], strict=True))
+    # partial, mixed and not-assessed regions never share a look
+    assert dash["partial"] != dash["mixed"] and width["neutral"] == width["shared"] == 0.0
     assert {r["label"] for r in rows} == {"p", "m"}  # one mark per tumour, none dropped
+    assert {r["style"] for r in rows} <= set(REGION_STYLES)
+    assert "dotted outline: the verdict differs between pairs" in REGION_STYLE_NOTE
+    assert "grey, no outline: not assessed or not comparable" in REGION_STYLE_NOTE
     names = [lay for lay in layers_of(spec) if lay["mark"]["type"] == "text"]
     assert any(lay["encoding"].get("text", {}).get("field") == "region_id" for lay in names)
+
+
+def test_three_tumour_regions_figure_renders_the_differs_style(tmp_path: Path) -> None:
+    spec = specs(tmp_path, {"p": None, "m": None, "n": no_amp()})["fig3"]
+    (rows,) = with_key(spec, "style")[:1]
+    assert "mixed" in {r["style"] for r in rows}
+    vlc.vegalite_to_svg(spec)
+
+
+def test_regions_figure_names_a_tumour_not_assessed(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from onca.figures.compare_charts import regions_comparison_chart
+
+    path = written(tmp_path, {"p": None, "m": None}, "p")
+    t = comparison_tables(load_comparison_input(path, OPTS), OPTS)
+    empty = replace(t, regions=[], genes=[], regions_unassessed={"m": "it broke"})
+    text = text_of(regions_comparison_chart(empty, OPTS).to_dict())
+    assert "Regions not assessed in m: it broke" in text
+    assert "no amplified or deep-deleted regions were called in p" in text
+    assert NO_REGIONS_EITHER not in text
+    drawn = text_of(
+        regions_comparison_chart(replace(t, regions_unassessed={"m": "x"}), OPTS).to_dict()
+    )
+    assert "Regions not assessed in m: x" in drawn  # stated even when regions are drawn
 
 
 def test_regions_and_difference_draw_chromosome_labels_and_one_row_axis(tmp_path: Path) -> None:

@@ -18,13 +18,28 @@ DIFFERENCE_TITLE = "Difference track (visual aid, not a finding, not validated)"
 NO_REGIONS_EITHER = "No amplified or deep-deleted regions were called in any tumour"
 ARM_DIFFERS_NOTE = "Dot: this arm's call is not shared with a compared tumour"
 REGION_STYLE_NOTE = (
-    "Filled: shared; dashed outline: partly overlapping or split differently; "
-    "solid outline: only in that tumour"
+    "Filled: shared in every pair; dashed outline: partly overlapping or split differently; "
+    "solid outline: only in that tumour; dotted outline: the verdict differs between pairs "
+    "(each is in the hover text); grey, no outline: not assessed or not comparable"
 )
 DIFFERENCE_NOTE = (
     "Copy number of the second tumour minus the first, each relative to its own baseline, "
-    "so a genome doubling alone shows no difference"
+    "so a genome doubling alone shows little or no difference"
 )
+# Figure 3 styles, in the order of the scales below (REGION_STYLE in compare_data).
+REGION_STYLES = ["shared", "partial", "only_in", "mixed", "neutral"]
+
+
+def regions_gap_text(t: ComparisonTables) -> str:
+    """What figure 3 says when it has no region to draw: tumours not assessed are named with
+    their reason, so a missing tool is never read as "no regions"."""
+    if not t.regions_unassessed:
+        return NO_REGIONS_EITHER
+    parts = [f"Regions not assessed in {k}: {why}" for k, why in t.regions_unassessed.items()]
+    done = [x for x in t.labels if x not in t.regions_unassessed]
+    if done:
+        parts.append(f"no amplified or deep-deleted regions were called in {', '.join(done)}")
+    return "; ".join(parts)
 
 
 def _row_name(t: ComparisonTables, label: str) -> str:
@@ -135,9 +150,12 @@ def _widen(rows: list[dict[str, Any]], total: float, width: float) -> list[dict[
 
 
 def regions_comparison_chart(t: ComparisonTables, opts: Options) -> Chart:
-    title = _title(t, opts, "Amplified and deleted regions compared", [REGION_STYLE_NOTE])
+    unassessed = [f"Regions not assessed in {k}: {why}" for k, why in t.regions_unassessed.items()]
+    title = _title(
+        t, opts, "Amplified and deleted regions compared", [REGION_STYLE_NOTE, *unassessed]
+    )
     if not t.regions and not t.genes:
-        return C.gap_chart(Gap(NO_REGIONS_EITHER), opts).properties(title=title)
+        return C.gap_chart(Gap(regions_gap_text(t)), opts).properties(title=title)
     first = t.per_tumour[t.labels[0]]
     bands, labels, total = C._axis_layers(first, opts, 0)
     labels = labels.encode(y=alt.value(0))  # chromosome names along the top edge
@@ -158,21 +176,40 @@ def regions_comparison_chart(t: ComparisonTables, opts: Options) -> Chart:
             x=alt.X("x:Q", scale=xscale, axis=None),
             x2="x2:Q",
             y=y,
-            color=alt.Color(
-                "type:N",
-                scale=C.class_scale(opts, kinds),
-                title="Region",
-                legend=alt.Legend(labelExpr=C._label_expr(kinds, [STATE_WORDS[k] for k in kinds])),
+            color=alt.condition(
+                "datum.style == 'neutral'",
+                alt.value(T.UNASSESSED_REGION_COLOUR),
+                alt.Color(
+                    "type:N",
+                    scale=C.class_scale(opts, kinds),
+                    title="Region",
+                    legend=alt.Legend(
+                        labelExpr=C._label_expr(kinds, [STATE_WORDS[k] for k in kinds])
+                    ),
+                ),
             ),
-            fillOpacity=alt.condition(
-                "datum.verdict == 'shared'", alt.value(1.0), alt.value(T.REGION_SHADE_OPACITY)
+            fillOpacity=alt.FillOpacity(
+                "style:N",
+                scale=alt.Scale(
+                    domain=REGION_STYLES, range=[1.0, *[T.REGION_SHADE_OPACITY] * 3, 1.0]
+                ),
+                legend=None,
             ),
-            stroke=alt.condition(
-                "datum.verdict != 'shared'", alt.value(T.ONLY_IN_STROKE), alt.value(None)
+            stroke=alt.value(T.ONLY_IN_STROKE),
+            strokeWidth=alt.StrokeWidth(
+                "style:N",
+                scale=alt.Scale(
+                    domain=REGION_STYLES, range=[0.0, *[T.ONLY_IN_STROKE_WIDTH] * 3, 0.0]
+                ),
+                legend=None,
             ),
-            strokeWidth=alt.value(T.ONLY_IN_STROKE_WIDTH),
-            strokeDash=alt.condition(
-                "datum.verdict == 'only_in'", alt.value([1, 0]), alt.value(T.PARTIAL_DASH)
+            strokeDash=alt.StrokeDash(
+                "style:N",
+                scale=alt.Scale(
+                    domain=REGION_STYLES,
+                    range=[T.SOLID_DASH, T.PARTIAL_DASH, T.SOLID_DASH, T.MIXED_DASH, T.SOLID_DASH],
+                ),
+                legend=None,
             ),
             tooltip=[alt.Tooltip("tooltip:N", title="region")],
         )

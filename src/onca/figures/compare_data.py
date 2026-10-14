@@ -31,6 +31,19 @@ from onca.precision import display
 RERUN = "Re-run `onca compare` to make the comparison again."
 ALTERED = frozenset({"amplification", "deep_deletion"})
 DIFFERING = frozenset({"only_in", "different"})
+REGION_TOOL = "gene_cn"
+MIXED = "differs_by_pair"  # a region or gene whose pairs gave different verdicts
+# How figure 3 draws a region, by its (agreed) verdict. No verdict, or none that could be
+# made, is drawn neutral, never as an overlap result.
+REGION_STYLE = {
+    "shared": "shared",
+    "shared_split": "partial",
+    "partly_overlapping": "partial",
+    "only_in": "only_in",  # regions are never "different": a type change is two only-in
+    MIXED: "mixed",
+    "not_assessed": "neutral",
+    "not_comparable": "neutral",
+}
 
 
 def is_comparison(path: Path) -> bool:
@@ -116,6 +129,7 @@ class ComparisonTables:
     regions: list[dict[str, Any]]
     genes: list[dict[str, Any]]
     difference: dict[str, list[dict[str, Any]]]
+    regions_unassessed: dict[str, str]  # label -> why its regions were not assessed
 
 
 def _verdict_text(c: Comparison) -> str:
@@ -155,26 +169,32 @@ def _arm_rows(cf: ComparisonFile, per: dict[str, FigureTables]) -> list[dict[str
     return rows
 
 
+def _agreed(verdicts: list[str]) -> str:
+    """The verdict every pair gave, or MIXED when the pairs disagree."""
+    return verdicts[0] if len(set(verdicts)) == 1 else MIXED
+
+
 def _region_rows(cf: ComparisonFile, per: dict[str, FigureTables]) -> list[dict[str, Any]]:
-    verdict: dict[tuple[str, str], tuple[str, str, str]] = {}
+    # Every pair a region takes part in is kept: with three or more tumours one region can be
+    # shared with one tumour and only in its own tumour against another.
+    seen: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
     for p in cf.pairs:
         for c in p.comparisons:
             if c.kind != "region":
                 continue
             for side in (c.a, c.b):
                 for fid in side.finding_ids:
-                    verdict.setdefault(
-                        (side.label, fid.removeprefix("region:")),
-                        (c.verdict, c.key, f"{p.a} and {p.b}: {_verdict_text(c)}"),
+                    seen.setdefault((side.label, fid.removeprefix("region:")), []).append(
+                        (c.verdict, c.key, f"{p.a} and {p.b}: {_verdict_text(c)}")
                     )
     rows: list[dict[str, Any]] = []
     for label, t in per.items():
         if isinstance(t.regions, Gap):
             continue
         for r in t.regions:
-            v, match, text = verdict.get(
-                (label, str(r["region_id"])), ("not_assessed", "", "not compared")
-            )
+            entries = seen.get((label, str(r["region_id"])), [])
+            v = _agreed([e[0] for e in entries]) if entries else "not_assessed"
+            text = "; ".join(e[2] for e in entries) or "not compared"
             rows.append(
                 {
                     "label": label,
@@ -184,11 +204,28 @@ def _region_rows(cf: ComparisonFile, per: dict[str, FigureTables]) -> list[dict[
                     "x2": r["x2"],
                     "mid": (r["x"] + r["x2"]) / 2,
                     "verdict": v,
-                    "match": match,
+                    "style": REGION_STYLE[v],
+                    "match": "; ".join(dict.fromkeys(e[1] for e in entries)),
                     "tooltip": f"{label} - {r['title']}; {text}",
                 }
             )
     return rows
+
+
+def _regions_unassessed(
+    per: dict[str, FigureTables], inputs: dict[str, FigureInput]
+) -> dict[str, str]:
+    """Tumours whose regions were not assessed (the gene_cn tool did not run or failed), with
+    the reason, so figure 3 never reads their absence as "no regions"."""
+    out: dict[str, str] = {}
+    for label, t in per.items():
+        if isinstance(t.regions, Gap):
+            out[label] = t.regions.message
+            continue
+        f = next((f for f in inputs[label].bundle.findings if f.id == REGION_TOOL), None)
+        if f is not None and f.status != "ok":
+            out[label] = f.reason or f.status
+    return out
 
 
 def _gene_rows(
@@ -200,15 +237,17 @@ def _gene_rows(
     build = next(iter(inputs.values())).results.build
     axis = {a.chromosome: a for a in genome_axis(build, chromosomes)}
     rows: list[dict[str, Any]] = []
-    seen: set[tuple[str, str]] = set()
+    by_gene: dict[tuple[str, str], dict[str, Any]] = {}
     for p in cf.pairs:
         for c in p.comparisons:
             if c.kind != "gene" or not ALTERED & {c.a.call, c.b.call}:
                 continue
             for side in (c.a, c.b):
-                if (side.label, c.key) in seen:
+                if (side.label, c.key) in by_gene:  # drawn once; every pair's verdict kept
+                    known = by_gene[(side.label, c.key)]
+                    known["verdicts"].append(c.verdict)
+                    known["pairs"].append(f"{p.a} and {p.b}: {_verdict_text(c)}")
                     continue
-                seen.add((side.label, c.key))
                 try:
                     row = next(
                         (
@@ -228,20 +267,23 @@ def _gene_rows(
                         f"{side.label}: the evidence files look damaged "
                         f"({type(exc).__name__}: {exc}). {REBUILD_HINT}",
                     ) from exc
-                rows.append(
-                    {
-                        "label": side.label,
-                        "symbol": c.key,
-                        "chromosome": str(row["chromosome"]),
-                        "show_name": False,
-                        "x": a.offset + mid,
-                        "state": side.call,
-                        "verdict": c.verdict,
-                        "tooltip": f"{side.label} - {c.key}: "
-                        f"{(side.call or 'no call').replace('_', ' ')}, {side.display}; "
-                        f"{p.a} and {p.b}: {_verdict_text(c)}",
-                    }
-                )
+                g: dict[str, Any] = {
+                    "label": side.label,
+                    "symbol": c.key,
+                    "chromosome": str(row["chromosome"]),
+                    "show_name": False,
+                    "x": a.offset + mid,
+                    "state": side.call,
+                    "verdicts": [c.verdict],
+                    "pairs": [f"{p.a} and {p.b}: {_verdict_text(c)}"],
+                    "head": f"{side.label} - {c.key}: "
+                    f"{(side.call or 'no call').replace('_', ' ')}, {side.display}",
+                }
+                by_gene[(side.label, c.key)] = g
+                rows.append(g)
+    for g in rows:
+        g["verdict"] = _agreed(g.pop("verdicts"))
+        g["tooltip"] = "; ".join([g.pop("head"), *g.pop("pairs")])
     # Names are thinned per tumour and chromosome, altered genes first, as in the
     # single-tumour figure; the rest stay in the hover text and notes.
     limit = int(opts["fig.max_gene_labels"])  # type: ignore[call-overload]
@@ -337,4 +379,5 @@ def comparison_tables(inp: ComparisonInput, opts: Options) -> ComparisonTables:
         difference=_difference_rows(inp.path, build, chroms, float(opts["fig.cn_cap"]))  # type: ignore[arg-type]
         if inp.file.baseline is not None or len(inp.tumours) == 2
         else {},
+        regions_unassessed=_regions_unassessed(per, inputs),
     )

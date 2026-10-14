@@ -184,3 +184,72 @@ def test_malformed_difference_table_is_a_comparison_error(tmp_path: Path, mode: 
     with pytest.raises(FigureError) as e:
         comparison_tables(inp, OPTS)
     assert e.value.kind == "comparison"
+
+
+def test_three_tumours_whose_pairs_disagree_get_the_differs_by_pair_style(
+    tmp_path: Path,
+) -> None:
+    # p's amplification is shared with m and only in p against n.
+    path = written(tmp_path, {"p": None, "m": None, "n": no_amp()}, baseline="p")
+    t = comparison_tables(load_comparison_input(path, OPTS), OPTS)
+    p_amp = next(r for r in t.regions if r["label"] == "p" and r["type"] == "amplification")
+    assert (p_amp["verdict"], p_amp["style"]) == ("differs_by_pair", "mixed")
+    assert "p and m: shared" in p_amp["tooltip"] and "p and n: only in p" in p_amp["tooltip"]
+    m_amp = next(r for r in t.regions if r["label"] == "m" and r["type"] == "amplification")
+    assert (m_amp["verdict"], m_amp["style"]) == ("shared", "shared")
+    p_del = next(r for r in t.regions if r["label"] == "p" and r["type"] == "deep_deletion")
+    assert p_del["style"] == "shared"  # shared with both m and n
+    ccnd1 = next(g for g in t.genes if g["label"] == "p" and g["symbol"] == "CCND1")
+    assert ccnd1["verdict"] == "differs_by_pair"
+    assert "p and m: shared" in ccnd1["tooltip"] and "p and n: only in p" in ccnd1["tooltip"]
+    assert sum(g["label"] == "p" and g["symbol"] == "CCND1" for g in t.genes) == 1
+
+
+def test_regions_with_no_verdict_made_are_neutral_never_partial(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    path = written(tmp_path, {"p": None, "m": None}, baseline="p")
+    inp = load_comparison_input(path, OPTS)
+    for verdict in ("not_assessed", "not_comparable"):
+        pairs = [
+            p.model_copy(
+                update={
+                    "comparisons": [
+                        c.model_copy(update={"verdict": verdict, "confidence": None})
+                        if c.kind == "region"
+                        else c
+                        for c in p.comparisons
+                    ]
+                }
+            )
+            for p in inp.file.pairs
+        ]
+        changed = replace(inp, file=inp.file.model_copy(update={"pairs": pairs}))
+        t = comparison_tables(changed, OPTS)
+        assert t.regions and {r["style"] for r in t.regions} == {"neutral"}, verdict
+    no_verdicts = [p.model_copy(update={"comparisons": []}) for p in inp.file.pairs]
+    t = comparison_tables(
+        replace(inp, file=inp.file.model_copy(update={"pairs": no_verdicts})), OPTS
+    )
+    assert {(r["style"], r["tooltip"].endswith("not compared")) for r in t.regions} == {
+        ("neutral", True)
+    }
+
+
+def test_a_tumour_whose_regions_failed_is_named_not_read_as_none(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from onca.evidence.model import Finding
+
+    path = written(tmp_path, {"p": None, "m": None}, baseline="p")
+    inp = load_comparison_input(path, OPTS)
+    label, fi = inp.tumours[1]
+    findings = [f for f in fi.bundle.findings if f.tool != "gene_cn"] + [
+        Finding(id="gene_cn", title="Genes", tool="gene_cn", status="failed", reason="it broke")
+    ]
+    tables = {**fi.bundle.tables, "regions": [], "genes": []}
+    broken = replace(
+        fi, bundle=fi.bundle.model_copy(update={"findings": findings, "tables": tables})
+    )
+    t = comparison_tables(replace(inp, tumours=(inp.tumours[0], (label, broken))), OPTS)
+    assert t.regions_unassessed == {"m": "it broke"}

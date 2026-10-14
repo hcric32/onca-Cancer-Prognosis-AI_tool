@@ -263,7 +263,11 @@ def _comparison_notes(t: CD.ComparisonTables, opts: Options) -> str:
     lines += ["", "Figure 2 - chromosome-arm calls compared"]
     lines += [f"  {r['tooltip']}" for r in t.arms if r["differs"]] or ["  no arm call differs"]
     lines += ["", "Figure 3 - amplified and deleted regions compared"]
-    lines += [f"  {r['tooltip']}" for r in t.regions] or [f"  {CC.NO_REGIONS_EITHER}"]
+    if t.regions:
+        lines += [
+            f"  Regions not assessed in {k}: {why}" for k, why in t.regions_unassessed.items()
+        ]
+    lines += [f"  {r['tooltip']}" for r in t.regions] or [f"  {CC.regions_gap_text(t)}"]
     lines += [f"  {g['tooltip']}" for g in t.genes]
     if t.difference:
         lines += ["", f"Figure 4 - {CC.DIFFERENCE_TITLE}", f"  {CC.DIFFERENCE_NOTE}"]

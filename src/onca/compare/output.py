@@ -1,5 +1,6 @@
 """Build, describe and write a comparison (comparison spec §5). The folder holds local data
-only and is written atomically; a folder onca compare did not make is never replaced."""
+only and is written atomically; a folder onca compare did not make, one holding anything
+else, or one holding a comparison input is never replaced."""
 
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from onca.genome import to_ucsc
 RELATED_TEXT = "Declared related by the user; Onca has not tested this."
 UNRELATED_TEXT = "Not declared related."
 ALTERED = frozenset({"amplification", "deep_deletion"})
+OWN_ENTRIES = frozenset({"comparison.json", "tables", "figures"})  # all --out may hold
 KIND_WORDS = {"wgd": "Whole-genome doubling", "arm": "Arms", "gene": "Genes", "region": "Regions"}
 VERDICT_WORDS = {
     "shared": "shared",
@@ -255,13 +257,54 @@ def _cell(value: Any) -> str:
     return str(value)
 
 
-def write_comparison(
-    cf: ComparisonFile, tables: Mapping[str, list[dict[str, Any]]], out: Path
-) -> Path:
-    if out.exists() and not (out.is_dir() and made_by_onca_compare(out)):
+def _within(path: Path, folder: Path) -> bool:
+    return path == folder or path.is_relative_to(folder)
+
+
+def check_out(cf: ComparisonFile, out: Path, set_file: Path | None = None) -> Path:
+    """The resolved --out folder, or a CompareError when writing there could delete or
+    overwrite anything onca compare did not write. The folder is replaced as a whole, so it
+    must hold no input of this comparison and nothing but a previous comparison's own files."""
+    target = out.resolve()
+    for ref in cf.tumours:
+        folder = Path(ref.results).resolve().parent
+        if _within(folder, target):
+            raise CompareError(
+                f"{ref.label}: its folder {folder} (results.json and evidence) is inside "
+                f"{out}, which onca compare would replace as a whole. Choose an --out outside "
+                "every tumour's folder."
+            )
+        if _within(target, folder):
+            raise CompareError(
+                f"{out} is inside {ref.label}'s folder {folder}. onca compare never writes into "
+                "a tumour's folder; choose another --out."
+            )
+    if set_file is not None and _within(set_file.resolve(), target):
         raise CompareError(
-            f"{out} exists and was not made by onca compare. Choose a new folder for --out."
+            f"The tumour-set file {set_file.name} is inside {out}, which onca compare would "
+            "replace as a whole. Move the file or choose another --out."
         )
+    if target.exists():
+        if not (target.is_dir() and made_by_onca_compare(target)):
+            raise CompareError(
+                f"{out} exists and was not made by onca compare. Choose a new folder for --out."
+            )
+        extra = sorted(p.name for p in target.iterdir() if p.name not in OWN_ENTRIES)
+        if extra:
+            raise CompareError(
+                f"{out} holds files onca compare did not write ({', '.join(extra)}). It replaces "
+                "the whole folder, so it will not write there; move them or choose another --out."
+            )
+    return target
+
+
+def write_comparison(
+    cf: ComparisonFile,
+    tables: Mapping[str, list[dict[str, Any]]],
+    out: Path,
+    set_file: Path | None = None,
+) -> Path:
+    target = check_out(cf, out, set_file)
 
     def fill(tmp: Path) -> None:
         (tmp / "comparison.json").write_text(
@@ -280,4 +323,4 @@ def write_comparison(
             json.dumps(TABLE_COLUMNS, indent=2) + "\n", encoding="utf-8"
         )
 
-    return write_directory(out, fill) / "comparison.json"
+    return write_directory(target, fill) / "comparison.json"

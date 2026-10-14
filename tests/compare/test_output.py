@@ -77,8 +77,33 @@ def test_rewriting_replaces_its_own_folder_only(tmp_path: Path) -> None:
     with pytest.raises(CompareError, match="was not made by onca compare"):
         write_comparison(cf, tables, mine)
     assert (mine / "thesis.docx").exists()
-    with pytest.raises(CompareError, match="was not made by onca compare"):
+    with pytest.raises(CompareError, match="inside"):
         write_comparison(cf, tables, ts.tumours[0].results_path.parent)
+
+
+def test_out_given_as_dot_from_inside_a_comparison_is_replaced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ts = two(tmp_path)
+    cf = build_comparison(ts, PARAMS)
+    tables = comparison_tables(cf, ts)
+    write_comparison(cf, tables, tmp_path / "cmp")
+    monkeypatch.chdir(tmp_path / "cmp")
+    path = write_comparison(cf, tables, Path("."))
+    assert path == (tmp_path / "cmp" / "comparison.json").resolve()
+    assert read_comparison(path) == cf
+
+
+def test_a_set_file_inside_out_is_refused(tmp_path: Path) -> None:
+    ts = two(tmp_path)
+    cf = build_comparison(ts, PARAMS)
+    tables = comparison_tables(cf, ts)
+    write_comparison(cf, tables, tmp_path / "cmp")
+    toml = tmp_path / "cmp" / "set.toml"
+    toml.write_text("x", encoding="utf-8")
+    with pytest.raises(CompareError, match=r"set\.toml"):
+        write_comparison(cf, tables, tmp_path / "cmp", set_file=toml)
+    assert toml.exists()
 
 
 def test_summary_puts_caveats_first_and_counts_events(tmp_path: Path) -> None:

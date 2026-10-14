@@ -93,6 +93,72 @@ def test_the_same_results_under_two_labels_compares(tmp_path: Path) -> None:
     assert {c.verdict for c in cf.pairs[0].comparisons} <= {"shared", "not_assessed"}
 
 
+def snapshot(folder: Path) -> dict[Path, bytes]:
+    return {f: f.read_bytes() for f in folder.rglob("*") if f.is_file()}
+
+
+def test_a_set_file_inside_out_is_refused_and_kept(tmp_path: Path) -> None:
+    p, m = analysed(tmp_path, "p"), analysed(tmp_path, "m")
+    out = tmp_path / "cmp"
+    assert runner.invoke(app, ["compare", str(p), str(m), "--out", str(out)]).exit_code == 0
+    toml = out / "patient1.toml"
+    toml.write_text(
+        '[[tumour]]\nlabel = "p"\nresults = "../p/results.json"\n'
+        '[[tumour]]\nlabel = "m"\nresults = "../m/results.json"\n',
+        encoding="utf-8",
+    )
+    before = snapshot(out)
+    r = runner.invoke(app, ["compare", str(toml), "--out", str(out)])
+    assert r.exit_code == 2 and r.output.startswith("Not compared:"), r.output
+    assert "patient1.toml" in r.output and "Traceback" not in r.output
+    assert snapshot(out) == before
+
+
+def test_a_tumour_folder_inside_out_is_refused_and_kept(tmp_path: Path) -> None:
+    a, b = analysed(tmp_path, "a"), analysed(tmp_path, "b")
+    out = tmp_path / "patient7"
+    assert runner.invoke(app, ["compare", str(a), str(b), "--out", str(out)]).exit_code == 0
+    met2 = analysed(out, "met2")
+    before = snapshot(out)
+    r = runner.invoke(app, ["compare", str(a), str(b), str(met2), "--out", str(out)])
+    assert r.exit_code == 2 and r.output.startswith("Not compared:"), r.output
+    assert "met2" in r.output and "inside" in r.output
+    assert snapshot(out) == before and met2.exists()
+
+
+def test_out_inside_a_tumour_folder_is_refused(tmp_path: Path) -> None:
+    p, m = analysed(tmp_path, "p"), analysed(tmp_path, "m")
+    before = snapshot(tmp_path)
+    r = runner.invoke(app, ["compare", str(p), str(m), "--out", str(tmp_path / "p" / "cmp")])
+    assert r.exit_code == 2 and r.output.startswith("Not compared:"), r.output
+    assert "never writes into a tumour's folder" in r.output
+    assert not (tmp_path / "p" / "cmp").exists() and snapshot(tmp_path) == before
+
+
+def test_a_stray_file_in_a_previous_comparison_is_refused_and_kept(tmp_path: Path) -> None:
+    p, m = analysed(tmp_path, "p"), analysed(tmp_path, "m")
+    out = tmp_path / "cmp"
+    assert runner.invoke(app, ["compare", str(p), str(m), "--out", str(out)]).exit_code == 0
+    (out / "notes.docx").write_text("my thesis notes", encoding="utf-8")
+    before = snapshot(out)
+    r = runner.invoke(app, ["compare", str(p), str(m), "--out", str(out)])
+    assert r.exit_code == 2 and r.output.startswith("Not compared:"), r.output
+    assert "notes.docx" in r.output
+    assert snapshot(out) == before
+
+
+def test_a_previous_comparison_folder_is_still_replaced(tmp_path: Path) -> None:
+    p, m = analysed(tmp_path, "p"), analysed(tmp_path, "m")
+    out = tmp_path / "cmp"
+    assert runner.invoke(app, ["compare", str(p), str(m), "--out", str(out)]).exit_code == 0
+    (out / "figures").mkdir()  # what `onca plot` adds
+    (out / "figures" / "fig1.svg").write_text("<svg/>", encoding="utf-8")
+    r = runner.invoke(app, ["compare", "x=" + str(p), "y=" + str(m), "--out", str(out)])
+    assert r.exit_code == 0, r.output
+    assert [t.label for t in read_comparison(out / "comparison.json").tumours] == ["x", "y"]
+    assert (out / "tables" / "arms.tsv").exists() and not (out / "figures").exists()
+
+
 def test_a_folder_onca_did_not_make_is_refused(tmp_path: Path) -> None:
     p, m = analysed(tmp_path, "p"), analysed(tmp_path, "m")
     mine = tmp_path / "mine"

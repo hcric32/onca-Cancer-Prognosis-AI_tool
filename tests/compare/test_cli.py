@@ -159,6 +159,17 @@ def test_a_previous_comparison_folder_is_still_replaced(tmp_path: Path) -> None:
     assert (out / "tables" / "arms.tsv").exists() and not (out / "figures").exists()
 
 
+def test_os_clutter_does_not_block_replacing_a_previous_comparison(tmp_path: Path) -> None:
+    p, m = analysed(tmp_path, "p"), analysed(tmp_path, "m")
+    out = tmp_path / "cmp"
+    assert runner.invoke(app, ["compare", str(p), str(m), "--out", str(out)]).exit_code == 0
+    for name in ("desktop.ini", "Thumbs.db", ".DS_Store", "._comparison.json"):
+        (out / name).write_text("x", encoding="utf-8")
+    r = runner.invoke(app, ["compare", str(p), str(m), "--out", str(out)])
+    assert r.exit_code == 0, r.output
+    assert (out / "comparison.json").exists()
+
+
 def test_a_folder_onca_did_not_make_is_refused(tmp_path: Path) -> None:
     p, m = analysed(tmp_path, "p"), analysed(tmp_path, "m")
     mine = tmp_path / "mine"

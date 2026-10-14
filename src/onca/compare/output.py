@@ -26,6 +26,7 @@ RELATED_TEXT = "Declared related by the user; Onca has not tested this."
 UNRELATED_TEXT = "Not declared related."
 ALTERED = frozenset({"amplification", "deep_deletion"})
 OWN_ENTRIES = frozenset({"comparison.json", "tables", "figures"})  # all --out may hold
+OS_CLUTTER = frozenset({"desktop.ini", "thumbs.db", ".ds_store"})  # written by Windows/macOS
 KIND_WORDS = {"wgd": "Whole-genome doubling", "arm": "Arms", "gene": "Genes", "region": "Regions"}
 VERDICT_WORDS = {
     "shared": "shared",
@@ -303,7 +304,13 @@ def check_out(cf: ComparisonFile, out: Path, set_file: Path | None = None) -> Pa
             raise CompareError(
                 f"{out} exists and was not made by onca compare. Choose a new folder for --out."
             )
-        extra = sorted(p.name for p in target.iterdir() if p.name not in OWN_ENTRIES)
+        extra = sorted(
+            p.name
+            for p in target.iterdir()
+            if p.name not in OWN_ENTRIES
+            and p.name.lower() not in OS_CLUTTER
+            and not p.name.startswith("._")
+        )
         if extra:
             raise CompareError(
                 f"{out} holds files onca compare did not write ({', '.join(extra)}). It replaces "

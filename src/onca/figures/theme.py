@@ -65,3 +65,12 @@ ZOOM_GENE_LABEL_DX = 6.0
 REGION_MIN_MARK = 3.0  # least visible width, in pixels, of a region mark at genome scale
 REGION_LABEL_DY = 14.0  # region id sits below its mark
 REGION_LABEL_LIMIT = 8  # region ids shown beside a labelled gene, before thinning
+
+COMPARE_ROW_RATIO = 0.6  # height of each stacked tumour row as a share of fig.height
+DIFFERS_MARKER_SHAPE = "circle"
+DIFFERS_MARKER_SIZE = 18.0
+DIFFERS_MARKER_COLOUR = "black"
+REGION_ROW_HEIGHT = 34.0  # one tumour's row in the regions comparison
+ONLY_IN_STROKE = "black"
+ONLY_IN_STROKE_WIDTH = 2.0
+PARTIAL_DASH = [3, 2]

@@ -17,6 +17,8 @@ import vl_convert as vlc
 
 from onca.atomic import write_directory
 from onca.figures import charts as C
+from onca.figures import compare_charts as CC
+from onca.figures import compare_data as CD
 from onca.figures import data as D
 from onca.figures.options import Options
 from onca.precision import display
@@ -247,4 +249,42 @@ def write_figures(
         opts,
         formats,
         {"zoom": t.window.title if t.window else None},
+    )
+
+
+def _comparison_notes(t: CD.ComparisonTables, opts: Options) -> str:
+    cap_text = display("copy_number", opts["fig.cn_cap"])
+    lines = [f"Comparison figures for {', '.join(t.labels)}", t.relationship, ""]
+    lines += [f"Note: {c}" for c in t.caveats]
+    lines += ["", "Figure 1 - copy number of each tumour"]
+    for label in t.labels:
+        capped = _capped_lines(t.per_tumour[label].segments, cap_text)
+        lines += [f"  {label}:"] + (capped or ["    no value above the copy-number cap"])
+    lines += ["", "Figure 2 - chromosome-arm calls compared"]
+    lines += [f"  {r['tooltip']}" for r in t.arms if r["differs"]] or ["  no arm call differs"]
+    lines += ["", "Figure 3 - amplified and deleted regions compared"]
+    lines += [f"  {r['tooltip']}" for r in t.regions] or [f"  {CC.NO_REGIONS_EITHER}"]
+    lines += [f"  {g['tooltip']}" for g in t.genes]
+    if t.difference:
+        lines += ["", f"Figure 4 - {CC.DIFFERENCE_TITLE}", f"  {CC.DIFFERENCE_NOTE}"]
+    return "\n".join(lines) + "\n"
+
+
+def write_comparison_figures(
+    t: CD.ComparisonTables,
+    opts: Options,
+    comparison_path: Path,
+    formats: Sequence[str],
+) -> RenderReport:
+    charts = CC.build_comparison_charts(t, opts)
+    return write_folder(
+        comparison_path.parent / "figures",
+        {name: chart.to_dict() for name, chart in charts.items()},
+        f"Onca comparison - {', '.join(t.labels)}",
+        _comparison_notes(t, opts),
+        comparison_path,
+        t.onca_version,
+        opts,
+        formats,
+        {"comparison": list(t.labels), "baseline": t.baseline},
     )

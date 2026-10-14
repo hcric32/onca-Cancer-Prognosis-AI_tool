@@ -8,6 +8,12 @@ from typing import Annotated
 
 import typer
 
+from onca.figures.compare_data import (
+    comparison_chromosome,
+    comparison_tables,
+    is_comparison,
+    load_comparison_input,
+)
 from onca.figures.data import (
     FigureError,
     figure_tables,
@@ -22,7 +28,7 @@ from onca.figures.options import (
     parse_option_set,
     resolve_options,
 )
-from onca.figures.render import FORMATS, write_figures
+from onca.figures.render import FORMATS, write_comparison_figures, write_figures
 from onca.figures.theme import DEFAULTS
 
 figures_app = typer.Typer(help="Figures drawn from the evidence behind each finding.")
@@ -75,15 +81,21 @@ def plot_command(
         typer.Option("--style", exists=True, dir_okay=False, help="House-style TOML file"),
     ] = None,
 ) -> None:
-    """Draw the figures for an analysis into a figures/ folder next to results.json."""
+    """Draw the figures for an analysis, or for a comparison, into a figures/ folder next to the
+    file."""
+    comparison = is_comparison(results_path)
     try:
-        opts = resolve_options(
-            load_style_file(style) if style else {}, parse_option_set(set_items or [])
-        )
+        overrides = parse_option_set(set_items or [])
+        if comparison and zoom is not None:
+            overrides["fig.chromosomes"] = comparison_chromosome(zoom)
+        opts = resolve_options(load_style_file(style) if style else {}, overrides)
         fmts = _formats(formats)
-        inp = load_figure_input(results_path)
-        window = zoom_window(inp, parse_zoom(_zoom_words(zoom))) if zoom is not None else None
-        tables = figure_tables(inp, opts, window)
+        if comparison:
+            ctables = comparison_tables(load_comparison_input(results_path, opts), opts)
+        else:
+            inp = load_figure_input(results_path)
+            window = zoom_window(inp, parse_zoom(_zoom_words(zoom))) if zoom is not None else None
+            tables = figure_tables(inp, opts, window)
     except OptionError as exc:
         for p in exc.problems:
             typer.echo(f"Figures not drawn: {p}", err=True)
@@ -94,7 +106,11 @@ def plot_command(
     # Drawing reads only the converted tables, so any other exception here is a fault in
     # Onca, not damaged evidence, and is left to surface as one.
     try:
-        report = write_figures(tables, opts, results_path, fmts)
+        report = (
+            write_comparison_figures(ctables, opts, results_path, fmts)
+            if comparison
+            else write_figures(tables, opts, results_path, fmts)
+        )
     except FigureError as exc:  # a figures/ folder that onca plot did not make
         typer.echo(f"Figures not written: {exc}", err=True)
         raise typer.Exit(code=1) from exc

@@ -270,3 +270,39 @@ def test_unknown_region_lists_up_to_ten_ids_and_points_to_explain(tmp_path: Path
         ids = [r["region_id"] for r in csv.DictReader(fh)]
     assert all(i in out.output for i in ids)
     assert "onca explain <results.json> --list" in out.output
+
+
+def test_plot_draws_a_comparison(tmp_path: Path) -> None:
+    from tests.figures.test_compare_data import no_amp, written
+
+    path = written(tmp_path, {"p": None, "m": no_amp()}, "p")
+    r = runner.invoke(app, ["plot", str(path), "--format", "svg"])
+    assert r.exit_code == 0, r.output
+    assert (path.parent / "figures" / "fig4.svg").exists()
+    assert (path.parent / "figures" / "index.html").exists()
+
+
+def test_plot_comparison_zoom_is_one_chromosome(tmp_path: Path) -> None:
+    import json
+
+    from tests.figures.test_compare_data import no_amp, written
+
+    path = written(tmp_path, {"p": None, "m": no_amp()}, "p")
+    r = runner.invoke(app, ["plot", str(path), "--format", "none", "--zoom", "chr11"])
+    assert r.exit_code == 0, r.output
+    manifest = json.loads((path.parent / "figures" / "figures.json").read_text("utf-8"))
+    assert manifest["options"]["fig.chromosomes"] == ["11"]
+    r = runner.invoke(app, ["plot", str(path), "--zoom", "region:amplification-11-69000001"])
+    assert r.exit_code == 1 and "belongs to one tumour" in r.output
+
+
+def test_plot_comparison_reports_stale_results(tmp_path: Path) -> None:
+    import shutil
+
+    from tests.figures.test_compare_data import written
+
+    path = written(tmp_path, {"p": None, "m": None})
+    shutil.rmtree(tmp_path / "m")
+    r = runner.invoke(app, ["plot", str(path)])
+    assert r.exit_code == 1 and r.output.startswith("Figures not drawn: m:")
+    assert "Traceback" not in r.output

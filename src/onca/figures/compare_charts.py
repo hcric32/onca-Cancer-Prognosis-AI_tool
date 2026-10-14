@@ -1,0 +1,248 @@
+"""The four comparison figures (comparison spec §6, §12). No data logic here: tables come
+from onca.figures.compare_data, constants from theme.py or the user's options."""
+
+from __future__ import annotations
+
+import altair as alt
+
+from onca.figures import charts as C
+from onca.figures import theme as T
+from onca.figures.compare_data import ComparisonTables
+from onca.figures.data import STATE_WORDS, Gap
+from onca.figures.options import Options
+
+Chart = alt.TopLevelMixin
+DIFFERENCE_TITLE = "Difference track (visual aid, not a finding, not validated)"
+NO_REGIONS_EITHER = "No amplified or deep-deleted regions were called in any tumour"
+ARM_DIFFERS_NOTE = "Dot: this arm's call is not shared with a compared tumour"
+REGION_STYLE_NOTE = (
+    "Filled: shared; dashed outline: partly overlapping or split differently; "
+    "solid outline: only in that tumour"
+)
+DIFFERENCE_NOTE = (
+    "Copy number of the second tumour minus the first, each relative to its own baseline, "
+    "so a genome doubling alone shows no difference"
+)
+
+
+def _row_name(t: ComparisonTables, label: str) -> str:
+    return f"{label} (baseline)" if label == t.baseline else label
+
+
+def _title(t: ComparisonTables, opts: Options, default: str, extra: list[str]) -> alt.TitleParams:
+    custom = str(opts["fig.title"])
+    build = next(iter(t.per_tumour.values())).header["build"]
+    sub = [
+        *extra,
+        t.relationship,
+        *t.caveats,
+        f"{', '.join(_row_name(t, x) for x in t.labels)}; {build}, Onca {t.onca_version}",
+    ]
+    return alt.TitleParams(
+        text=f"{custom}: {default}" if custom else default,
+        subtitle=sub,
+        anchor="start",
+        font=T.FONT,
+        fontSize=C._f(opts, "fig.font_size") + T.TITLE_FONT_EXTRA,
+    )
+
+
+def stacked_copy_number_chart(t: ComparisonTables, opts: Options) -> Chart:
+    height = C._f(opts, "fig.height") * T.COMPARE_ROW_RATIO
+    rows = []
+    for label in t.labels:
+        layer, _ = C.cn_layer(t.per_tumour[label], opts, interactive=False)
+        rows.append(
+            layer.properties(
+                height=height,
+                title=alt.TitleParams(
+                    text=_row_name(t, label), anchor="start", orient="left", font=T.FONT
+                ),
+            )
+        )
+    first = t.per_tumour[t.labels[0]]
+    chart: alt.VConcatChart = alt.vconcat(*rows).properties(
+        title=_title(t, opts, "Copy number of each tumour", [first.colour_rule])
+    )
+    return chart
+
+
+def arm_comparison_chart(t: ComparisonTables, opts: Options) -> Chart:
+    title = _title(t, opts, "Chromosome-arm calls compared", [C.ARM_OUTLINE_NOTE, ARM_DIFFERS_NOTE])
+    rows = [r for r in t.arms if r["chromosome"] in t.chromosomes]
+    if not rows:
+        return C.gap_chart(Gap("arm calls not available in any tumour"), opts).properties(
+            title=title
+        )
+    order = list(dict.fromkeys(r["arm"] for r in rows))
+    size = T.ARM_TILE_SIZE
+    calls = ["gain", "loss", "neutral", "not_called"]
+    colours = [
+        str(opts["fig.colours.gain"]),
+        str(opts["fig.colours.loss"]),
+        str(opts["fig.colours.neutral"]),
+        T.NOT_CALLED_COLOUR,
+    ]
+    for r in rows:
+        r["row"] = _row_name(t, r["label"])
+    tip = [alt.Tooltip("tooltip:N", title="arm")]
+    base = alt.Chart(C._inline(rows)).encode(
+        x=alt.X("arm:O", sort=order, title="Chromosome arm"),
+        y=alt.Y("row:O", sort=[_row_name(t, x) for x in t.labels], title=None),
+    )
+    tiles = base.mark_rect(stroke=T.ARM_TILE_STROKE).encode(
+        color=alt.Color(
+            "call:N",
+            scale=alt.Scale(domain=calls, range=colours),
+            title="Call",
+            legend=alt.Legend(labelExpr=C._label_expr(calls, [STATE_WORDS[c] for c in calls])),
+        ),
+        strokeWidth=alt.condition(
+            "datum.borderline",
+            alt.value(T.BORDERLINE_STROKE_WIDTH),
+            alt.value(T.PLAIN_STROKE_WIDTH),
+        ),
+        tooltip=tip,
+    )
+    dots = (
+        base.transform_filter("datum.differs")
+        .mark_point(
+            shape=T.DIFFERS_MARKER_SHAPE,
+            filled=True,
+            size=T.DIFFERS_MARKER_SIZE,
+            color=T.DIFFERS_MARKER_COLOUR,
+        )
+        .encode(tooltip=tip)
+    )
+    chart = alt.layer(tiles, dots).properties(
+        width=size * len(order), height=size * len(t.labels), title=title
+    )
+    return chart
+
+
+def regions_comparison_chart(t: ComparisonTables, opts: Options) -> Chart:
+    title = _title(t, opts, "Amplified and deleted regions compared", [REGION_STYLE_NOTE])
+    if not t.regions and not t.genes:
+        return C.gap_chart(Gap(NO_REGIONS_EITHER), opts).properties(title=title)
+    first = t.per_tumour[t.labels[0]]
+    bands, _labels, total = C._axis_layers(first, opts, 0)
+    xscale = alt.Scale(domain=[0, total], nice=False)
+    order = [_row_name(t, x) for x in t.labels]
+    regions = [{**r, "row": _row_name(t, r["label"])} for r in t.regions]
+    genes = [{**g, "row": _row_name(t, g["label"])} for g in t.genes]
+    y = alt.Y("row:O", sort=order, title=None, scale=alt.Scale(domain=order))
+    kinds = ["amplification", "deep_deletion"]
+    marks = (
+        alt.Chart(C._inline(regions))
+        .mark_bar(height=T.REGION_ROW_HEIGHT * 0.5)
+        .encode(
+            x=alt.X("x:Q", scale=xscale, axis=None),
+            x2="x2:Q",
+            y=y,
+            color=alt.Color(
+                "type:N",
+                scale=C.class_scale(opts, kinds),
+                title="Region",
+                legend=alt.Legend(labelExpr=C._label_expr(kinds, [STATE_WORDS[k] for k in kinds])),
+            ),
+            fillOpacity=alt.condition(
+                "datum.verdict == 'shared'", alt.value(1.0), alt.value(T.REGION_SHADE_OPACITY)
+            ),
+            stroke=alt.condition(
+                "datum.verdict != 'shared'", alt.value(T.ONLY_IN_STROKE), alt.value(None)
+            ),
+            strokeWidth=alt.value(T.ONLY_IN_STROKE_WIDTH),
+            strokeDash=alt.condition(
+                "datum.verdict == 'only_in'", alt.value([1, 0]), alt.value(T.PARTIAL_DASH)
+            ),
+            tooltip=[alt.Tooltip("tooltip:N", title="region")],
+        )
+    )
+    ticks = (
+        alt.Chart(C._inline(genes))
+        .mark_tick(color=T.GENE_TICK_COLOUR, thickness=1.5, size=T.REGION_ROW_HEIGHT * 0.8)
+        .encode(
+            x=alt.X("x:Q", scale=xscale, axis=None),
+            y=y,
+            tooltip=[alt.Tooltip("tooltip:N", title="gene")],
+        )
+    )
+    names = (
+        alt.Chart(C._inline(genes))
+        .mark_text(
+            dy=T.GENE_NAME_DY,
+            fontSize=C._f(opts, "fig.font_size") - T.GENE_NAME_FONT_LESS,
+            font=T.FONT,
+        )
+        .encode(x=alt.X("x:Q", scale=xscale, axis=None), y=y, text="symbol:N")
+    )
+    chart: alt.LayerChart = (
+        alt.layer(bands, marks, ticks, names)
+        .resolve_scale(color="independent", y="independent")
+        .properties(
+            width=C._f(opts, "fig.width"),
+            height=T.REGION_ROW_HEIGHT * len(order),
+            title=title,
+        )
+    )
+    return chart
+
+
+def difference_chart(t: ComparisonTables, opts: Options) -> Chart:
+    cap = C._f(opts, "fig.cn_cap")
+    first = t.per_tumour[t.labels[0]]
+    signs = ["higher", "lower", "equal"]
+    colours = [
+        str(opts["fig.colours.gain"]),
+        str(opts["fig.colours.loss"]),
+        str(opts["fig.colours.neutral"]),
+    ]
+    rows = []
+    for name, data in t.difference.items():
+        bands, _, total = C._axis_layers(first, opts, cap)
+        xscale = alt.Scale(domain=[0, total], nice=False)
+        yscale = alt.Scale(domain=[-cap, cap], nice=False, clamp=True)
+        line = (
+            alt.Chart(C._inline(data))
+            .mark_rule(strokeWidth=T.SEGMENT_WIDTH)
+            .encode(
+                x=alt.X("x:Q", scale=xscale, axis=None),
+                x2="x2:Q",
+                y=alt.Y("difference:Q", scale=yscale, title=f"{name} (copies)"),
+                color=alt.Color(
+                    "sign:N", scale=alt.Scale(domain=signs, range=colours), title="Second tumour is"
+                ),
+                tooltip=[
+                    alt.Tooltip("where:N", title="where"),
+                    alt.Tooltip("text:N", title="difference"),
+                ],
+            )
+        )
+        zero = (
+            alt.Chart(C._inline([{"y": 0}]))
+            .mark_rule(color=T.REFERENCE_COLOUR, strokeDash=T.REFERENCE_DASH)
+            .encode(y=alt.Y("y:Q", scale=yscale))
+        )
+        rows.append(
+            alt.layer(bands, zero, line)
+            .resolve_scale(color="independent")
+            .properties(
+                width=C._f(opts, "fig.width"),
+                height=C._f(opts, "fig.height") * T.COMPARE_ROW_RATIO,
+            )
+        )
+    chart: alt.VConcatChart = alt.vconcat(*rows).properties(
+        title=_title(t, opts, DIFFERENCE_TITLE, [DIFFERENCE_NOTE])
+    )
+    return chart
+
+
+def build_comparison_charts(t: ComparisonTables, opts: Options) -> dict[str, Chart]:
+    out: dict[str, Chart] = {
+        "fig1": stacked_copy_number_chart(t, opts),
+        "fig2": arm_comparison_chart(t, opts),
+        "fig3": regions_comparison_chart(t, opts),
+    }
+    if t.difference:
+        out["fig4"] = difference_chart(t, opts)
+    return out

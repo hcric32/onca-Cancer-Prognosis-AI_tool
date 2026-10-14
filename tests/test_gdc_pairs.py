@@ -107,3 +107,27 @@ def test_fetch_verifies_md5(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="checksum mismatch"):
         fetch_pairs(select_pairs(hits), tmp_path / "bad", client)
     assert not list((tmp_path / "bad").rglob("*.seg.txt"))
+
+
+def test_fetch_pairs_finds_the_committed_list_from_any_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from typer.testing import CliRunner
+
+    from onca.cli import app
+    from onca.reference import gdc_pairs
+
+    committed = Path(__file__).parent / "compare" / "gdc_pairs.json"
+    assert gdc_pairs.COMMITTED_PAIRS == committed.resolve()
+    seen: list[int] = []
+    monkeypatch.setattr(
+        gdc_pairs, "fetch_pairs", lambda picks, dest: seen.append(len(picks)) or dest
+    )
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.chdir(tmp_path)  # not the repository root
+    r = CliRunner().invoke(app, ["validation", "fetch-pairs"])
+    assert r.exit_code == 0, r.output
+    assert seen == [len(gdc_pairs.load_picks(committed))]
+    monkeypatch.setattr(gdc_pairs, "COMMITTED_PAIRS", tmp_path / "gone.json")
+    r = CliRunner().invoke(app, ["validation", "fetch-pairs"])
+    assert r.exit_code == 1 and "--pairs" in r.output

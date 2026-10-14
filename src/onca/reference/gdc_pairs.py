@@ -22,6 +22,9 @@ PER_STRATUM = 6
 Stratum = Literal["metastasis", "recurrence"]
 OTHER_TYPE: dict[str, Stratum] = {"Metastatic": "metastasis", "Recurrent Tumor": "recurrence"}
 PRIMARY = "Primary Tumor"
+# The committed pair list, found from this file rather than the working directory. It is
+# part of the source checkout (tests/), not of an installed package.
+COMMITTED_PAIRS = Path(__file__).resolve().parents[3] / "tests" / "compare" / "gdc_pairs.json"
 _FIELDS = (
     "file_id,md5sum,cases.submitter_id,cases.project.project_id,"
     "cases.samples.submitter_id,cases.samples.sample_type,cases.samples.tissue_type"

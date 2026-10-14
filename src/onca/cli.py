@@ -233,13 +233,26 @@ def validation_fetch() -> None:
 @validation_app.command("fetch-pairs")
 def validation_fetch_pairs(
     pairs: Annotated[
-        Path,
-        typer.Option(exists=True, dir_okay=False, help="The committed pair list (JSON)"),
-    ] = Path("tests/compare/gdc_pairs.json"),
+        Path | None,
+        typer.Option(
+            exists=True,
+            dir_okay=False,
+            help="The pair list (JSON); default: the committed list in this source checkout",
+        ),
+    ] = None,
 ) -> None:
     """Download and verify the pre-registered TCGA tumour pairs from the GDC."""
-    from onca.reference.gdc_pairs import fetch_pairs, load_picks
+    from onca.reference.gdc_pairs import COMMITTED_PAIRS, fetch_pairs, load_picks
 
+    if pairs is None:
+        if not COMMITTED_PAIRS.is_file():
+            typer.echo(
+                f"Pairs not fetched: the committed pair list is not at {COMMITTED_PAIRS} (it "
+                "ships with the source checkout). Give it with --pairs.",
+                err=True,
+            )
+            raise typer.Exit(code=1)
+        pairs = COMMITTED_PAIRS
     try:
         dest = fetch_pairs(load_picks(pairs), data_dir() / "validation" / "gdc_pairs")
     except ValueError as exc:

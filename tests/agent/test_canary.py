@@ -1,19 +1,26 @@
 """Canary tests (M1b §9): unique strings planted in every sensitive field must never appear
 in any request the model receives — across report, chat, re-runs and reference comparisons."""
 
+import dataclasses
 import json
+import re
 from pathlib import Path
 
 from onca.agent.audit import AuditLog
 from onca.agent.chat import ChatSession
+from onca.agent.compare_chat import ComparisonSession, load_chat_comparison
 from onca.agent.egress import EgressGate
 from onca.agent.model import FakeModel, ToolCall, text_response, tool_response
 from onca.agent.report import ReportAgent
 from onca.analysis import run_analysis
-from onca.results import AnalysisResults
+from onca.evidence.bundle import read_bundle
+from onca.evidence.model import EvidenceBundle
+from onca.results import AnalysisResults, read_results
 from onca.tools.base import ToolStatus
 from onca.tools.registry import default_tools
 from tests.agent.support import answer_json, claim, draft_json, small_store
+from tests.agent.test_compare_chat import _comparison
+from tests.compare.helpers import analysed
 from tests.helpers import busy_profile
 from tests.test_cin_signatures import FakeBackend
 
@@ -112,4 +119,161 @@ def test_chat_reruns_and_comparisons_carry_no_canary(tmp_path: Path) -> None:
     session.ask("Re-run on chromosomes 8 and 17 with ploidy 2")
     session.ask("And compared with ovarian tumours?")
     assert len(fake.requests) == 4
+    assert_no_canary(fake)
+
+
+# --- Wider chat: evidence lookups and comparison chat (wider-chat spec §1, §4, §12) ------------
+
+BUNDLE_CANARY = "CANARY-BUNDLE-FIELD"
+
+
+def _blob(fake: FakeModel) -> str:
+    return "\n".join(json.dumps(r.model_dump(mode="json")) for r in fake.requests)
+
+
+def _plant(bundle: EvidenceBundle, failed_id: str) -> EvidenceBundle:
+    """Data the lookups never output: an extra field on every table row, and a failed
+    finding whose reason names the canary."""
+    tables = {
+        t: [{**row, "canary_col": BUNDLE_CANARY} for row in rows]
+        for t, rows in bundle.tables.items()
+    }
+    findings = [
+        f.model_copy(update={"status": "failed", "reason": f"{BUNDLE_CANARY} at /home/x/in.seg"})
+        if f.id == failed_id
+        else f
+        for f in bundle.findings
+    ]
+    return bundle.model_copy(update={"findings": findings, "tables": tables})
+
+
+def _evidence_ids(bundle: EvidenceBundle) -> tuple[str, str]:
+    """A region id, and a finding to fail (not wgd, the gene or a region)."""
+    region = next(f.id for f in bundle.findings if f.id.startswith("region:amplification"))
+    failed = next(
+        f.id
+        for f in bundle.findings
+        if f.id not in ("wgd", "gene:CCND1") and not f.id.startswith("region:")
+    )
+    return region, failed
+
+
+def _lookup_calls(region: str, failed: str, a: str | None, b: str | None) -> list[ToolCall]:
+    return [
+        ToolCall(id="1", name="evidence", input={"finding": "wgd", "tumour": a}),
+        ToolCall(id="2", name="evidence", input={"finding": "gene:CCND1", "tumour": b}),
+        ToolCall(id="3", name="evidence", input={"finding": region, "tumour": a}),
+        ToolCall(id="4", name="evidence", input={"finding": failed, "tumour": b}),
+        ToolCall(id="5", name="chromosome", input={"chromosome": "9", "tumour": a}),
+        ToolCall(id="6", name="chromosome", input={"chromosome": "11", "tumour": b}),
+    ]
+
+
+def _tool_results(fake: FakeModel) -> list[dict]:  # type: ignore[type-arg]
+    seen: dict[str, dict] = {}  # type: ignore[type-arg]
+    for r in fake.requests:
+        for m in r.messages:
+            if isinstance(m["content"], list):
+                for block in m["content"]:
+                    if block.get("type") == "tool_result":
+                        seen[block["tool_use_id"]] = block
+    return list(seen.values())
+
+
+def _local_canaries(results: AnalysisResults, saved: str, bundle: EvidenceBundle) -> list[str]:
+    """Input hash, real result ids and a segment id, each proven present in the local data."""
+    ids = [r.result_id for r in results.tool_results.values()]
+    assert ids and all(i in saved for i in ids)
+    assert results.input_sha256 in saved
+    seg = bundle.tables["segments"][0]["segment_id"]
+    assert re.fullmatch(r"seg\d{5}", seg)
+    return [*ids, results.input_sha256, results.input_sha256[:12], seg]
+
+
+def _assert_absent(fake: FakeModel, canaries: list[str]) -> None:
+    blob = _blob(fake)
+    for value in canaries:
+        assert value not in blob, value
+    assert re.search(r"seg\d{5}", blob) is None and "segment_id" not in blob
+
+
+def test_single_tumour_evidence_chat_carries_no_canary(tmp_path: Path) -> None:
+    results_path = analysed(tmp_path, "CANARY-LBL-1x")
+    results = read_results(results_path)
+    clean = read_bundle(results_path.parent / "evidence", results_path)
+    region, failed = _evidence_ids(clean)
+    bundle = _plant(clean, failed)
+    saved = results_path.read_text()
+    # Present locally, so the absences below can bite.
+    assert "CANARY-LBL-1x" in saved and str(tmp_path) in str(results_path)
+    assert BUNDLE_CANARY in bundle.model_dump_json()
+    local = _local_canaries(results, saved, bundle)
+    fake = FakeModel(
+        [
+            tool_response(_lookup_calls(region, failed, None, None)),
+            text_response(answer_json(claim("Done.", ["r1"]))),
+        ]
+    )
+    session = ChatSession(results, EgressGate(fake, AuditLog(tmp_path / "audit")), bundle=bundle)
+    assert session.bundle is not None and BUNDLE_CANARY in session.bundle.model_dump_json()
+    session.ask("Walk me through the evidence.")
+    assert len(fake.requests) == 2
+    returned = _tool_results(fake)
+    assert len(returned) == 6 and not any(b.get("is_error") for b in returned)
+    _assert_absent(
+        fake,
+        ["CANARY-LBL-1x", str(tmp_path), tmp_path.as_posix(), BUNDLE_CANARY, "canary_col", *local],
+    )
+    assert_no_canary(fake)
+
+
+def test_comparison_chat_carries_no_canary(tmp_path: Path) -> None:
+    path = _comparison(tmp_path, a="CANARY-LBL-1x", b="primary")
+    cf, loaded = load_chat_comparison(path)
+    region, failed = _evidence_ids(loaded[0].bundle)
+    tumours = [dataclasses.replace(t, bundle=_plant(t.bundle, failed)) for t in loaded]
+    # Present locally, so the absences below can bite.
+    assert all(BUNDLE_CANARY in t.bundle.model_dump_json() for t in tumours)
+    assert not any(BUNDLE_CANARY in t.bundle.model_dump_json() for t in loaded)
+    saved = [Path(ref.results).read_text() for ref in cf.tumours]
+    assert "CANARY-CMP-A" in saved[0] and "CANARY-CMP-B" in saved[1]
+    comparison_text = path.read_text()
+    assert "CANARY-LBL-1x" in comparison_text and str(tmp_path) in comparison_text
+    local = [
+        v
+        for t, text in zip(tumours, saved, strict=True)
+        for v in _local_canaries(t.results, text, t.bundle)
+    ]
+    value_key = cf.pairs[0].values[0].key
+    compare_calls = [
+        ToolCall(id="7", name="compare_finding", input={"finding": "arm:8q", "pair": None}),
+        ToolCall(id="8", name="compare_finding", input={"finding": value_key, "pair": None}),
+    ]
+    fake = FakeModel(
+        [
+            tool_response(_lookup_calls(region, failed, "A", "B")),
+            text_response(answer_json(claim("Done.", ["r1"]))),
+            tool_response(compare_calls),
+            text_response(answer_json(claim("Done.", ["r1"]))),
+        ]
+    )
+    session = ComparisonSession(cf, tumours, EgressGate(fake, AuditLog(tmp_path / "audit")))
+    session.ask("Walk me through each tumour's evidence.")
+    session.ask("Now compare an arm and a value.")
+    assert len(fake.requests) == 4
+    returned = _tool_results(fake)
+    assert len(returned) == 8 and not any(b.get("is_error") for b in returned)
+    _assert_absent(
+        fake,
+        [
+            "CANARY-LBL-1x",
+            "CANARY-CMP-A",
+            "CANARY-CMP-B",
+            str(tmp_path),
+            tmp_path.as_posix(),
+            BUNDLE_CANARY,
+            "canary_col",
+            *local,
+        ],
+    )
     assert_no_canary(fake)

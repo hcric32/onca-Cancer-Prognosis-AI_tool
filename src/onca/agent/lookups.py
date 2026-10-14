@@ -1,0 +1,392 @@
+"""Local evidence lookups for chat (wider-chat spec §4).
+
+Each result is a typed, closed model built field by field from the evidence bundle; every
+number in it is registered as a value slot (`e<n>:...`) that grounding fills locally. Tool
+messages and table rows that name segments never leave."""
+
+from __future__ import annotations
+
+import difflib
+from itertools import pairwise
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from onca.agent.pseudonyms import Pseudonyms
+from onca.agent.summaries import FAILED_REASON, SKIPPED_REASON, RefStatus, Value
+from onca.evidence.explain import finding_row, margin_kind, readable_point
+from onca.evidence.model import EvidenceBundle, param_text
+from onca.genome import AUTOSOMES
+from onca.precision import Kind, display
+
+CHROMOSOMES: tuple[str, ...] = (*AUTOSOMES, "X")
+
+
+class ToolInputError(Exception):
+    """The lookup was asked for something that does not exist; the message is Onca text."""
+
+
+class _Closed(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SensitivityOut(_Closed):
+    status: Literal["holds", "changes", "not_checked"]
+    tested: list[str]
+    changed_at: list[str]
+    not_applicable: list[str]
+    note: str | None
+
+
+class EvidenceOut(_Closed):
+    ref: str
+    tumour: str | None
+    finding: str
+    title: str
+    tool: str
+    status: str
+    reason: str | None
+    call: str | None
+    rule: str
+    citation: str
+    validated: bool
+    borderline: bool | None
+    side: Literal["above", "below", "at"] | None
+    sensitivity: SensitivityOut
+    parameter_overrides: dict[str, str]
+    arm: str | None = None
+    genes: list[str] = []
+    values: dict[str, str]
+
+
+class ArmOut(_Closed):
+    arm: str
+    call: str
+    borderline: bool | None
+
+
+class RegionOut(_Closed):
+    region: str
+    type: str
+    genes: list[str]
+
+
+class GeneOut(_Closed):
+    symbol: str
+    state: str
+    arm: str | None
+
+
+class ChromosomeOut(_Closed):
+    ref: str
+    tumour: str | None
+    chromosome: str
+    arms: list[ArmOut]
+    regions: list[RegionOut]
+    genes: list[GeneOut]
+    values: dict[str, str]
+
+
+_REASON = {"failed": FAILED_REASON, "skipped": SKIPPED_REASON}
+_WITHHELD = "This value was withheld; the reason is in the local results only."
+
+
+def _float(row: dict[str, object] | None, key: str) -> float | None:
+    try:
+        return float(row[key]) if row is not None and row.get(key) not in (None, "") else None  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+def _mb(start: float, end: float) -> str:
+    return f"{start / 1e6:.1f}-{end / 1e6:.1f} Mb"
+
+
+def _arm_of(bundle: EvidenceBundle, chromosome: str, position: float) -> str | None:
+    for row in bundle.tables.get("arms", []):
+        lo, hi = _float(row, "start"), _float(row, "end")
+        if (
+            row.get("chromosome") == chromosome
+            and lo is not None
+            and hi is not None
+            and lo <= position <= hi
+        ):
+            return str(row["arm"])
+    return None
+
+
+def chromosome_measures(bundle: EvidenceBundle, chromosome: str) -> dict[str, float | int | None]:
+    """Per-chromosome measures from the segments table: covered bases, the share altered
+    (gain or loss against the baseline), the share with LOH (None without allele data), and
+    breakpoints (neighbouring segments whose rounded total copy number differs)."""
+    rows = sorted(
+        (r for r in bundle.tables.get("segments", []) if r.get("chromosome") == chromosome),
+        key=lambda r: float(r["start"]),
+    )
+    covered = sum(int(float(r["length_bp"])) for r in rows)
+    altered = sum(int(float(r["length_bp"])) for r in rows if r.get("state") in ("gain", "loss"))
+    loh_known = [r for r in rows if r.get("loh") in ("true", "false")]
+    loh = sum(int(float(r["length_bp"])) for r in loh_known if r["loh"] == "true")
+    cns = [round(float(r["total_cn"])) for r in rows]
+    return {
+        "covered_bp": covered,
+        "altered_fraction": altered / covered if covered else None,
+        "loh_fraction": (loh / covered if covered else None) if loh_known else None,
+        "breakpoints": sum(1 for x, y in pairwise(cns) if x != y),
+    }
+
+
+class Lookups:
+    def __init__(self, pseudonyms: Pseudonyms) -> None:
+        self.pseudonyms = pseudonyms
+        self.values: dict[str, Value] = {}
+        self.ref_status: dict[str, RefStatus] = {}
+        self._n = 0
+
+    def _open(self, name: str, validated: bool) -> tuple[str, str]:
+        self._n += 1
+        ref = self.pseudonyms.result_ref(f"lookup-{self._n}")
+        self.ref_status[ref] = RefStatus(validated=validated, exploratory=False, name=name)
+        return f"e{self._n}:", ref
+
+    def _put(
+        self,
+        out: dict[str, str],
+        vid: str,
+        shown: str,
+        *,
+        name: str,
+        validated: bool,
+        descriptive: bool = False,
+    ) -> None:
+        self.values[vid] = Value(
+            id=vid,
+            display=shown,
+            validated=validated,
+            result_id="",
+            name=name,
+            descriptive=descriptive,
+        )
+        out[vid] = shown
+
+    def evidence(
+        self, bundle: EvidenceBundle, finding: str, *, tumour: str | None = None
+    ) -> EvidenceOut:
+        by_id = {f.id: f for f in bundle.findings}
+        f = by_id.get(finding)
+        if f is None:
+            near = difflib.get_close_matches(finding, list(by_id), n=5, cutoff=0.5)
+            raise ToolInputError(
+                f"No such finding {finding!r}." + (f" Nearest: {', '.join(near)}." if near else "")
+            )
+        validated = f.validation.validated
+        prefix, ref = self._open(f.title, validated)
+        values: dict[str, str] = {}
+        p = f"{prefix}{f.id}."
+        units: Kind = margin_kind(f.margin_units)
+        if f.status == "ok":
+            if f.value is not None and not isinstance(f.value, bool):
+                self._put(values, p + "value", f.display, name=f.title, validated=validated)
+            if f.threshold is not None:
+                self._put(
+                    values,
+                    p + "threshold",
+                    display(units, f.threshold),
+                    name=f"{f.title}: cutoff",
+                    validated=True,
+                    descriptive=True,
+                )
+            if f.margin is not None:
+                self._put(
+                    values,
+                    p + "margin",
+                    display(units, abs(f.margin)),
+                    name=f"{f.title}: margin",
+                    validated=validated,
+                )
+            if f.borderline_margin is not None:
+                self._put(
+                    values,
+                    p + "borderline_margin",
+                    display(units, f.borderline_margin),
+                    name=f"{f.title}: borderline margin",
+                    validated=True,
+                    descriptive=True,
+                )
+        arm: str | None = None
+        genes: list[str] = []
+        row = finding_row(f, bundle, "arms")
+        if row is not None:
+            for col in ("gained_fraction", "lost_fraction", "covered_fraction"):
+                if (x := _float(row, col)) is not None:
+                    self._put(
+                        values,
+                        p + col,
+                        display("fraction", x),
+                        name=f"{f.title}: {col.replace('_', ' ')}",
+                        validated=validated,
+                    )
+            if (x := _float(row, "weighted_cn")) is not None:
+                self._put(
+                    values,
+                    p + "weighted_cn",
+                    display("copy_number", x),
+                    name=f"{f.title}: mean copy number",
+                    validated=validated,
+                )
+        row = finding_row(f, bundle, "genes")
+        if row is not None:
+            for col in ("min_cn", "copy_number"):
+                if (x := _float(row, col)) is not None:
+                    self._put(
+                        values,
+                        p + col,
+                        display("copy_number", x),
+                        name=f"{f.title}: {col.replace('_', ' ')}",
+                        validated=validated,
+                    )
+            lo, hi = _float(row, "start"), _float(row, "end")
+            if lo is not None and hi is not None:
+                chrom = str(row["chromosome"])
+                self._put(
+                    values,
+                    p + "position",
+                    f"chr{chrom}:{_mb(lo, hi)}",
+                    name=f"{f.title}: position",
+                    validated=True,
+                    descriptive=True,
+                )
+                arm = _arm_of(bundle, chrom, lo)
+        row = finding_row(f, bundle, "regions")
+        if row is not None:
+            lo, hi = _float(row, "start"), _float(row, "end")
+            if lo is not None and hi is not None:
+                self._put(
+                    values,
+                    p + "position",
+                    f"chr{row['chromosome']}:{_mb(lo, hi)}",
+                    name=f"{f.title}: position",
+                    validated=True,
+                    descriptive=True,
+                )
+                self._put(
+                    values,
+                    p + "length",
+                    display("megabases", hi - lo + 1),
+                    name=f"{f.title}: length",
+                    validated=True,
+                    descriptive=True,
+                )
+            if (x := _float(row, "peak_cn")) is not None:
+                self._put(
+                    values,
+                    p + "peak_cn",
+                    display("copy_number", x),
+                    name=f"{f.title}: peak copy number",
+                    validated=validated,
+                )
+            genes = [g for g in str(row.get("genes") or "").split(";") if g]
+        side: Literal["above", "below", "at"] | None = None
+        if f.margin is not None:
+            side = "above" if f.margin > 0 else "below" if f.margin < 0 else "at"
+        s = f.sensitivity
+        return EvidenceOut(
+            ref=ref,
+            tumour=tumour,
+            finding=f.id,
+            title=f.title,
+            tool=f.tool,
+            status=f.status,
+            reason=_REASON.get(f.status, _WITHHELD if f.status == "withheld" else None),
+            call=f.call,
+            rule=f.rule,
+            citation=f.source.citation,
+            validated=validated,
+            borderline=f.borderline,
+            side=side,
+            sensitivity=SensitivityOut(
+                status=s.status,
+                tested=[readable_point(x) for x in s.tested],
+                changed_at=[readable_point(x) for x in s.changed_at],
+                not_applicable=[readable_point(x) for x in s.not_applicable],
+                note=s.note,
+            ),
+            parameter_overrides={k: param_text(k, v) for k, v in f.source.params.items()},
+            arm=arm,
+            genes=genes,
+            values=values,
+        )
+
+    def chromosome(
+        self, bundle: EvidenceBundle, chromosome: str, *, tumour: str | None = None
+    ) -> ChromosomeOut:
+        c = chromosome.removeprefix("chr").upper()
+        if c not in CHROMOSOMES:
+            raise ToolInputError(f"No such chromosome {chromosome!r}; use 1-22 or X.")
+        prefix, ref = self._open(f"Chromosome {c} measures", False)
+        values: dict[str, str] = {}
+        m = chromosome_measures(bundle, c)
+        p = f"{prefix}chr{c}."
+        for key, kind in (
+            ("altered_fraction", "fraction"),
+            ("loh_fraction", "fraction"),
+            ("breakpoints", "count"),
+        ):
+            x = m[key]
+            if x is not None:
+                self._put(
+                    values,
+                    p + key,
+                    display(kind, x),  # type: ignore[arg-type]
+                    name=f"Chromosome {c}: {key.replace('_', ' ')}",
+                    validated=False,
+                )
+        arms = [
+            ArmOut(
+                arm=str(r["arm"]),
+                call=str(r["call"]),
+                borderline=r.get("borderline") == "true" if r.get("borderline") else None,
+            )
+            for r in bundle.tables.get("arms", [])
+            if r.get("chromosome") == c
+        ]
+        regions: list[RegionOut] = []
+        for r in bundle.tables.get("regions", []):
+            if r.get("chromosome") != c:
+                continue
+            rid = str(r["region_id"])
+            lo, hi = _float(r, "start"), _float(r, "end")
+            if lo is not None and hi is not None:
+                self._put(
+                    values,
+                    f"{p}{rid}.position",
+                    f"chr{c}:{_mb(lo, hi)}",
+                    name=f"Region {rid}: position",
+                    validated=True,
+                    descriptive=True,
+                )
+            regions.append(
+                RegionOut(
+                    region=f"region:{rid}",
+                    type=str(r["type"]),
+                    genes=[g for g in str(r.get("genes") or "").split(";") if g],
+                )
+            )
+        genes = [
+            GeneOut(
+                symbol=str(r["symbol"]),
+                state=str(r["state"]),
+                arm=_arm_of(bundle, c, float(r["start"])),
+            )
+            for r in bundle.tables.get("genes", [])
+            if r.get("chromosome") == c and r.get("state") not in ("neutral", "not_covered")
+        ]
+        return ChromosomeOut(
+            ref=ref,
+            tumour=tumour,
+            chromosome=c,
+            arms=arms,
+            regions=regions,
+            genes=genes,
+            values=values,
+        )

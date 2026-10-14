@@ -115,7 +115,11 @@ def test_no_dynamic_access_to_anthropic_or_complete() -> None:
 # --- The evidence bundle stays out of model requests (M1c Task 12) -------------------------
 
 AGENT = SRC / "agent"
-EVIDENCE_READERS = {"src/onca/agent/report.py", "src/onca/agent/commands.py"}
+EVIDENCE_READERS = {
+    "src/onca/agent/report.py",
+    "src/onca/agent/commands.py",
+    "src/onca/agent/lookups.py",  # local lookups: closed typed outputs, every number a value slot
+}
 
 
 def _evidence_imports(tree: ast.AST) -> dict[str, str]:

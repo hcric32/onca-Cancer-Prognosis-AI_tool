@@ -40,7 +40,7 @@ def resolve_finding_id(words: list[str]) -> str:
     return ":".join(words)
 
 
-def _margin_kind(units: str | None) -> Kind:
+def margin_kind(units: str | None) -> Kind:
     return "copy_number" if units == "copies" else "fraction"
 
 
@@ -149,7 +149,7 @@ def _headline(title: str, result: str) -> str:
     return f"{title}: {result}"
 
 
-def _row(f: Finding, bundle: EvidenceBundle, table: str) -> dict[str, Any] | None:
+def finding_row(f: Finding, bundle: EvidenceBundle, table: str) -> dict[str, Any] | None:
     """The row of `table` this finding points at (rows read from disk hold strings)."""
     for p in f.evidence:
         if p.table == table and p.keys:
@@ -179,7 +179,7 @@ def _measured_line(f: Finding, bundle: EvidenceBundle) -> str:
         why = f.reason or f.rule
         return f"Measured: not measured{': ' + why if why else ''}"
     if f.display_precision == "category":
-        row = _row(f, bundle, "arms")
+        row = finding_row(f, bundle, "arms")
         parts = row and [
             _fraction(row, "gained_fraction"),
             _fraction(row, "lost_fraction"),
@@ -196,7 +196,7 @@ def _deciding_line(f: Finding, bundle: EvidenceBundle) -> str | None:
     """Genes called from their lowest overlapping copy number, not the mean shown as Measured."""
     if f.call not in ("amplification", "deep_deletion"):
         return None
-    row = _row(f, bundle, "genes")
+    row = finding_row(f, bundle, "genes")
     try:
         lowest = display("copy_number", float(row["min_cn"])) if row else None
     except (KeyError, TypeError, ValueError):
@@ -220,7 +220,7 @@ def format_finding(f: Finding, bundle: EvidenceBundle) -> str:
         if deciding:
             lines.append(deciding)
         if f.margin is not None and f.threshold is not None:
-            kind = _margin_kind(f.margin_units)
+            kind = margin_kind(f.margin_units)
             line = (
                 f"Margin: {_margin_text(f.margin, f.margin_units, signed=True)} "
                 f"from the cutoff {display(kind, f.threshold)}"
@@ -253,13 +253,13 @@ def _compact_measured(f: Finding, bundle: EvidenceBundle) -> str | None:
     number and genes for regions, the doubled fraction for WGD, the activity for CIN signatures;
     None when the headline's value says enough."""
     if f.id.startswith("arm:") and f.call in ("gain", "loss"):
-        row = _row(f, bundle, "arms")
+        row = finding_row(f, bundle, "arms")
         column = "gained_fraction" if f.call == "gain" else "lost_fraction"
         share = _fraction(row, column) if row else None
         word = "gained" if f.call == "gain" else "lost"
         return f"{share} of the arm {word}" if share else None
     if f.id.startswith("region:"):
-        row = _row(f, bundle, "regions")
+        row = finding_row(f, bundle, "regions")
         genes = row.get("genes") if row else None
         names = genes.split(";") if isinstance(genes, str) else list(genes or [])
         peak = "highest" if f.call == "amplification" else "lowest"
@@ -309,7 +309,7 @@ def format_compact(f: Finding, bundle: EvidenceBundle) -> str:
     else:
         line = _headline(f.title, f.call or f.display)
     if f.margin is not None and f.threshold is not None:
-        kind = _margin_kind(f.margin_units)
+        kind = margin_kind(f.margin_units)
         margin = _margin_text(f.margin, f.margin_units, signed=True)
         borderline = ", borderline" if f.borderline else ""
         line += f" (cutoff {display(kind, f.threshold)}, margin {margin}{borderline})"

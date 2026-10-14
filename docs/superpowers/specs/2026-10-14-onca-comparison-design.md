@@ -34,7 +34,7 @@ Later sub-projects build on it:
   | Two samples both labelled primary | 46 |
 
 - The ASCAT3 workflow has one tumour per patient, so it has no pairs.
-- The files are on hg38 and have columns `GDC_Aliquot, Chromosome, Start, End, Copy_Number, Major_Copy_Number, Minor_Copy_Number`. Copy numbers are whole numbers. The files carry no purity or ploidy; both are optional inputs in Onca.
+- The files are on hg38 and have columns `GDC_Aliquot, Chromosome, Start, End, Copy_Number, Major_Copy_Number, Minor_Copy_Number`. Copy numbers are whole numbers. The files carry no purity or ploidy; both are optional inputs in Onca. Onca cannot read this layout yet (§12).
 - **Not yet checked:** the GDC data-use terms (§9).
 
 ## 2. Scope
@@ -221,3 +221,18 @@ For the plan:
 - Read and record the GDC data-use terms (§9) as the first task.
 - Decide the exact strata and counts of the selection rule from the listing, before analysing any pair.
 - Establish whether the "primary + primary" patients are separate regions; until then they stay excluded.
+
+## 12. Amendments made while planning (2026-10-14)
+
+Found while reading the code for the plan. Each changes a detail of §2-§9, not the approach.
+
+- **The GDC file layout is not yet readable (§1, §9).** Onca's loader does not recognise the GDC columns (`Chromosome, Start, End, Copy_Number, Major_Copy_Number, Minor_Copy_Number`). The statement that these files load as they are was wrong. The loader gains a `gdc_ascat` format; this is in scope.
+- **A fifth verdict, "different" (§4).** Arm and gene calls have more than two states. When both tumours have an event but not the same one (gain in one and loss in the other; amplification in one and gain in the other), the verdict is **different**, with both calls shown. "Only in X" is kept for an event in one tumour and a neutral call in the other.
+- **Genes (§4).** Every panel gene's call is compared and written to the table. The terminal summary lists only genes that are amplified or deep-deleted in at least one tumour.
+- **"Shared" covers neutral calls too (§4).** Two neutral arms are "shared" but are not counted as shared events in the summary.
+- **`compare.region_overlap` lives in its own small registry (§4, §7)**, shown by `onca params show` under a separate heading. It is not accepted by `onca analyse`, so it can never mark a result as custom.
+- **Arm comparison figure (§6).** Vega-Lite cannot hatch a fill. Borderline calls use the thick outline already used in the single-tumour arm figure, and arms that differ carry a marker.
+- **Regions and genes figure (§6).** Matched regions are not joined by lines. Each region is drawn in its tumour's row and styled by verdict (shared, partly overlapping, only in), with its match described in hover text and in `notes.txt`.
+- **Zoom on a comparison (§6).** `--zoom chr11` redraws all four figures for that chromosome. `--zoom region:<id>` is refused for a comparison, because a region id belongs to one tumour.
+- **Stacked rows do not pan or zoom with the mouse (§6).** Hover text works. This avoids a Vega-Lite limit on shared interactive axes across stacked charts.
+- **Fetch checksums (§9).** GDC publishes an MD5 for each file. The fetch verifies that MD5, and the chosen pairs, file ids and MD5s are committed before any pair is analysed.

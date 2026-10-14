@@ -121,6 +121,9 @@ EVIDENCE_READERS = {
     "src/onca/agent/lookups.py",  # local lookups: closed typed outputs, every number a value slot
     "src/onca/agent/index.py",  # per-turn index: closed typed lines built from findings only
     "src/onca/agent/chat.py",  # holds the bundle only to call lookups/index; never serialises it
+    # comparison chat: hands each tumour's bundle to lookups/index and reads margin_kind; sends
+    # only closed typed outputs with letter keys, never the bundle
+    "src/onca/agent/compare_chat.py",
 }
 
 
@@ -288,8 +291,13 @@ def _offenders(folder: Path, forbidden: str) -> list[str]:
     ]
 
 
+# The one agent module allowed to read a comparison: it sends only closed typed index lines and
+# lookup outputs with tumours as letter keys and every label replaced (wider-chat spec §5).
+COMPARE_READERS = {"src/onca/agent/compare_chat.py"}
+
+
 def test_agent_never_imports_compare() -> None:
-    assert not _offenders(AGENT, "onca.compare")
+    assert set(_offenders(AGENT, "onca.compare")) <= COMPARE_READERS
 
 
 def test_compare_imports_neither_agent_nor_figures() -> None:

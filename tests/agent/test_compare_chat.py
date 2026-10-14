@@ -1,0 +1,218 @@
+"""Chat over a comparison (wider-chat spec §2, §5). Synthetic tumours, scripted model."""
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from onca.agent.audit import AuditLog
+from onca.agent.compare_chat import CompareFindingArgs, ComparisonSession, load_chat_comparison
+from onca.agent.egress import EgressBlocked, EgressGate
+from onca.agent.model import (
+    FakeModel,
+    ModelRequest,
+    ModelResponse,
+    ToolCall,
+    text_response,
+    tool_response,
+)
+from onca.cli import app
+from onca.compare.match import PURITY_CAVEAT
+from onca.compare.tumourset import CompareError
+from tests.agent.support import answer_json, claim
+from tests.compare.helpers import analysed, base_specs
+
+runner = CliRunner()
+
+
+def _comparison(tmp_path: Path, a: str = "primary", b: str = "met", *, gained: bool = True) -> Path:
+    specs = base_specs()
+    pa = analysed(tmp_path, "CANARY-CMP-A", specs)
+    other = (
+        [s for s in specs if s[0] != "8"] + [("8", 1, 145_138_636, 3.0, 2.0, 1.0)]
+        if gained
+        else specs
+    )
+    pb = analysed(tmp_path, "CANARY-CMP-B", other)
+    out = tmp_path / "cmp"
+    r = runner.invoke(
+        app, ["compare", f"{a}={pa}", f"{b}={pb}", "--baseline", a, "--out", str(out)]
+    )
+    assert r.exit_code == 0, r.output
+    return out / "comparison.json"
+
+
+def _session(path: Path, responses: list) -> tuple[ComparisonSession, FakeModel]:
+    cf, tumours = load_chat_comparison(path)
+    fake = FakeModel(responses)
+    return ComparisonSession(
+        cf, tumours, EgressGate(fake, AuditLog(path.parent.parent / "audit"))
+    ), fake
+
+
+def test_tumours_are_slots_and_roles(tmp_path: Path) -> None:
+    s, fake = _session(
+        _comparison(tmp_path),
+        [text_response(answer_json(claim("{t.B} has an 8q gain that {t.A} lacks.", ["r1"])))],
+    )
+    turn = s.ask("What differs?")
+    assert turn.claims[0].text.startswith("met has an 8q gain that primary lacks")
+    sent = json.dumps(fake.requests[0].model_dump(mode="json"))
+    # The payload is JSON inside the system string (compact, unescaped there).
+    assert '"role":"met"' in fake.requests[0].system and "CANARY" not in sent
+
+
+def test_non_vocabulary_label_never_sent(tmp_path: Path) -> None:
+    path = _comparison(tmp_path, a="P017x", b="TCGA-AB-1234-met")
+    s, fake = _session(path, [text_response(answer_json(claim("{t.A} vs {t.B}.", ["r1"])))])
+    s.ask("What differs?")
+    sent = json.dumps(fake.requests[0].model_dump(mode="json"))
+    assert "P017x" not in sent and "TCGA-AB-1234" not in sent
+    assert '"role":null' in fake.requests[0].system
+    with pytest.raises(EgressBlocked):
+        s.ask("Tell me about P017x")
+
+
+def test_compare_finding_side_by_side(tmp_path: Path) -> None:
+    call = ToolCall(id="c1", name="compare_finding", input={"finding": "arm:8q", "pair": None})
+    final = text_response(answer_json(claim("8q differs.", ["r2"])))
+    s, fake = _session(_comparison(tmp_path), [tool_response([call]), final])
+    s.ask("Is the 8q gain shared?")
+    result = json.loads(fake.requests[1].messages[-1]["content"][0]["content"])
+    assert result["verdict"] in ("only_in", "different") and result["pair"] == "A-B"
+    assert result["a"]["tumour"] == "A" and result["b"]["tumour"] == "B"
+    assert "met" not in result["reason"] or "tumour B" in result["reason"]
+
+
+def test_evolution_words_removed(tmp_path: Path) -> None:
+    final = text_response(answer_json(claim("{t.B} acquired the 8q gain.", ["r1"])))
+    s, _ = _session(_comparison(tmp_path), [final])
+    turn = s.ask("Did the met acquire 8q?")
+    assert turn.claims == [] and turn.removed[0].reason == "evolutionary claim"
+
+
+def _cite_tool_ref(text: str) -> Callable[[ModelRequest], ModelResponse]:
+    def answer(request: ModelRequest) -> ModelResponse:
+        ref = json.loads(request.messages[-1]["content"][0]["content"])["ref"]
+        return text_response(answer_json(claim(text, [ref])))
+
+    return answer
+
+
+def test_only_in_answers_end_with_purity_caveat(tmp_path: Path) -> None:
+    call = ToolCall(id="c1", name="compare_finding", input={"finding": "arm:8q", "pair": None})
+    final = _cite_tool_ref("8q is only in {t.B}.")
+    s, _ = _session(_comparison(tmp_path), [tool_response([call]), final])
+    turn = s.ask("Is 8q only in the met?")
+    assert PURITY_CAVEAT in turn.closing
+    # An answer that does not rest on an only-in verdict gets no purity line.
+    s2, _ = _session(
+        _comparison(tmp_path / "again"), [text_response(answer_json(claim("Hi.", ["r1"])))]
+    )
+    assert PURITY_CAVEAT not in s2.ask("Anything?").closing
+
+
+def test_baseline_difference_leads_every_answer(tmp_path: Path) -> None:
+    specs = base_specs()
+    pa = analysed(tmp_path, "CANARY-BL-A", specs)
+    tetra = [(c, s, e, 2 * t, 2 * a, 2 * b) for c, s, e, t, a, b in specs]
+    pb = analysed(tmp_path, "CANARY-BL-B", tetra)
+    out = tmp_path / "cmp"
+    assert (
+        runner.invoke(app, ["compare", f"primary={pa}", f"met={pb}", "--out", str(out)]).exit_code
+        == 0
+    )
+    s, _ = _session(out / "comparison.json", [text_response(answer_json(claim("Hello.", ["r1"])))])
+    turn = s.ask("Anything?")
+    assert turn.lead and "baseline" in turn.lead[0] and "primary" in turn.lead[0]
+
+
+def test_stale_comparison_refuses(tmp_path: Path) -> None:
+    path = _comparison(tmp_path)
+    results = tmp_path / "CANARY-CMP-B" / "results.json"
+    results.write_text(results.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    with pytest.raises(CompareError, match="met"):
+        load_chat_comparison(path)
+
+
+def test_cli_chat_detects_comparison_and_refuses_input(tmp_path: Path) -> None:
+    path = _comparison(tmp_path)
+    seg = tmp_path / "x.tsv"
+    seg.write_text("x", encoding="utf-8")
+    r = runner.invoke(app, ["chat", str(path), "--input", str(seg)])
+    assert r.exit_code == 1 and "comparison" in r.output.lower()
+
+
+# --- Rulings: local names, letter keys outbound, neutral text, data errors ----------------
+
+
+def _result(fake: FakeModel, i: int = 1) -> str:
+    return str(fake.requests[i].messages[-1]["content"][0]["content"])
+
+
+def test_closing_names_say_which_tumour(tmp_path: Path) -> None:
+    call = ToolCall(id="c1", name="evidence", input={"finding": "arm:8q", "tumour": "B"})
+    final = text_response(answer_json(claim("Done.", ["r1"])))
+    s, fake = _session(_comparison(tmp_path), [tool_response([call]), final])
+    assert s.values["A:ploidy.ploidy"].name.startswith("primary: ")
+    assert s.values["B:ploidy.ploidy"].name.startswith("met: ")
+    assert s.ref_status["r1"].name.startswith("primary: ")
+    # Both synthetic inputs share result IDs; each tumour still gets its own references.
+    n = len(s.tumours[0].results.tool_results)
+    assert s.ref_status[f"r{n + 1}"].name.startswith("met: ")
+    s.ask("Evidence for 8q in the met?")
+    out = json.loads(_result(fake))
+    assert out["tumour"] == "B"  # the letter key leaves, never the label
+    assert s.ref_status[out["ref"]].name.startswith("met: ")
+    assert all(s.values[v].name.startswith("met: ") for v in out["values"])
+
+
+def test_lookup_needs_a_tumour_key(tmp_path: Path) -> None:
+    call = ToolCall(id="c1", name="chromosome", input={"chromosome": "8", "tumour": None})
+    final = text_response(answer_json(claim("Done.", ["r1"])))
+    s, fake = _session(_comparison(tmp_path), [tool_response([call]), final])
+    s.ask("Chromosome 8?")
+    assert _result(fake) == "Name the tumour: one of A, B."
+
+
+def test_neutral_replaces_longest_label_first_in_one_pass(tmp_path: Path) -> None:
+    s, _ = _session(_comparison(tmp_path, a="P017x", b="TCGA-AB-1234-met"), [])
+    assert s._neutral("TCGA-AB-1234-met vs P017x.") == "tumour B vs tumour A."
+    s2, _ = _session(_comparison(tmp_path / "two", a="tumour", b="A"), [])
+    assert s2._neutral("tumour has more than A") == "tumour A has more than tumour B"
+
+
+def test_index_caveats_and_reasons_are_neutral(tmp_path: Path) -> None:
+    path = _comparison(tmp_path, a="P017x", b="TCGA-AB-1234-met")
+    s, _ = _session(path, [])
+    assert '"pair":"A-B"' in s.system and '"baseline":"A"' in s.system
+    assert "P017x" not in s.system and "TCGA-AB" not in s.system
+    pair = s.cf.pairs[0]
+    c = pair.comparisons[0].model_copy(
+        update={"verdict": "not_assessed", "reason": "P017x: failed at /home/x/P017x/in.tsv"}
+    )
+    c = c.model_copy(update={"a": c.a.model_copy(update={"call": "not_assessed"})})
+    ta, tb = s.tumours
+    assert s._reason(c, ta, tb) == (
+        "Not assessed in tumour A; the reason is in the local comparison only."
+    )
+
+
+def test_data_errors_are_not_reported_as_invalid_arguments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bad = ToolCall(id="c1", name="compare_finding", input={"finding": "arm:8q", "extra": 1})
+    good = ToolCall(id="c2", name="compare_finding", input={"finding": "arm:8q", "pair": None})
+    final = text_response(answer_json(claim("Done.", ["r1"])))
+    s, fake = _session(_comparison(tmp_path), [tool_response([bad, good]), final])
+
+    def broken(_args: object) -> None:
+        CompareFindingArgs.model_validate({})  # a ValidationError raised while building output
+
+    monkeypatch.setattr(s, "_compare_finding", broken)
+    s.ask("8q?")
+    blocks = fake.requests[1].messages[-1]["content"]
+    assert blocks[0]["content"].startswith("Invalid arguments")
+    assert blocks[1]["content"] == "The tool failed (RuntimeError)."

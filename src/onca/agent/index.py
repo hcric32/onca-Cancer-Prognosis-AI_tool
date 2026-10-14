@@ -93,3 +93,32 @@ def build_index(
         findings=lines,
         quiet=dict(quiet),
     )
+
+
+class VerdictLine(BaseModel):
+    """One comparison verdict for the chat index; tumours appear only as letter keys."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    finding: str  # f"{kind}:{key}"
+    verdict: str
+    confidence: str | None
+    only_in: str | None  # tumour key
+
+
+class PairIndex(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pair: str  # "A-B"
+    caveats: list[str]  # labels replaced by "tumour A"
+    verdicts: list[VerdictLine]  # events and every non-"shared" verdict
+    quiet_shared: int  # shared with no event in either tumour
+
+
+class ComparisonIndex(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    related: bool
+    baseline: str | None  # tumour key
+    tumours: dict[str, str | None]  # key -> role
+    pairs: list[PairIndex]

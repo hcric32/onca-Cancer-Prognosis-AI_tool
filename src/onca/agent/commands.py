@@ -12,6 +12,12 @@ from pydantic import ValidationError
 
 from onca.agent.audit import AuditEntry, AuditLog, default_audit_dir
 from onca.agent.chat import ChatSession, TurnResult
+from onca.agent.compare_chat import (
+    CompareError,
+    ComparisonSession,
+    is_comparison,
+    load_chat_comparison,
+)
 from onca.agent.egress import EgressBlocked, EgressGate
 from onca.agent.model import AnthropicAdapter, ModelError, ModelRequest
 from onca.agent.report import ReportAgent, ReportError, write_report
@@ -181,9 +187,12 @@ def chat_command(
         bool, typer.Option(help="Show each request and confirm before sending")
     ] = False,
 ) -> None:
-    """Ask questions about an analysis. Type 'exit' to finish."""
+    """Ask questions about an analysis or a comparison. Type 'exit' to finish."""
     from onca.cli import _load_reference
 
+    if is_comparison(results_path):
+        _comparison_chat(results_path, input_file, preview)
+        return
     results = _load_results(results_path)
     profile: TumourProfile | None = None
     why_off = "start with --input <segments file> to enable them"
@@ -215,6 +224,34 @@ def chat_command(
     intro = "Ask about this analysis (type 'exit' to finish)."
     if not session.can_rerun:
         intro += f" Re-runs are off: {why_off}."
+    _chat_loop(session, intro)
+
+
+def _comparison_chat(path: Path, input_file: Path | None, preview: bool) -> None:
+    """Chat over a comparison.json: tumours leave as letter keys, never as labels."""
+    if input_file is not None:
+        typer.echo(
+            "Re-runs from a comparison chat are not available yet; start without --input.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    try:
+        cf, tumours = load_chat_comparison(path)
+    except CompareError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    gate = make_gate(preview)
+    gate.protect(str(path), str(path.resolve()), path.name)
+    try:
+        session = ComparisonSession(cf, tumours, gate)
+    except EgressBlocked as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    _chat_loop(session, "Ask about this comparison (type 'exit' to finish).")
+
+
+def _chat_loop(session: ChatSession, intro: str) -> None:
+    gate = session.gate
     typer.echo(intro)
     while True:
         try:

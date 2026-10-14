@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from onca.agent.audit import AuditLog, Command, Outcome
 from onca.agent.glossary import GlossaryEntry
-from onca.agent.index import TumourIndex
+from onca.agent.index import ComparisonIndex, TumourIndex
 from onca.agent.model import ModelAdapter, ModelError, ModelRequest, ModelResponse
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import AnalysisSummary
@@ -68,6 +68,7 @@ class OutboundPayload(BaseModel):
     glossary: list[GlossaryEntry]
     index: list[TumourIndex] = Field(default_factory=list)
     analyses: dict[str, AnalysisSummary] = Field(default_factory=dict)
+    comparison: ComparisonIndex | None = None
 
 
 class EgressBlocked(Exception):

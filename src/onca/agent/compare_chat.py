@@ -469,15 +469,22 @@ class ComparisonSession(ChatSession):
         finding = f"{c.kind}:{c.key}"
         validated = self._validated(ta, c.a.finding_ids) and self._validated(tb, c.b.finding_ids)
         prefix, ref = self.lookups._open(c.title, validated)
+        # Numbers in Onca's title and reason (positions, overlap shares) leave as slots.
+        text: dict[str, str] = {}
+        p = f"{prefix}{finding}."
+        title = self.lookups.slot_text(text, p + "title.", c.title, name=c.title)
+        reason = self.lookups.slot_text(
+            text, p + "reason.", self._reason(c, ta, tb), name=f"{c.title}: reason"
+        )
         out = CompareOut(
             ref=ref,
             pair=pair,
             finding=finding,
-            title=c.title,
+            title=title,
             verdict=c.verdict,
             confidence=c.confidence,
             only_in=self._key_of.get(c.only_in) if c.only_in else None,
-            reason=self._reason(c, ta, tb),
+            reason=reason,
             a=CompareSideOut(
                 tumour=ta.key,
                 call=c.a.call,
@@ -488,6 +495,7 @@ class ComparisonSession(ChatSession):
                 call=c.b.call,
                 values=self._side_values(prefix, tb, finding, c, c.b),
             ),
+            values=text,
         )
         self._pair_refs[ref] = {pair}
         if c.verdict == "only_in":
@@ -518,6 +526,7 @@ class ComparisonSession(ChatSession):
                 )
             sides.append(CompareSideOut(tumour=t.key, call=None, values=values))
         diff: dict[str, str] = {}
+        title = self.lookups.slot_text(diff, f"{prefix}{vp.key}.title.", vp.title, name=vp.title)
         kind = self._value_kind(vp.key, ta, tb)
         if vp.difference is not None and vp.a is not None and vp.b is not None and kind:
             self.lookups._put(
@@ -531,7 +540,7 @@ class ComparisonSession(ChatSession):
             ref=ref,
             pair=pair,
             finding=vp.key,
-            title=vp.title,
+            title=title,
             verdict=None,
             confidence=None,
             only_in=None,

@@ -200,6 +200,12 @@ def _stray_digits(text: str, genes: frozenset[str]) -> bool:
     return re.search(r"[0-9]", rest) is not None
 
 
+def has_model_number(text: str) -> bool:
+    """Whether `text` holds a digit that a claim could not carry outside a slot (the digit
+    rule of `_check`, with the panel's gene symbols allowed)."""
+    return _stray_digits(text, panel_symbols())
+
+
 def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None:
     """(fixed reason, model-derived detail) when the claim must be removed, else None."""
     t = _ascii_text(claim.text)

@@ -1,6 +1,7 @@
 """Chat over a comparison (wider-chat spec §2, §5). Synthetic tumours, scripted model."""
 
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from onca.agent.compare_chat import (
     load_chat_comparison,
 )
 from onca.agent.egress import EgressBlocked, EgressGate
+from onca.agent.grounding import SLOT, has_model_number
 from onca.agent.model import (
     FakeModel,
     ModelRequest,
@@ -298,3 +300,24 @@ def test_value_difference_sign_and_zero() -> None:
     assert display_difference("fraction", 0.10, 0.05) == "-5%"
     assert display_difference("ploidy", 2.0, 2.001) == "0.00"
     assert display_difference("purity", 0.65, 0.7) == "+5%"
+
+
+def test_compare_finding_text_numbers_are_slots(tmp_path: Path) -> None:
+    """Overlap shares and positions in a comparison's title and reason leave as slots
+    (final review I3)."""
+    path = _comparison(tmp_path)
+    cf, _ = load_chat_comparison(path)
+    region = next(c for c in cf.pairs[0].comparisons if c.kind == "region")
+    assert re.search(r"[0-9]", region.reason) and re.search(r"[0-9]", region.title)
+    call = ToolCall(
+        id="c1", name="compare_finding", input={"finding": f"region:{region.key}", "pair": None}
+    )
+    final = text_response(answer_json(claim("Done.", ["r1"])))
+    s, fake = _session(path, [tool_response([call]), final])
+    s.ask("Is the region shared?")
+    out = json.loads(_result(fake))
+    for field, original in (("title", region.title), ("reason", s._neutral(region.reason))):
+        assert not has_model_number(out[field]), out[field]
+        filled = SLOT.sub(lambda m: s.values[m.group(1)].display, out[field])
+        assert filled == original
+        assert all(out["values"][v] == s.values[v].display for v in SLOT.findall(out[field]))

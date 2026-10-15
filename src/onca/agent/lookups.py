@@ -1,21 +1,25 @@
 """Local evidence lookups for chat (wider-chat spec §4).
 
 Each result is a typed, closed model built field by field from the evidence bundle; every
-number in it is registered as a value slot (`e<n>:...`) that grounding fills locally. Tool
-messages and table rows that name segments never leave."""
+number in it is registered as a value slot (`e<n>:...`) that grounding fills locally,
+including the numbers inside Onca-written text (rules, sensitivity points, parameter values),
+which leave as that text with `{e<n>:...}` slots in place of the numbers. Tool messages and
+table rows that name segments never leave."""
 
 from __future__ import annotations
 
 import difflib
+import re
 from itertools import pairwise
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from onca.agent.grounding import has_model_number
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import FAILED_REASON, SKIPPED_REASON, RefStatus, Value
 from onca.evidence.explain import finding_row, margin_kind, readable_point
-from onca.evidence.model import EvidenceBundle, param_text
+from onca.evidence.model import EvidenceBundle, Sensitivity, param_text
 from onca.genome import AUTOSOMES
 from onca.precision import Kind, display
 
@@ -89,6 +93,10 @@ class ChromosomeOut(_Closed):
 
 _REASON = {"failed": FAILED_REASON, "skipped": SKIPPED_REASON}
 _WITHHELD = "This value was withheld; the reason is in the local results only."
+# A run of characters holding a digit ("45%", "4.01", "100,000", "chr8:1,234-5,678", "0-39");
+# light punctuation at either end is left in the text.
+_NUMBER_RUN = re.compile(r"[A-Za-z0-9_.,:%+\-]*[0-9][A-Za-z0-9_.,:%+\-]*")
+_EDGE = ".,:;"
 
 
 def _float(row: dict[str, object] | None, key: str) -> float | None:
@@ -168,6 +176,54 @@ class Lookups:
             descriptive=descriptive,
         )
         out[vid] = shown
+
+    def slot_text(self, out: dict[str, str], base: str, text: str, *, name: str) -> str:
+        """Onca-written `text` with each number replaced by a descriptive slot `{base<i>}`
+        showing the number exactly as Onca's precision table (display, param_text) wrote it.
+        Tokens a claim may carry as written (8q, CX3, panel gene symbols, genome builds) stay.
+        The text filled locally is exactly `text`."""
+        n = 0
+
+        def slot(m: re.Match[str]) -> str:
+            nonlocal n
+            token = m.group(0)
+            core = token.strip(_EDGE)
+            if not core or not has_model_number(core):
+                return token
+            lead = token[: len(token) - len(token.lstrip(_EDGE))]
+            tail = token[len(token.rstrip(_EDGE)) :]
+            n += 1
+            vid = f"{base}{n}"
+            self._put(out, vid, core, name=name, validated=True, descriptive=True)
+            return f"{lead}{{{vid}}}{tail}"
+
+        return _NUMBER_RUN.sub(slot, text)
+
+    def _sensitivity(
+        self, out: dict[str, str], p: str, s: Sensitivity, title: str
+    ) -> SensitivityOut:
+        """Each sensitivity point as Onca's text with its value slotted; a point listed under
+        changed_at reuses the slot it has under tested."""
+        seen: dict[str, str] = {}
+
+        def points(field: str, labels: list[str]) -> list[str]:
+            shown: list[str] = []
+            for i, label in enumerate(labels, start=1):
+                if label not in seen:
+                    text = readable_point(label)
+                    seen[label] = self.slot_text(
+                        out, f"{p}{field}.{i}.", text, name=f"{title}: {field}"
+                    )
+                shown.append(seen[label])
+            return shown
+
+        return SensitivityOut(
+            status=s.status,
+            tested=points("tested", s.tested),
+            changed_at=points("changed_at", s.changed_at),
+            not_applicable=points("not_applicable", s.not_applicable),
+            note=None if s.note is None else self.slot_text(out, f"{p}note.", s.note, name=title),
+        )
 
     def evidence(
         self, bundle: EvidenceBundle, finding: str, *, tumour: str | None = None
@@ -289,29 +345,36 @@ class Lookups:
         side: Literal["above", "below", "at"] | None = None
         if f.margin is not None:
             side = "above" if f.margin > 0 else "below" if f.margin < 0 else "at"
-        s = f.sensitivity
+        overrides: dict[str, str] = {}
+        for k, v in f.source.params.items():
+            vid = f"{p}param.{k}"
+            self._put(
+                values,
+                vid,
+                param_text(k, v),
+                name=f"{f.title}: {k}",
+                validated=True,
+                descriptive=True,
+            )
+            overrides[k] = f"{{{vid}}}"
         return EvidenceOut(
             ref=ref,
             tumour=tumour,
             finding=f.id,
-            title=f.title,
+            title=self.slot_text(values, f"{p}title.", f.title, name=f.title),
             tool=f.tool,
             status=f.status,
             reason=_REASON.get(f.status, _WITHHELD if f.status == "withheld" else None),
             call=f.call,
-            rule=f.rule,
-            citation=f.source.citation,
+            rule=self.slot_text(values, f"{p}rule.", f.rule, name=f"{f.title}: rule"),
+            citation=self.slot_text(
+                values, f"{p}citation.", f.source.citation, name=f"{f.title}: source"
+            ),
             validated=validated,
             borderline=f.borderline,
             side=side,
-            sensitivity=SensitivityOut(
-                status=s.status,
-                tested=[readable_point(x) for x in s.tested],
-                changed_at=[readable_point(x) for x in s.changed_at],
-                not_applicable=[readable_point(x) for x in s.not_applicable],
-                note=s.note,
-            ),
-            parameter_overrides={k: param_text(k, v) for k, v in f.source.params.items()},
+            sensitivity=self._sensitivity(values, p, f.sensitivity, f.title),
+            parameter_overrides=overrides,
             arm=arm,
             genes=genes,
             values=values,

@@ -84,3 +84,20 @@ def display(kind: Kind, value: object) -> str:
         return str(int(x))
     decimals = DECIMALS[kind]
     return f"{x:.{decimals}f}"
+
+
+def kind_of_basis(text: str) -> Kind | None:
+    """The kind whose basis is `text` (a finding records its precision basis, not its kind)."""
+    return next((k for k, b in _BASIS.items() if b == text), None)
+
+
+def display_difference(kind: Kind, a: float, b: float) -> str:
+    """b - a at the precision `kind` shows its values, signed; a difference that rounds to
+    zero is shown unsigned. Purity keeps the decimals supplied for either value."""
+    d = b - a
+    if kind == "purity":
+        d = round(d, max(_supplied_decimals(a), _supplied_decimals(b)))
+    shown = display(kind, abs(d))
+    if shown == display(kind, 0.0):
+        return shown
+    return ("+" if d > 0 else "-") + shown

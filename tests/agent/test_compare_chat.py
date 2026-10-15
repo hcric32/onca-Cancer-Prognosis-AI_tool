@@ -26,6 +26,7 @@ from onca.agent.model import (
 from onca.cli import app
 from onca.compare.match import PURITY_CAVEAT
 from onca.compare.tumourset import CompareError
+from onca.precision import Kind, display, display_difference
 from tests.agent.support import answer_json, claim
 from tests.compare.helpers import analysed, base_specs
 
@@ -273,3 +274,27 @@ def test_alphabetic_label_never_leaves_through_tool_results(tmp_path: Path) -> N
     for request in fake.requests:
         sent = json.dumps(request.model_dump(mode="json"))
         assert "Smith" not in sent and "TCGA-AB-1234" not in sent
+
+
+@pytest.mark.parametrize(("finding", "kind"), [("fga", "fraction"), ("ploidy", "ploidy")])
+def test_value_difference_uses_the_precision_table(
+    tmp_path: Path, finding: str, kind: Kind
+) -> None:
+    """The difference is shown at the same precision as its two values (final review I2):
+    FGA 0% vs 5% differs by +5%, never +0.05048."""
+    call = ToolCall(id="c1", name="compare_finding", input={"finding": finding, "pair": None})
+    final = text_response(answer_json(claim("Done.", ["r1"])))
+    s, fake = _session(_comparison(tmp_path), [tool_response([call]), final])
+    s.ask(f"How does {finding} differ?")
+    out = json.loads(_result(fake))
+    vp = next(v for v in s.cf.pairs[0].values if v.key == finding)
+    assert vp.difference is not None and vp.difference > 0
+    (diff,) = out["values"].values()
+    assert diff == "+" + display(kind, vp.difference)
+    assert out["a"]["values"] and out["b"]["values"]
+
+
+def test_value_difference_sign_and_zero() -> None:
+    assert display_difference("fraction", 0.10, 0.05) == "-5%"
+    assert display_difference("ploidy", 2.0, 2.001) == "0.00"
+    assert display_difference("purity", 0.65, 0.7) == "+5%"

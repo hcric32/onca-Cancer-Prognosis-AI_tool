@@ -40,7 +40,7 @@ from onca.compare.output import read_comparison
 from onca.compare.tumourset import CompareError, load_tumour_set
 from onca.evidence.explain import margin_kind
 from onca.evidence.model import EvidenceBundle
-from onca.precision import display
+from onca.precision import Kind, display, display_difference, kind_of_basis
 from onca.results import AnalysisResults
 from onca.tools.registry import default_tools
 
@@ -494,6 +494,14 @@ class ComparisonSession(ChatSession):
             self._only_in_refs.add(ref)
         return out
 
+    def _value_kind(self, key: str, *tumours: ChatTumour) -> Kind | None:
+        """The precision kind of a measured value, from the finding behind it."""
+        for t in tumours:
+            f = next((f for f in t.bundle.findings if f.id == key), None)
+            if f is not None and (kind := kind_of_basis(f.precision_basis)) is not None:
+                return kind
+        return None
+
     def _from_values(self, pair: str, vp: ValuePair, ta: ChatTumour, tb: ChatTumour) -> CompareOut:
         validated = self._validated(ta, [vp.key]) and self._validated(tb, [vp.key])
         prefix, ref = self.lookups._open(vp.title, validated)
@@ -510,11 +518,12 @@ class ComparisonSession(ChatSession):
                 )
             sides.append(CompareSideOut(tumour=t.key, call=None, values=values))
         diff: dict[str, str] = {}
-        if vp.difference is not None:
+        kind = self._value_kind(vp.key, ta, tb)
+        if vp.difference is not None and vp.a is not None and vp.b is not None and kind:
             self.lookups._put(
                 diff,
                 f"{prefix}{vp.key}.difference",
-                f"{vp.difference:+.4g}",
+                display_difference(kind, vp.a, vp.b),
                 name=f"{vp.title}: difference",
                 validated=validated,
             )

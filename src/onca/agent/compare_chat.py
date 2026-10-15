@@ -30,7 +30,7 @@ from onca.agent.chat import (
 )
 from onca.agent.egress import EgressGate, OutboundPayload
 from onca.agent.glossary import load_glossary
-from onca.agent.grounding import GroundingContext, RenderedClaim
+from onca.agent.grounding import SLOT, Claim, GroundingContext, RenderedClaim
 from onca.agent.index import ComparisonIndex, PairIndex, VerdictLine, build_index
 from onca.agent.lookups import ChromosomeOut, EvidenceOut, Lookups, ToolInputError
 from onca.agent.model import ToolCall, ToolSpec
@@ -151,12 +151,16 @@ class _TumourRefs(Pseudonyms):
     Two tumours' results can share result IDs (the same input analysed twice), and each must
     still get its own r<n>."""
 
-    def __init__(self, shared: Pseudonyms, key: str) -> None:  # no super(): holds no state
+    def __init__(self, shared: Pseudonyms, key: str, owner: dict[str, str]) -> None:
+        # No super(): holds no numbering of its own. `owner` records each ref's tumour.
         self._shared = shared
         self._key = key
+        self._owner = owner
 
     def result_ref(self, result_id: str) -> str:
-        return self._shared.result_ref(f"{self._key}:{result_id}")
+        ref = self._shared.result_ref(f"{self._key}:{result_id}")
+        self._owner[ref] = self._key
+        return ref
 
 
 class _Closed(BaseModel):
@@ -266,17 +270,22 @@ class ComparisonSession(ChatSession):
         self.lookups = Lookups(self.pseudonyms)
         self.values: dict[str, Value] = {}
         self.ref_status: dict[str, RefStatus] = {}
+        # Every citable id that belongs to one tumour (summary refs, A: values, {t.A} slots,
+        # evidence and chromosome lookups and their values): what an answer bears on.
+        self._tumour_of: dict[str, str] = {}
         analyses: dict[str, AnalysisSummary] = {}
         for t in self.tumours:
-            refs = _TumourRefs(self.pseudonyms, t.key)
+            refs = _TumourRefs(self.pseudonyms, t.key, self._tumour_of)
             summary, values = build_summary(t.results, refs, id_prefix=f"{t.key}:")
             analyses[t.key] = summary
             # Names are local only (the closing line): say which tumour each belongs to.
             for vid, v in values.items():
                 self.values[vid] = v.model_copy(update={"name": f"{t.label}: {v.name}"})
+                self._tumour_of[vid] = t.key
             for ref, st in ref_statuses(t.results, refs).items():
                 self.ref_status[ref] = st.model_copy(update={"name": f"{t.label}: {st.name}"})
         for t in self.tumours:
+            self._tumour_of[f"t.{t.key}"] = t.key
             self.values[f"t.{t.key}"] = Value(
                 id=f"t.{t.key}",
                 display=t.label,
@@ -304,8 +313,8 @@ class ComparisonSession(ChatSession):
         self.tokens_used = 0
         self._reruns = 0
         self._tool_names: list[str] = []
-        self._pair_refs: dict[str, set[str]] = {}  # lookup ref -> every pair it bears on
-        self._only_in_refs: set[str] = set()
+        self._pair_refs: dict[str, set[str]] = {}  # compare_finding ref or value -> its pair
+        self._only_in_refs: set[str] = set()  # compare_finding refs and values of "only in"
 
     # --- text the model sees -------------------------------------------------------------
 
@@ -365,17 +374,37 @@ class ComparisonSession(ChatSession):
     def _context(self) -> GroundingContext:
         return replace(super()._context(), evolution_words=True)
 
-    def _frame(self, rendered: list[RenderedClaim]) -> tuple[list[str], list[str]]:
-        cited = {c for r in rendered for c in r.citations}
-        pairs = set().union(*(self._pair_refs.get(c, set()) for c in cited))
+    def _frame(
+        self, rendered: list[RenderedClaim], claims: list[Claim]
+    ) -> tuple[list[str], list[str]]:
+        """Lead lines for every pair the answer bears on, and the purity close.
+
+        An answer bears on a pair through a compare_finding result, or through ids of single
+        tumours (citations and slots): with two or more tumours cited, each pair of them; with
+        one, every pair holding it. The purity line closes an answer that cites an "only in"
+        compare_finding result, or that cites the "only in" side of a verdict of a pair it
+        bears on."""
+        ids = {c for r in rendered for c in r.citations}
+        ids |= {slot for c in claims for slot in SLOT.findall(c.text)}
+        pairs = set().union(*(self._pair_refs.get(i, set()) for i in ids))
+        tumours = {self._tumour_of[i] for i in ids if i in self._tumour_of}
+        for key in self._pairs:
+            ends = set(key.split("-"))
+            if ends <= tumours or (len(tumours) == 1 and tumours <= ends):
+                pairs.add(key)
+        only_in = bool(ids & self._only_in_refs) or any(
+            self._key_of.get(c.only_in or "") in tumours
+            for key in pairs
+            for c in self._pairs[key].comparisons
+            if c.verdict == "only_in"
+        )
         if not pairs and len(self._pairs) == 1:
             pairs = set(self._pairs)
         lead: list[str] = []
         for key, p in self._pairs.items():  # comparison order, not set order
             if key in pairs:
                 lead += [x for x in p.caveats if x not in STANDING and x not in lead]
-        extra = [PURITY_CAVEAT] if cited & self._only_in_refs else []
-        return lead, extra
+        return lead, [PURITY_CAVEAT] if only_in else []
 
     def _lookup(self, call: ToolCall) -> str | None:
         if call.name in ("evidence", "chromosome"):
@@ -423,9 +452,8 @@ class ComparisonSession(ChatSession):
             self.lookups.ref_status[ref] = st.model_copy(update={"name": f"{t.label}: {st.name}"})
         self.values.update(self.lookups.values)
         self.ref_status.update(self.lookups.ref_status)
-        for key, p in self._pairs.items():
-            if t.label in (p.a, p.b):
-                self._pair_refs.setdefault(out.ref, set()).add(key)
+        for i in (out.ref, *out.values):
+            self._tumour_of[i] = t.key
         return out.model_dump_json()
 
     # --- compare_finding -----------------------------------------------------------------
@@ -533,9 +561,11 @@ class ComparisonSession(ChatSession):
             ),
             values=text,
         )
-        self._pair_refs[ref] = {pair}
+        ids = {ref, *out.values, *out.a.values, *out.b.values}
+        for i in ids:
+            self._pair_refs[i] = {pair}
         if c.verdict == "only_in":
-            self._only_in_refs.add(ref)
+            self._only_in_refs |= ids
         return out
 
     def _value_kind(self, key: str, *tumours: ChatTumour) -> Kind | None:
@@ -585,5 +615,6 @@ class ComparisonSession(ChatSession):
             b=sides[1],
             values=diff,
         )
-        self._pair_refs[ref] = {pair}
+        for i in (ref, *out.values, *out.a.values, *out.b.values):
+            self._pair_refs[i] = {pair}
         return out

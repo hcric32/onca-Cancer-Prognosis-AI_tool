@@ -390,3 +390,79 @@ def test_cli_comparison_chat_shows_keys_and_answers(
     assert "A = left" in r.output and "B = right" in r.output
     assert "left and right" in r.output  # the answer, slots filled locally
     assert "a tumour label" in r.output and len(fake.requests) == 1
+
+
+# --- Caveat lines follow every citation that bears on a pair (final review I5) -----------
+
+
+def _three(tmp_path: Path) -> Path:
+    """primary (diploid), met (tetraploid: baseline and WGD differ), relapse (diploid, 8q
+    gained): A-B and B-C carry a lead caveat, A-C does not; 8q is only in relapse."""
+    specs = base_specs()
+    pa = analysed(tmp_path, "CANARY-I5-A", specs)
+    tetra = [(c, s, e, 2 * t, 2 * a, 2 * b) for c, s, e, t, a, b in specs]
+    pb = analysed(tmp_path, "CANARY-I5-B", tetra)
+    gained = [s for s in specs if s[0] != "8"] + [("8", 1, 145_138_636, 3.0, 2.0, 1.0)]
+    pc = analysed(tmp_path, "CANARY-I5-C", gained)
+    out = tmp_path / "cmp"
+    r = runner.invoke(
+        app, ["compare", f"primary={pa}", f"met={pb}", f"relapse={pc}", "--out", str(out)]
+    )
+    assert r.exit_code == 0, r.output
+    return out / "comparison.json"
+
+
+def _leads(s: ComparisonSession, key: str) -> list[str]:
+    return [c for c in s._pairs[key].caveats if c not in STANDING]
+
+
+def _summary_ref(s: ComparisonSession, key: str) -> str:
+    label = s._by_key[key].label
+    return next(r for r, st in s.ref_status.items() if st.name.startswith(f"{label}: "))
+
+
+def test_summary_refs_of_two_tumours_lead_with_that_pair(tmp_path: Path) -> None:
+    path = _three(tmp_path)
+    s, _ = _session(path, [])
+    assert _leads(s, "A-B") and _leads(s, "B-C") and not _leads(s, "A-C")
+    s.gate._adapter = FakeModel(
+        [text_response(answer_json(claim("Done.", [_summary_ref(s, "B"), _summary_ref(s, "C")])))]
+    )
+    turn = s.ask("How do the met and relapse differ?")
+    assert set(_leads(s, "B-C")) <= set(turn.lead)
+    assert not set(_leads(s, "A-B")) - set(_leads(s, "B-C")) & set(turn.lead)
+
+
+def test_tumour_values_and_slots_lead_with_their_pair(tmp_path: Path) -> None:
+    s, _ = _session(_three(tmp_path), [])
+    gloss = s.glossary[0].id
+    text = "{t.A} has ploidy {A:ploidy.ploidy} and {t.B} has {B:ploidy.ploidy}."
+    s.gate._adapter = FakeModel([text_response(answer_json(claim(text, [gloss])))])
+    turn = s.ask("Ploidy of the primary and the met?")
+    assert turn.claims and set(_leads(s, "A-B")) <= set(turn.lead)
+
+
+def test_one_cited_tumour_leads_with_every_pair_holding_it(tmp_path: Path) -> None:
+    s, _ = _session(_three(tmp_path), [])
+    s.gate._adapter = FakeModel(
+        [text_response(answer_json(claim("Done.", [_summary_ref(s, "B")])))]
+    )
+    turn = s.ask("What about the met?")
+    assert set(_leads(s, "A-B")) | set(_leads(s, "B-C")) <= set(turn.lead)
+
+
+def test_only_in_answer_from_summary_refs_gets_purity_line(tmp_path: Path) -> None:
+    s, _ = _session(_three(tmp_path), [])
+    verdicts = {f"{c.kind}:{c.key}": c for c in s._pairs["A-C"].comparisons}
+    assert verdicts["arm:8q"].verdict == "only_in" and verdicts["arm:8q"].only_in == "relapse"
+    s.gate._adapter = FakeModel(
+        [
+            text_response(
+                answer_json(claim("8q is gained only in {t.C}.", [_summary_ref(s, "C")]))
+            ),
+            text_response(answer_json(claim("Done.", [_summary_ref(s, "A")]))),
+        ]
+    )
+    assert PURITY_CAVEAT in s.ask("What is only in the relapse?").closing
+    # Citing only a tumour that is never the "only in" side gives no purity line.
+    assert PURITY_CAVEAT not in s.ask("And the primary?").closing

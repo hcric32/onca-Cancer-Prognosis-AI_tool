@@ -313,8 +313,11 @@ class ChatSession:
             labels="closing_line",
         )
 
-    def _frame(self, rendered: list[RenderedClaim]) -> tuple[list[str], list[str]]:
-        """Local lead lines and extra closing lines around the answer (none for one tumour)."""
+    def _frame(
+        self, rendered: list[RenderedClaim], claims: list[Claim]
+    ) -> tuple[list[str], list[str]]:
+        """Local lead lines and extra closing lines around the answer (none for one tumour).
+        `claims` are the claims that passed grounding, as the model wrote them (slots kept)."""
         return [], []
 
     def _lookup(self, call: ToolCall) -> str | None:
@@ -412,7 +415,8 @@ class ChatSession:
                 for c in answer.claims
             ]
             rendered, removed = ground(claims, self._context())
-            lead, extra = self._frame(rendered)
+            dropped = {id(r.claim) for r in removed}
+            lead, extra = self._frame(rendered, [c for c in claims if id(c) not in dropped])
             closing = [c for c in (closing_line(rendered),) if c] + extra
             return TurnResult(
                 claims=rendered,

@@ -130,6 +130,9 @@ def test_tool_call_limit_per_turn(tmp_path: Path) -> None:
     results = fake.requests[1].messages[-1]["content"]
     assert sum(1 for r in results if r.get("is_error")) == 1
     assert any("Limit reached" in n for n in turn.notes)
+    # Spec section 10: the cap is said plainly, with a suggestion to narrow the question.
+    assert any("narrower question" in n for n in turn.notes)
+    assert "narrower question" in next(r["content"] for r in results if r.get("is_error"))
 
 
 def test_token_budget_stops_before_calling(tmp_path: Path) -> None:

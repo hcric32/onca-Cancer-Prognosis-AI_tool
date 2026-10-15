@@ -395,7 +395,8 @@ class ChatSession:
                     if calls_made >= MAX_TOOL_CALLS_PER_TURN:
                         message = (
                             f"Limit reached: at most {MAX_TOOL_CALLS_PER_TURN} tool calls per "
-                            "question. Answer with what you have."
+                            "question. Answer with what you have; for more, ask a narrower "
+                            "question (one finding or one chromosome)."
                         )
                         blocks.append(_tool_result(call.id, message, error=True))
                         if message not in notes:

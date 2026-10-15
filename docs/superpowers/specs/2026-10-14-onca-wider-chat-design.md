@@ -127,3 +127,4 @@ Each is a plain message naming the cause; none fails silently.
 5. In 4a a comparison chat has no re-runs: `--input` is refused for a comparison until 4b.
 6. Genes are placed by arm, not cytoband: Onca has no cytoband data.
 7. In the closing-line mode a bare result reference never carries an inline label; it is named in the closing line instead, which also leaves refusal sentences unlabelled (§8).
+8. When a tumour's evidence is unavailable, the evidence tool is not offered; the system prompt states the reason instead.

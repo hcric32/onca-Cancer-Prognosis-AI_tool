@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from onca.agent.audit import AuditLog
-from onca.agent.chat import MAX_TOOL_CALLS_PER_TURN, ChatSession
+from onca.agent.chat import MAX_TOOL_CALLS_PER_TURN, ChatSession, LookupArgs
 from onca.agent.egress import EgressGate
 from onca.agent.index import EVIDENCE_REASONS
 from onca.agent.model import FakeModel, ToolCall, text_response, tool_response
@@ -123,3 +123,24 @@ def test_mismatched_evidence_is_unavailable(tmp_path: Path) -> None:
     s.ask("Why WGD?")
     assert EVIDENCE_REASONS["mismatch"] in fake.requests[0].system
     assert "evidence" not in {t.name for t in fake.requests[0].tools}
+
+
+def test_data_errors_are_not_reported_as_invalid_arguments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ValidationError raised while building a lookup's output comes from Onca data, not the
+    model's arguments: the model gets fixed text, never pydantic's message (final review I4)."""
+    bad = ToolCall(id="t1", name="evidence", input={"finding": "wgd", "extra": 1})
+    good = _evidence("t2", "wgd")
+    final = text_response(answer_json(claim("Done.", ["r1"])))
+    s, fake = _session(tmp_path, [tool_response([bad, good]), final])
+
+    def broken(*_args: object, **_kw: object) -> None:
+        LookupArgs.model_validate({"finding": "CANARY-PYDANTIC", "nope": 1})
+
+    monkeypatch.setattr(s.lookups, "evidence", broken)
+    s.ask("Why WGD?")
+    blocks = fake.requests[1].messages[-1]["content"]
+    assert blocks[0]["content"].startswith("Invalid arguments")
+    assert blocks[1]["content"] == "The tool failed (RuntimeError)."
+    assert "CANARY-PYDANTIC" not in json.dumps(fake.requests[1].model_dump(mode="json"))

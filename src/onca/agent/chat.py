@@ -319,12 +319,18 @@ class ChatSession:
         """The JSON content of an evidence or chromosome lookup, or None for another tool."""
         if call.name not in ("evidence", "chromosome") or self.bundle is None:
             return None
+        # Arguments are validated on their own: a ValidationError from them is the model's
+        # mistake; one raised while building the output comes from Onca data and its text is
+        # never forwarded (the same guard as ComparisonSession._evidence_lookup).
         args = LookupArgs.model_validate(call.input)
         out: BaseModel
-        if call.name == "evidence":
-            out = self.lookups.evidence(self.bundle, args.finding or "")
-        else:
-            out = self.lookups.chromosome(self.bundle, args.chromosome or "")
+        try:
+            if call.name == "evidence":
+                out = self.lookups.evidence(self.bundle, args.finding or "")
+            else:
+                out = self.lookups.chromosome(self.bundle, args.chromosome or "")
+        except ValidationError as exc:  # built from data: never "Invalid arguments"
+            raise RuntimeError(f"{call.name} output") from exc
         self.values.update(self.lookups.values)
         self.ref_status.update(self.lookups.ref_status)
         return out.model_dump_json()

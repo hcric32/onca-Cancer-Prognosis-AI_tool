@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -160,6 +160,11 @@ class EgressGate:
         self.unrecorded_outcomes = 0  # calls whose response entry could not be written
         self._identifiers: set[str] = set()  # never in any request
         self._label_words: set[str] = set()  # plain-word labels: screened in user text only
+        # Comparison tumour labels: screened in user text as whole, case-sensitive tokens;
+        # a label that is not a plain word is also blocked in requests (in any case).
+        self._tumour_labels: set[str] = set()
+        self._tumour_keys: list[str] = []
+        self._request_identifiers: set[str] = set()
 
     def protect(self, *values: str) -> None:
         """Register values that must never leave. Purely alphabetic values are plain words
@@ -174,6 +179,29 @@ class EgressGate:
                 self._label_words.add(value)
             else:
                 self._identifiers.add(value)
+
+    def protect_tumour_label(self, label: str, keys: Sequence[str]) -> None:
+        """Register a comparison tumour label that may identify someone. User text holding it
+        as a whole token, in the same case, is blocked with a message naming the letter keys
+        to use instead (`keys`). A label that is not purely alphabetic is also blocked in every
+        request, in any case, like any identifier."""
+        if not label:
+            return
+        self._tumour_labels.add(label)
+        self._tumour_keys = list(keys)
+        if not label.isalpha() and not (label.isdigit() and len(label) < _MIN_PROTECTED_DIGITS):
+            self._request_identifiers.add(label)
+
+    def _names_tumour(self, text: str) -> bool:
+        plain = unicodedata.normalize("NFKC", text)
+        return any(
+            re.search(
+                rf"(?<![A-Za-z0-9]){re.escape(unicodedata.normalize('NFKC', x))}"
+                r"(?![A-Za-z0-9])",
+                plain,
+            )
+            for x in self._tumour_labels
+        )
 
     def protect_results(self, results: AnalysisResults) -> None:
         """Protect a results file's identifiers. A sample label that would collide with Onca's
@@ -202,6 +230,12 @@ class EgressGate:
         folded = _norm(text)
         if len(text) > MAX_USER_CHARS:
             reason = f"The message is longer than {MAX_USER_CHARS} characters."
+        elif self._names_tumour(text):
+            keys = ", ".join(f"tumour {k}" for k in self._tumour_keys)
+            reason = (
+                "The message contains a tumour label; refer to the tumours by letter instead: "
+                f"{keys}."
+            )
         elif _hits(self._patterns(), text) or any(
             re.search(rf"(?<!\w){re.escape(_norm(w))}(?!\w)", folded) for w in self._label_words
         ):
@@ -219,7 +253,7 @@ class EgressGate:
         body = request.model_dump(mode="json")
         # The request that is scanned, previewed, audited and sent is this one snapshot.
         outbound = ModelRequest.model_validate(body)
-        patterns = self._patterns()
+        patterns = self._patterns() + [_id_pattern(i) for i in self._request_identifiers]
         content = [body["system"], body["messages"], body["tools"]]
         if any(_hits(patterns, s) for s in _strings(content)):
             raise self._block(

@@ -188,8 +188,9 @@ def test_lookup_needs_a_tumour_key(tmp_path: Path) -> None:
 def test_neutral_replaces_longest_label_first_in_one_pass(tmp_path: Path) -> None:
     s, _ = _session(_comparison(tmp_path, a="P017x", b="TCGA-AB-1234-met"), [])
     assert s._neutral("TCGA-AB-1234-met vs P017x.") == "tumour B vs tumour A."
+    # A role word is left as it is; a single letter that is not its own key is rewritten.
     s2, _ = _session(_comparison(tmp_path / "two", a="tumour", b="A"), [])
-    assert s2._neutral("tumour has more than A") == "tumour A has more than tumour B"
+    assert s2._neutral("tumour has more than A") == "tumour has more than tumour B"
 
 
 def test_index_caveats_and_reasons_are_neutral(tmp_path: Path) -> None:
@@ -321,3 +322,71 @@ def test_compare_finding_text_numbers_are_slots(tmp_path: Path) -> None:
         filled = SLOT.sub(lambda m: s.values[m.group(1)].display, out[field])
         assert filled == original
         assert all(out["values"][v] == s.values[v].display for v in SLOT.findall(out[field]))
+
+
+# --- Labels that identify no one never block a question (final review I1) ----------------
+
+
+def _answer() -> ModelResponse:
+    return text_response(answer_json(claim("{t.A} and {t.B}.", ["r1"])))
+
+
+def test_single_letter_labels_do_not_block_questions(tmp_path: Path) -> None:
+    s, fake = _session(_comparison(tmp_path, a="A", b="B"), [_answer(), _answer()])
+    s.ask("What is a gain?")
+    s.ask("Tell me about tumour B")
+    assert len(fake.requests) == 2
+
+
+def test_role_labels_do_not_block_questions(tmp_path: Path) -> None:
+    s, fake = _session(_comparison(tmp_path, a="baseline", b="relapse"), [_answer()])
+    s.ask("Is the baseline copy number different?")
+    assert len(fake.requests) == 1
+
+
+def test_other_labels_block_as_whole_case_sensitive_tokens(tmp_path: Path) -> None:
+    s, fake = _session(_comparison(tmp_path, a="left", b="right"), [_answer(), _answer()])
+    s.ask("What does tumour A have that tumour B lacks?")
+    s.ask("Is the Left one gained? Is it leftover or rightmost?")  # other case, other words
+    assert len(fake.requests) == 2
+    with pytest.raises(EgressBlocked) as caught:
+        s.ask("Is the right one gained?")
+    message = str(caught.value)
+    assert "a tumour label" in message and "sample name" not in message
+    assert "tumour A, tumour B" in message and "right" not in message
+    assert len(fake.requests) == 2
+
+
+def test_identifier_label_still_blocks_in_any_case(tmp_path: Path) -> None:
+    s, fake = _session(_comparison(tmp_path, a="P017x", b="met"), [_answer()])
+    with pytest.raises(EgressBlocked, match="a tumour label"):
+        s.ask("Tell me about P017x")
+    with pytest.raises(EgressBlocked):  # the request scan still catches another case
+        s.ask("Tell me about p017x")
+    assert fake.requests == []
+
+
+def test_neutral_leaves_role_words_alone(tmp_path: Path) -> None:
+    s, _ = _session(_comparison(tmp_path, a="baseline", b="met"), [])
+    text = "baseline has a baseline of 2 copies and met has 4"
+    assert s._neutral(text) == text
+    s2, _ = _session(_comparison(tmp_path / "two", a="A", b="Smith"), [])
+    assert s2._neutral("A gain in Smith.") == "A gain in tumour B."
+
+
+def test_cli_comparison_chat_shows_keys_and_answers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from onca.agent import commands
+
+    path = _comparison(tmp_path, a="left", b="right")
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    fake = FakeModel([_answer()])
+    monkeypatch.setattr(commands, "AnthropicAdapter", lambda: fake)
+    r = runner.invoke(
+        app, ["chat", str(path)], input="Is tumour B different?\nIs right gained?\nexit\n"
+    )
+    assert r.exit_code == 0, r.output
+    assert "A = left" in r.output and "B = right" in r.output
+    assert "left and right" in r.output  # the answer, slots filled locally
+    assert "a tumour label" in r.output and len(fake.requests) == 1

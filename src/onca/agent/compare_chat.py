@@ -2,7 +2,9 @@
 
 Tumours leave the machine as letter keys (A, B, ...) with a role only when the label is a
 plain word from ROLE; claims refer to them only through {t.A} slots, filled locally with the
-user's labels. Onca-written comparison text is sent with every label replaced by "tumour A"."""
+user's labels. Onca-written comparison text is sent with every label replaced by "tumour A",
+except role words and a single letter that is its own key. Labels that may identify someone
+(not a role word, not a single letter) block a user question that names them."""
 
 from __future__ import annotations
 
@@ -44,7 +46,13 @@ from onca.precision import Kind, display, display_difference, kind_of_basis
 from onca.results import AnalysisResults
 from onca.tools.registry import default_tools
 
-__all__ = ["CompareError", "ComparisonSession", "is_comparison", "load_chat_comparison"]
+__all__ = [
+    "CompareError",
+    "ComparisonSession",
+    "is_comparison",
+    "key_line",
+    "load_chat_comparison",
+]
 
 ROLE = re.compile(
     r"(?:primary|met|metastasis|recurrence|relapse|before|after|baseline|tumour)[0-9]?"
@@ -90,6 +98,18 @@ def role_of(label: str) -> str | None:
     """The label as a role word when it is plain vocabulary (sent), else None (never sent)."""
     low = label.lower()
     return low if ROLE.fullmatch(low) else None
+
+
+def identifying(t: ChatTumour) -> bool:
+    """Whether a label may identify someone: not a role word and not a single letter."""
+    return t.role is None and not (len(t.label) == 1 and t.label.isalpha())
+
+
+def key_line(tumours: list[ChatTumour]) -> str:
+    """The local line that tells the user which letter is which tumour."""
+    pairs = ", ".join(f"{t.key} = {t.label}" for t in tumours)
+    keys = ", ".join(f"tumour {t.key}" for t in tumours)
+    return f"Tumours: {pairs}. In questions, call them {keys}."
 
 
 def load_chat_comparison(path: Path) -> tuple[ComparisonFile, list[ChatTumour]]:
@@ -216,17 +236,30 @@ class ComparisonSession(ChatSession):
         self.token_budget = token_budget
         self.bundle = None
         self.evidence_unavailable = None
+        keys = [t.key for t in self.tumours]
         for t in self.tumours:
             gate.protect_results(t.results)
-            if t.role is None:
-                gate.protect(t.label)
+            if identifying(t):
+                gate.protect_tumour_label(t.label, keys)
         for tref in cf.tumours:
             gate.protect(tref.results, str(Path(tref.results).parent))
-        # One alternation, longest label first: a label inside a longer one never matches
-        # on its own, and replacement text is never rescanned.
-        labels = sorted(self._key_of, key=len, reverse=True)
-        self._label_re = re.compile(
-            r"(?<![A-Za-z0-9])(?:" + "|".join(re.escape(x) for x in labels) + r")(?![A-Za-z0-9])"
+        # Labels rewritten in Onca text: not role words (ordinary words there, and allowed to
+        # leave) and not a single letter that is its own key. One alternation, longest label
+        # first: a label inside a longer one never matches on its own, and replacement text
+        # is never rescanned.
+        labels = sorted(
+            (t.label for t in self.tumours if t.role is None and t.label.upper() != t.key),
+            key=len,
+            reverse=True,
+        )
+        self._label_re = (
+            re.compile(
+                r"(?<![A-Za-z0-9])(?:"
+                + "|".join(re.escape(x) for x in labels)
+                + r")(?![A-Za-z0-9])"
+            )
+            if labels
+            else None
         )
         self.pseudonyms = Pseudonyms()
         self.glossary = list(load_glossary())
@@ -277,7 +310,10 @@ class ComparisonSession(ChatSession):
     # --- text the model sees -------------------------------------------------------------
 
     def _neutral(self, text: str) -> str:
-        """Onca-written text with every tumour label replaced by "tumour <key>"."""
+        """Onca-written text with every tumour label replaced by "tumour <key>", except role
+        words and a single letter that is its own key, which may leave as they are."""
+        if self._label_re is None:
+            return text
         return self._label_re.sub(lambda m: f"tumour {self._key_of[m.group(0)]}", text)
 
     def _pair_key(self, p: Pair) -> str:

@@ -16,6 +16,7 @@ from onca.agent.compare_chat import (
     CompareError,
     ComparisonSession,
     is_comparison,
+    key_line,
     load_chat_comparison,
 )
 from onca.agent.egress import EgressBlocked, EgressGate
@@ -247,6 +248,7 @@ def _comparison_chat(path: Path, input_file: Path | None, preview: bool) -> None
     except EgressBlocked as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
+    typer.echo(key_line(tumours))  # local only: labels are shown on screen, never sent
     _chat_loop(session, "Ask about this comparison (type 'exit' to finish).")
 
 

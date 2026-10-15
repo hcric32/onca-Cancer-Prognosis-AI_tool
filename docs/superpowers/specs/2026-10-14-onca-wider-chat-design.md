@@ -117,3 +117,13 @@ Each is a plain message naming the cause; none fails silently.
 - **Model over-asking.** Six tool calls per turn may still be too few for broad questions; the cap message tells the user to narrow the question.
 - **Label vocabulary.** A user label outside the vocabulary is pseudonymised; answers still show the user's label locally.
 - **Arm borderline frequency.** About a quarter of arm comparisons were borderline on the real pairs; evidence answers will often say "borderline", which is honest but may read as noisy.
+
+## 14. Amendments made while planning 4a (2026-10-14)
+
+1. Tumour labels appear in claims only as slots `{t.A}`, filled locally with the user's label. The outbound side uses letter keys and a `role` only for labels matching the vocabulary (§5). Reason: `tumour_1` contains a digit, which grounding removes as a model-written number; a slot also keeps "metastasis" and "relapse" (blocked words in claim text) usable as labels.
+2. The comparison caveats are Onca-written lines, not model claims: baseline or WGD differences lead every answer about that pair; the purity caveat closes any answer citing an "only in" verdict.
+3. A comparison of more than 6 tumours is refused for chat (instead of a capped index), naming the limit.
+4. The index lists findings that say something and counts the quiet ones (neutral arms and genes; "shared" comparisons with no event in either tumour). The model can still look any of them up by id.
+5. In 4a a comparison chat has no re-runs: `--input` is refused for a comparison until 4b.
+6. Genes are placed by arm, not cytoband: Onca has no cytoband data.
+7. In the closing-line mode a bare result reference never carries an inline label; it is named in the closing line instead, which also leaves refusal sentences unlabelled (§8).

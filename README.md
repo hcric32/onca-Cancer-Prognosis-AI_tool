@@ -99,3 +99,22 @@ Re-running `onca compare` replaces the output folder that Onca made last time as
 - it lies inside a tumour's folder (Onca never writes into a tumour's folder).
 
 Keep the `.toml` next to, not inside, the output folder. Tumours analysed on different genome builds are refused: Onca does not convert coordinates.
+
+## Chat
+
+`onca chat` answers questions about an analysis or a comparison, in plain language, with every number inserted by Onca from the results. It needs a model API key and sends only what is listed below.
+
+    pixi run onca chat results.json                       # one analysed tumour
+    pixi run onca chat results.json --input my_segments.tsv   # also allows re-runs
+    pixi run onca chat cmp/comparison.json                # a comparison made by `onca compare`
+    pixi run onca chat results.json --preview             # show each request and confirm before sending
+
+On a single tumour, the chat explains calls from the evidence layer: the rule, the margin from the cutoff, whether the call holds under small changes, and which chromosome or arm a finding sits on. Example questions: "why was whole-genome doubling called?", "where are the losses?", "which arms were borderline, and why?".
+
+On a comparison, tumours are shown by your labels on screen. Answers about a pair lead with Onca-written caveat lines (baseline or genome-doubling differences first; the purity caveat after any "only in" verdict). The comparison chat never describes how one tumour evolved from another: words such as "acquired", "clonal" or "evolved" are removed from claims. `--input` is refused for a comparison, and a comparison of more than 6 tumours is refused for chat.
+
+What leaves the machine: summaries of the findings, a compact index of them, and the results of evidence lookups. Never segments, file paths, or tumour labels outside the plain vocabulary (labels that are not are sent as letters). Chat never changes `results.json`, the evidence folder or a comparison folder.
+
+Answers that rest on methods not yet validated end with a line starting "Not yet validated against a truth set:" naming them.
+
+Re-runs from a comparison chat, and drawing figures from a chat question, arrive in 4b and are not available yet.

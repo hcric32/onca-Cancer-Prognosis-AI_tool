@@ -160,7 +160,7 @@ class EgressGate:
         self.unrecorded_outcomes = 0  # calls whose response entry could not be written
         self._identifiers: set[str] = set()  # never in any request
         self._label_words: set[str] = set()  # plain-word labels: screened in user text only
-        # Comparison tumour labels: screened in user text as whole, case-sensitive tokens;
+        # Comparison tumour labels: screened in user text as whole tokens, in any case;
         # a label that is not a plain word is also blocked in requests (in any case).
         self._tumour_labels: set[str] = set()
         self._tumour_keys: list[str] = []
@@ -182,7 +182,7 @@ class EgressGate:
 
     def protect_tumour_label(self, label: str, keys: Sequence[str]) -> None:
         """Register a comparison tumour label that may identify someone. User text holding it
-        as a whole token, in the same case, is blocked with a message naming the letter keys
+        as a whole token, in any case, is blocked with a message naming the letter keys
         to use instead (`keys`). A label that is not purely alphabetic is also blocked in every
         request, in any case, like any identifier."""
         if not label:
@@ -193,13 +193,9 @@ class EgressGate:
             self._request_identifiers.add(label)
 
     def _names_tumour(self, text: str) -> bool:
-        plain = unicodedata.normalize("NFKC", text)
+        folded = _norm(text)
         return any(
-            re.search(
-                rf"(?<![A-Za-z0-9]){re.escape(unicodedata.normalize('NFKC', x))}"
-                r"(?![A-Za-z0-9])",
-                plain,
-            )
+            re.search(rf"(?<![a-z0-9]){re.escape(_norm(x))}(?![a-z0-9])", folded)
             for x in self._tumour_labels
         )
 

@@ -336,10 +336,14 @@ def test_role_labels_do_not_block_questions(tmp_path: Path) -> None:
     assert len(fake.requests) == 1
 
 
-def test_other_labels_block_as_whole_case_sensitive_tokens(tmp_path: Path) -> None:
+def test_other_labels_block_as_whole_tokens_in_any_case(tmp_path: Path) -> None:
     s, fake = _session(_comparison(tmp_path, a="left", b="right"), [_answer(), _answer()])
     s.ask("What does tumour A have that tumour B lacks?")
-    s.ask("Is the Left one gained? Is it leftover or rightmost?")  # other case, other words
+    s.ask("Is it leftover or rightmost?")  # other words that contain a label
+    assert len(fake.requests) == 2
+    for question in ("Is the Left one gained?", "Is the RIGHT one gained?"):
+        with pytest.raises(EgressBlocked, match="a tumour label"):
+            s.ask(question)
     assert len(fake.requests) == 2
     with pytest.raises(EgressBlocked) as caught:
         s.ask("Is the right one gained?")
@@ -347,6 +351,14 @@ def test_other_labels_block_as_whole_case_sensitive_tokens(tmp_path: Path) -> No
     assert "a tumour label" in message and "sample name" not in message
     assert "tumour A, tumour B" in message and "right" not in message
     assert len(fake.requests) == 2
+
+
+def test_name_label_blocks_in_any_case(tmp_path: Path) -> None:
+    s, fake = _session(_comparison(tmp_path, a="Smith", b="met"), [])
+    for question in ("Tell me about Smith", "tell me about smith", "What about SMITH's 8q?"):
+        with pytest.raises(EgressBlocked, match="a tumour label"):
+            s.ask(question)
+    assert fake.requests == []
 
 
 def test_identifier_label_still_blocks_in_any_case(tmp_path: Path) -> None:

@@ -85,6 +85,44 @@ def test_gap_across_the_centromere_is_never_bridged() -> None:
     assert len(_amp_regions(prof, {"region.max_gap": max(gap, 1) + 1})) == 2
 
 
+@pytest.mark.parametrize(
+    ("build", "chrom", "p_end", "q_start"),
+    [
+        # UCSC cytoBand acen bands (the arm tables' pinned source): X p11.1-q11.1.
+        (GenomeBuild.GRCH37, "X", 58_100_000, 63_000_001),
+        (GenomeBuild.GRCH38, "X", 58_100_000, 63_800_001),
+        # Acrocentric: no p arm in the arm table; a p-arm segment must not join the q arm.
+        (GenomeBuild.GRCH38, "13", 16_000_000, 18_900_001),
+        (GenomeBuild.GRCH37, "21", 10_000_000, 14_300_001),
+    ],
+)
+def test_x_and_acrocentric_centromeres_are_never_bridged(
+    build: GenomeBuild, chrom: str, p_end: int, q_start: int
+) -> None:
+    prof = make_profile(
+        [
+            (chrom, p_end - 999, p_end, 9.0, 8.0, 1.0),
+            (chrom, q_start, q_start + 999, 9.0, 8.0, 1.0),
+            ("2", 1, 240_000_000, 2.0, 1.0, 1.0),
+        ],
+        build=build,
+    )
+    big = {"region.max_gap": 5_000_000}  # the largest allowed setting
+    gap = q_start - p_end - 1
+    if gap <= big["region.max_gap"]:
+        assert len(_amp_regions(prof, big)) == 2
+    # Two q-arm segments the same distance apart still merge: only the centromere splits.
+    inside = make_profile(
+        [
+            (chrom, q_start, q_start + 999, 9.0, 8.0, 1.0),
+            (chrom, q_start + 1000 + 50_000, q_start + 1000 + 50_999, 9.0, 8.0, 1.0),
+            ("2", 1, 240_000_000, 2.0, 1.0, 1.0),
+        ],
+        build=build,
+    )
+    assert len(_amp_regions(inside, big)) == 1
+
+
 def test_regions_never_cross_chromosomes() -> None:
     prof = make_profile(
         [
@@ -228,3 +266,28 @@ def test_region_id_only_for_genes_in_the_regions_state() -> None:
             assert kinds[r["region_id"]] == r["state"]
         else:
             assert r["region_id"] is None
+
+
+def test_extra_centromeres_agree_with_the_arm_table() -> None:
+    from onca.annotation import arms
+    from onca.evidence.regions import _EXTRA_CENTROMERES
+
+    for build, extra in _EXTRA_CENTROMERES.items():
+        q_start = {a.chromosome: a.start for a in arms(build) if a.arm == "q"}
+        for chrom, (acen_start, q) in extra.items():
+            assert acen_start < q
+            if chrom in q_start:  # acrocentric: same q-arm start as the arm table
+                assert q == q_start[chrom], (build, chrom)
+
+
+def test_neighbours_inside_an_acen_band_on_one_side_of_its_midpoint_still_merge() -> None:
+    # TCGA arrays have probes inside UCSC acen bands (e.g. chr22 16-18 Mb on GRCh37).
+    prof = make_profile(
+        [
+            ("22", 16_052_528, 17_238_270, 9.0, 8.0, 1.0),
+            ("22", 17_238_335, 18_305_797, 15.0, 14.0, 1.0),
+            ("2", 1, 240_000_000, 2.0, 1.0, 1.0),
+        ],
+        build=GenomeBuild.GRCH37,
+    )
+    assert len(_amp_regions(prof)) == 1

@@ -299,3 +299,16 @@ def test_no_original_evidence_gives_null_diff(tmp_path: Path) -> None:
     sent = json.loads(fake.requests[1].messages[-1]["content"][0]["content"])
     assert sent["diff"] is None
     assert "No diff: the original analysis has no evidence to compare with." in sent["note"]
+
+
+def test_subset_with_no_changes_does_not_say_all_clear() -> None:
+    before = [finding("gene:A", call="gain"), finding("gene:B", call="gain")]
+    after = [finding("gene:A", call="gain")]
+    out = diff_out(diff_findings(before, after, subset=True), Lookups(Pseudonyms()), "x1:", "x1")
+    assert out.not_rerun == 1 and out.more == 0
+    assert out.note == (
+        "No call, borderline flag or value changed among the re-run findings; "
+        "findings outside the re-run were not compared."
+    )
+    full = diff_out(diff_findings(before, before, subset=False), Lookups(Pseudonyms()), "x1:", "x1")
+    assert full.note == "No call, borderline flag or value changed."

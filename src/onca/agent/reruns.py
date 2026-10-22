@@ -221,5 +221,11 @@ def diff_out(diff: FindingDiff, lookups: Lookups, prefix: str, name: str) -> Dif
         or result.only_in_rerun
     )
     if empty and more == 0:
-        result = result.model_copy(update={"note": "No call, borderline flag or value changed."})
+        note = (
+            "No call, borderline flag or value changed."
+            if diff.not_rerun == 0
+            else "No call, borderline flag or value changed among the re-run findings; "
+            "findings outside the re-run were not compared."
+        )
+        result = result.model_copy(update={"note": note})
     return result

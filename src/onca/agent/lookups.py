@@ -166,6 +166,7 @@ class Lookups:
         name: str,
         validated: bool,
         descriptive: bool = False,
+        exploratory: bool = False,
     ) -> None:
         self.values[vid] = Value(
             id=vid,
@@ -174,6 +175,7 @@ class Lookups:
             result_id="",
             name=name,
             descriptive=descriptive,
+            exploratory=exploratory,
         )
         out[vid] = shown
 

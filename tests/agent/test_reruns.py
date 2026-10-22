@@ -11,12 +11,20 @@ from onca.agent import reruns as reruns_mod
 from onca.agent.audit import AuditLog
 from onca.agent.chat import ChatSession
 from onca.agent.egress import EgressGate
-from onca.agent.lookups import ToolInputError
+from onca.agent.lookups import Lookups, ToolInputError
 from onca.agent.model import FakeModel, ModelResponse, ToolCall, text_response, tool_response
-from onca.agent.reruns import SettingItem, settings_params
+from onca.agent.pseudonyms import Pseudonyms
+from onca.agent.reruns import (
+    DIFF_CAP,
+    SettingItem,
+    diff_findings,
+    diff_out,
+    settings_params,
+)
 from onca.agent.workspace import ChatWorkspace
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import write_bundle
+from onca.evidence.model import Finding
 from onca.results import read_results, write_results
 from onca.tools.registry import default_tools
 from tests.agent.support import answer_json
@@ -205,3 +213,89 @@ def test_second_rerun_is_x2(tmp_path: Path) -> None:
     )
     s.ask("go")
     assert list(s.runs) == ["x1", "x2"]
+
+
+def finding(fid: str, **kw: Any) -> Finding:
+    return Finding(id=fid, title=fid, tool="t", **kw)
+
+
+def diff_of(fake: FakeModel) -> Any:
+    return json.loads(fake.requests[1].messages[-1]["content"][0]["content"])["diff"]
+
+
+def test_planted_amplification_changes_with_amp_factor(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [
+            tool_response([rerun(settings=[setting("gene.amp_ploidy_factor", 3.5)])]),
+            text_response(answer_json()),
+        ],
+    )
+    s.ask("go")
+    diff = diff_of(fake)
+    assert {"finding": "gene:CCND1", "before": "amplification", "after": "gain"} in diff[
+        "calls_changed"
+    ]
+    assert any(f.startswith("region:amplification-11-") for f in diff["only_in_original"])
+
+
+def test_diff_values_are_slots_filled_locally(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path, [tool_response([rerun(ploidy=3.0)]), text_response(answer_json())]
+    )
+    s.ask("go")
+    moved = [m for m in diff_of(fake)["values_moved"] if m["finding"] == "ploidy"]
+    assert moved == [
+        {
+            "finding": "ploidy",
+            "before": "{x1:diff.ploidy.before}",
+            "after": "{x1:diff.ploidy.after}",
+        }
+    ]
+    assert s.values["x1:diff.ploidy.after"].exploratory is True
+    assert s.values["x1:diff.ploidy.before"].exploratory is False
+
+
+def test_same_settings_say_nothing_changed(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [
+            tool_response([rerun(settings=[setting("gene.amp_ploidy_factor", 2.0)])]),
+            text_response(answer_json()),
+        ],
+    )
+    s.ask("go")
+    diff = diff_of(fake)
+    for key in ("calls_changed", "borderline_changed", "values_moved"):
+        assert diff[key] == []
+    assert diff["only_in_original"] == [] and diff["only_in_rerun"] == []
+    assert diff["more"] == 0
+    assert diff["note"] == "No call, borderline flag or value changed."
+
+
+def test_subset_rerun_counts_missing_findings(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path, [tool_response([rerun(chromosomes=["11"])]), text_response(answer_json())]
+    )
+    s.ask("go")
+    diff = diff_of(fake)
+    assert diff["only_in_original"] == [] and diff["not_rerun"] > 0
+
+
+def test_diff_is_capped() -> None:
+    before = [finding(f"gene:G{i}", call="neutral") for i in range(50)]
+    after = [finding(f"gene:G{i}", call="gain") for i in range(50)]
+    out = diff_out(diff_findings(before, after, subset=False), Lookups(Pseudonyms()), "x1:", "x1")
+    assert len(out.calls_changed) == DIFF_CAP and out.more == 10
+
+
+def test_no_original_evidence_gives_null_diff(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [tool_response([rerun(ploidy=3.0)]), text_response(answer_json())],
+        bundle=False,
+    )
+    s.ask("go")
+    sent = json.loads(fake.requests[1].messages[-1]["content"][0]["content"])
+    assert sent["diff"] is None
+    assert "No diff: the original analysis has no evidence to compare with." in sent["note"]

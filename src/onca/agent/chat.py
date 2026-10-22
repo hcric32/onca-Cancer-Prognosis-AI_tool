@@ -27,7 +27,14 @@ from onca.agent.index import build_index
 from onca.agent.lookups import Lookups, ToolInputError
 from onca.agent.model import ModelRequest, ToolCall, ToolSpec, strict_json_schema
 from onca.agent.pseudonyms import Pseudonyms
-from onca.agent.reruns import RunRecord, SettingItem, save_run, settings_params
+from onca.agent.reruns import (
+    RunRecord,
+    SettingItem,
+    diff_findings,
+    diff_out,
+    save_run,
+    settings_params,
+)
 from onca.agent.summaries import RefStatus, Value, build_summary, percentile_value, ref_statuses
 from onca.agent.workspace import ChatWorkspace, open_in_browser
 from onca.analysis import params_from_results
@@ -589,6 +596,20 @@ class ChatSession:
                 name=f"setting {item.parameter}",
             )
             shown[item.parameter] = "{" + vid + "}"
+        diff: dict[str, object] | None = None
+        if self.bundle is None:
+            notes_for_model.append(
+                "No diff: the original analysis has no evidence to compare with."
+            )
+        else:
+            diff_model = diff_out(
+                diff_findings(self.bundle.findings, rerun_bundle.findings, subset=not whole_genome),
+                self.lookups,
+                f"{name}:",
+                name,
+            )
+            self.values.update(self.lookups.values)
+            diff = diff_model.model_dump(mode="json")
         note = " ".join(notes_for_model)
         scope = "whole genome" if whole_genome else "chromosomes " + ", ".join(chromosomes)
         ploidy = "" if args.ploidy is None else f", ploidy set to {args.ploidy:g}"
@@ -601,6 +622,7 @@ class ChatSession:
                 "exploratory": True,
                 "note": note,
                 "settings": shown,
+                "diff": diff,
                 "analysis": summary.model_dump(mode="json"),
             }
         )

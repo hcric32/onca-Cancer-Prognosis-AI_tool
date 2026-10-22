@@ -49,7 +49,7 @@ def slugify(label: str) -> str:
 
 def client_label(filename: str | None) -> str:
     """A display label from the client's file name (never used as a path)."""
-    base = re.split(r"[\/]", filename or "")[-1]
+    base = re.split(r"[\\/]", filename or "")[-1]
     return base.split(".")[0] or "sample"
 
 
@@ -323,6 +323,7 @@ def job_status(request: Request, job_id: str) -> JSONResponse:
             "state": job.state,
             "elapsed_s": round(job.elapsed_s(), 1),
             "error": job.error,
+            "problems": job.problems,
             "redirect": job.redirect if job.state == "done" else None,
             "pending": job.pending,
         }

@@ -225,3 +225,20 @@ def test_import_keeps_evidence_problem_as_banner(ui_client: TestClient, tmp_path
     job = finish(ui_client, post_import(ui_client, zip_folder(folder)).json()["job"])
     assert job.state == "done", job.error
     assert isinstance(job.result, dict) and job.result["evidence_problem"]
+
+
+def test_failed_job_carries_row_problems(ui_client: TestClient) -> None:
+    text = b"chromosome\tstart\tend\ttotal_cn\n1\t1\t1000\t2\n1\t1001\t2000\tabc\n2\t1\t1000\t2\n"
+    job = finish(ui_client, post_analysis(ui_client, text).json()["job"])
+    assert job.state == "failed"
+    assert job.error == "Some rows could not be read."
+    body = ui_client.get(f"/job/{job.id}").json()
+    assert body["problems"] and body["problems"][0].startswith("row 3")
+
+
+def test_windows_path_file_name_labels_like_the_cli(ui_client: TestClient, tmp_path: Path) -> None:
+    resp = post_analysis(
+        ui_client, segments_bytes(tmp_path), filename="C:" + chr(92) + "x" + chr(92) + "tumour.tsv"
+    )
+    job = finish(ui_client, resp.json()["job"])
+    assert job.redirect is not None and job.redirect.startswith("/analysis/tumour-")

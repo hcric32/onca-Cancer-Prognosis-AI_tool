@@ -101,7 +101,7 @@ def test_waiting_state_is_visible_over_http(ui_client: TestClient) -> None:
     body = ui_client.get(f"/job/{job.id}").json()
     assert body["state"] == "waiting"
     assert body["pending"] == {"preview": "x"}
-    assert set(body) == {"state", "elapsed_s", "error", "redirect", "pending"}
+    assert set(body) == {"state", "elapsed_s", "error", "problems", "redirect", "pending"}
     job.decide(True)
     wait_for(job, {"done"})
     body = ui_client.get(f"/job/{job.id}").json()
@@ -118,3 +118,22 @@ def test_job_page_polls(ui_client: TestClient) -> None:
     assert "Analysing" in response.text
     assert job.id in response.text
     assert ui_client.get("/job/unknown/page").status_code == 404
+
+
+def test_decide_after_timeout_has_no_effect() -> None:
+    store = JobStore()
+    job, got = _wait_job(store, {"n": 1}, 0.05)
+    wait_for(job, {"done"})
+    job.decide(True)
+    assert got == [False]
+    assert job.pending is None
+
+
+def test_double_decide_first_wins() -> None:
+    store = JobStore()
+    job, got = _wait_job(store, {"n": 1}, 30.0)
+    wait_for(job, {"waiting"})
+    job.decide(False)
+    job.decide(True)
+    wait_for(job, {"done"})
+    assert got == [False]

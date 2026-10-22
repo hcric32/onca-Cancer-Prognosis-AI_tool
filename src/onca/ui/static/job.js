@@ -101,10 +101,30 @@
     const elapsed = document.getElementById("job-elapsed");
     const errorEl = document.getElementById("job-error");
     const kind = status.dataset.kind === "import" ? "Importing" : "Analysing";
+    const waiting = document.getElementById("job-waiting");
+    const problems = document.getElementById("job-problems");
+    const stop = function (text) {
+      status.hidden = true;
+      waiting.hidden = true;
+      show(errorEl, text);
+      document.getElementById("job-back").hidden = false;
+    };
     const poll = async function () {
       let data;
       try {
         const response = await fetch("/job/" + status.dataset.jobId, { credentials: "same-origin" });
+        if (response.status === 403) {
+          stop("Onca was restarted: open the new link from the terminal.");
+          return;
+        }
+        if (response.status === 404) {
+          stop("This job is no longer known to Onca.");
+          return;
+        }
+        if (!response.ok) {
+          window.setTimeout(poll, 2000);
+          return;
+        }
         data = await response.json();
       } catch (err) {
         window.setTimeout(poll, 2000);
@@ -119,16 +139,17 @@
         return;
       }
       if (data.state === "failed" || data.state === "cancelled") {
-        status.hidden = true;
-        show(errorEl, data.error || "The job did not finish.");
-        document.getElementById("job-back").hidden = false;
+        stop(data.error || "The job did not finish.");
+        (data.problems || []).forEach(function (text) {
+          const item = document.createElement("li");
+          item.textContent = text;
+          problems.appendChild(item);
+        });
+        problems.hidden = !(data.problems && data.problems.length);
         return;
       }
-      if (data.state === "waiting") {
-        status.textContent = "Waiting for your decision…";
-      } else {
-        elapsed.textContent = Math.floor(data.elapsed_s);
-      }
+      waiting.hidden = data.state !== "waiting";
+      elapsed.textContent = Math.floor(data.elapsed_s);
       window.setTimeout(poll, 1000);
     };
     status.firstChild.textContent = kind + "… ";

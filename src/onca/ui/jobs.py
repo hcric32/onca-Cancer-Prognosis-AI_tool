@@ -53,11 +53,12 @@ class Job:
         self.finished: float | None = None
         self.result: object | None = None
         self.error: str | None = None
+        self.problems: list[str] = []
         self.redirect: str | None = None
         self.pending: dict[str, object] | None = None
         self._lock = threading.Lock()
         self._decision_event: threading.Event | None = None
-        self._decision = False
+        self._decision: bool | None = None
 
     def elapsed_s(self) -> float:
         return (self.finished or time.time()) - self.started
@@ -70,14 +71,14 @@ class Job:
         event = threading.Event()
         with self._lock:
             self._decision_event = event
-            self._decision = False
+            self._decision = None
             self.pending = request
             self.state = "waiting"
-        event.wait(timeout_s)
+        answered = event.wait(timeout_s)
         with self._lock:
-            send = self._decision
+            send = answered and self._decision is True
             self._decision_event = None
-            self._decision = False
+            self._decision = None
             self.pending = None
             if self.state == "waiting":
                 self.state = "running"
@@ -86,13 +87,22 @@ class Job:
     def decide(self, send: bool) -> None:
         """Answer a waiting request; ignored when nothing is waiting."""
         with self._lock:
-            if self._decision_event is None:
-                return
+            event, self._decision_event = self._decision_event, None
+            if event is None:
+                return  # nothing waiting, or already answered: the first answer counts
             self._decision = send
-            self._decision_event.set()
+            event.set()
 
-    def _finish(self, state: State, *, result: object | None, error: str | None) -> None:
+    def _finish(
+        self,
+        state: State,
+        *,
+        result: object | None,
+        error: str | None,
+        problems: list[str] | None = None,
+    ) -> None:
         with self._lock:
+            self.problems = problems or []
             self.result = result
             self.error = error
             self.finished = time.time()
@@ -115,7 +125,14 @@ class JobStore:
             except Exception as exc:
                 if not isinstance(exc, ONCA_ERRORS):
                     log.exception("job %s (%s) failed", job.id, kind)
-                job._finish("failed", result=None, error=error_text(exc))
+                job._finish(
+                    "failed",
+                    result=None,
+                    error=error_text(exc),
+                    problems=list(getattr(exc, "problems", []))
+                    if isinstance(exc, ONCA_ERRORS)
+                    else [],
+                )
             else:
                 job._finish("done", result=result, error=None)
 

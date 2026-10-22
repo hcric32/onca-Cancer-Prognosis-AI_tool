@@ -3,7 +3,9 @@
 {% block content %}
 <h1 id="job-title">{{ "Importing" if kind == "import" else "Analysing" }}&hellip;</h1>
 <p id="job-status" data-job-id="{{ job_id }}" data-kind="{{ kind }}">{{ "Importing" if kind == "import" else "Analysing" }}&hellip; <span id="job-elapsed">0</span> s</p>
+<p id="job-waiting" hidden>Waiting for your decision&hellip;</p>
 <p id="job-error" class="error" role="alert" hidden></p>
+<ul id="job-problems" hidden></ul>
 <p id="job-back" hidden><a href="/analyse">Back to the form</a></p>
 {% endblock %}
 {% block scripts %}<script nonce="{{ nonce }}" src="/static/job.js"></script>{% endblock %}

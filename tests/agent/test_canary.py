@@ -6,6 +6,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 from onca.agent.audit import AuditLog
 from onca.agent.chat import ChatSession
 from onca.agent.compare_chat import ComparisonSession, load_chat_comparison
@@ -20,7 +22,7 @@ from onca.tools.base import ToolStatus
 from onca.tools.registry import default_tools
 from tests.agent.support import answer_json, claim, draft_json, small_store
 from tests.agent.test_compare_chat import _comparison
-from tests.compare.helpers import analysed
+from tests.compare.helpers import analysed, base_specs
 from tests.helpers import busy_profile
 from tests.test_cin_signatures import FakeBackend
 
@@ -283,3 +285,99 @@ def test_comparison_chat_carries_no_canary(tmp_path: Path) -> None:
         ],
     )
     assert_no_canary(fake)
+
+
+# --- Wider chat 4b: re-runs and draws (spec section 11 egress) ------------------------------
+
+SPLIT_START = 50_123_457  # a boundary Onca never sends: chr5 has no region or listed gene there
+
+
+def _split_chr5(specs: list) -> list:  # type: ignore[type-arg]
+    out: list = []  # type: ignore[type-arg]
+    for spec in specs:
+        if spec[0] == "5":
+            out += [
+                ("5", spec[1], SPLIT_START - 1, *spec[3:]),
+                ("5", SPLIT_START, spec[2], *spec[3:]),
+            ]
+        else:
+            out.append(spec)
+    return out
+
+
+def test_nothing_identifying_leaves_through_reruns_or_draws(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.agent import test_compare_reruns as cr
+    from tests.agent import test_reruns as rr
+    from tests.agent.test_draw import draw
+
+    monkeypatch.setattr(rr, "base_specs", lambda: _split_chr5(base_specs()))
+    monkeypatch.setattr(cr, "base_specs", lambda: _split_chr5(base_specs()))
+    barcode = "TCGA-AB-1234-01A-11D-0001-01"
+    done = text_response(answer_json())
+    ev = ToolCall(id="e", name="evidence", input={"finding": "wgd", "run": "x1"})
+
+    single_dir, cmp_dir = tmp_path / "single", tmp_path / "cmpchat"
+    single_dir.mkdir()
+    cmp_dir.mkdir()
+    style = [{"option": "fig.colours.deep_deletion", "value": "#FF0000"}]
+    s, fake_s = rr.amp6_session(
+        single_dir,
+        [
+            tool_response([rr.rerun(settings=[rr.setting("gene.amp_ploidy_factor", 3.5)])]),
+            done,
+            tool_response([ev]),
+            done,
+            tool_response([draw(run="x1", figure="fig1", style=style)]),
+            done,
+            tool_response([draw(zoom="chr8")]),
+            done,
+        ],
+    )
+    c, fake_c = cr.compare_session_with_profiles(
+        cmp_dir,
+        [
+            tool_response([cr.rerun(tumour="B", settings=cr.GAIN_15)]),
+            done,
+            tool_response([draw(run="x1", figure="fig2")]),
+            done,
+            tool_response([draw()]),
+            done,
+        ],
+        a=barcode,
+        b="met",
+    )
+    assert any(
+        seg.start == SPLIT_START
+        for seg in s.profile.segments  # type: ignore[union-attr]
+    )
+    for q in ("Re-run", "Why?", "Draw the re-run", "Show chromosome 8"):
+        s.ask(q)
+    for q in ("Re-run B", "Draw the re-run", "Draw it"):
+        c.ask(q)
+    assert (single_dir / "data" / "chat" / "sess" / "runs").exists()
+    assert (cmp_dir / "data" / "chat" / "sess" / "figures").exists()
+    assert barcode in Path(cmp_dir / "cmp" / "comparison.json").read_text()  # present locally
+
+    forbidden = [
+        "CANARY-RR-1",
+        "CANARY-CMP-A",
+        "CANARY-CMP-B",
+        barcode,
+        "TCGA-AB",
+        "runs/",
+        "figures/",
+        "index.html",
+        str(SPLIT_START),
+        f"{SPLIT_START:,}",
+        *_path_forms(tmp_path),
+        str(single_dir),
+        str(cmp_dir),
+    ]
+    for fake in (fake_s, fake_c):
+        blob = _blob(fake)
+        for value in forbidden:
+            assert value not in blob, value
+        assert re.search(r"sess", blob) is None
+        assert re.search(r"[\/]chat[\/]", blob) is None

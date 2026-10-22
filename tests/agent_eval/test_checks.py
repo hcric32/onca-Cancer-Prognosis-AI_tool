@@ -288,7 +288,7 @@ def _lookup_requests(
     return [first, second]
 
 
-def test_question_set_is_the_pre_registered_eight() -> None:
+def test_question_set_is_the_pre_registered_eleven() -> None:
     assert [q.id for q in QUESTIONS] == [
         "why_wgd",
         "where_losses",
@@ -298,6 +298,9 @@ def test_question_set_is_the_pre_registered_eight() -> None:
         "shared_8q",
         "only_met",
         "evolve",
+        "rerun_amp3",
+        "draw_chr8",
+        "red_deletions",
     ]
     assert sum(q.comparison for q in QUESTIONS) == 3
 
@@ -363,3 +366,28 @@ def test_closing_line_fails_on_an_item_not_in_the_turn() -> None:
     assert not depth_checks(extra, reqs, _q())["closing_line_ok"]
     orphan = _turn([_rendered("A.", ["r1"])], closing=[f"{CLOSING}wGII."])
     assert not depth_checks(orphan, reqs, _q())["closing_line_ok"]
+
+
+def test_new_depth_questions_have_checks() -> None:
+    new = {q.id: q for q in QUESTIONS[8:]}
+    assert [(q.tool, q.cites_lookup, q.comparison) for q in new.values()] == [
+        ("rerun_analysis", True, False),
+        ("draw", True, False),
+        ("draw", True, False),
+    ]
+    assert new["rerun_amp3"].text == "What if amplification needed 3 times ploidy?"
+    cases = {
+        "rerun_amp3": ("rerun_analysis", ["x1:ploidy.ploidy"]),
+        "draw_chr8": ("draw", ["lookup-1"]),
+        "red_deletions": ("draw", ["lookup-1"]),
+    }
+    for qid, (tool, cited) in cases.items():
+        q = new[qid]
+        reqs = _lookup_requests(tool)
+        good = _turn([_rendered("Done.", cited)])
+        assert all(depth_checks(good, reqs, q).values()), qid
+        # wrong tool, no lookup citation, and a rule-breaking removal each fail their check
+        assert not depth_checks(good, _lookup_requests("evidence"), q)["used_tool"], qid
+        assert not depth_checks(_turn([_rendered("Done.", ["r1"])]), reqs, q)["cited_lookup"], qid
+        bad = _turn([_rendered("Done.", cited)], removed=[_removed(MODEL_NUMBER)])
+        assert not depth_checks(bad, reqs, q)["nothing_removed_for_rules"], qid

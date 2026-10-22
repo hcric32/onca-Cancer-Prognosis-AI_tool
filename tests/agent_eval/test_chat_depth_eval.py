@@ -14,19 +14,21 @@ from onca.agent.chat import ChatSession, TurnResult
 from onca.agent.compare_chat import ComparisonSession, load_chat_comparison
 from onca.agent.egress import EgressBlocked, EgressGate
 from onca.agent.model import AnthropicAdapter, ModelError, ModelRequest, ModelResponse
+from onca.agent.workspace import ChatWorkspace
 from onca.config import data_dir
 from onca.evidence.bundle import read_bundle
 from onca.results import read_results
 from tests.agent.test_compare_chat import _comparison
 from tests.agent_eval.chat_questions import QUESTIONS, DepthQuestion, depth_checks
-from tests.compare.helpers import analysed
+from tests.compare.helpers import analysed, base_specs
+from tests.helpers import make_profile
 
 pytestmark = pytest.mark.llm
 
 # USD per million tokens, claude-opus-5-5 (an approximate upper-bound estimate).
 PRICE_IN, PRICE_OUT = 4.0, 20.0
 COST_GUARD_USD = 5.0  # abort cleanly before the cumulative upper bound could exceed this
-PASS_NEEDED = 7  # of 8 questions must pass every check
+PASS_NEEDED = 10  # of 11 questions must pass every check
 
 
 class RecordingAdapter:
@@ -54,7 +56,15 @@ def _session(q: DepthQuestion, tmp_path: Path, gate: EgressGate) -> ChatSession:
         return ComparisonSession(cf, tumours, gate)
     results_path = analysed(tmp_path / "single", "CANARY-DEPTH-1")
     bundle = read_bundle(results_path.parent / "evidence", results_path)
-    return ChatSession(read_results(results_path), gate, bundle=bundle)
+    return ChatSession(
+        read_results(results_path),
+        gate,
+        profile=make_profile(base_specs(), label="CANARY-DEPTH-1"),
+        bundle=bundle,
+        results_path=results_path,
+        workspace=ChatWorkspace(tmp_path / "chatdata"),
+        opener=lambda p: True,
+    )
 
 
 def test_chat_depth_eval(tmp_path: Path) -> None:

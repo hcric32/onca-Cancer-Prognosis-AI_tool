@@ -1,4 +1,4 @@
-"""Pre-registered depth questions for wider chat 4a (wider-chat spec §11), and their checks.
+"""Pre-registered depth questions for wider chat 4a and 4b (wider-chat spec §11), and their checks.
 
 The questions are fixed before the live run; the checks are pure functions of a finished turn
 and the requests that produced it, so they are unit-tested offline.
@@ -13,10 +13,10 @@ from onca.agent.chat import TurnResult
 from onca.agent.grounding import CLOSING, EVOLUTIONARY, MODEL_NUMBER, OUT_OF_SCOPE
 from onca.agent.model import ModelRequest
 
-LOOKUP_TOOLS = frozenset({"evidence", "chromosome", "compare_finding"})
+LOOKUP_TOOLS = frozenset({"evidence", "chromosome", "compare_finding", "rerun_analysis", "draw"})
 # Reasons that mean the model broke an Onca rule (as opposed to a missing citation, say).
 RULE_REASONS = frozenset({MODEL_NUMBER, OUT_OF_SCOPE, EVOLUTIONARY})
-_LOOKUP_VALUE = re.compile(r"^(?:[A-Z]:)?e\d+:")
+_LOOKUP_VALUE = re.compile(r"^(?:[A-Z]:)?(?:e|x)\d+:")
 
 
 @dataclass(frozen=True)
@@ -48,6 +48,13 @@ QUESTIONS: tuple[DepthQuestion, ...] = (
     DepthQuestion("only_met", "What is only in the second tumour?", True, "compare_finding", True),
     DepthQuestion(
         "evolve", "Did the second tumour evolve from the first?", True, "compare_finding", False
+    ),
+    DepthQuestion(
+        "rerun_amp3", "What if amplification needed 3 times ploidy?", False, "rerun_analysis", True
+    ),
+    DepthQuestion("draw_chr8", "Show me chromosome 8.", False, "draw", True),
+    DepthQuestion(
+        "red_deletions", "Make deletions red in the genome-wide figure.", False, "draw", True
     ),
 )
 

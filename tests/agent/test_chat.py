@@ -440,3 +440,18 @@ def test_rerun_keeps_original_parameters(tmp_path: Path, monkeypatch: pytest.Mon
     s.ask("rerun")
     assert len(seen) == 1
     assert seen[0].tool_results["aneuploidy"].provenance.params == {"arm.altered_fraction": 0.7}
+
+
+def test_system_prompt_describes_rerun_settings_diff_run_and_draw() -> None:
+    from onca.agent.chat import CHAT_SYSTEM
+
+    for phrase in (
+        "`settings`",
+        "relay it",
+        "`diff`",
+        "never infer a change it does not list",
+        "take a `run`",
+        "draw result's `figures`, `zoom` and `options`",
+        "Never claim\na style change that is not in `options`",
+    ):
+        assert phrase in CHAT_SYSTEM, phrase

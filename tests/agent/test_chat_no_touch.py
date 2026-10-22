@@ -53,3 +53,60 @@ def test_single_tumour_chat_with_lookups_writes_nothing(tmp_path: Path) -> None:
     fake = FakeModel([tool_response(calls), text_response(answer_json(claim("Done.", ["r1"])))])
     ChatSession(results, EgressGate(fake, AuditLog(tmp_path / "audit")), bundle=bundle).ask("Go")
     assert _digest(folder) == before
+
+
+def _ev(run: str) -> ToolCall:
+    return ToolCall(id="e", name="evidence", input={"finding": "wgd", "run": run})
+
+
+def test_rerun_and_draw_session_writes_no_saved_file(tmp_path: Path) -> None:
+    from tests.agent.test_compare_reruns import GAIN_15, compare_session_with_profiles
+    from tests.agent.test_compare_reruns import rerun as cmp_rerun
+    from tests.agent.test_draw import draw
+    from tests.agent.test_reruns import amp6_session, rerun, setting
+
+    done = text_response(answer_json())
+    single_dir = tmp_path / "single"
+    single_dir.mkdir()
+    s, _ = amp6_session(
+        single_dir,
+        [
+            tool_response([rerun(settings=[setting("gene.amp_ploidy_factor", 3.5)])]),
+            done,
+            tool_response([_ev("x1")]),
+            done,
+            tool_response([draw(run="x1", figure="fig1")]),
+            done,
+            tool_response([draw()]),
+            done,
+        ],
+    )
+    folder = single_dir / "CANARY-RR-1"
+    before = _digest(folder)
+    assert any(Path(k).parts[0] == "evidence" for k in before)
+    for q in ("Re-run", "Why?", "Draw the re-run", "Draw it"):
+        s.ask(q)
+    assert (single_dir / "data" / "chat" / "sess" / "runs").exists()
+    assert (single_dir / "data" / "chat" / "sess" / "figures").exists()
+    assert _digest(folder) == before
+
+    cmp_dir = tmp_path / "cmp"
+    cmp_dir.mkdir()
+    c, _ = compare_session_with_profiles(
+        cmp_dir,
+        [
+            tool_response([cmp_rerun(tumour="B", settings=GAIN_15)]),
+            done,
+            tool_response([draw(run="x1", figure="fig2")]),
+            done,
+            tool_response([draw()]),
+            done,
+        ],
+    )
+    watched = [cmp_dir / "CANARY-CMP-A", cmp_dir / "CANARY-CMP-B", cmp_dir / "cmp"]
+    before_cmp = [_digest(f) for f in watched]
+    assert all(before_cmp)
+    for q in ("Re-run B", "Draw the re-run", "Draw it"):
+        c.ask(q)
+    assert (cmp_dir / "data" / "chat" / "sess" / "figures").exists()
+    assert [_digest(f) for f in watched] == before_cmp

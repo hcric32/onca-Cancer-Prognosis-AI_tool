@@ -11,6 +11,10 @@ from onca.agent.workspace import ChatWorkspace, open_in_browser
 from onca.cli import app
 
 
+def _no_launcher(*_a: object, **_k: object) -> None:
+    raise FileNotFoundError("no wslview or explorer in tests")
+
+
 def test_workspace_paths_are_lazy(tmp_path: Path) -> None:
     ws = ChatWorkspace(tmp_path, "abc123def456")
     assert ws.root == tmp_path / "chat" / "abc123def456"
@@ -42,6 +46,7 @@ def test_open_in_browser_false_on_exception(
     def boom(_url: str) -> bool:
         raise RuntimeError("no browser")
 
+    monkeypatch.setattr("onca.browser.subprocess.run", _no_launcher)
     monkeypatch.setattr("webbrowser.open", boom)
     assert open_in_browser(tmp_path / "index.html") is False
 
@@ -55,6 +60,7 @@ def test_open_in_browser_opens_the_file_url(
         opened.append(url)
         return True
 
+    monkeypatch.setattr("onca.browser.subprocess.run", _no_launcher)
     monkeypatch.setattr("webbrowser.open", fake_open)
     page = tmp_path / "index.html"
     assert open_in_browser(page) is True
@@ -62,6 +68,7 @@ def test_open_in_browser_opens_the_file_url(
 
 
 def test_open_in_browser_reports_a_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("onca.browser.subprocess.run", _no_launcher)
     monkeypatch.setattr("webbrowser.open", lambda _url: False)
     assert open_in_browser(tmp_path / "index.html") is False
 

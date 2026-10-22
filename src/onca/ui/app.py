@@ -1,0 +1,56 @@
+"""The Onca web app factory and the shared page renderer."""
+
+from __future__ import annotations
+
+import secrets
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import jinja2
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+
+from onca.ui.security import content_security_policy, install_security
+
+HERE = Path(__file__).resolve().parent
+
+
+@dataclass(frozen=True)
+class UiSettings:
+    data_dir: Path
+    token: str
+    port: int
+
+
+def create_app(settings: UiSettings) -> FastAPI:
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.settings = settings
+    app.state.templates = jinja2.Environment(
+        loader=jinja2.FileSystemLoader(HERE / "templates"),
+        autoescape=jinja2.select_autoescape(["html"], default=True),
+    )
+    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+
+    @app.get("/", response_class=HTMLResponse)
+    def home(request: Request) -> HTMLResponse:
+        return render(request, "home.html")
+
+    @app.post("/ping")
+    def ping() -> dict[str, bool]:
+        return {"ok": True}
+
+    install_security(app)
+    return app
+
+
+def render(
+    request: Request, template: str, *, charts: bool = False, **context: Any
+) -> HTMLResponse:
+    """Render a template with a fresh nonce and the matching Content-Security-Policy."""
+    nonce = secrets.token_urlsafe(16)
+    body = request.app.state.templates.get_template(template).render(nonce=nonce, **context)
+    response = HTMLResponse(body)
+    response.headers["Content-Security-Policy"] = content_security_policy(nonce, charts=charts)
+    return response

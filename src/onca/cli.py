@@ -303,3 +303,16 @@ def demo(out: Annotated[Path, typer.Option(help="Output directory")]) -> None:
     typer.echo(f"Next: onca report {out / 'results.json'}")
     segments = raw / "segments" / f"{profile.sample_label}.segments.txt"
     typer.echo(f"      onca chat {out / 'results.json'} --input {segments}")
+
+
+@app.command()
+def ui(
+    port: Annotated[
+        int | None, typer.Option(help="Port (default 8765, or the next free one)")
+    ] = None,
+    no_browser: Annotated[bool, typer.Option("--no-browser", help="Do not open a browser")] = False,
+) -> None:
+    """Open Onca's local browser interface (served on this computer only)."""
+    from onca.ui.launch import serve
+
+    serve(port, open_browser=not no_browser)

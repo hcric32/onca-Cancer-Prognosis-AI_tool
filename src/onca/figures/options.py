@@ -145,7 +145,8 @@ def _coerce(spec: OptionSpec, raw: object) -> object:
             raise ValueError(f"{spec.key} must be plain text (ASCII letters, digits, punctuation)")
         return text
     try:
-        return parse_chromosomes(str(raw))
+        # A resolved value is a tuple of names: accept it back unchanged.
+        return parse_chromosomes(",".join(raw) if isinstance(raw, tuple) else str(raw))
     except ValueError as exc:
         raise ValueError(f"{spec.key}: {exc}") from None
 

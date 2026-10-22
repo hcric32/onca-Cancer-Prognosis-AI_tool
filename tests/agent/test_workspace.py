@@ -31,7 +31,8 @@ def test_default_base_is_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 def test_figure_dirs_never_reuse_a_number(tmp_path: Path) -> None:
     ws = ChatWorkspace(tmp_path, "s")
     first = ws.next_figure_dir()
-    first.mkdir()
+    assert not ws.root.exists()  # a name only: nothing is created until figures are written
+    first.mkdir(parents=True)
     assert first.name == "1" and ws.next_figure_dir().name == "2"
 
 
@@ -42,6 +43,26 @@ def test_open_in_browser_false_on_exception(
         raise RuntimeError("no browser")
 
     monkeypatch.setattr("webbrowser.open", boom)
+    assert open_in_browser(tmp_path / "index.html") is False
+
+
+def test_open_in_browser_opens_the_file_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[str] = []
+
+    def fake_open(url: str) -> bool:
+        opened.append(url)
+        return True
+
+    monkeypatch.setattr("webbrowser.open", fake_open)
+    page = tmp_path / "index.html"
+    assert open_in_browser(page) is True
+    assert opened == [page.resolve().as_uri()]
+
+
+def test_open_in_browser_reports_a_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("webbrowser.open", lambda _url: False)
     assert open_in_browser(tmp_path / "index.html") is False
 
 

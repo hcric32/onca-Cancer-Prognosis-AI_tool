@@ -187,7 +187,9 @@ class DiffScope:
             chromosome = self.genes.get(c.key)
         elif c.kind == "region":  # <type>-chr<chr>:<start>-<end>
             chromosome = c.key.partition("-chr")[2].partition(":")[0] or None
-        return _KIND_TOOL[c.kind] in self.tools and self._on(chromosome)
+        # A future comparison kind with no entry in _KIND_TOOL is out of scope: not re-runnable.
+        tool = _KIND_TOOL.get(c.kind)
+        return tool is not None and tool in self.tools and self._on(chromosome)
 
 
 def diff_findings(
@@ -270,10 +272,10 @@ def diff_out(diff: FindingDiff, lookups: Lookups, prefix: str, name: str) -> Dif
     for m in capped(diff.moved):
         out: dict[str, str] = {}
         b, a = f"{prefix}diff.{m.finding}.before", f"{prefix}diff.{m.finding}.after"
-        lookups._put(
+        lookups.put(
             out, b, m.before, name=f"{name}: {m.title} (before)", validated=m.validated_before
         )
-        lookups._put(
+        lookups.put(
             out,
             a,
             m.after,

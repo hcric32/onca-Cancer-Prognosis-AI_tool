@@ -41,6 +41,7 @@ from onca.agent.draw import (
     draw_single,
     draw_tool_spec,
     option_text,
+    require_zoom_for_fig4,
     style_options,
 )
 from onca.agent.egress import EgressGate, OutboundPayload
@@ -366,6 +367,8 @@ class ComparisonSession(ChatSession):
         self.ref_status: dict[str, RefStatus] = {}
         # Every citable id that belongs to one tumour (summary refs, A: values, {t.A} slots,
         # evidence and chromosome lookups and their values): what an answer bears on.
+        # x<n>:setting.* slots and the run-<name> ref are left out on purpose: they belong to a
+        # run, not to one tumour.
         self._tumour_of: dict[str, str] = {}
         analyses: dict[str, AnalysisSummary] = {}
         for t in self.tumours:
@@ -501,8 +504,8 @@ class ComparisonSession(ChatSession):
         if source is None:
             raise DrawRefused("Figures need the saved comparison file.")
         style = style_options(args.style or [])
-        if key is not None and args.figure == "fig4" and args.zoom is None:
-            raise DrawRefused("fig4 is the zoom figure; give a zoom (chr8 or region:<id>).")
+        if key is not None:
+            require_zoom_for_fig4(args.figure, args.zoom)
         folder = self.workspace.next_figure_dir()
         figures: list[str] = []
         if key is None:
@@ -608,12 +611,7 @@ class ComparisonSession(ChatSession):
             raise RuntimeError(f"{name} output") from exc
         # Closing-line names are local: say which tumour (and run) each new value or result is from.
         where = t.label if args.run is None else f"{args.run}: {t.label}"
-        for vid in set(self.lookups.values) - before_v:
-            v = self.lookups.values[vid]
-            self.lookups.values[vid] = v.model_copy(update={"name": f"{where}: {v.name}"})
-        for ref in set(self.lookups.ref_status) - before_r:
-            st = self.lookups.ref_status[ref]
-            self.lookups.ref_status[ref] = st.model_copy(update={"name": f"{where}: {st.name}"})
+        self.lookups.prefix_new_names(before_v, before_r, where)
         self.values.update(self.lookups.values)
         self.ref_status.update(self.lookups.ref_status)
         for i in (out.ref, *out.values):
@@ -644,11 +642,11 @@ class ComparisonSession(ChatSession):
         validated = self._validated(t, side.finding_ids)
         p = f"{prefix}{t.key}.{finding}."
         if side.display:
-            self.lookups._put(
+            self.lookups.put(
                 out, p + "value", side.display, name=f"{t.label}: {c.title}", validated=validated
             )
         if side.margin is not None:
-            self.lookups._put(
+            self.lookups.put(
                 out,
                 p + "margin",
                 display(margin_kind(side.margin_units), abs(side.margin)),
@@ -747,7 +745,7 @@ class ComparisonSession(ChatSession):
         for t, number, shown in ((ta, vp.a, vp.a_display), (tb, vp.b, vp.b_display)):
             values: dict[str, str] = {}
             if number is not None:
-                self.lookups._put(
+                self.lookups.put(
                     values,
                     f"{prefix}{t.key}.{vp.key}.value",
                     shown,
@@ -759,7 +757,7 @@ class ComparisonSession(ChatSession):
         title = self.lookups.slot_text(diff, f"{prefix}{vp.key}.title.", vp.title, name=vp.title)
         kind = self._value_kind(vp.key, ta, tb)
         if vp.difference is not None and vp.a is not None and vp.b is not None and kind:
-            self.lookups._put(
+            self.lookups.put(
                 diff,
                 f"{prefix}{vp.key}.difference",
                 display_difference(kind, vp.a, vp.b),
@@ -803,6 +801,15 @@ class ComparisonSession(ChatSession):
         """Re-run one tumour or all, recompute the comparison with the re-run results, and
         save both to runs/x<n>/ (<key>/ per re-run tumour, cmp/ for the comparison)."""
         keys = self._rerun_keys(args.tumour)
+        # A tumour that is not re-run is carried into the new comparison from its saved file.
+        kept: dict[str, Path] = {}
+        for t in self.tumours:
+            if t.key not in keys:
+                if t.results_path is None:
+                    raise ChatToolError(
+                        "The re-run needs the saved results file of every tumour in the comparison."
+                    )
+                kept[t.key] = t.results_path
         params = {
             k: settings_params(args.settings or [], params_from_results(self._by_key[k].results))
             for k in keys
@@ -832,10 +839,7 @@ class ComparisonSession(ChatSession):
                     digest = hashlib.sha256((folder / "results.json").read_bytes()).hexdigest()
                     ts_tumours.append(Tumour(t.label, saved[t.key], results, bundle, digest))
                 else:
-                    assert t.results_path is not None
-                    ts_tumours.append(
-                        Tumour(t.label, t.results_path, t.results, t.bundle, t.sha256)
-                    )
+                    ts_tumours.append(Tumour(t.label, kept[t.key], t.results, t.bundle, t.sha256))
             ts = TumourSet(tuple(ts_tumours), self.cf.baseline, self.cf.related)
             cf_run = build_comparison(ts, self.cf.params)
             write_comparison(cf_run, comparison_tables(cf_run, ts), tmp / "cmp")

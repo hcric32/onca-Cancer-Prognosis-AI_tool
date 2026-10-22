@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -476,6 +477,11 @@ def gene_rows(inp: FigureInput, opts: Options) -> list[dict[str, Any]] | Gap:
 class Zoom:
     kind: Literal["chromosome", "region"]
     target: str
+
+
+def zoom_words(text: str) -> list[str]:
+    """Split a zoom request on whitespace and ":" only: region ids contain "-"."""
+    return [w for w in re.split(r"[\s:]+", text.strip()) if w]
 
 
 def parse_zoom(words: Sequence[str]) -> Zoom:

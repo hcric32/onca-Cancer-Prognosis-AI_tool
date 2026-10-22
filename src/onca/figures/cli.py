@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import Annotated
 
@@ -20,6 +19,7 @@ from onca.figures.data import (
     load_figure_input,
     parse_zoom,
     zoom_window,
+    zoom_words,
 )
 from onca.figures.options import (
     OPTIONS,
@@ -56,11 +56,6 @@ def _formats(text: str) -> tuple[str, ...]:
     return tuple(f for f in FORMATS if f in wanted)
 
 
-def _zoom_words(text: str) -> list[str]:
-    # Split on whitespace and ":" only: region ids contain "-".
-    return [w for w in re.split(r"[\s:]+", text.strip()) if w]
-
-
 OPEN_FILE_HINT = "If a figure file is open in another program, close it and try again."
 
 
@@ -94,7 +89,7 @@ def plot_command(
             ctables = comparison_tables(load_comparison_input(results_path, opts), opts)
         else:
             inp = load_figure_input(results_path)
-            window = zoom_window(inp, parse_zoom(_zoom_words(zoom))) if zoom is not None else None
+            window = zoom_window(inp, parse_zoom(zoom_words(zoom))) if zoom is not None else None
             tables = figure_tables(inp, opts, window)
     except OptionError as exc:
         for p in exc.problems:

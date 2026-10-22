@@ -1,6 +1,7 @@
 """Re-runs in a comparison chat: per-tumour inputs, the comparison recomputed (4b Task 6).
 Synthetic tumours, scripted model."""
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -133,6 +134,29 @@ def test_rerun_all_lists_verdict_changes(tmp_path: Path) -> None:
         for moved in diff["values_moved"]:
             slot = moved["after"].strip("{}")
             assert slot.startswith(f"x1:{key}:") and s._tumour_of[slot] == key
+
+
+def test_rerun_comparison_records_each_tumours_results_sha256(tmp_path: Path) -> None:
+    # The draw of a run reads these digests (load_comparison_input checks them).
+    s, _ = compare_session_with_profiles(
+        tmp_path,
+        [tool_response([rerun(tumour="B", settings=GAIN_15)]), text_response(answer_json())],
+    )
+    s.ask("Re-run B")
+    run = s.runs["x1"]
+    assert run.comparison is not None
+    refs = {r.label: r for r in read_comparison(run.comparison).tumours}
+    assert len(refs) == 2
+    by_key = {t.key: t for t in s.tumours}
+    rerun_b = run.tumours["B"]
+    b_ref = refs[by_key["B"].label]
+    assert b_ref.results == str(rerun_b)
+    assert b_ref.results_sha256 == hashlib.sha256(rerun_b.read_bytes()).hexdigest()
+    assert b_ref.results_sha256 != by_key["B"].sha256
+    # A was not re-run: it keeps its saved file and digest.
+    a_ref = refs[by_key["A"].label]
+    assert a_ref.results == str(by_key["A"].results_path)
+    assert a_ref.results_sha256 == by_key["A"].sha256
 
 
 def test_rerun_one_tumour_with_new_settings_is_not_comparable(tmp_path: Path) -> None:

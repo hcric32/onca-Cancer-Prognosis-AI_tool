@@ -6,7 +6,9 @@ package must not depend on figure code, and nothing here sends figure content to
 
 from __future__ import annotations
 
+import contextlib
 import difflib
+import shutil
 from pathlib import Path
 from typing import Any, Literal
 
@@ -77,6 +79,38 @@ def style_options(items: list[StyleItem]) -> dict[str, object]:
     return {k: resolved[k] for k in overrides}
 
 
+FIG4_NEEDS_ZOOM = "fig4 is the zoom figure; give a zoom (chr8 or region:<id>)."
+
+
+def require_zoom_for_fig4(figure: str, zoom: str | None) -> None:
+    """A single tumour's fig4 is the zoom figure: refuse it without a zoom."""
+    if figure == "fig4" and zoom is None:
+        raise DrawRefused(FIG4_NEEDS_ZOOM)
+
+
+def _finish_export(
+    folder: Path,
+    written_files: list[str],
+    failed: list[str],
+    notes: list[str] | None,
+    drawn: list[str] | None,
+) -> Path:
+    """What a draw does after the export: note failures locally, list the charts written,
+    and refuse (removing the folder this draw made) when none was; else return index.html."""
+    if notes is not None:
+        notes.extend(f"Figure export failed: {f}" for f in failed)
+    written = [n for n in FIGURES if f"{n}.svg" in written_files]
+    if not written:
+        # The folder is new (next_figure_dir picks a name that is free): nothing refers to it.
+        shutil.rmtree(folder, ignore_errors=True)
+        with contextlib.suppress(OSError):
+            folder.parent.rmdir()  # the session's figures/ folder, only if now empty
+        raise DrawRefused("The figure could not be drawn (export).")
+    if drawn is not None:
+        drawn.extend(written)
+    return folder / "index.html"
+
+
 def draw_single(
     results_path: Path,
     figure: str,
@@ -87,23 +121,25 @@ def draw_single(
     drawn: list[str] | None = None,
 ) -> Path:
     """Draw one tumour's figures into `folder` (svg only) and return its index.html."""
-    from onca.figures.cli import _zoom_words
     from onca.figures.data import (
         FigureError,
         figure_tables,
         load_figure_input,
         parse_zoom,
         zoom_window,
+        zoom_words,
     )
-    from onca.figures.options import resolve_options
+    from onca.figures.options import OptionError, resolve_options
     from onca.figures.render import write_figures
 
-    if figure == "fig4" and zoom is None:
-        raise DrawRefused("fig4 is the zoom figure; give a zoom (chr8 or region:<id>).")
-    opts = resolve_options({}, style)
+    require_zoom_for_fig4(figure, zoom)
+    try:
+        opts = resolve_options({}, style)
+    except OptionError as exc:
+        raise DrawRefused(" ".join(exc.problems)) from exc
     try:
         inp = load_figure_input(results_path)
-        window = zoom_window(inp, parse_zoom(_zoom_words(zoom))) if zoom is not None else None
+        window = zoom_window(inp, parse_zoom(zoom_words(zoom))) if zoom is not None else None
         tables = figure_tables(inp, opts, window)
     except FigureError as exc:
         if exc.kind == "zoom":
@@ -113,14 +149,7 @@ def draw_single(
         raise DrawRefused(f"The figure could not be drawn ({exc.kind}).") from exc
     only = None if figure == "all" else {figure}
     report = write_figures(tables, opts, results_path, ("svg",), folder=folder, only=only)
-    if notes is not None:
-        notes.extend(f"Figure export failed: {f}" for f in report.failed)
-    written = [n for n in FIGURES if f"{n}.svg" in report.written]
-    if not written:
-        raise DrawRefused("The figure could not be drawn (export).")
-    if drawn is not None:
-        drawn.extend(written)
-    return folder / "index.html"
+    return _finish_export(folder, report.written, report.failed, notes, drawn)
 
 
 def draw_comparison(
@@ -139,7 +168,7 @@ def draw_comparison(
         load_comparison_input,
     )
     from onca.figures.data import FigureError
-    from onca.figures.options import resolve_options
+    from onca.figures.options import OptionError, resolve_options
     from onca.figures.render import write_comparison_figures
 
     overrides = dict(style)
@@ -148,7 +177,10 @@ def draw_comparison(
             overrides["fig.chromosomes"] = comparison_chromosome(zoom)
     except FigureError as exc:  # kind "zoom": Onca text with no label or path
         raise DrawRefused(str(exc)) from exc
-    opts = resolve_options({}, overrides)
+    try:
+        opts = resolve_options({}, overrides)
+    except OptionError as exc:
+        raise DrawRefused(" ".join(exc.problems)) from exc
     try:
         tables = comparison_tables(load_comparison_input(comparison_path, opts), opts)
     except FigureError as exc:
@@ -161,14 +193,7 @@ def draw_comparison(
     report = write_comparison_figures(
         tables, opts, comparison_path, ("svg",), folder=folder, only=only
     )
-    if notes is not None:
-        notes.extend(f"Figure export failed: {f}" for f in report.failed)
-    written = [n for n in FIGURES if f"{n}.svg" in report.written]
-    if not written:
-        raise DrawRefused("The figure could not be drawn (export).")
-    if drawn is not None:
-        drawn.extend(written)
-    return folder / "index.html"
+    return _finish_export(folder, report.written, report.failed, notes, drawn)
 
 
 def draw_tool_spec(tumours: list[str] | None, runs: list[str]) -> ToolSpec:

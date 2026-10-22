@@ -19,6 +19,7 @@ from onca.agent.draw import (
     draw_single,
     draw_tool_spec,
     option_text,
+    require_zoom_for_fig4,
     style_options,
 )
 from onca.agent.egress import EgressGate, OutboundPayload
@@ -444,14 +445,7 @@ class ChatSession:
         except ValidationError as exc:  # built from data: never "Invalid arguments"
             raise RuntimeError(f"{call.name} output") from exc
         if args.run is not None:  # closing-line names are local: say which run they are from
-            for vid in set(self.lookups.values) - before_v:
-                v = self.lookups.values[vid]
-                self.lookups.values[vid] = v.model_copy(update={"name": f"{args.run}: {v.name}"})
-            for ref in set(self.lookups.ref_status) - before_r:
-                st = self.lookups.ref_status[ref]
-                self.lookups.ref_status[ref] = st.model_copy(
-                    update={"name": f"{args.run}: {st.name}"}
-                )
+            self.lookups.prefix_new_names(before_v, before_r, args.run)
         self.values.update(self.lookups.values)
         self.ref_status.update(self.lookups.ref_status)
         return out.model_dump_json()
@@ -740,8 +734,7 @@ class ChatSession:
         if source is None:
             raise DrawRefused("Figures need the saved results file; start chat on a results.json.")
         style = style_options(args.style or [])
-        if args.figure == "fig4" and args.zoom is None:
-            raise DrawRefused("fig4 is the zoom figure; give a zoom (chr8 or region:<id>).")
+        require_zoom_for_fig4(args.figure, args.zoom)
         folder = self.workspace.next_figure_dir()
         figures: list[str] = []
         index = draw_single(source, args.figure, args.zoom, style, folder, notes, figures)

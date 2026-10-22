@@ -22,8 +22,9 @@ class ChatWorkspace:
         return self.root / "runs" / name
 
     def next_figure_dir(self) -> Path:
+        # Only a name: the folder is made when the figures are written, so a refused draw
+        # leaves nothing behind.
         figures = self.root / "figures"
-        figures.mkdir(parents=True, exist_ok=True)
         k = 1
         while (figures / str(k)).exists():
             k += 1

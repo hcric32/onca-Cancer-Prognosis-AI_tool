@@ -157,7 +157,7 @@ class Lookups:
         self.ref_status[ref] = RefStatus(validated=validated, exploratory=False, name=name)
         return f"e{self._n}:", ref
 
-    def _put(
+    def put(
         self,
         out: dict[str, str],
         vid: str,
@@ -179,6 +179,16 @@ class Lookups:
         )
         out[vid] = shown
 
+    def prefix_new_names(self, before_values: set[str], before_refs: set[str], where: str) -> None:
+        """Say where each value and result added since the snapshot came from (a run, a
+        tumour): their closing-line names are local text, never sent."""
+        for vid in set(self.values) - before_values:
+            v = self.values[vid]
+            self.values[vid] = v.model_copy(update={"name": f"{where}: {v.name}"})
+        for ref in set(self.ref_status) - before_refs:
+            st = self.ref_status[ref]
+            self.ref_status[ref] = st.model_copy(update={"name": f"{where}: {st.name}"})
+
     def slot_text(self, out: dict[str, str], base: str, text: str, *, name: str) -> str:
         """Onca-written `text` with each number replaced by a descriptive slot `{base<i>}`
         showing the number exactly as Onca's precision table (display, param_text) wrote it.
@@ -196,7 +206,7 @@ class Lookups:
             tail = token[len(token.rstrip(_EDGE)) :]
             n += 1
             vid = f"{base}{n}"
-            self._put(out, vid, core, name=name, validated=True, descriptive=True)
+            self.put(out, vid, core, name=name, validated=True, descriptive=True)
             return f"{lead}{{{vid}}}{tail}"
 
         return _NUMBER_RUN.sub(slot, text)
@@ -265,9 +275,9 @@ class Lookups:
         units: Kind = margin_kind(f.margin_units)
         if f.status == "ok":
             if f.value is not None and not isinstance(f.value, bool):
-                self._put(values, p + "value", f.display, name=f.title, validated=validated)
+                self.put(values, p + "value", f.display, name=f.title, validated=validated)
             if f.threshold is not None:
-                self._put(
+                self.put(
                     values,
                     p + "threshold",
                     display(units, f.threshold),
@@ -276,7 +286,7 @@ class Lookups:
                     descriptive=True,
                 )
             if f.margin is not None:
-                self._put(
+                self.put(
                     values,
                     p + "margin",
                     display(units, abs(f.margin)),
@@ -284,7 +294,7 @@ class Lookups:
                     validated=validated,
                 )
             if f.borderline_margin is not None:
-                self._put(
+                self.put(
                     values,
                     p + "borderline_margin",
                     display(units, f.borderline_margin),
@@ -298,7 +308,7 @@ class Lookups:
         if row is not None:
             for col in ("gained_fraction", "lost_fraction", "covered_fraction"):
                 if (x := _float(row, col)) is not None:
-                    self._put(
+                    self.put(
                         values,
                         p + col,
                         display("fraction", x),
@@ -306,7 +316,7 @@ class Lookups:
                         validated=validated,
                     )
             if (x := _float(row, "weighted_cn")) is not None:
-                self._put(
+                self.put(
                     values,
                     p + "weighted_cn",
                     display("copy_number", x),
@@ -317,7 +327,7 @@ class Lookups:
         if row is not None:
             for col in ("min_cn", "copy_number"):
                 if (x := _float(row, col)) is not None:
-                    self._put(
+                    self.put(
                         values,
                         p + col,
                         display("copy_number", x),
@@ -327,7 +337,7 @@ class Lookups:
             lo, hi = _float(row, "start"), _float(row, "end")
             if lo is not None and hi is not None:
                 chrom = str(row["chromosome"])
-                self._put(
+                self.put(
                     values,
                     p + "position",
                     f"chr{chrom}:{_mb(lo, hi)}",
@@ -340,7 +350,7 @@ class Lookups:
         if row is not None:
             lo, hi = _float(row, "start"), _float(row, "end")
             if lo is not None and hi is not None:
-                self._put(
+                self.put(
                     values,
                     p + "position",
                     f"chr{row['chromosome']}:{_mb(lo, hi)}",
@@ -348,7 +358,7 @@ class Lookups:
                     validated=True,
                     descriptive=True,
                 )
-                self._put(
+                self.put(
                     values,
                     p + "length",
                     display("megabases", hi - lo + 1),
@@ -357,7 +367,7 @@ class Lookups:
                     descriptive=True,
                 )
             if (x := _float(row, "peak_cn")) is not None:
-                self._put(
+                self.put(
                     values,
                     p + "peak_cn",
                     display("copy_number", x),
@@ -371,7 +381,7 @@ class Lookups:
         overrides: dict[str, str] = {}
         for k, v in f.source.params.items():
             vid = f"{p}param.{k}"
-            self._put(
+            self.put(
                 values,
                 vid,
                 param_text(k, v),
@@ -434,7 +444,7 @@ class Lookups:
         ):
             x = m[key]
             if x is not None:
-                self._put(
+                self.put(
                     values,
                     p + key,
                     display(kind, x),  # type: ignore[arg-type]
@@ -457,7 +467,7 @@ class Lookups:
             rid = str(r["region_id"])
             lo, hi = _float(r, "start"), _float(r, "end")
             if lo is not None and hi is not None:
-                self._put(
+                self.put(
                     values,
                     f"{p}{rid}.position",
                     f"chr{c}:{_mb(lo, hi)}",

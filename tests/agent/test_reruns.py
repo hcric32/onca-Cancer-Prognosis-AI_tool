@@ -369,6 +369,32 @@ def test_diff_is_capped() -> None:
     assert len(out.calls_changed) == DIFF_CAP and out.more == 10
 
 
+def test_diff_out_carries_borderline_changes_in_words() -> None:
+    before = [finding("gene:A", call="gain", borderline=False)]
+    after = [finding("gene:A", call="gain", borderline=True)]
+    out = diff_out(diff_findings(before, after, scope=ALL_OF_T), Lookups(Pseudonyms()), "x1:", "x1")
+    assert [(c.finding, c.before, c.after) for c in out.borderline_changed] == [
+        ("gene:A", "no", "yes")
+    ]
+    assert out.calls_changed == [] and out.note is None
+
+
+def test_diff_out_lists_findings_only_in_the_rerun_and_only_in_the_original() -> None:
+    before = [finding("gene:A", call="gain"), finding("gene:OLD", call="gain")]
+    after = [finding("gene:A", call="gain"), finding("gene:NEW", call="gain")]
+    out = diff_out(diff_findings(before, after, scope=ALL_OF_T), Lookups(Pseudonyms()), "x1:", "x1")
+    assert out.only_in_rerun == ["gene:NEW"]
+    assert out.only_in_original == ["gene:OLD"]
+    assert out.note is None and out.more == 0
+
+
+def test_comparison_kind_without_a_tool_is_out_of_scope() -> None:
+    from onca.compare.model import Comparison
+
+    c = Comparison.model_construct(kind="future", key="k")
+    assert DiffScope(frozenset({"t"}), None).covers_comparison(c) is False
+
+
 def test_no_original_evidence_gives_null_diff(tmp_path: Path) -> None:
     s, fake = amp6_session(
         tmp_path,

@@ -105,6 +105,7 @@ def test_bad_zoom_text_goes_to_the_model(tmp_path: Path) -> None:
     )
     s.ask("zoom")
     assert "chr99" in error_of(fake) or "chromosome" in error_of(fake).lower()
+    assert not figures_dir(tmp_path).exists()  # a refused draw makes no folder
 
 
 def test_figure_error_with_a_path_stays_local(tmp_path: Path) -> None:
@@ -179,6 +180,29 @@ def test_all_exports_failed_is_refused(tmp_path: Path, monkeypatch: Any) -> None
     assert error_of(fake) == "The figure could not be drawn (export)."
     assert opened == [] and turn.files == []
     assert any("boom" in n for n in turn.notes)
+    assert not figures_dir(tmp_path).exists()  # nothing written: no folder left behind
+
+
+def test_a_bad_option_value_is_refused_not_raised(tmp_path: Path) -> None:
+    import pytest
+
+    from onca.agent.draw import DrawRefused, draw_single
+
+    s, _ = amp6_session(tmp_path, [])
+    assert s.results_path is not None
+    folder = tmp_path / "out"
+    with pytest.raises(DrawRefused, match=r"fig\.cn_cap"):
+        draw_single(s.results_path, "fig1", None, {"fig.cn_cap": "lots"}, folder)
+    assert not folder.exists()
+
+
+def test_a_chromosome_style_is_accepted(tmp_path: Path) -> None:
+    style = [{"option": "fig.chromosomes", "value": "1,2,11"}]
+    s, fake = amp6_session(
+        tmp_path, [tool_response([draw(figure="fig1", style=style)]), text_response(answer_json())]
+    )
+    s.ask("Only chromosomes 1, 2 and 11")
+    assert note_of(fake)["options"] == {"fig.chromosomes": "1,2,11"}
 
 
 def _cmp_files(tmp_path: Path) -> dict[str, bytes]:
@@ -208,7 +232,7 @@ def test_comparison_region_zoom_is_refused(tmp_path: Path) -> None:
     )
     s.ask("Zoom on a region")
     assert "cannot zoom on it" in error_of(fake)
-    assert not (figures_dir(tmp_path) / "1").exists()
+    assert not figures_dir(tmp_path).exists()
 
 
 def test_comparison_chromosome_zoom(tmp_path: Path) -> None:
@@ -268,3 +292,43 @@ def test_comparison_fig4_is_the_difference_track(tmp_path: Path) -> None:
     )
     s.ask("difference track")
     assert note_of(fake)["figures"] == ["fig4"]
+
+
+def test_comparison_fig4_without_a_difference_track_is_refused(tmp_path: Path) -> None:
+    s, fake = compare_session_with_profiles(
+        tmp_path, [tool_response([draw(figure="fig4")]), text_response(answer_json())]
+    )
+    table = tmp_path / "cmp" / "tables" / "difference.tsv"  # no rows: no difference track
+    table.write_text(table.read_text("utf-8").splitlines()[0] + "\n", encoding="utf-8")
+    s.ask("difference track")
+    assert error_of(fake) == "This comparison has no difference track (fig4)."
+    assert not figures_dir(tmp_path).exists()
+
+
+def test_comparison_export_failure_is_refused(tmp_path: Path, monkeypatch: Any) -> None:
+    _fail_svg(monkeypatch, None)
+    opened: list[Path] = []
+    s, fake = compare_session_with_profiles(
+        tmp_path, [tool_response([draw()]), text_response(answer_json())]
+    )
+    s.opener = lambda p: opened.append(p) or True
+    turn = s.ask("draw")
+    assert error_of(fake) == "The figure could not be drawn (export)."
+    assert opened == [] and turn.files == []
+    assert any("boom" in n for n in turn.notes)
+    assert "secret" not in json.dumps(fake.requests[1].messages)
+    assert not figures_dir(tmp_path).exists()
+
+
+def test_comparison_partial_export_lists_only_written_charts(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    _fail_svg(monkeypatch, {"2"})
+    s, fake = compare_session_with_profiles(
+        tmp_path, [tool_response([draw()]), text_response(answer_json())]
+    )
+    turn = s.ask("draw")
+    assert note_of(fake)["figures"] == ["fig1", "fig3", "fig4"]
+    assert any("fig2.svg" in n and "boom" in n for n in turn.notes)
+    assert not (figures_dir(tmp_path) / "1" / "fig2.svg").exists()
+    assert "secret" not in json.dumps(fake.requests[1].messages)

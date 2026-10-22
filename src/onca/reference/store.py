@@ -146,6 +146,16 @@ class ReferenceStore:
         )
 
 
+def load_default_reference(ref_dir: Path) -> ReferenceStore | None:
+    """The reference built in `ref_dir`, or None when none has been built there.
+
+    Raises ReferenceDataError when a manifest is present but the reference cannot be read.
+    """
+    if not (ref_dir / "manifest.json").exists():
+        return None
+    return ReferenceStore.load(ref_dir)
+
+
 def comparable_features(results: AnalysisResults) -> dict[str, tuple[float, str]]:
     """Feature name -> (value, result_id of the tool result it came from)."""
     out: dict[str, tuple[float, str]] = {}

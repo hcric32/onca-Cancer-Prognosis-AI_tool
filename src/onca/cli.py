@@ -23,13 +23,17 @@ from onca.evidence.bundle import write_bundle
 from onca.evidence.cli import evidence_app, explain_command, params_app
 from onca.evidence.model import EvidenceBundle
 from onca.figures.cli import figures_app, plot_command
-from onca.formatting import percentile_ordinal
+from onca.formatting import percentile_ordinal, purity_problem
 from onca.genome import parse_build
 from onca.ingest.formats import load_profile
 from onca.params import ParamError, load_params_file, parse_set, resolve_user_params
 from onca.reference.build import build_reference
 from onca.reference.fetch import fetch_ascat, fetch_pancanatlas
-from onca.reference.store import ReferenceStore, unknown_cancer_type_warning
+from onca.reference.store import (
+    ReferenceStore,
+    load_default_reference,
+    unknown_cancer_type_warning,
+)
 from onca.results import AnalysisResults, write_results
 from onca.tools.base import ToolStatus
 from onca.tools.cin_signatures import DrewsBackend
@@ -49,8 +53,6 @@ app.command("explain")(explain_command)
 app.command("plot")(plot_command)
 app.command("compare")(compare_command)
 app.add_typer(figures_app, name="figures")
-
-PERCENT_SCALE = 100.0
 
 
 def warn_about_location(path: Path) -> None:
@@ -92,22 +94,13 @@ def _input_problem(message: str, problems: list[str] | None = None) -> typer.Exi
 
 
 def _check_purity(purity: float | None) -> None:
-    if purity is None or 0 < purity <= 1:
-        return
-    message = "purity is a fraction between 0 and 1"
-    if 1 < purity <= PERCENT_SCALE:
-        message += f"; did you mean {purity / PERCENT_SCALE:g}?"
-    else:
-        message += f" (got {purity:g})."
-    raise _input_problem(message)
+    if (message := purity_problem(purity)) is not None:
+        raise _input_problem(message)
 
 
 def _load_reference() -> ReferenceStore | None:
-    ref_dir = reference_dir()
-    if not (ref_dir / "manifest.json").exists():
-        return None
     try:
-        return ReferenceStore.load(ref_dir)
+        return load_default_reference(reference_dir())
     except ReferenceDataError as exc:
         typer.echo(f"Reference problem: {exc}", err=True)
         raise typer.Exit(code=1) from exc

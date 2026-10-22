@@ -8,3 +8,16 @@ def percentile_ordinal(percentile: float) -> str:
     n = int(f"{percentile:.0f}")
     suffix = "th" if 11 <= n % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
     return f"{n}{suffix}"
+
+
+PERCENT_SCALE = 100.0
+
+
+def purity_problem(purity: float | None) -> str | None:
+    """Why a purity value is unusable (with a hint for percentages), or None when it is fine."""
+    if purity is None or 0 < purity <= 1:
+        return None
+    message = "purity is a fraction between 0 and 1"
+    if 1 < purity <= PERCENT_SCALE:
+        return message + f"; did you mean {purity / PERCENT_SCALE:g}?"
+    return message + f" (got {purity:g})."

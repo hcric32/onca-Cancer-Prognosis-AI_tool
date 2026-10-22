@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}New analysis - Onca{% endblock %}
+{% block content %}
+<p><a href="/">Back to the library</a></p>
+<h1>New analysis</h1>
+<p class="help">Research use only. Your file stays on this computer.</p>
+
+<form id="analyse-form" method="post" action="/analyse" enctype="multipart/form-data">
+  <p>
+    <label for="file">Copy-number segments file</label><br>
+    <input type="file" id="file" name="file" required>
+  </p>
+  <p>
+    <label for="build">Genome build</label><br>
+    <select id="build" name="build">
+      <option value="GRCh37">GRCh37 (hg19)</option>
+      <option value="GRCh38" selected>GRCh38 (hg38)</option>
+    </select>
+  </p>
+  <p>
+    <label for="cancer_type">Cancer type</label><br>
+    {% if cancer_types %}
+    <select id="cancer_type" name="cancer_type" required>
+      {% for code in cancer_types %}<option value="{{ code }}">{{ code }}</option>{% endfor %}
+    </select>
+    {% else %}
+    <input type="text" id="cancer_type" name="cancer_type" required placeholder="e.g. BRCA">
+    <span class="muted">No reference cohort built</span>
+    {% endif %}
+  </p>
+  <p>
+    <label for="sample">Sample (optional)</label><br>
+    <input type="text" id="sample" name="sample">
+    <select id="sample-picker" hidden aria-label="Samples found in the file"></select>
+  </p>
+  <p>
+    <label for="purity">Purity (fraction, 0 to 1; optional)</label><br>
+    <input type="text" id="purity" name="purity" inputmode="decimal">
+  </p>
+  <p>
+    <label for="ploidy">Ploidy (optional)</label><br>
+    <input type="text" id="ploidy" name="ploidy" inputmode="decimal">
+  </p>
+
+  <details>
+    <summary>Advanced: analysis parameters</summary>
+    <p class="help">Only values you change are sent. Changed values are recorded in the results and are outside Onca's validated settings.</p>
+    <table>
+      <thead><tr><th>Parameter</th><th>Default</th><th>Range</th><th>Value</th></tr></thead>
+      <tbody>
+      {% for p in params %}
+      <tr>
+        <td><code>{{ p.key }}</code> <span class="muted">{{ p.meaning }}</span></td>
+        <td>{{ number_text(p.default) }}</td>
+        <td>{{ number_text(p.minimum) }} to {{ number_text(p.maximum) }} {{ p.units }}</td>
+        <td><input type="text" inputmode="decimal" data-param="{{ p.key }}" data-default="{{ number_text(p.default) }}" aria-label="{{ p.key }}" size="8"></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </details>
+
+  <p><button type="submit" class="button">Analyse</button></p>
+  <p id="form-error" class="error" role="alert" hidden></p>
+</form>
+
+<h2>Open a results file</h2>
+<p class="help">A zip of an Onca results folder (results.json and its evidence folder).</p>
+<form id="import-form" method="post" action="/import" enctype="multipart/form-data">
+  <p><input type="file" name="file" accept=".zip" required aria-label="Results zip"></p>
+  <p><button type="submit" class="button">Open</button></p>
+  <p id="import-error" class="error" role="alert" hidden></p>
+</form>
+{% endblock %}
+{% block scripts %}<script nonce="{{ nonce }}" src="/static/job.js"></script>{% endblock %}

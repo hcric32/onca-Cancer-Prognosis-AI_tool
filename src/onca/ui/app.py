@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
+from onca.ui.jobs import JobStore
 from onca.ui.security import content_security_policy, install_security
 
 HERE = Path(__file__).resolve().parent
@@ -27,15 +28,18 @@ class UiSettings:
 def create_app(settings: UiSettings) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
+    app.state.jobs = JobStore()
     app.state.templates = jinja2.Environment(
         loader=jinja2.FileSystemLoader(HERE / "templates"),
         autoescape=jinja2.select_autoescape(["html"], default=True),
     )
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
+    from onca.ui.routes_analyse import router as analyse_router
     from onca.ui.routes_home import router as home_router
 
     app.include_router(home_router)
+    app.include_router(analyse_router)
 
     @app.post("/ping")
     def ping() -> dict[str, bool]:

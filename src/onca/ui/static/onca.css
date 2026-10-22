@@ -8,3 +8,10 @@ main {
   margin: 0 auto;
   padding: 1rem;
 }
+.error {
+  color: #a11;
+  font-weight: 600;
+}
+.muted {
+  color: #666;
+}

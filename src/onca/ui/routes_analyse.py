@@ -1,0 +1,343 @@
+"""The new-analysis form, the job pages, and importing a results folder."""
+
+from __future__ import annotations
+
+import contextlib
+import re
+import shutil
+import stat
+import threading
+import uuid
+import zipfile
+from datetime import datetime
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse
+
+from onca.errors import InputError, ReferenceDataError
+from onca.evidence.build import run_analysis_with_evidence
+from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
+from onca.formatting import purity_problem
+from onca.genome import GenomeBuild, parse_build
+from onca.ingest.formats import load_profile
+from onca.params import PARAMS, ParamError, number_text, parse_set, resolve_user_params
+from onca.reference.store import load_default_reference
+from onca.results import read_results, write_results
+from onca.tools.base import Param
+from onca.tools.registry import default_tools
+from onca.ui.app import UiSettings, render
+from onca.ui.jobs import Job
+from onca.ui.library import analyses_dir
+from onca.ui.uploads import UploadError, store_upload
+
+router = APIRouter()
+
+REFERENCE_SUBDIR = ("reference", "ascat_tcga_hg19")
+NOT_RESULTS = "This zip is not an Onca results folder."
+MAX_UNZIPPED_BYTES = 200_000_000
+SAMPLES_PREFIX = "Samples in file: "
+_CHUNK = 1 << 20
+_name_lock = threading.Lock()
+
+
+def slugify(label: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", label.lower())[:60].strip("-")
+    return slug or "sample"
+
+
+def client_label(filename: str | None) -> str:
+    """A display label from the client's file name (never used as a path)."""
+    base = re.split(r"[\/]", filename or "")[-1]
+    return base.split(".")[0] or "sample"
+
+
+def work_dir(settings: UiSettings) -> Path:
+    """A fresh private folder for a job's output before it is moved into place."""
+    folder = settings.data_dir / "ui" / "work" / uuid.uuid4().hex
+    folder.mkdir(parents=True)
+    return folder
+
+
+def place_analysis(settings: UiSettings, built: Path, label: str) -> str:
+    """Move a finished output folder to analyses/<slug>-<timestamp>/; returns its name."""
+    parent = analyses_dir(settings)
+    parent.mkdir(parents=True, exist_ok=True)
+    base = f"{slugify(label)}-{datetime.now().strftime('%Y%m%dT%H%M%S')}"
+    with _name_lock:
+        name, n = base, 1
+        while (parent / name).exists():
+            n += 1
+            name = f"{base}-{n}"
+        built.rename(parent / name)
+    return name
+
+
+def reference_dir(settings: UiSettings) -> Path:
+    return settings.data_dir.joinpath(*REFERENCE_SUBDIR)
+
+
+def _reference_codes(settings: UiSettings) -> list[str] | None:
+    try:
+        store = load_default_reference(reference_dir(settings))
+    except (ReferenceDataError, OSError, ValueError):
+        return None
+    return store.cancer_types() if store is not None else None
+
+
+def _bad(message: str) -> JSONResponse:
+    return JSONResponse({"error": message}, status_code=400)
+
+
+@router.get("/analyse", response_class=HTMLResponse)
+def analyse_form(request: Request) -> HTMLResponse:
+    settings: UiSettings = request.app.state.settings
+    return render(
+        request,
+        "analyse.html",
+        cancer_types=_reference_codes(settings),
+        params=list(PARAMS.values()),
+        number_text=number_text,
+    )
+
+
+def _optional_float(raw: str, what: str) -> float | None:
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        raise InputError(f"{what} must be a number (got {text!r}).") from None
+
+
+@router.post("/analyse", response_model=None)
+def start_analysis(
+    request: Request,
+    file: Annotated[UploadFile, File()],
+    build: Annotated[str, Form()],
+    cancer_type: Annotated[str, Form()] = "",
+    sample: Annotated[str, Form()] = "",
+    purity: Annotated[str, Form()] = "",
+    ploidy: Annotated[str, Form()] = "",
+    set_: Annotated[list[str] | None, Form(alias="set")] = None,
+) -> JSONResponse:
+    settings: UiSettings = request.app.state.settings
+    try:
+        genome = parse_build(build)
+        purity_value = _optional_float(purity, "Purity")
+        ploidy_value = _optional_float(ploidy, "Ploidy")
+        if (problem := purity_problem(purity_value)) is not None:
+            raise InputError(problem)
+        if not cancer_type.strip():
+            raise InputError("Choose a cancer type.")
+        user_params = resolve_user_params(parse_set(set_ or []))
+    except (ValueError, InputError, ParamError) as exc:
+        return _bad(str(exc))
+    try:
+        stored = store_upload(settings, file)
+    except UploadError as exc:
+        return _bad(str(exc))
+    label = client_label(file.filename)
+
+    def run(job: Job) -> object:
+        return _analyse(
+            settings,
+            job,
+            stored,
+            genome,
+            cancer_type.strip(),
+            sample.strip() or None,
+            purity_value,
+            ploidy_value,
+            user_params,
+            label,
+        )
+
+    job = request.app.state.jobs.submit("analyse", run)
+    return JSONResponse({"job": job.id})
+
+
+def _analyse(
+    settings: UiSettings,
+    job: Job,
+    stored: Path,
+    build: GenomeBuild,
+    cancer_type: str,
+    sample: str | None,
+    purity: float | None,
+    ploidy: float | None,
+    user_params: dict[str, dict[str, Param]],
+    label: str,
+) -> object:
+    try:
+        profile = load_profile(stored, build, sample, purity, ploidy)
+    except ValueError as exc:
+        if isinstance(exc, InputError):
+            raise
+        raise InputError(str(exc)) from exc
+    if profile.sample_label == stored.name.split(".")[0]:
+        # The ingest named the sample after our stored file; use the user's own file name.
+        profile = profile.model_copy(update={"sample_label": label})
+    try:
+        store = load_default_reference(reference_dir(settings))
+    except ReferenceDataError as exc:
+        raise InputError(f"Reference problem: {exc}") from exc
+    results, bundle = run_analysis_with_evidence(
+        profile, default_tools(), cancer_type=cancer_type, reference=store, params=user_params
+    )
+    built = work_dir(settings)
+    try:
+        write_results(results, built / "results.json")
+        # results.json is complete even if the evidence cannot be written
+        with contextlib.suppress(OSError):
+            write_bundle(bundle, built, built / "results.json")
+        name = place_analysis(settings, built, profile.sample_label)
+    except BaseException:
+        shutil.rmtree(built, ignore_errors=True)
+        raise
+    inputs = settings.data_dir / "ui" / "inputs" / name
+    inputs.mkdir(parents=True)
+    shutil.copy2(stored, inputs / stored.name)
+    job.redirect = f"/analysis/{name}"
+    return name
+
+
+@router.post("/analyse/samples", response_model=None)
+def list_samples(
+    request: Request,
+    file: Annotated[UploadFile, File()],
+    build: Annotated[str, Form()] = "GRCh38",
+) -> JSONResponse:
+    settings: UiSettings = request.app.state.settings
+    try:
+        genome = parse_build(build)
+        stored = store_upload(settings, file)
+    except (ValueError, UploadError) as exc:
+        return _bad(str(exc))
+    try:
+        load_profile(stored, genome, None, None, None)
+    except InputError as exc:
+        for problem in exc.problems:
+            if problem.startswith(SAMPLES_PREFIX):
+                names = problem.removeprefix(SAMPLES_PREFIX).rstrip(".").split(", ")
+                return JSONResponse({"samples": names})
+        return _bad(str(exc))
+    except ValueError as exc:
+        return _bad(str(exc))
+    finally:
+        shutil.rmtree(stored.parent, ignore_errors=True)
+    return JSONResponse({"samples": []})
+
+
+def _checked_members(zf: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
+    """The members to extract, or InputError when the zip holds anything else."""
+    members: list[zipfile.ZipInfo] = []
+    total = 0
+    for info in zf.infolist():
+        name = info.filename
+        parts = name.split("/")
+        if (
+            "\\" in name
+            or name.startswith("/")
+            or re.match(r"^[A-Za-z]:", name)
+            or any(p in ("..", ".") for p in parts)
+            or stat.S_ISLNK(info.external_attr >> 16)
+        ):
+            raise InputError(NOT_RESULTS)
+        if info.is_dir():
+            if parts[0] != "evidence":
+                raise InputError(NOT_RESULTS)
+            continue
+        if name != "results.json" and not (parts[0] == "evidence" and len(parts) > 1):
+            raise InputError(NOT_RESULTS)
+        if "" in parts:
+            raise InputError(NOT_RESULTS)
+        total += info.file_size
+        if total > MAX_UNZIPPED_BYTES:
+            raise InputError(NOT_RESULTS)
+        members.append(info)
+    if not any(m.filename == "results.json" for m in members):
+        raise InputError(NOT_RESULTS)
+    return members
+
+
+def _extract(zf: zipfile.ZipFile, members: list[zipfile.ZipInfo], dest: Path) -> None:
+    written = 0
+    for info in members:
+        target = dest.joinpath(*info.filename.split("/"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with zf.open(info) as src, target.open("wb") as out:
+            while chunk := src.read(_CHUNK):
+                written += len(chunk)
+                if written > MAX_UNZIPPED_BYTES:  # headers can lie about sizes
+                    raise InputError(NOT_RESULTS)
+                out.write(chunk)
+
+
+def _import(settings: UiSettings, job: Job, stored: Path) -> object:
+    built = work_dir(settings)
+    try:
+        try:
+            with zipfile.ZipFile(stored) as zf:
+                _extract(zf, _checked_members(zf), built)
+        except zipfile.BadZipFile as exc:
+            raise InputError(NOT_RESULTS) from exc
+        results_path = built / "results.json"
+        try:
+            results = read_results(results_path)
+        except (OSError, ValueError) as exc:
+            raise InputError(NOT_RESULTS) from exc
+        problem: str | None = None
+        try:
+            read_bundle(built / "evidence", results_path)
+        except EvidenceError as exc:
+            problem = (
+                "This results folder has no evidence bundle." if exc.kind == "missing" else str(exc)
+            )
+        name = place_analysis(settings, built, results.sample_label)
+    except BaseException:
+        shutil.rmtree(built, ignore_errors=True)
+        raise
+    job.redirect = f"/analysis/{name}"
+    return {"name": name, "evidence_problem": problem}
+
+
+@router.post("/import", response_model=None)
+def import_results(request: Request, file: Annotated[UploadFile, File()]) -> JSONResponse:
+    settings: UiSettings = request.app.state.settings
+    try:
+        stored = store_upload(settings, file)
+    except UploadError as exc:
+        return _bad(str(exc))
+    job = request.app.state.jobs.submit("import", lambda j: _import(settings, j, stored))
+    return JSONResponse({"job": job.id})
+
+
+@router.get("/job/{job_id}", response_model=None)
+def job_status(request: Request, job_id: str) -> JSONResponse:
+    job = _job(request, job_id)
+    return JSONResponse(
+        {
+            "state": job.state,
+            "elapsed_s": round(job.elapsed_s(), 1),
+            "error": job.error,
+            "redirect": job.redirect if job.state == "done" else None,
+            "pending": job.pending,
+        }
+    )
+
+
+@router.get("/job/{job_id}/page", response_class=HTMLResponse)
+def job_page(request: Request, job_id: str) -> HTMLResponse:
+    job = _job(request, job_id)
+    return render(request, "job.html", job_id=job.id, kind=job.kind)
+
+
+def _job(request: Request, job_id: str) -> Job:
+    try:
+        job: Job = request.app.state.jobs.get(job_id)
+    except KeyError:
+        raise HTTPException(status_code=404) from None
+    return job

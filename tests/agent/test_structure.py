@@ -124,6 +124,8 @@ EVIDENCE_READERS = {
     # comparison chat: hands each tumour's bundle to lookups/index and reads margin_kind; sends
     # only closed typed outputs with letter keys, never the bundle
     "src/onca/agent/compare_chat.py",
+    # chat re-runs: saves a re-run's own bundle to its run folder; never sent to the model
+    "src/onca/agent/reruns.py",
 }
 
 
@@ -189,8 +191,14 @@ BUNDLE_LOADERS = {"read_bundle", "_load_evidence"}
 def test_chat_session_never_loads_the_evidence_bundle() -> None:
     chat = ast.parse((AGENT / "chat.py").read_text("utf-8"))
     assert not _names(chat) & BUNDLE_LOADERS
-    # chat may import the bundle type only, to hand it to the typed local lookups.
-    assert set(_evidence_imports(chat).values()) <= {"onca.evidence.model.EvidenceBundle"}
+    # chat may import the bundle type (for the typed local lookups), the analysis runner that
+    # makes a re-run's own bundle (saved to its run folder, never sent) and param_text, which
+    # writes a changed setting's display value.
+    assert set(_evidence_imports(chat).values()) <= {
+        "onca.evidence.model.EvidenceBundle",
+        "onca.evidence.model.param_text",
+        "onca.evidence.build.run_analysis_with_evidence",
+    }
     commands = ast.parse((AGENT / "commands.py").read_text("utf-8"))
     chat_command = next(
         n for n in commands.body if isinstance(n, ast.FunctionDef) and n.name == "chat_command"

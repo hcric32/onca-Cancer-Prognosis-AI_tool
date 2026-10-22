@@ -7,6 +7,7 @@ import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -26,14 +27,17 @@ from onca.agent.index import build_index
 from onca.agent.lookups import Lookups, ToolInputError
 from onca.agent.model import ModelRequest, ToolCall, ToolSpec, strict_json_schema
 from onca.agent.pseudonyms import Pseudonyms
+from onca.agent.reruns import RunRecord, SettingItem, save_run, settings_params
 from onca.agent.summaries import RefStatus, Value, build_summary, percentile_value, ref_statuses
-from onca.analysis import params_from_results, run_analysis
-from onca.evidence.model import EvidenceBundle
+from onca.agent.workspace import ChatWorkspace, open_in_browser
+from onca.analysis import params_from_results
+from onca.evidence.build import run_analysis_with_evidence
+from onca.evidence.model import EvidenceBundle, param_text
 from onca.genome import AUTOSOMES
 from onca.models import TumourProfile
 from onca.reference.store import PANCAN, ReferenceStore, comparable_features
 from onca.results import AnalysisResults
-from onca.tools.base import Tool
+from onca.tools.base import Param, Tool
 from onca.tools.registry import default_tools
 
 CHAT_MODEL = "claude-opus-5-5"
@@ -99,13 +103,17 @@ class ChatAnswer(BaseModel):
 class RerunArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    chromosomes: list[str] = Field(min_length=1)
+    chromosomes: list[str] | None = Field(default=None, min_length=1)
     ploidy: float | None = Field(default=None, ge=0.5, le=8.0)
     tools: list[str] | None = None
+    settings: list[SettingItem] | None = None
+    tumour: str | None = None
 
     @field_validator("chromosomes")
     @classmethod
-    def _known(cls, value: list[str]) -> list[str]:
+    def _known(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
         bad = [c for c in value if c not in CHROMOSOMES]
         if bad:
             raise ValueError(f"unknown chromosomes {bad}; use 1-22 or X")
@@ -133,6 +141,7 @@ class TurnResult(BaseModel):
     audit_ids: list[str]
     lead: list[str] = []
     closing: list[str] = []
+    files: list[str] = []  # local lines (paths): printed, never sent to the model
 
 
 class ChatToolError(Exception):
@@ -143,16 +152,22 @@ def rerun_tool_spec(tool_names: list[str]) -> ToolSpec:
     return ToolSpec(
         name="rerun_analysis",
         description=(
-            "Re-run Onca's analysis locally on a subset of chromosomes and/or with a different "
-            "ploidy (0.5 to 8). Use all of 1-22 and X for the whole genome. CIN signatures "
-            "only run on the whole genome. Set ploidy and tools to null to keep the defaults."
+            "Re-run Onca's analysis locally on a subset of chromosomes, with a different ploidy "
+            "(0.5 to 8) and/or with changed analysis parameters. settings is a list of "
+            "{parameter, value} using the keys of `onca params show` (for example "
+            "gene.amp_ploidy_factor, arm.altered_fraction, wgd.fraction); each must be within "
+            "its range. The result lists what changed. Set chromosomes to null for the whole "
+            "genome; CIN signatures only run on the whole genome. Set ploidy, tools, settings "
+            "and tumour to null to keep the defaults."
         ),
         input_schema={
             "type": "object",
             "properties": {
                 "chromosomes": {
-                    "type": "array",
-                    "items": {"type": "string", "enum": list(CHROMOSOMES)},
+                    "anyOf": [
+                        {"type": "array", "items": {"type": "string", "enum": list(CHROMOSOMES)}},
+                        {"type": "null"},
+                    ]
                 },
                 "ploidy": {"anyOf": [{"type": "number"}, {"type": "null"}]},
                 "tools": {
@@ -161,8 +176,26 @@ def rerun_tool_spec(tool_names: list[str]) -> ToolSpec:
                         {"type": "null"},
                     ]
                 },
+                "settings": {
+                    "anyOf": [
+                        {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "parameter": {"type": "string"},
+                                    "value": {"type": "number"},
+                                },
+                                "required": ["parameter", "value"],
+                                "additionalProperties": False,
+                            },
+                        },
+                        {"type": "null"},
+                    ]
+                },
+                "tumour": {"type": "null"},
             },
-            "required": ["chromosomes", "ploidy", "tools"],
+            "required": ["chromosomes", "ploidy", "tools", "settings", "tumour"],
             "additionalProperties": False,
         },
     )
@@ -261,8 +294,15 @@ class ChatSession:
         token_budget: int = DEFAULT_TOKEN_BUDGET,
         bundle: EvidenceBundle | None = None,
         evidence_unavailable: str | None = None,
+        results_path: Path | None = None,
+        workspace: ChatWorkspace | None = None,
+        opener: Callable[[Path], bool] = open_in_browser,
     ) -> None:
         self.results = results
+        self.results_path = results_path
+        self.workspace = workspace if workspace is not None else ChatWorkspace()
+        self.opener = opener
+        self.runs: dict[str, RunRecord] = {}
         self.gate = gate
         self.profile = profile
         self.reference = reference
@@ -270,6 +310,7 @@ class ChatSession:
         self.model = model
         self.token_budget = token_budget
         gate.protect_results(results)
+        gate.protect(self.workspace.session_id, str(self.workspace.root))
         self.pseudonyms = Pseudonyms()
         summary, self.values = build_summary(results, self.pseudonyms)
         self.ref_status: dict[str, RefStatus] = ref_statuses(results, self.pseudonyms)
@@ -363,16 +404,19 @@ class ChatSession:
     def _ask(self, text: str) -> TurnResult:
         self.gate.screen_user_text("chat", text)
         notes: list[str] = []
+        files: list[str] = []
         audit_ids: list[str] = []
         if self.tokens_used >= self.token_budget:
             notes.append("The session's token budget is used up; start a new chat to continue.")
-            return TurnResult(claims=[], removed=[], notes=notes, audit_ids=audit_ids)
+            return TurnResult(claims=[], removed=[], notes=notes, audit_ids=audit_ids, files=files)
         self.messages.append({"role": "user", "content": text})
         calls_made = 0
         for _round in range(MAX_TOOL_CALLS_PER_TURN + 2):
             if _round > 0 and self.tokens_used >= self.token_budget:
                 notes.append("The session's token budget is used up; start a new chat to continue.")
-                return TurnResult(claims=[], removed=[], notes=notes, audit_ids=audit_ids)
+                return TurnResult(
+                    claims=[], removed=[], notes=notes, audit_ids=audit_ids, files=files
+                )
             request = ModelRequest(
                 model=self.model,
                 system=self.system,
@@ -388,7 +432,9 @@ class ChatSession:
             self.messages.append({"role": "assistant", "content": response.assistant_content})
             if response.stop_reason == "refusal":
                 notes.append("The model declined to answer this question.")
-                return TurnResult(claims=[], removed=[], notes=notes, audit_ids=audit_ids)
+                return TurnResult(
+                    claims=[], removed=[], notes=notes, audit_ids=audit_ids, files=files
+                )
             if response.tool_calls:
                 blocks: list[dict[str, Any]] = []
                 for call in response.tool_calls:
@@ -403,14 +449,16 @@ class ChatSession:
                             notes.append(message)
                         continue
                     calls_made += 1
-                    blocks.append(self._run_call(call, notes))
+                    blocks.append(self._run_call(call, notes, files))
                 self.messages.append({"role": "user", "content": blocks})
                 continue
             try:
                 answer = ChatAnswer.model_validate_json(response.text)
             except ValidationError:
                 notes.append("The model's answer could not be used.")
-                return TurnResult(claims=[], removed=[], notes=notes, audit_ids=audit_ids)
+                return TurnResult(
+                    claims=[], removed=[], notes=notes, audit_ids=audit_ids, files=files
+                )
             claims = [
                 Claim(section="answer", kind=c.kind, text=c.text, citations=c.citations)
                 for c in answer.claims
@@ -426,17 +474,22 @@ class ChatSession:
                 audit_ids=audit_ids,
                 lead=lead,
                 closing=closing,
+                files=files,
             )
         notes.append("The model kept calling tools without answering; stopped.")
-        return TurnResult(claims=[], removed=[], notes=notes, audit_ids=audit_ids)
+        return TurnResult(claims=[], removed=[], notes=notes, audit_ids=audit_ids, files=files)
 
-    def _run_call(self, call: ToolCall, notes: list[str]) -> dict[str, Any]:
+    def _run_call(
+        self, call: ToolCall, notes: list[str], files: list[str] | None = None
+    ) -> dict[str, Any]:
         try:
             looked_up = self._lookup(call)
             if looked_up is not None:
                 return _tool_result(call.id, looked_up)
             if call.name == "rerun_analysis":
-                content = self._rerun(RerunArgs.model_validate(call.input), notes)
+                content = self._rerun(
+                    RerunArgs.model_validate(call.input), notes, files if files is not None else []
+                )
             elif call.name == "compare_reference":
                 content = self._compare(CompareArgs.model_validate(call.input))
             else:
@@ -451,16 +504,21 @@ class ChatSession:
         return _tool_result(call.id, content)
 
     def _run_with_timeout(
-        self, profile: TumourProfile, tools: list[Tool], reference: ReferenceStore | None
-    ) -> AnalysisResults:
+        self,
+        profile: TumourProfile,
+        tools: list[Tool],
+        reference: ReferenceStore | None,
+        params: dict[str, dict[str, Param]],
+    ) -> tuple[AnalysisResults, EvidenceBundle]:
         pool = ThreadPoolExecutor(max_workers=1)
         future = pool.submit(
-            run_analysis,
+            run_analysis_with_evidence,
             profile,
             tools,
             cancer_type=self.results.cancer_type,
             reference=reference,
-            params=params_from_results(self.results),
+            params=params,
+            sensitivity=True,
         )
         try:
             return future.result(timeout=RERUN_TIMEOUT_S)
@@ -473,11 +531,15 @@ class ChatSession:
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
 
-    def _rerun(self, args: RerunArgs, notes: list[str]) -> str:
+    def _rerun(self, args: RerunArgs, notes: list[str], files: list[str]) -> str:
         if self.profile is None:
             raise ChatToolError("Re-runs need the original input file (start with --input).")
+        if args.tumour is not None:
+            raise ToolInputError("This chat has one tumour; leave tumour empty.")
+        chromosomes = list(CHROMOSOMES) if args.chromosomes is None else args.chromosomes
+        params = settings_params(args.settings or [], params_from_results(self.results))
         tools = [t for t in self.tools_factory() if args.tools is None or t.name in args.tools]
-        whole_genome = set(args.chromosomes) == set(CHROMOSOMES)
+        whole_genome = set(chromosomes) == set(CHROMOSOMES)
         notes_for_model: list[str] = []
         if not whole_genome and any(t.name == "cin_signatures" for t in tools):
             tools = [t for t in tools if t.name != "cin_signatures"]
@@ -491,22 +553,56 @@ class ChatSession:
             )
         if not tools:
             raise ChatToolError("No tools left to run.")
-        derived = derive_profile(self.profile, args.chromosomes, args.ploidy)
+        derived = derive_profile(self.profile, chromosomes, args.ploidy)
         # Reference distributions are whole-genome: only a whole-genome re-run is ranked.
-        rerun = self._run_with_timeout(derived, tools, self.reference if whole_genome else None)
+        rerun, rerun_bundle = self._run_with_timeout(
+            derived, tools, self.reference if whole_genome else None, params
+        )
+        name = f"x{self._reruns + 1}"
+        folder = self.workspace.run_dir(name)
+        try:
+            saved = save_run(folder, rerun, rerun_bundle)
+        except OSError as exc:
+            raise ChatToolError(f"The re-run could not be saved ({type(exc).__name__}).") from exc
         self.gate.protect_results(rerun)
         self._reruns += 1
+        self.runs[name] = RunRecord(name=name, folder=folder, tumours={None: saved})
+        self.gate.record_local("chat", f"re-run {name} saved: {folder}")
+        files.append(f"Re-run {name} saved in {folder}")
         summary, values = build_summary(
-            rerun, self.pseudonyms, id_prefix=f"x{self._reruns}:", exploratory=True
+            rerun, self.pseudonyms, id_prefix=f"{name}:", exploratory=True
         )
         self.values.update(values)
         self.ref_status.update(ref_statuses(rerun, self.pseudonyms, exploratory=True))
+        ref = self.pseudonyms.result_ref(f"run-{name}")
+        self.ref_status[ref] = RefStatus(validated=False, exploratory=True, name=f"Re-run {name}")
+        shown: dict[str, str] = {}
+        for item in args.settings or []:
+            vid = f"{name}:setting.{item.parameter}"
+            self.values[vid] = Value(
+                id=vid,
+                display=param_text(item.parameter, item.value),
+                validated=False,
+                result_id="",
+                exploratory=True,
+                descriptive=True,
+                name=f"setting {item.parameter}",
+            )
+            shown[item.parameter] = "{" + vid + "}"
         note = " ".join(notes_for_model)
-        scope = "whole genome" if whole_genome else "chromosomes " + ", ".join(args.chromosomes)
+        scope = "whole genome" if whole_genome else "chromosomes " + ", ".join(chromosomes)
         ploidy = "" if args.ploidy is None else f", ploidy set to {args.ploidy:g}"
-        notes.append(f"Ran an exploratory re-analysis ({scope}{ploidy}).")
+        changed = f", {len(shown)} setting(s) changed" if shown else ""
+        notes.append(f"Ran an exploratory re-analysis ({scope}{ploidy}{changed}).")
         return json.dumps(
-            {"exploratory": True, "note": note, "analysis": summary.model_dump(mode="json")}
+            {
+                "run": name,
+                "ref": ref,
+                "exploratory": True,
+                "note": note,
+                "settings": shown,
+                "analysis": summary.model_dump(mode="json"),
+            }
         )
 
     def _compare(self, args: CompareArgs) -> str:

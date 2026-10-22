@@ -170,6 +170,8 @@ def print_turn(turn: TurnResult) -> None:
         typer.echo(f"[removed: not grounded - {removed.reason}]")
     for note in turn.notes:
         typer.echo(f"Note: {note}")
+    for line in turn.files:
+        typer.echo(f"{line}")
 
 
 def chat_command(
@@ -218,6 +220,7 @@ def chat_command(
             reference=_load_reference(),
             bundle=bundle,
             evidence_unavailable=unavailable,
+            results_path=results_path,
         )
     except EgressBlocked as exc:
         typer.echo(str(exc), err=True)

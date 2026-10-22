@@ -238,7 +238,7 @@ def test_chat_second_round_audit_failure_says_earlier_requests_were_sent(
     )
     fake = FakeModel([tool_response([rerun]), text_response(answer_json())])
     monkeypatch.setattr(commands, "AnthropicAdapter", lambda: fake)
-    flaky_record(monkeypatch, fail_on=3)  # sent, ok (tool call), then round 2's "sent" fails
+    flaky_record(monkeypatch, fail_on=4)  # sent, ok, local run entry, round 2 sent
     out = runner.invoke(
         app,
         ["chat", str(results_path), "--input", str(seg)],

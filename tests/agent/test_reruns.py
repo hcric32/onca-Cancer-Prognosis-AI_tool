@@ -1,0 +1,207 @@
+"""Chat re-runs with any analysis parameter, saved to a run folder (4b, single tumour)."""
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from onca.agent import reruns as reruns_mod
+from onca.agent.audit import AuditLog
+from onca.agent.chat import ChatSession
+from onca.agent.egress import EgressGate
+from onca.agent.lookups import ToolInputError
+from onca.agent.model import FakeModel, ModelResponse, ToolCall, text_response, tool_response
+from onca.agent.reruns import SettingItem, settings_params
+from onca.agent.workspace import ChatWorkspace
+from onca.evidence.build import run_analysis_with_evidence
+from onca.evidence.bundle import write_bundle
+from onca.results import read_results, write_results
+from onca.tools.registry import default_tools
+from tests.agent.support import answer_json
+from tests.compare.helpers import AMP, base_specs
+from tests.helpers import make_profile
+from tests.test_cin_signatures import FakeBackend
+
+
+def amp6_session(
+    tmp_path: Path,
+    responses: list[ModelResponse],
+    *,
+    bundle: bool = True,
+    opener: Callable[[Path], bool] = lambda p: True,
+) -> tuple[ChatSession, FakeModel]:
+    """A chat over a tumour whose chr11 amplification is total 6 (3x ploidy): amplified at the
+    default factor 2, not at 3.5."""
+    specs = [
+        (c, s, e, 6.0, 4.0, 2.0) if (c, s, e) == (AMP[0], AMP[1], AMP[2]) else (c, s, e, t, ma, mi)
+        for c, s, e, t, ma, mi in base_specs()
+    ]
+    profile = make_profile(specs, label="CANARY-RR-1")
+    results, evidence = run_analysis_with_evidence(profile, default_tools(FakeBackend()))
+    folder = tmp_path / "CANARY-RR-1"
+    folder.mkdir()
+    write_results(results, folder / "results.json")
+    write_bundle(evidence, folder, folder / "results.json")
+    fake = FakeModel(responses)
+    gate = EgressGate(fake, AuditLog(tmp_path / "audit"))
+    session = ChatSession(
+        results,
+        gate,
+        profile=profile,
+        tools_factory=lambda: default_tools(FakeBackend()),
+        bundle=evidence if bundle else None,
+        results_path=folder / "results.json",
+        workspace=ChatWorkspace(tmp_path / "data", "sess"),
+        opener=opener,
+    )
+    return session, fake
+
+
+def rerun(**kw: Any) -> ToolCall:
+    base: dict[str, Any] = {
+        "chromosomes": None,
+        "ploidy": None,
+        "tools": None,
+        "settings": None,
+        "tumour": None,
+    }
+    return ToolCall(id="r", name="rerun_analysis", input={**base, **kw})
+
+
+def setting(parameter: str, value: float) -> dict[str, Any]:
+    return {"parameter": parameter, "value": value}
+
+
+def error_of(fake: FakeModel) -> str:
+    result = fake.requests[1].messages[-1]["content"][0]
+    assert result["is_error"]
+    return str(result["content"])
+
+
+def test_setting_change_runs_and_saves_a_run_folder(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [
+            tool_response([rerun(settings=[setting("gene.amp_ploidy_factor", 3.5)])]),
+            text_response(answer_json()),
+        ],
+    )
+    turn = s.ask("What if amplification needed 3.5 times ploidy?")
+    run = s.runs["x1"]
+    saved = read_results(run.tumours[None])
+    assert saved.tool_results["gene_cn"].provenance.params == {"gene.amp_ploidy_factor": 3.5}
+    assert (run.folder / "evidence" / "findings.json").exists()
+    assert any(line.startswith("Re-run x1 saved in ") for line in turn.files)
+    sent = json.loads(fake.requests[1].messages[-1]["content"][0]["content"])
+    assert sent["run"] == "x1" and sent["exploratory"] is True
+    assert sent["settings"] == {"gene.amp_ploidy_factor": "{x1:setting.gene.amp_ploidy_factor}"}
+    assert s.values["x1:setting.gene.amp_ploidy_factor"].display == "3.5"
+    assert s.ref_status[sent["ref"]].exploratory is True
+
+
+def test_unknown_setting_is_refused_with_nearest_names(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [
+            tool_response([rerun(settings=[setting("gene.amp_factor", 3)])]),
+            text_response(answer_json()),
+        ],
+    )
+    s.ask("go")
+    assert "gene.amp_ploidy_factor" in error_of(fake)
+    assert s.runs == {} and not (tmp_path / "data" / "chat").exists()
+
+
+def test_out_of_range_setting_states_the_range(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [
+            tool_response([rerun(settings=[setting("gene.amp_ploidy_factor", 9)])]),
+            text_response(answer_json()),
+        ],
+    )
+    s.ask("go")
+    assert "between 1.25 and 5" in error_of(fake)
+    assert s.runs == {} and not (tmp_path / "data" / "chat").exists()
+
+
+def test_conflicting_settings_are_refused(tmp_path: Path) -> None:
+    both = [setting("arm.neutral_fraction", 0.5), setting("arm.altered_fraction", 0.5)]
+    s, fake = amp6_session(
+        tmp_path, [tool_response([rerun(settings=both)]), text_response(answer_json())]
+    )
+    s.ask("go")
+    assert "must be below" in error_of(fake)
+    assert s.runs == {} and not (tmp_path / "data" / "chat").exists()
+
+
+def test_original_settings_are_checked_with_the_new_ones() -> None:
+    base = {"aneuploidy": {"arm.altered_fraction": 0.5}}
+    with pytest.raises(ToolInputError, match="must be below"):
+        settings_params([SettingItem(parameter="arm.neutral_fraction", value=0.5)], base)
+    merged = settings_params([SettingItem(parameter="gene.borderline", value=0.2)], base)
+    assert merged["aneuploidy"] == {"arm.altered_fraction": 0.5}
+    assert merged["gene_cn"] == {"gene.borderline": 0.2}
+
+
+def test_unwritable_data_dir_reports_and_keeps_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise PermissionError("a private path")
+
+    monkeypatch.setattr(reruns_mod, "write_directory", refuse)
+    s, fake = amp6_session(
+        tmp_path,
+        [
+            tool_response([rerun(settings=[setting("gene.amp_ploidy_factor", 3.5)])]),
+            text_response(answer_json()),
+            text_response(answer_json()),
+        ],
+    )
+    s.ask("go")
+    message = error_of(fake)
+    assert "could not be saved (PermissionError)" in message and "private" not in message
+    assert s.runs == {}
+    s.ask("still there?")
+    assert len(fake.requests) == 3
+
+
+def test_run_folder_is_audited_locally(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [
+            tool_response([rerun(settings=[setting("gene.amp_ploidy_factor", 3.5)])]),
+            text_response(answer_json()),
+        ],
+    )
+    s.ask("go")
+    run = s.runs["x1"]
+    local = [e for e in AuditLog(tmp_path / "audit").entries() if e.outcome == "local"]
+    assert len(local) == 1 and str(run.folder) in (local[0].reason or "")
+    for request in fake.requests:
+        text = json.dumps(request.model_dump(mode="json"))
+        assert str(run.folder) not in text and str(s.workspace.root) not in text
+
+
+def test_tumour_must_be_empty_for_one_tumour(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path, [tool_response([rerun(tumour="A")]), text_response(answer_json())]
+    )
+    s.ask("go")
+    assert "one tumour" in error_of(fake) and s.runs == {}
+
+
+def test_second_rerun_is_x2(tmp_path: Path) -> None:
+    s, _ = amp6_session(
+        tmp_path,
+        [
+            tool_response([rerun(ploidy=2.0)]),
+            tool_response([rerun(settings=[setting("wgd.fraction", 0.6)])]),
+            text_response(answer_json()),
+        ],
+    )
+    s.ask("go")
+    assert list(s.runs) == ["x1", "x2"]

@@ -18,6 +18,7 @@ from onca.agent.model import (
     text_response,
     tool_response,
 )
+from onca.analysis import run_analysis
 from onca.models import TumourProfile
 from onca.results import AnalysisResults
 from onca.tools.base import Param, Tool, ToolOutput
@@ -214,7 +215,7 @@ def test_rerun_real_result_ids_never_leave(tmp_path: Path) -> None:
     s.ask("Re-run on chromosome 8 only")
     real = {r.result_id for r in s.results.tool_results.values()}
     derived = derive_profile(busy_profile(), ["8"], None)
-    rerun = chat_mod.run_analysis(derived, tools(), cancer_type=s.results.cancer_type)
+    rerun = run_analysis(derived, tools(), cancer_type=s.results.cancer_type)
     real |= {r.result_id for r in rerun.tool_results.values()}
     s.ask("And anything else?")
     for request in fake.requests:
@@ -424,18 +425,18 @@ def test_token_budget_checked_between_rounds(tmp_path: Path) -> None:
 def test_rerun_keeps_original_parameters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     custom = {"aneuploidy": {"arm.altered_fraction": 0.7}}
     s, _ = session(tmp_path, [tool_response([_rerun_call()]), text_response(answer_json())])
-    s.results = chat_mod.run_analysis(
+    s.results = run_analysis(
         busy_profile(), tools(), cancer_type="BRCA", reference=small_store(), params=custom
     )
     seen: list[AnalysisResults] = []
-    real = chat_mod.run_analysis
+    real = chat_mod.run_analysis_with_evidence
 
     def spy(*args, **kwargs):  # type: ignore[no-untyped-def]
         out = real(*args, **kwargs)
-        seen.append(out)
+        seen.append(out[0])
         return out
 
-    monkeypatch.setattr(chat_mod, "run_analysis", spy)
+    monkeypatch.setattr(chat_mod, "run_analysis_with_evidence", spy)
     s.ask("rerun")
     assert len(seen) == 1
     assert seen[0].tool_results["aneuploidy"].provenance.params == {"arm.altered_fraction": 0.7}

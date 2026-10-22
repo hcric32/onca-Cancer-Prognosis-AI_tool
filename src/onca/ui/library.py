@@ -1,0 +1,162 @@
+"""The saved analyses and comparisons under ONCA_DATA_DIR, found by folder name only."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+from fastapi import HTTPException
+from pydantic import ValidationError
+
+from onca.agent.compare_chat import CompareError, load_chat_comparison
+from onca.compare.output import read_comparison
+from onca.results import read_results
+from onca.ui.app import UiSettings
+
+NAME = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
+STALE_MARK = "changed since"
+
+
+def safe_name(name: str) -> str:
+    """The name if it is one plain path component, else a 404 (no route takes a path)."""
+    if name in (".", "..") or not NAME.fullmatch(name):
+        raise HTTPException(status_code=404)
+    return name
+
+
+@dataclass(frozen=True)
+class AnalysisEntry:
+    name: str
+    path: Path
+    sample_label: str
+    cancer_type: str | None
+    build: str
+    onca_version: str
+    created: str
+    has_evidence: bool
+
+
+@dataclass(frozen=True)
+class ComparisonEntry:
+    name: str
+    path: Path
+    labels: list[str]
+    created: str
+    stale: str | None
+
+
+@dataclass(frozen=True)
+class Library:
+    analyses: list[AnalysisEntry] = field(default_factory=list)
+    comparisons: list[ComparisonEntry] = field(default_factory=list)
+    skipped: int = 0
+
+
+def analyses_dir(settings: UiSettings) -> Path:
+    return settings.data_dir / "analyses"
+
+
+def comparisons_dir(settings: UiSettings) -> Path:
+    return settings.data_dir / "comparisons"
+
+
+def _mtime_stamp(folder: Path) -> str:
+    return datetime.fromtimestamp(folder.stat().st_mtime, UTC).isoformat(timespec="seconds")
+
+
+def _stamp(created_at: str, folder: Path) -> str:
+    try:
+        datetime.fromisoformat(created_at)
+    except ValueError:
+        return _mtime_stamp(folder)
+    return created_at
+
+
+def _analysis(folder: Path) -> tuple[str, AnalysisEntry]:
+    path = folder / "results.json"
+    results = read_results(path)
+    stamp = _stamp(results.created_at, folder)
+    entry = AnalysisEntry(
+        name=folder.name,
+        path=path,
+        sample_label=results.sample_label,
+        cancer_type=results.cancer_type,
+        build=str(results.build),
+        onca_version=results.onca_version,
+        created=stamp[:10],
+        has_evidence=(folder / "evidence" / "manifest.json").is_file(),
+    )
+    return stamp, entry
+
+
+def _comparison(folder: Path) -> tuple[str, ComparisonEntry]:
+    path = folder / "comparison.json"
+    cf = read_comparison(path)
+    stale: str | None = None
+    try:
+        load_chat_comparison(path)
+    except CompareError as exc:
+        if STALE_MARK not in str(exc):
+            raise  # unreadable for another reason: skipped and counted by the caller
+        stale = str(exc)
+    stamp = _stamp(cf.created_at, folder)
+    entry = ComparisonEntry(
+        name=folder.name,
+        path=path,
+        labels=[t.label for t in cf.tumours],
+        created=stamp[:10],
+        stale=stale,
+    )
+    return stamp, entry
+
+
+def _folders(parent: Path) -> list[Path]:
+    try:
+        return sorted(p for p in parent.iterdir() if p.is_dir() and NAME.fullmatch(p.name))
+    except OSError:
+        return []
+
+
+def load_library(settings: UiSettings) -> Library:
+    skipped = 0
+    found_a: list[tuple[str, AnalysisEntry]] = []
+    for folder in _folders(analyses_dir(settings)):
+        try:
+            found_a.append(_analysis(folder))
+        except (OSError, ValueError, ValidationError):
+            skipped += 1
+    found_c: list[tuple[str, ComparisonEntry]] = []
+    for folder in _folders(comparisons_dir(settings)):
+        try:
+            found_c.append(_comparison(folder))
+        except (OSError, ValueError, ValidationError, CompareError):
+            skipped += 1
+    found_a.sort(key=lambda s: (s[0], s[1].name), reverse=True)
+    found_c.sort(key=lambda s: (s[0], s[1].name), reverse=True)
+    return Library([e for _, e in found_a], [e for _, e in found_c], skipped)
+
+
+def list_analyses(settings: UiSettings) -> list[AnalysisEntry]:
+    return load_library(settings).analyses
+
+
+def list_comparisons(settings: UiSettings) -> list[ComparisonEntry]:
+    return load_library(settings).comparisons
+
+
+def analysis_by_name(settings: UiSettings, name: str) -> AnalysisEntry:
+    folder = analyses_dir(settings) / safe_name(name)
+    try:
+        return _analysis(folder)[1]
+    except (OSError, ValueError, ValidationError) as exc:
+        raise HTTPException(status_code=404) from exc
+
+
+def comparison_by_name(settings: UiSettings, name: str) -> ComparisonEntry:
+    folder = comparisons_dir(settings) / safe_name(name)
+    try:
+        return _comparison(folder)[1]
+    except (OSError, ValueError, ValidationError, CompareError) as exc:
+        raise HTTPException(status_code=404) from exc

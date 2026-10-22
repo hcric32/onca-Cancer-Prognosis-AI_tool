@@ -1,4 +1,54 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Onca</h1>
+<p class="actions">
+  <a class="button" href="/analyse">New analysis</a>
+  <a class="button" href="/compare">New comparison</a>
+  <a class="button" href="/audit">What was sent</a>
+</p>
+<p class="help">{{ help_line }}</p>
+
+<h2>Analyses</h2>
+{% if library.analyses %}
+<table>
+  <thead><tr><th>Sample</th><th>Cancer type</th><th>Build</th><th>Onca</th><th>Made</th><th>Evidence</th></tr></thead>
+  <tbody>
+  {% for a in library.analyses %}
+  <tr>
+    <td><a href="/analysis/{{ a.name }}">{{ a.sample_label }}</a> <span class="muted">{{ a.name }}</span></td>
+    <td>{{ a.cancer_type or "not given" }}</td>
+    <td>{{ a.build }}</td>
+    <td>{{ a.onca_version }}</td>
+    <td>{{ a.created }}</td>
+    <td>{{ "yes" if a.has_evidence else "no" }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No analyses yet.</p>
+{% endif %}
+
+<h2>Comparisons</h2>
+{% if library.comparisons %}
+<table>
+  <thead><tr><th>Comparison</th><th>Tumours</th><th>Made</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for c in library.comparisons %}
+  <tr>
+    <td><a href="/comparison/{{ c.name }}">{{ c.name }}</a></td>
+    <td>{{ c.labels | join(", ") }}</td>
+    <td>{{ c.created }}</td>
+    <td>{% if c.stale %}<span class="badge stale">Out of date</span> {{ c.stale }}{% else %}Current{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No comparisons yet.</p>
+{% endif %}
+
+{% if library.skipped %}
+<p class="muted">{{ library.skipped }} folder{{ "" if library.skipped == 1 else "s" }} could not be read and {{ "was" if library.skipped == 1 else "were" }} skipped.</p>
+{% endif %}
 {% endblock %}

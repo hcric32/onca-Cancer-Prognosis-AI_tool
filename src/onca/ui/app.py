@@ -33,9 +33,9 @@ def create_app(settings: UiSettings) -> FastAPI:
     )
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
-    @app.get("/", response_class=HTMLResponse)
-    def home(request: Request) -> HTMLResponse:
-        return render(request, "home.html")
+    from onca.ui.routes_home import router as home_router
+
+    app.include_router(home_router)
 
     @app.post("/ping")
     def ping() -> dict[str, bool]:

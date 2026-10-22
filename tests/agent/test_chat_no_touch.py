@@ -62,7 +62,7 @@ def _ev(run: str) -> ToolCall:
 
 def _all_accepted(fake: FakeModel, n: int) -> bool:
     """n tool results came back (each call's answer is the last message of its next request),
-    none an error, and a re-run value id reached the model."""
+    none an error, and the first (the re-run) is run x1 with x1: value slots."""
     results = [
         b
         for r in fake.requests
@@ -70,8 +70,14 @@ def _all_accepted(fake: FakeModel, n: int) -> bool:
         for b in r.messages[-1]["content"]
         if b.get("type") == "tool_result"
     ]
-    blob = json.dumps([r.model_dump(mode="json") for r in fake.requests])
-    return len(results) == n and not any(b.get("is_error") for b in results) and "x1:" in blob
+    if len(results) != n or any(b.get("is_error") is True for b in results):
+        return False
+    out = json.loads(results[0]["content"])  # the first call is the re-run
+    return bool(
+        out["run"] == "x1"
+        and out["settings"]
+        and all(v.startswith("{x1:") for v in out["settings"].values())
+    )
 
 
 def test_rerun_and_draw_session_writes_no_saved_file(tmp_path: Path) -> None:

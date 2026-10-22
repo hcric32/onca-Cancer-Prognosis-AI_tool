@@ -378,8 +378,10 @@ def test_nothing_identifying_leaves_through_reruns_or_draws(
             for b in r.messages[-1]["content"]
             if b.get("type") == "tool_result"
         ]
-        assert len(returned) == n and not any(b.get("is_error") for b in returned)
-        assert "x1:" in _blob(fake)
+        assert len(returned) == n and all(b.get("is_error") is not True for b in returned)
+        rerun_out = json.loads(returned[0]["content"])  # the first call is the re-run
+        assert rerun_out["run"] == "x1" and rerun_out["settings"]
+        assert all(v.startswith("{x1:") for v in rerun_out["settings"].values())
     assert barcode in Path(cmp_dir / "cmp" / "comparison.json").read_text()  # present locally
 
     forbidden = [

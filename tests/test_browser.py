@@ -71,3 +71,41 @@ def test_returns_false_and_never_raises(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(browser.webbrowser, "open", lambda _u: False)
     assert browser.open_url("http://x/") is False
     assert [c[0] for c in calls][:2] == ["wslview", "explorer.exe"]
+
+
+WIN_PATH = "C:" + chr(92) + "Users" + chr(92) + "h" + chr(92) + "index.html"
+
+
+def _wslpath_run(calls: list[list[str]], *, wslpath_ok: bool) -> Any:
+    def run(cmd: list[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(cmd)
+        if cmd[0] == "wslpath" and wslpath_ok:
+            return subprocess.CompletedProcess(cmd, 0, stdout=WIN_PATH + chr(10))
+        if cmd[0] in {"wslpath", "explorer.exe"} and (cmd[0] == "explorer.exe" or wslpath_ok):
+            return subprocess.CompletedProcess(cmd, 1, stdout="")
+        if cmd[0] == "wslpath":
+            return subprocess.CompletedProcess(cmd, 1, stdout="")
+        raise FileNotFoundError(cmd[0])
+
+    return run
+
+
+def test_file_url_is_converted_with_wslpath_for_explorer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(browser.subprocess, "run", _wslpath_run(calls, wslpath_ok=True))
+    monkeypatch.setattr(browser.webbrowser, "open", lambda _u: pytest.fail("fell through"))
+    _proc_version(monkeypatch, "microsoft")
+    assert browser.open_url("file:///home/h/a%20b/index.html") is True
+    assert ["wslpath", "-w", "/home/h/a b/index.html"] in calls
+    assert calls[-1] == ["explorer.exe", WIN_PATH]
+
+
+def test_wslpath_failure_skips_explorer(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(browser.subprocess, "run", _wslpath_run(calls, wslpath_ok=False))
+    monkeypatch.setattr(browser.webbrowser, "open", lambda _u: False)
+    _proc_version(monkeypatch, "microsoft")
+    assert browser.open_url("file:///home/h/index.html") is False
+    assert "explorer.exe" not in [c[0] for c in calls]

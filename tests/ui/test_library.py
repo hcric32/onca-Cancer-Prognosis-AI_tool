@@ -88,11 +88,30 @@ def test_comparison_marked_stale_when_results_changed(tmp_path: Path) -> None:
     assert entry.stale is not None and entry.stale.startswith("m:")
 
 
-def test_comparison_with_moved_results_is_unreadable_not_stale(tmp_path: Path) -> None:
+def test_comparison_with_moved_results_is_listed_as_stale(tmp_path: Path) -> None:
     _, _, m = comparison(tmp_path)
     m.unlink()
+    [entry] = list_comparisons(settings(tmp_path))
+    assert entry.stale is not None and entry.stale.startswith("m: its results file is no longer")
+
+
+def test_comparison_of_seven_tumours_is_listed(tmp_path: Path) -> None:
+    labels = [f"t{i}" for i in range(7)]
+    specs = [(x, analysed(tmp_path / "analyses", x)) for x in labels]
+    ts = load_tumour_set(specs, None, False)
+    cf = build_comparison(ts, PARAMS, created_at="2026-10-20T10:00:00+00:00")
+    write_comparison(cf, comparison_tables(cf, ts), tmp_path / "comparisons" / "seven")
+    [entry] = list_comparisons(settings(tmp_path))
+    assert entry.labels == labels and entry.stale is None
+    assert comparison_by_name(settings(tmp_path), "seven").name == "seven"
+
+
+def test_unreadable_comparison_is_skipped_and_counted(tmp_path: Path) -> None:
+    folder = tmp_path / "comparisons" / "bad"
+    folder.mkdir(parents=True)
+    (folder / "comparison.json").write_text("{nope")
     library = load_library(settings(tmp_path))
-    assert library.comparisons == [] and library.skipped == 2  # m folder + comparison
+    assert library.comparisons == [] and library.skipped == 1
 
 
 def test_home_page_lists_and_links(ui_client: TestClient, tmp_path: Path) -> None:
@@ -127,7 +146,7 @@ def test_home_page_empty_library(ui_client: TestClient) -> None:
     assert resp.status_code == 200 and "No analyses yet." in resp.text
 
 
-@pytest.mark.parametrize("bad", ["..", ".", "a/b", "a\b", "", "x" * 121, "a b", "é"])
+@pytest.mark.parametrize("bad", ["..", ".", "a/b", "a\\b", "", "x" * 121, "a b", "é"])
 def test_safe_name_rejects_traversal(bad: str) -> None:
     with pytest.raises(HTTPException) as exc:
         safe_name(bad)

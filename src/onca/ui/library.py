@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -10,13 +11,13 @@ from pathlib import Path
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from onca.agent.compare_chat import CompareError, load_chat_comparison
+from onca.compare.model import ComparisonFile
 from onca.compare.output import read_comparison
+from onca.compare.tumourset import CompareError
 from onca.results import read_results
 from onca.ui.app import UiSettings
 
 NAME = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
-STALE_MARK = "changed since"
 
 
 def safe_name(name: str) -> str:
@@ -91,16 +92,25 @@ def _analysis(folder: Path) -> tuple[str, AnalysisEntry]:
     return stamp, entry
 
 
+def _stale_reason(cf: ComparisonFile) -> str | None:
+    """Why the comparison no longer matches its tumours' results files, else None."""
+    for ref in cf.tumours:
+        try:
+            data = Path(ref.results).read_bytes()
+        except OSError:
+            return f"{ref.label}: its results file is no longer at {ref.results}."
+        if hashlib.sha256(data).hexdigest() != ref.results_sha256:
+            return (
+                f"{ref.label}: its results changed since the comparison was made; "
+                "re-run onca compare."
+            )
+    return None
+
+
 def _comparison(folder: Path) -> tuple[str, ComparisonEntry]:
     path = folder / "comparison.json"
     cf = read_comparison(path)
-    stale: str | None = None
-    try:
-        load_chat_comparison(path)
-    except CompareError as exc:
-        if STALE_MARK not in str(exc):
-            raise  # unreadable for another reason: skipped and counted by the caller
-        stale = str(exc)
+    stale = _stale_reason(cf)
     stamp = _stamp(cf.created_at, folder)
     entry = ComparisonEntry(
         name=folder.name,

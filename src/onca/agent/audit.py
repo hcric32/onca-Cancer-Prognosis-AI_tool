@@ -18,7 +18,7 @@ from pydantic import BaseModel, ValidationError
 from onca.config import data_dir
 
 Command = Literal["report", "chat"]
-Outcome = Literal["sent", "ok", "refused", "error", "blocked"]
+Outcome = Literal["sent", "ok", "refused", "error", "blocked", "local"]
 
 
 class AuditEntry(BaseModel):

@@ -218,6 +218,10 @@ class EgressGate:
         self.protect(*(r.result_id for r in results.tool_results.values()))
         self.protect(*(c.source_result_id for c in results.reference_comparisons))
 
+    def record_local(self, command: Command, text: str) -> None:
+        """Audit something done on this machine only (nothing was sent to the model)."""
+        self._audit.record(command, "none", "local", reason=text)
+
     def _block(self, command: Command, model: str, reason: str) -> EgressBlocked:
         self._audit.record(command, model, "blocked", reason=reason)
         return EgressBlocked(reason)

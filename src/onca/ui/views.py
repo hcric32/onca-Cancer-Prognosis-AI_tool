@@ -11,20 +11,30 @@ from dataclasses import dataclass, field
 
 from onca.agent.index import IndexLine, build_index
 from onca.agent.pseudonyms import Pseudonyms
+from onca.agent.report import _top_cin as top_cin
 from onca.agent.summaries import build_summary
 from onca.evidence.bundle import EvidenceError, read_bundle
 from onca.evidence.model import EvidenceBundle
-from onca.formatting import percentile_ordinal
+from onca.formatting import reference_line
 from onca.results import AnalysisResults, read_results
 from onca.ui.library import AnalysisEntry
 
 KINDS = ("arm", "gene", "region", "cin", "value")
-# Per-arm, per-gene and per-signature values are rows of the findings table, not key numbers.
-_ROW_PREFIXES = ("aneuploidy.calls.", "gene_cn.genes.", "cin_signatures.activities.")
+# The key numbers, in order (value ids from build_summary); the top CIN signatures follow.
+KEY_VALUE_IDS = (
+    "ploidy.ploidy",
+    "ploidy.purity",
+    "wgd.wgd",
+    "ploidy.fraction_genome_altered",
+    "wgii.wgii",
+    "loh.loh_fraction",
+    "aneuploidy.score",
+)
 
 
 @dataclass(frozen=True)
 class KeyNumber:
+    id: str
     name: str
     display: str
     badges: list[str]
@@ -94,13 +104,7 @@ def _finding_id_for_value(value_id: str) -> str | None:
 
 
 def _reference_lines(results: AnalysisResults) -> list[str]:
-    return [
-        f"{c.feature} = {c.value:g}: {percentile_ordinal(c.percentile)} percentile of "
-        f"{c.cancer_type} (n={c.cohort_size})"
-        + ("" if c.validated else " (unvalidated)")
-        + (" (see caveat above)" if c.caveat else "")
-        for c in results.reference_comparisons
-    ]
+    return [reference_line(c, f" (caveat: {c.caveat})") for c in results.reference_comparisons]
 
 
 def _row(line: IndexLine) -> FindingRow:
@@ -143,14 +147,18 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
             for f in bundle.findings
             if f.id not in listed
         ]
+    ids = list(KEY_VALUE_IDS)
+    if bundle is not None:
+        ids += [f"cin_signatures.activities.{f.id[4:]}" for f in top_cin(bundle.findings)]
     numbers = []
-    for value in values.values():
-        if value.id.startswith(_ROW_PREFIXES):
+    for vid in ids:
+        value = values.get(vid)
+        if value is None:
             continue
         badges = [] if value.validated else ["not validated"]
-        if _finding_id_for_value(value.id) in borderline_ids:
+        if _finding_id_for_value(vid) in borderline_ids:
             badges.append("borderline")
-        numbers.append(KeyNumber(value.name or value.id, value.display, badges))
+        numbers.append(KeyNumber(vid, value.name or vid, value.display, badges))
     return AnalysisView(
         header=_header(entry, results),
         key_numbers=numbers,

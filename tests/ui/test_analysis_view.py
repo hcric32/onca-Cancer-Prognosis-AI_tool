@@ -14,7 +14,7 @@ from onca.evidence.explain import format_finding
 from onca.results import read_results, write_results
 from onca.ui.app import UiSettings
 from onca.ui.library import analysis_by_name
-from onca.ui.views import analysis_view
+from onca.ui.views import KEY_VALUE_IDS, analysis_view
 from tests.compare.helpers import analysed
 
 
@@ -41,9 +41,18 @@ def test_header_and_numbers_match_results(ui_client: TestClient, tmp_path: Path)
     assert view.header["Input sha256"] == results.input_sha256
     assert view.header["Changed parameters"].startswith("none")
     _, values = build_summary(results, Pseudonyms())
-    shown = {k.display for k in view.key_numbers}
-    assert shown
-    assert shown <= {v.display for v in values.values()}
+    by_id = {k.id: k for k in view.key_numbers}
+    expected = [i for i in KEY_VALUE_IDS if i in values]
+    assert len(expected) >= 7
+    assert [k.id for k in view.key_numbers][: len(expected)] == expected
+    for vid in expected:
+        assert by_id[vid].display == values[vid].display
+        assert ("not validated" in by_id[vid].badges) == (not values[vid].validated)
+    cin = [k for k in view.key_numbers if k.id.startswith("cin_signatures.activities.")]
+    assert len(cin) <= 3
+    for k in cin:
+        assert k.display == values[k.id].display
+    assert not any(k.id.startswith("percentile:") for k in view.key_numbers)
     body = page(ui_client, "t1")
     for k in view.key_numbers:
         assert html.escape(k.display) in body
@@ -123,3 +132,47 @@ def test_label_is_escaped(ui_client: TestClient, tmp_path: Path) -> None:
     body = page(ui_client, "t1")
     assert "<script>x</script>" not in body
     assert "&lt;script&gt;x&lt;/script&gt;" in body
+
+
+def test_not_validated_badge_on_the_right_values(tmp_path: Path) -> None:
+    make(tmp_path, params={"arm.gain_offset": 0.6})
+    view = analysis_view(analysis_by_name(settings(tmp_path), "t1"))
+    flagged = {k.id for k in view.key_numbers if "not validated" in k.badges}
+    assert "aneuploidy.score" in flagged
+    assert flagged != {k.id for k in view.key_numbers}
+
+
+def test_borderline_wgd_key_number(tmp_path: Path) -> None:
+    path = make(tmp_path)
+    findings_path = path.parent / "evidence" / "findings.json"
+    data = json.loads(findings_path.read_text(encoding="utf-8"))
+    next(f for f in data if f["id"] == "wgd")["borderline"] = True
+    findings_path.write_text(json.dumps(data), encoding="utf-8")
+    view = analysis_view(analysis_by_name(settings(tmp_path), "t1"))
+    wgd = next(k for k in view.key_numbers if k.id == "wgd.wgd")
+    assert "borderline" in wgd.badges
+
+
+def test_reference_line_shows_caveat_text() -> None:
+    from onca.formatting import reference_line
+    from onca.results import ReferenceComparison
+
+    fields = {
+        "feature": "fga",
+        "value": 0.25,
+        "cohort": "c",
+        "cohort_version": "1",
+        "cancer_type": "BRCA",
+        "percentile": 72.0,
+        "cohort_size": 50,
+        "small_cohort": False,
+        "validated": False,
+        "source_result_id": "x",
+    }
+    plain = ReferenceComparison(**fields)
+    assert (
+        reference_line(plain, " (note)")
+        == "fga = 0.25: 72nd percentile of BRCA (n=50) (unvalidated)"
+    )
+    caveated = ReferenceComparison(**fields, caveat="small cohort")
+    assert reference_line(caveated, " (caveat: small cohort)").endswith("(caveat: small cohort)")

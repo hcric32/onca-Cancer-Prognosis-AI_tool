@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 from onca import __version__, cli
 from onca import validation_status as vs
 from onca.cli import app
+from onca.formatting import percentile_ordinal
 from onca.models import InputField, TumourProfile
 from onca.reference.manifest import ReferenceManifest
 from onca.tools.base import Param, Tool, ToolOutput
@@ -282,4 +283,4 @@ def test_caveat_is_printed_with_summary_and_percentiles(
     ],
 )
 def test_percentile_ordinal(value: float, expected: str) -> None:
-    assert cli.percentile_ordinal(value) == expected
+    assert percentile_ordinal(value) == expected

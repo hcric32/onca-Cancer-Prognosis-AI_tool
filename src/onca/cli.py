@@ -23,7 +23,7 @@ from onca.evidence.bundle import write_bundle
 from onca.evidence.cli import evidence_app, explain_command, params_app
 from onca.evidence.model import EvidenceBundle
 from onca.figures.cli import figures_app, plot_command
-from onca.formatting import percentile_ordinal, purity_problem
+from onca.formatting import purity_problem, reference_line
 from onca.genome import parse_build
 from onca.ingest.formats import load_profile
 from onca.params import ParamError, load_params_file, parse_set, resolve_user_params
@@ -123,12 +123,7 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
     ):
         typer.echo(f"Licence: {notice}")
     for c in results.reference_comparisons:
-        typer.echo(
-            f"  {c.feature} = {c.value:g}: {percentile_ordinal(c.percentile)} percentile of "
-            f"{c.cancer_type} (n={c.cohort_size})"
-            + ("" if c.validated else " (unvalidated)")
-            + (" (see caveat above)" if c.caveat else "")
-        )
+        typer.echo("  " + reference_line(c, " (see caveat above)"))
 
 
 def _finish(results: AnalysisResults, out: Path, bundle: EvidenceBundle) -> None:

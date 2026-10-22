@@ -4,14 +4,15 @@ are saved to. Nothing here is sent to the model; the typed notes built in chat.p
 from __future__ import annotations
 
 import difflib
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
 from onca.agent.lookups import Lookups, ToolInputError
 from onca.atomic import write_directory
+from onca.compare.match import REGION_TOOL, TOOL_KEY
 from onca.compare.model import Comparison, Pair
 from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
 from onca.evidence.model import EvidenceBundle, Finding
@@ -61,7 +62,7 @@ def settings_params(
         name = item.parameter
         if name not in PARAMS:
             near = difflib.get_close_matches(name, list(PARAMS), n=3, cutoff=0.4)
-            hint = f" Nearest: {', '.join(near)}." if near else " See `onca params show`."
+            hint = f" Nearest: {', '.join(near)}" if near else " See `onca params show`"
             problems.append(f"{name} is not an analysis parameter.{hint}")
         elif name in seen:
             problems.append(f"{name} is given more than once.")
@@ -73,7 +74,7 @@ def settings_params(
     except ParamError as exc:
         problems.extend(exc.problems)
     if problems:
-        raise ToolInputError("; ".join(problems) + ".")
+        raise ToolInputError("; ".join(p.rstrip(".") for p in problems) + ".")
     return resolved
 
 
@@ -129,25 +130,86 @@ def _numeric(f: Finding) -> bool:
     return f.value is not None and not isinstance(f.value, bool) and not isinstance(f.value, str)
 
 
+# The tool behind each comparison kind (a "tool:<name>" key stands for that tool).
+_KIND_TOOL = {"wgd": "wgd", "arm": "aneuploidy", "gene": REGION_TOOL, "region": REGION_TOOL}
+
+
+@dataclass(frozen=True)
+class DiffScope:
+    """What a re-run covered: the tools it ran and, for a chromosome subset, the chromosomes
+    (None for the whole genome). A finding is in scope when its tool ran and it lies on a re-run
+    chromosome or has no chromosome (a genome-wide value, computed on what was re-run). Findings
+    out of scope are counted, never listed: their change says only that they were not re-run."""
+
+    tools: frozenset[str]
+    chromosomes: frozenset[str] | None
+    genes: Mapping[str, str] = field(default_factory=dict)  # gene symbol -> chromosome
+
+    @classmethod
+    def of(
+        cls,
+        tools: Iterable[str],
+        chromosomes: Iterable[str] | None,
+        bundles: Iterable[EvidenceBundle],
+    ) -> DiffScope:
+        genes = {
+            str(r["symbol"]): str(r["chromosome"])
+            for b in bundles
+            for r in b.tables.get("genes", [])
+        }
+        return cls(frozenset(tools), None if chromosomes is None else frozenset(chromosomes), genes)
+
+    def _on(self, chromosome: str | None) -> bool:
+        return chromosome is None or self.chromosomes is None or chromosome in self.chromosomes
+
+    def finding_chromosome(self, fid: str) -> str | None:
+        """The chromosome of a finding id (arm:<chr><p|q>, region:<type>-<chr>-<start>,
+        gene:<SYMBOL> via the genes table); None for a genome-wide or tool-level finding."""
+        kind, _, rest = fid.partition(":")
+        if kind == "arm" and rest:
+            return rest[:-1]
+        if kind == "region" and rest.count("-") >= 2:
+            return rest.rsplit("-", 2)[1]
+        if kind == "gene":
+            return self.genes.get(rest)
+        return None
+
+    def covers(self, f: Finding) -> bool:
+        return f.tool in self.tools and self._on(self.finding_chromosome(f.id))
+
+    def covers_comparison(self, c: Comparison) -> bool:
+        if c.key.startswith(TOOL_KEY):
+            return c.key.removeprefix(TOOL_KEY) in self.tools
+        chromosome: str | None = None
+        if c.kind == "arm":
+            chromosome = c.key[:-1]
+        elif c.kind == "gene":
+            chromosome = self.genes.get(c.key)
+        elif c.kind == "region":  # <type>-chr<chr>:<start>-<end>
+            chromosome = c.key.partition("-chr")[2].partition(":")[0] or None
+        return _KIND_TOOL[c.kind] in self.tools and self._on(chromosome)
+
+
 def diff_findings(
-    before: Sequence[Finding], after: Sequence[Finding], *, subset: bool
+    before: Sequence[Finding], after: Sequence[Finding], *, scope: DiffScope
 ) -> FindingDiff:
-    """What changed between two evidence bundles' findings, by finding id. With `subset` (the
-    re-run covered part of the genome) findings only in the original are counted, not listed."""
+    """What changed between two evidence bundles' findings, by finding id, within `scope`
+    (what the re-run covered). Findings out of scope on either side are counted in
+    `not_rerun`, never listed."""
     later = {f.id: f for f in after}
     earlier = {f.id for f in before}
     calls: list[FindingChange] = []
     flags: list[FindingChange] = []
     moved: list[MovedValue] = []
     only_original: list[str] = []
-    not_rerun = 0
+    outside: set[str] = set()
     for f in before:
         g = later.get(f.id)
+        if not scope.covers(f) or (g is not None and not scope.covers(g)):
+            outside.add(f.id)
+            continue
         if g is None:
-            if subset:
-                not_rerun += 1
-            else:
-                only_original.append(f.id)
+            only_original.append(f.id)
             continue
         if _call(f) != _call(g):
             calls.append(FindingChange(f.id, _call(f), _call(g)))
@@ -155,8 +217,15 @@ def diff_findings(
             flags.append(FindingChange(f.id, _flag(f), _flag(g)))
         if _numeric(f) and _numeric(g) and f.display != g.display:
             moved.append(MovedValue(f.id, f.title, f.display, g.display, f.validation.validated))
-    only_rerun = [f.id for f in after if f.id not in earlier]
-    return FindingDiff(calls, flags, moved, only_original, only_rerun, not_rerun)
+    only_rerun: list[str] = []
+    for f in after:
+        if f.id in earlier:
+            continue
+        if scope.covers(f):
+            only_rerun.append(f.id)
+        else:
+            outside.add(f.id)
+    return FindingDiff(calls, flags, moved, only_original, only_rerun, len(outside))
 
 
 class ChangeOut(BaseModel):
@@ -257,14 +326,20 @@ class VerdictChange:
 
 
 def verdict_changes(
-    before: Sequence[Pair], after: Sequence[Pair], pair_key: Callable[[Pair], str]
-) -> list[VerdictChange]:
+    before: Sequence[Pair],
+    after: Sequence[Pair],
+    pair_key: Callable[[Pair], str],
+    *,
+    scope: DiffScope,
+) -> tuple[list[VerdictChange], int]:
     """Verdicts that changed between two comparisons of the same tumours, matched by
-    `kind:key` within each pair (named by `pair_key`). A finding on one side only is listed
-    with None on the other."""
+    `kind:key` within each pair (named by `pair_key`), and the number of changed verdicts out
+    of `scope` (counted, never listed). A finding on one side only is listed with None on the
+    other."""
     earlier = {pair_key(p): p for p in before}
     later = {pair_key(p): p for p in after}
     out: list[VerdictChange] = []
+    outside = 0
     for key in [*later, *(k for k in earlier if k not in later)]:
         old: dict[str, Comparison] = {
             f"{c.kind}:{c.key}": c for c in (earlier[key].comparisons if key in earlier else [])
@@ -276,9 +351,13 @@ def verdict_changes(
             b, a = old.get(finding), new.get(finding)
             vb, va = (b.verdict if b else None), (a.verdict if a else None)
             cb, ca = (b.confidence if b else None), (a.confidence if a else None)
-            if (vb, cb) != (va, ca):
+            if (vb, cb) == (va, ca):
+                continue
+            if all(scope.covers_comparison(c) for c in (b, a) if c is not None):
                 out.append(VerdictChange(key, finding, vb, va, cb, ca))
-    return out
+            else:
+                outside += 1
+    return out, outside
 
 
 class VerdictChangeOut(BaseModel):

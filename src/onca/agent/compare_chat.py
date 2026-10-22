@@ -53,6 +53,7 @@ from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.reruns import (
     DIFF_CAP,
     DiffOut,
+    DiffScope,
     RunRecord,
     VerdictChangeOut,
     diff_findings,
@@ -246,11 +247,12 @@ def compare_rerun_tool_spec(keys: list[str], tool_names: list[str]) -> ToolSpec:
             "analysis parameters, and recompute the comparison. settings is a list of "
             "{parameter, value} using the keys of `onca params show`, each within its range. "
             "The result lists what changed in each re-run tumour and every verdict that "
-            "changed. A tumour re-run with settings the other tumours do not share makes the "
-            'affected verdicts "not comparable" (findings made with different parameters are '
-            "never compared); use all to compare under the new settings. Set chromosomes to "
-            "null for the whole genome; set ploidy, tools and settings to null to keep the "
-            "defaults."
+            "changed among the re-run findings (verdicts outside the re-run chromosomes or "
+            "tools are only counted). A tumour re-run with settings the other tumours do not "
+            'share makes the affected verdicts "not comparable" (findings made with different '
+            "parameters are never compared); use all to compare under the new settings. Set "
+            "chromosomes to null for the whole genome; set ploidy, tools and settings to null "
+            "to keep the defaults."
         ),
         input_schema=schema,
     )
@@ -265,6 +267,7 @@ class ComparisonRerunOut(_Closed):
     tumours: dict[str, DiffOut]
     verdict_changes: list[VerdictChangeOut]
     more_verdict_changes: int
+    verdicts_not_rerun: int  # changed verdicts outside the re-run: counted, never listed
 
 
 def compare_tool_spec(pairs: list[str]) -> ToolSpec:
@@ -856,12 +859,15 @@ class ComparisonSession(ChatSession):
         ref = self.pseudonyms.result_ref(f"run-{name}")
         self.ref_status[ref] = RefStatus(validated=False, exploratory=True, name=f"Re-run {name}")
         shown = self._setting_slots(name, args.settings or [])
+        tool_names = [t.name for t in tools]
+        on = None if whole_genome else chromosomes
         diffs: dict[str, DiffOut] = {}
         for k in keys:
             t = self._by_key[k]
             before = set(self.lookups.values)
+            run_scope = DiffScope.of(tool_names, on, [t.bundle, made[k][1]])
             diffs[k] = diff_out(
-                diff_findings(t.bundle.findings, made[k][1].findings, subset=not whole_genome),
+                diff_findings(t.bundle.findings, made[k][1].findings, scope=run_scope),
                 self.lookups,
                 f"{name}:{k}:",
                 f"{t.label}: {name}",
@@ -869,17 +875,31 @@ class ComparisonSession(ChatSession):
             for vid in set(self.lookups.values) - before:
                 self._tumour_of[vid] = k
         self.values.update(self.lookups.values)
-        changes = verdict_changes(self.cf.pairs, built[0].pairs, self._pair_key)
-        if args.settings and len(keys) < len(self.tumours):
+        bundles = [t.bundle for t in self.tumours] + [b for _, b in made.values()]
+        changes, outside = verdict_changes(
+            self.cf.pairs,
+            built[0].pairs,
+            self._pair_key,
+            scope=DiffScope.of(tool_names, on, bundles),
+        )
+        missing = [k for k in self._by_key if k not in made]
+        if args.settings and args.tumour == "all" and missing:
+            notes_for_model.append(
+                f"Tumour {', '.join(missing)} could not be re-run (no input file was given); "
+                'its verdicts against re-run tumours may read "not comparable" when settings '
+                "differ."
+            )
+        elif args.settings and missing:
             notes_for_model.append(
                 'Tumours re-run with settings the others do not share give "not comparable" '
                 "verdicts for the affected findings; re-run all to compare under the new "
                 "settings."
             )
-        if not whole_genome:
+        if outside:
             notes_for_model.append(
-                "Findings outside the re-run chromosomes are missing from the re-run tumours, "
-                "so their verdicts change for that reason alone."
+                "Verdicts of findings outside the re-run (chromosomes or tools not re-run) "
+                "changed for that reason alone; they are counted in verdicts_not_rerun, not "
+                "listed."
             )
         scope = "whole genome" if whole_genome else "chromosomes " + ", ".join(chromosomes)
         ploidy = "" if args.ploidy is None else f", ploidy set to {args.ploidy:g}"
@@ -907,4 +927,5 @@ class ComparisonSession(ChatSession):
                 for c in changes[:DIFF_CAP]
             ],
             more_verdict_changes=max(0, len(changes) - DIFF_CAP),
+            verdicts_not_rerun=outside,
         ).model_dump_json()

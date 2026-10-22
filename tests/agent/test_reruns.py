@@ -16,6 +16,7 @@ from onca.agent.model import FakeModel, ModelResponse, ToolCall, text_response, 
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.reruns import (
     DIFF_CAP,
+    DiffScope,
     SettingItem,
     diff_findings,
     diff_out,
@@ -119,6 +120,7 @@ def test_unknown_setting_is_refused_with_nearest_names(tmp_path: Path) -> None:
     )
     s.ask("go")
     assert "gene.amp_ploidy_factor" in error_of(fake)
+    assert ".." not in error_of(fake) and error_of(fake).endswith(".")
     assert s.runs == {} and not (tmp_path / "data" / "chat").exists()
 
 
@@ -273,19 +275,97 @@ def test_same_settings_say_nothing_changed(tmp_path: Path) -> None:
     assert diff["note"] == "No call, borderline flag or value changed."
 
 
-def test_subset_rerun_counts_missing_findings(tmp_path: Path) -> None:
+ALL_OF_T = DiffScope(tools=frozenset({"t"}), chromosomes=None)
+
+
+def listed_ids(diff: dict[str, Any]) -> list[str]:
+    ids = [c["finding"] for k in ("calls_changed", "borderline_changed") for c in diff[k]]
+    ids += [m["finding"] for m in diff["values_moved"]]
+    return ids + diff["only_in_original"] + diff["only_in_rerun"]
+
+
+def test_subset_rerun_lists_only_rerun_chromosomes(tmp_path: Path) -> None:
     s, fake = amp6_session(
-        tmp_path, [tool_response([rerun(chromosomes=["11"])]), text_response(answer_json())]
+        tmp_path,
+        [
+            tool_response(
+                [rerun(chromosomes=["11"], settings=[setting("gene.amp_ploidy_factor", 3.5)])]
+            ),
+            text_response(answer_json()),
+        ],
+    )
+    s.ask("go")
+    diff = diff_of(fake)
+    assert s.bundle is not None
+    chr11 = {
+        f"gene:{r['symbol']}" for r in s.bundle.tables["genes"] if str(r["chromosome"]) == "11"
+    }
+    for fid in listed_ids(diff):
+        if fid.startswith("arm:"):
+            assert fid in ("arm:11p", "arm:11q"), fid
+        elif fid.startswith("gene:"):
+            assert fid in chr11, fid
+        elif fid.startswith("region:"):
+            assert fid.split("-")[1] == "11", fid
+        else:  # a genome-wide value, computed on the subset
+            assert fid in {
+                "ploidy",
+                "fga",
+                "wgd",
+                "wgii",
+                "aneuploidy_score",
+                "loh_fraction",
+                "homdel_fraction",
+                "purity",
+            }, fid
+    assert "arm:1p" not in json.dumps(diff)
+    assert {"finding": "gene:CCND1", "before": "amplification", "after": "gain"} in diff[
+        "calls_changed"
+    ]
+    assert diff["more"] == 0 and diff["not_rerun"] > 0
+
+
+def test_tools_subset_rerun_counts_tools_not_run(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path, [tool_response([rerun(tools=["gene_cn"])]), text_response(answer_json())]
     )
     s.ask("go")
     diff = diff_of(fake)
     assert diff["only_in_original"] == [] and diff["not_rerun"] > 0
+    assert all(i.startswith(("gene:", "region:")) for i in listed_ids(diff))
+    assert diff["note"] == (
+        "No call, borderline flag or value changed among the re-run findings; "
+        "findings outside the re-run were not compared."
+    )
+
+
+def test_diff_lists_borderline_changes_in_scope_only() -> None:
+    scope = DiffScope(frozenset({"t"}), frozenset({"1"}), {"A": "1", "B": "2"})
+    before = [finding("gene:A", borderline=False), finding("gene:B", borderline=False)]
+    after = [finding("gene:A", borderline=True), finding("gene:B", borderline=True)]
+    diff = diff_findings(before, after, scope=scope)
+    assert [(c.finding, c.before, c.after) for c in diff.borderline] == [("gene:A", "no", "yes")]
+    assert diff.not_rerun == 1
+
+
+def test_diff_lists_findings_only_in_rerun_in_scope_only() -> None:
+    scope = DiffScope(frozenset({"t"}), frozenset({"11"}))
+    before = [finding("arm:11p", call="gain")]
+    after = [
+        finding("arm:11p", call="gain"),
+        finding("region:amplification-11-100", call="amplification"),
+        finding("region:amplification-3-100", call="amplification"),
+        Finding(id="other", title="other", tool="u"),
+    ]
+    diff = diff_findings(before, after, scope=scope)
+    assert diff.only_in_rerun == ["region:amplification-11-100"]
+    assert diff.only_in_original == [] and diff.not_rerun == 2
 
 
 def test_diff_is_capped() -> None:
     before = [finding(f"gene:G{i}", call="neutral") for i in range(50)]
     after = [finding(f"gene:G{i}", call="gain") for i in range(50)]
-    out = diff_out(diff_findings(before, after, subset=False), Lookups(Pseudonyms()), "x1:", "x1")
+    out = diff_out(diff_findings(before, after, scope=ALL_OF_T), Lookups(Pseudonyms()), "x1:", "x1")
     assert len(out.calls_changed) == DIFF_CAP and out.more == 10
 
 
@@ -304,13 +384,16 @@ def test_no_original_evidence_gives_null_diff(tmp_path: Path) -> None:
 def test_subset_with_no_changes_does_not_say_all_clear() -> None:
     before = [finding("gene:A", call="gain"), finding("gene:B", call="gain")]
     after = [finding("gene:A", call="gain")]
-    out = diff_out(diff_findings(before, after, subset=True), Lookups(Pseudonyms()), "x1:", "x1")
+    scope = DiffScope(frozenset({"t"}), frozenset({"1"}), {"A": "1", "B": "2"})
+    out = diff_out(diff_findings(before, after, scope=scope), Lookups(Pseudonyms()), "x1:", "x1")
     assert out.not_rerun == 1 and out.more == 0
     assert out.note == (
         "No call, borderline flag or value changed among the re-run findings; "
         "findings outside the re-run were not compared."
     )
-    full = diff_out(diff_findings(before, before, subset=False), Lookups(Pseudonyms()), "x1:", "x1")
+    full = diff_out(
+        diff_findings(before, before, scope=ALL_OF_T), Lookups(Pseudonyms()), "x1:", "x1"
+    )
     assert full.note == "No call, borderline flag or value changed."
 
 

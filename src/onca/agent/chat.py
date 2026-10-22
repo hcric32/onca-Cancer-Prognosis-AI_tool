@@ -37,6 +37,7 @@ from onca.agent.lookups import Lookups, ToolInputError
 from onca.agent.model import ModelRequest, ToolCall, ToolSpec, strict_json_schema
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.reruns import (
+    DiffScope,
     RunRecord,
     SettingItem,
     diff_findings,
@@ -687,7 +688,15 @@ class ChatSession:
             )
         else:
             diff_model = diff_out(
-                diff_findings(self.bundle.findings, rerun_bundle.findings, subset=not whole_genome),
+                diff_findings(
+                    self.bundle.findings,
+                    rerun_bundle.findings,
+                    scope=DiffScope.of(
+                        [t.name for t in tools],
+                        None if whole_genome else chromosomes,
+                        [self.bundle, rerun_bundle],
+                    ),
+                ),
                 self.lookups,
                 f"{name}:",
                 name,

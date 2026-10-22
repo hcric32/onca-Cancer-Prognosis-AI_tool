@@ -13,7 +13,7 @@ from onca.agent.audit import AuditLog
 from onca.agent.compare_chat import ComparisonSession, key_line, load_chat_comparison
 from onca.agent.egress import EgressGate
 from onca.agent.model import FakeModel, ModelResponse, ToolCall, text_response, tool_response
-from onca.agent.reruns import verdict_changes
+from onca.agent.reruns import DiffScope, verdict_changes
 from onca.agent.workspace import ChatWorkspace
 from onca.cli import app
 from onca.compare.output import read_comparison
@@ -236,12 +236,60 @@ def test_verdict_changes_lists_one_sided_findings(tmp_path: Path) -> None:
     first = before[0]
     dropped = first.model_copy(update={"comparisons": first.comparisons[1:]})
     gone = first.comparisons[0]
-    changes = verdict_changes(before, [dropped], s._pair_key)
-    assert len(changes) == 1
+    scope = DiffScope(frozenset({"wgd", "aneuploidy", "gene_cn"}), None)
+    changes, outside = verdict_changes(before, [dropped], s._pair_key, scope=scope)
+    assert len(changes) == 1 and outside == 0
     ch = changes[0]
     assert ch.finding == f"{gone.kind}:{gone.key}" and ch.pair == "A-B"
     assert (ch.before, ch.after) == (gone.verdict, None)
-    assert verdict_changes([dropped], before, s._pair_key)[0].before is None
+    assert verdict_changes([dropped], before, s._pair_key, scope=scope)[0][0].before is None
+    # Out of scope (its tool was not re-run): counted, never listed.
+    other = DiffScope(frozenset({"gene_cn"}), None)
+    assert verdict_changes(before, [dropped], s._pair_key, scope=other) == ([], 1)
+
+
+def test_chromosome_subset_rerun_lists_only_its_verdicts(tmp_path: Path) -> None:
+    s, fake = compare_session_with_profiles(
+        tmp_path,
+        [
+            tool_response([rerun(tumour="all", chromosomes=["8"], settings=GAIN_15)]),
+            text_response(answer_json()),
+        ],
+    )
+    s.ask("What if gains on chromosome 8 needed one and a half extra copies?")
+    out = _out(fake)
+    genes = {
+        str(r["symbol"]): str(r["chromosome"]) for t in s.tumours for r in t.bundle.tables["genes"]
+    }
+    assert out["verdict_changes"]
+    for c in out["verdict_changes"]:
+        kind, key = c["finding"].split(":", 1)
+        if kind == "arm":
+            assert key in ("8p", "8q"), c
+        elif kind == "gene":
+            assert genes[key] == "8", c
+        elif kind == "region":
+            assert "-chr8:" in key, c
+        else:
+            assert c["finding"] == "wgd:wgd", c
+    assert _change(out, "arm:8q")["after"] == "shared"
+    assert out["verdicts_not_rerun"] > 0 and out["more_verdict_changes"] == 0
+    for diff in out["tumours"].values():
+        assert "arm:1p" not in json.dumps(diff)
+
+
+def test_rerun_all_names_tumours_without_input(tmp_path: Path) -> None:
+    s, fake = compare_session_with_profiles(
+        tmp_path,
+        [tool_response([rerun(tumour="all", settings=GAIN_15)]), text_response(answer_json())],
+        with_profiles=("met",),
+    )
+    s.ask("Re-run all with gains needing one and a half extra copies.")
+    out = _out(fake)
+    assert set(out["tumours"]) == {"B"}
+    assert "Tumour A could not be re-run" in out["note"]
+    assert "not comparable" in out["note"] and "re-run all" not in out["note"]
+    assert "primary" not in out["note"] and "met" not in out["note"]
 
 
 # --- CLI ------------------------------------------------------------------------------------

@@ -18,7 +18,6 @@ from onca.agent.draw import (
     DrawRefused,
     draw_single,
     draw_tool_spec,
-    drawn_figures,
     option_text,
     style_options,
 )
@@ -697,13 +696,13 @@ class ChatSession:
         if args.figure == "fig4" and args.zoom is None:
             raise DrawRefused("fig4 is the zoom figure; give a zoom (chr8 or region:<id>).")
         folder = self.workspace.next_figure_dir()
-        index = draw_single(source, args.figure, args.zoom, style, folder, notes)
+        figures: list[str] = []
+        index = draw_single(source, args.figure, args.zoom, style, folder, notes, figures)
         opened = self.opener(index)
         files.append(f"Figure: {index}")
         if not opened:
             notes.append("Could not open a browser; open the file above yourself.")
         self.gate.record_local("chat", f"figure written: {index}")
-        figures = drawn_figures(args.figure, args.zoom)
         ref = self.pseudonyms.result_ref(f"draw-{folder.name}")
         self.ref_status[ref] = RefStatus(
             validated=True, exploratory=args.run is not None, name=f"Figure {', '.join(figures)}"

@@ -84,6 +84,7 @@ def draw_single(
     style: dict[str, object],
     folder: Path,
     notes: list[str] | None = None,
+    drawn: list[str] | None = None,
 ) -> Path:
     """Draw one tumour's figures into `folder` (svg only) and return its index.html."""
     from onca.figures.cli import _zoom_words
@@ -111,14 +112,15 @@ def draw_single(
             notes.append(f"Figure not drawn ({exc.kind}): {exc}")
         raise DrawRefused(f"The figure could not be drawn ({exc.kind}).") from exc
     only = None if figure == "all" else {figure}
-    write_figures(tables, opts, results_path, ("svg",), folder=folder, only=only)
+    report = write_figures(tables, opts, results_path, ("svg",), folder=folder, only=only)
+    if notes is not None:
+        notes.extend(f"Figure export failed: {f}" for f in report.failed)
+    written = [n for n in FIGURES if f"{n}.svg" in report.written]
+    if not written:
+        raise DrawRefused("The figure could not be drawn (export).")
+    if drawn is not None:
+        drawn.extend(written)
     return folder / "index.html"
-
-
-def drawn_figures(figure: str, zoom: str | None) -> list[str]:
-    if figure == "all":
-        return list(FIGURES) if zoom is not None else list(FIGURES[:3])
-    return [figure]
 
 
 def draw_tool_spec(tumours: list[str] | None, runs: list[str]) -> ToolSpec:

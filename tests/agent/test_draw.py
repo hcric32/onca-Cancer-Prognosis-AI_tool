@@ -137,3 +137,42 @@ def test_browser_failure_still_prints_path(tmp_path: Path) -> None:
     assert f"Figure: {folder / 'index.html'}" in turn.files
     assert "Could not open a browser; open the file above yourself." in turn.notes
     assert note_of(fake)["opened"] is False
+
+
+def _fail_svg(monkeypatch: Any, failing: set[str] | None) -> None:
+    import vl_convert as vlc
+
+    real = vlc.vegalite_to_svg
+    calls: list[int] = []
+
+    def svg(spec: Any, *a: Any, **k: Any) -> str:
+        calls.append(1)
+        n = len(calls)
+        if failing is None or str(n) in failing:
+            raise ValueError("boom /secret/path")
+        return str(real(spec, *a, **k))
+
+    monkeypatch.setattr("onca.figures.render.vlc.vegalite_to_svg", svg)
+
+
+def test_one_failed_export_is_not_reported_as_drawn(tmp_path: Path, monkeypatch: Any) -> None:
+    _fail_svg(monkeypatch, {"2"})
+    s, fake = amp6_session(tmp_path, [tool_response([draw()]), text_response(answer_json())])
+    turn = s.ask("draw")
+    assert note_of(fake)["figures"] == ["fig1", "fig3"]
+    assert any("fig2.svg" in n and "boom" in n for n in turn.notes)
+    assert "secret" not in json.dumps(fake.requests[1].messages)
+
+
+def test_all_exports_failed_is_refused(tmp_path: Path, monkeypatch: Any) -> None:
+    _fail_svg(monkeypatch, None)
+    opened: list[Path] = []
+    s, fake = amp6_session(
+        tmp_path,
+        [tool_response([draw()]), text_response(answer_json())],
+        opener=lambda p: opened.append(p) or True,
+    )
+    turn = s.ask("draw")
+    assert error_of(fake) == "The figure could not be drawn (export)."
+    assert opened == [] and turn.files == []
+    assert any("boom" in n for n in turn.notes)

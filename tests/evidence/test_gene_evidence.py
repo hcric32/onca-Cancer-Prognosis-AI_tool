@@ -291,3 +291,20 @@ def test_neighbours_inside_an_acen_band_on_one_side_of_its_midpoint_still_merge(
         build=GenomeBuild.GRCH37,
     )
     assert len(_amp_regions(prof)) == 1
+
+
+@pytest.mark.parametrize("build", [GenomeBuild.GRCH37, GenomeBuild.GRCH38])
+def test_x_gap_over_the_acen_midpoint_splits_even_at_the_default_gap(build: GenomeBuild) -> None:
+    from onca.evidence.regions import _EXTRA_CENTROMERES
+
+    acen_start, q_start = _EXTRA_CENTROMERES[build]["X"]
+    mid = (acen_start + q_start) // 2
+    prof = make_profile(
+        [
+            ("X", mid - 41_000, mid - 40_000, 9.0, 8.0, 1.0),
+            ("X", mid + 40_000, mid + 41_000, 9.0, 8.0, 1.0),  # 80 kb gap, under 100 kb
+            ("2", 1, 240_000_000, 2.0, 1.0, 1.0),
+        ],
+        build=build,
+    )
+    assert len(_amp_regions(prof)) == 2

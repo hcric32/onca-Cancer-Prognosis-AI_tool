@@ -29,7 +29,7 @@ def region_type(cn: float, ploidy: float, cuts: GeneCuts) -> str | None:
 
 
 # Centromeres missing from the aneuploidy arm table (which has no X and no p arm for the
-# acrocentric chromosomes): (first acen base, first q-arm base), from the same pinned UCSC
+# acrocentric chromosomes): (UCSC acen start (0-based), first q-arm base), from the same pinned UCSC
 # cytoBand acen bands that table is built from (scripts/build_arms.py). Arrays have probes
 # inside these bands, so only a gap covering the band's midpoint counts as crossing it: across
 # all 10,674 TCGA ASCAT tumours this splits no same-type neighbours at the default max_gap.

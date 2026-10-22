@@ -312,3 +312,106 @@ def test_subset_with_no_changes_does_not_say_all_clear() -> None:
     )
     full = diff_out(diff_findings(before, before, subset=False), Lookups(Pseudonyms()), "x1:", "x1")
     assert full.note == "No call, borderline flag or value changed."
+
+
+def lookup_call(name: str = "evidence", **kw: Any) -> ToolCall:
+    base: dict[str, Any] = {"tumour": None, "run": None}
+    if name == "evidence":
+        base["finding"] = "gene:CCND1"
+    else:
+        base["chromosome"] = "11"
+    return ToolCall(id="e", name=name, input={**base, **kw})
+
+
+def last_result(fake: FakeModel, index: int) -> Any:
+    return fake.requests[index].messages[-1]["content"][0]
+
+
+AMP_RERUN = rerun(settings=[setting("gene.amp_ploidy_factor", 3.5)])
+
+
+def test_evidence_on_a_run_explains_the_new_call(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [
+            tool_response([AMP_RERUN]),
+            tool_response([lookup_call(run="x1")]),
+            text_response(answer_json()),
+        ],
+    )
+    s.ask("go")
+    out = json.loads(last_result(fake, 2)["content"])
+    assert out["call"] == "gain"
+    assert out["values"] and all(s.values[v].exploratory for v in out["values"])
+    assert s.ref_status[out["ref"]].exploratory is True
+    assert all(s.values[v].name.startswith("x1: ") for v in out["values"])
+
+
+def test_chromosome_on_a_run_is_exploratory(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [
+            tool_response([AMP_RERUN]),
+            tool_response([lookup_call("chromosome", run="x1")]),
+            text_response(answer_json()),
+        ],
+    )
+    s.ask("go")
+    out = json.loads(last_result(fake, 2)["content"])
+    assert out["values"] and all(s.values[v].exploratory for v in out["values"])
+
+
+def test_unknown_run_is_refused_with_valid_runs(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [tool_response([lookup_call(run="x9")]), text_response(answer_json())],
+    )
+    s.ask("go")
+    assert last_result(fake, 1)["is_error"]
+    assert "No such run 'x9'. Runs so far: none." in last_result(fake, 1)["content"]
+
+
+def test_original_lookup_still_not_exploratory(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [
+            tool_response([AMP_RERUN]),
+            tool_response([lookup_call()]),
+            text_response(answer_json()),
+        ],
+    )
+    s.ask("go")
+    out = json.loads(last_result(fake, 2)["content"])
+    assert out["call"] == "amplification"
+    assert out["values"] and not any(s.values[v].exploratory for v in out["values"])
+
+
+def test_run_enum_lists_runs_and_is_required(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [tool_response([AMP_RERUN]), text_response(answer_json())],
+    )
+    s.ask("go")
+    for spec in fake.requests[0].tools:
+        if spec.name in ("evidence", "chromosome"):
+            assert spec.input_schema["properties"]["run"] == {"type": "null"}
+            assert "run" in spec.input_schema["required"]
+    s2 = {t.name: t for t in s._tool_specs()}
+    run = s2["evidence"].input_schema["properties"]["run"]
+    assert run["anyOf"][0]["enum"] == ["x1"]
+
+
+def test_run_lookup_works_without_original_evidence(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [
+            tool_response([AMP_RERUN]),
+            tool_response([lookup_call(run="x1")]),
+            tool_response([lookup_call()]),
+            text_response(answer_json()),
+        ],
+        bundle=False,
+    )
+    s.ask("go")
+    assert json.loads(last_result(fake, 2)["content"])["call"] == "gain"
+    assert "has no evidence" in last_result(fake, 3)["content"]

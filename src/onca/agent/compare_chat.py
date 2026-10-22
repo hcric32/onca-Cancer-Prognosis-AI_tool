@@ -35,6 +35,7 @@ from onca.agent.index import ComparisonIndex, PairIndex, VerdictLine, build_inde
 from onca.agent.lookups import ChromosomeOut, EvidenceOut, Lookups, ToolInputError
 from onca.agent.model import ToolCall, ToolSpec
 from onca.agent.pseudonyms import Pseudonyms
+from onca.agent.reruns import RunRecord
 from onca.agent.summaries import AnalysisSummary, RefStatus, Value, build_summary, ref_statuses
 from onca.compare.match import ARM_BASELINE_CAVEAT, PURITY_CAVEAT, SEGMENTED_CAVEAT, UNASSESSED
 from onca.compare.model import Comparison, ComparisonFile, Pair, Side, ValuePair
@@ -239,6 +240,7 @@ class ComparisonSession(ChatSession):
         self.model = model
         self.token_budget = token_budget
         self.bundle = None
+        self.runs: dict[str, RunRecord] = {}
         self.evidence_unavailable = None
         keys = [t.key for t in self.tumours]
         for t in self.tumours:
@@ -366,8 +368,8 @@ class ComparisonSession(ChatSession):
     def _tool_specs(self) -> list[ToolSpec]:
         keys = [t.key for t in self.tumours]
         return [
-            evidence_tool_spec(keys),
-            chromosome_tool_spec(keys),
+            evidence_tool_spec(keys, list(self.runs)),
+            chromosome_tool_spec(keys, list(self.runs)),
             compare_tool_spec(list(self._pairs)),
         ]
 
@@ -434,22 +436,29 @@ class ComparisonSession(ChatSession):
         before_v, before_r = set(self.lookups.values), set(self.lookups.ref_status)
         out: EvidenceOut | ChromosomeOut
         try:
+            bundle = t.bundle if args.run is None else self._run_bundle(args.run, t.key)
+            explore = args.run is not None
             # The outbound `tumour` field is the letter key, never the label.
             if name == "evidence":
-                out = self.lookups.evidence(t.bundle, args.finding or "", tumour=t.key)
+                out = self.lookups.evidence(
+                    bundle, args.finding or "", tumour=t.key, exploratory=explore
+                )
             else:
-                out = self.lookups.chromosome(t.bundle, args.chromosome or "", tumour=t.key)
+                out = self.lookups.chromosome(
+                    bundle, args.chromosome or "", tumour=t.key, exploratory=explore
+                )
         except ToolInputError as exc:
             raise ToolInputError(self._neutral(str(exc))) from exc
         except ValidationError as exc:  # built from data: never "Invalid arguments"
             raise RuntimeError(f"{name} output") from exc
-        # Closing-line names are local: say which tumour each new value or result is from.
+        # Closing-line names are local: say which tumour (and run) each new value or result is from.
+        where = t.label if args.run is None else f"{args.run}: {t.label}"
         for vid in set(self.lookups.values) - before_v:
             v = self.lookups.values[vid]
-            self.lookups.values[vid] = v.model_copy(update={"name": f"{t.label}: {v.name}"})
+            self.lookups.values[vid] = v.model_copy(update={"name": f"{where}: {v.name}"})
         for ref in set(self.lookups.ref_status) - before_r:
             st = self.lookups.ref_status[ref]
-            self.lookups.ref_status[ref] = st.model_copy(update={"name": f"{t.label}: {st.name}"})
+            self.lookups.ref_status[ref] = st.model_copy(update={"name": f"{where}: {st.name}"})
         self.values.update(self.lookups.values)
         self.ref_status.update(self.lookups.ref_status)
         for i in (out.ref, *out.values):

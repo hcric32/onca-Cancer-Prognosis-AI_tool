@@ -227,7 +227,28 @@ class Lookups:
             note=None if s.note is None else self.slot_text(out, f"{p}note.", s.note, name=title),
         )
 
+    def _mark_exploratory(self, before_v: set[str], before_r: set[str]) -> None:
+        """Mark every value and result added since the snapshot as exploratory (a re-run's)."""
+        for vid in set(self.values) - before_v:
+            self.values[vid] = self.values[vid].model_copy(update={"exploratory": True})
+        for ref in set(self.ref_status) - before_r:
+            self.ref_status[ref] = self.ref_status[ref].model_copy(update={"exploratory": True})
+
     def evidence(
+        self,
+        bundle: EvidenceBundle,
+        finding: str,
+        *,
+        tumour: str | None = None,
+        exploratory: bool = False,
+    ) -> EvidenceOut:
+        before_v, before_r = set(self.values), set(self.ref_status)
+        out = self._evidence(bundle, finding, tumour=tumour)
+        if exploratory:
+            self._mark_exploratory(before_v, before_r)
+        return out
+
+    def _evidence(
         self, bundle: EvidenceBundle, finding: str, *, tumour: str | None = None
     ) -> EvidenceOut:
         by_id = {f.id: f for f in bundle.findings}
@@ -383,6 +404,20 @@ class Lookups:
         )
 
     def chromosome(
+        self,
+        bundle: EvidenceBundle,
+        chromosome: str,
+        *,
+        tumour: str | None = None,
+        exploratory: bool = False,
+    ) -> ChromosomeOut:
+        before_v, before_r = set(self.values), set(self.ref_status)
+        out = self._chromosome(bundle, chromosome, tumour=tumour)
+        if exploratory:
+            self._mark_exploratory(before_v, before_r)
+        return out
+
+    def _chromosome(
         self, bundle: EvidenceBundle, chromosome: str, *, tumour: str | None = None
     ) -> ChromosomeOut:
         c = chromosome.removeprefix("chr").upper()

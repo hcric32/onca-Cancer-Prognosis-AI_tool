@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict
 
 from onca.agent.lookups import Lookups, ToolInputError
 from onca.atomic import write_directory
-from onca.evidence.bundle import write_bundle
+from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
 from onca.evidence.model import EvidenceBundle, Finding
 from onca.params import PARAMS, ParamError, resolve_user_params
 from onca.results import AnalysisResults, write_results
@@ -32,6 +32,20 @@ class RunRecord:
     folder: Path
     tumours: dict[str | None, Path]  # tumour key (None for one tumour) -> that run's results.json
     comparison: Path | None = None
+
+
+def load_run_bundle(runs: Mapping[str, RunRecord], run: str, tumour: str | None) -> EvidenceBundle:
+    """The evidence bundle a re-run saved for `tumour`. Problems are Onca text for the model."""
+    record = runs.get(run)
+    if record is None:
+        raise ToolInputError(f"No such run {run!r}. Runs so far: {', '.join(runs) or 'none'}.")
+    path = record.tumours.get(tumour)
+    if path is None:
+        raise ToolInputError(f"Tumour {tumour} was not re-run in {run}.")
+    try:
+        return read_bundle(path.parent / "evidence", path)
+    except EvidenceError as exc:  # its text can carry a path: never forwarded
+        raise ToolInputError(f"The evidence of run {run} could not be read.") from exc
 
 
 def settings_params(

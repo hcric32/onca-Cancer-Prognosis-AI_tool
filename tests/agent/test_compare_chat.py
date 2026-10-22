@@ -466,3 +466,16 @@ def test_only_in_answer_from_summary_refs_gets_purity_line(tmp_path: Path) -> No
     assert PURITY_CAVEAT in s.ask("What is only in the relapse?").closing
     # Citing only a tumour that is never the "only in" side gives no purity line.
     assert PURITY_CAVEAT not in s.ask("And the primary?").closing
+
+
+def test_run_before_any_run_is_refused(tmp_path: Path) -> None:
+    call = ToolCall(
+        id="c1", name="evidence", input={"finding": "arm:8q", "tumour": "B", "run": "x1"}
+    )
+    final = text_response(answer_json(claim("Done.", ["r1"])))
+    s, fake = _session(_comparison(tmp_path), [tool_response([call]), final])
+    s.ask("Evidence for 8q after a re-run?")
+    assert _result(fake) == "No such run 'x1'. Runs so far: none."
+    for spec in s._tool_specs():
+        if spec.name in ("evidence", "chromosome"):
+            assert "run" in spec.input_schema["required"]

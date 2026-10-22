@@ -32,6 +32,7 @@ from onca.agent.reruns import (
     SettingItem,
     diff_findings,
     diff_out,
+    load_run_bundle,
     save_run,
     settings_params,
 )
@@ -139,6 +140,7 @@ class LookupArgs(BaseModel):
     finding: str | None = None
     chromosome: str | None = None
     tumour: str | None = None
+    run: str | None = None
 
 
 class TurnResult(BaseModel):
@@ -227,24 +229,36 @@ def _tumour_prop(tumours: list[str] | None) -> dict[str, Any]:
     return {"anyOf": [{"type": "string", "enum": tumours}, {"type": "null"}]}
 
 
-def evidence_tool_spec(tumours: list[str] | None) -> ToolSpec:
+def _run_prop(runs: list[str]) -> dict[str, Any]:
+    if not runs:
+        return {"type": "null"}
+    return {"anyOf": [{"type": "string", "enum": runs}, {"type": "null"}]}
+
+
+def evidence_tool_spec(tumours: list[str] | None, runs: list[str]) -> ToolSpec:
     return ToolSpec(
         name="evidence",
         description=(
             "The evidence behind one finding: rule, source, measured value, cutoff, margin, "
             "borderline and sensitivity checks. finding is an id from the index (wgd, "
-            "arm:8q, gene:MYC, region:<id>, cin:CX3, ploidy, fga, ...)."
+            "arm:8q, gene:MYC, region:<id>, cin:CX3, ploidy, fga, ...). "
+            "Set run to a re-run's name (x1, ...) to explain that re-run's finding; null for "
+            "the original analysis."
         ),
         input_schema={
             "type": "object",
-            "properties": {"finding": {"type": "string"}, "tumour": _tumour_prop(tumours)},
-            "required": ["finding", "tumour"],
+            "properties": {
+                "finding": {"type": "string"},
+                "tumour": _tumour_prop(tumours),
+                "run": _run_prop(runs),
+            },
+            "required": ["finding", "tumour", "run"],
             "additionalProperties": False,
         },
     )
 
 
-def chromosome_tool_spec(tumours: list[str] | None) -> ToolSpec:
+def chromosome_tool_spec(tumours: list[str] | None, runs: list[str]) -> ToolSpec:
     return ToolSpec(
         name="chromosome",
         description=(
@@ -256,8 +270,9 @@ def chromosome_tool_spec(tumours: list[str] | None) -> ToolSpec:
             "properties": {
                 "chromosome": {"type": "string", "enum": list(CHROMOSOMES)},
                 "tumour": _tumour_prop(tumours),
+                "run": _run_prop(runs),
             },
-            "required": ["chromosome", "tumour"],
+            "required": ["chromosome", "tumour", "run"],
             "additionalProperties": False,
         },
     )
@@ -346,9 +361,9 @@ class ChatSession:
             specs.append(rerun_tool_spec(self._tool_names))
         if self.reference is not None:
             specs.append(compare_tool_spec([*self.reference.cancer_types(), PANCAN]))
-        if self.bundle is not None:
-            specs.append(evidence_tool_spec(None))
-            specs.append(chromosome_tool_spec(None))
+        if self.bundle is not None or self.runs:
+            specs.append(evidence_tool_spec(None, list(self.runs)))
+            specs.append(chromosome_tool_spec(None, list(self.runs)))
         return specs
 
     def _context(self) -> GroundingContext:
@@ -368,22 +383,42 @@ class ChatSession:
         `claims` are the claims that passed grounding, as the model wrote them (slots kept)."""
         return [], []
 
+    def _run_bundle(self, run: str, tumour: str | None) -> EvidenceBundle:
+        return load_run_bundle(self.runs, run, tumour)
+
     def _lookup(self, call: ToolCall) -> str | None:
         """The JSON content of an evidence or chromosome lookup, or None for another tool."""
-        if call.name not in ("evidence", "chromosome") or self.bundle is None:
+        if call.name not in ("evidence", "chromosome"):
             return None
         # Arguments are validated on their own: a ValidationError from them is the model's
         # mistake; one raised while building the output comes from Onca data and its text is
         # never forwarded (the same guard as ComparisonSession._evidence_lookup).
         args = LookupArgs.model_validate(call.input)
+        if args.run is None and self.bundle is None:
+            if not self.runs:
+                return None
+            raise ToolInputError("The original analysis has no evidence; name a run.")
+        bundle = self._run_bundle(args.run, None) if args.run is not None else self.bundle
+        assert bundle is not None
+        explore = args.run is not None
+        before_v, before_r = set(self.lookups.values), set(self.lookups.ref_status)
         out: BaseModel
         try:
             if call.name == "evidence":
-                out = self.lookups.evidence(self.bundle, args.finding or "")
+                out = self.lookups.evidence(bundle, args.finding or "", exploratory=explore)
             else:
-                out = self.lookups.chromosome(self.bundle, args.chromosome or "")
+                out = self.lookups.chromosome(bundle, args.chromosome or "", exploratory=explore)
         except ValidationError as exc:  # built from data: never "Invalid arguments"
             raise RuntimeError(f"{call.name} output") from exc
+        if args.run is not None:  # closing-line names are local: say which run they are from
+            for vid in set(self.lookups.values) - before_v:
+                v = self.lookups.values[vid]
+                self.lookups.values[vid] = v.model_copy(update={"name": f"{args.run}: {v.name}"})
+            for ref in set(self.lookups.ref_status) - before_r:
+                st = self.lookups.ref_status[ref]
+                self.lookups.ref_status[ref] = st.model_copy(
+                    update={"name": f"{args.run}: {st.name}"}
+                )
         self.values.update(self.lookups.values)
         self.ref_status.update(self.lookups.ref_status)
         return out.model_dump_json()

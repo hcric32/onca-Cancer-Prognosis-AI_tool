@@ -1,0 +1,160 @@
+"""What the analysis page shows: header, key numbers, findings and evidence problems.
+
+Everything is read from the saved results.json and its evidence bundle. Display text comes from
+the same functions the chat and report use (``build_summary``, ``build_index``,
+``format_finding``); nothing is recomputed or reworded here.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from onca.agent.index import IndexLine, build_index
+from onca.agent.pseudonyms import Pseudonyms
+from onca.agent.summaries import build_summary
+from onca.evidence.bundle import EvidenceError, read_bundle
+from onca.evidence.model import EvidenceBundle
+from onca.formatting import percentile_ordinal
+from onca.results import AnalysisResults, read_results
+from onca.ui.library import AnalysisEntry
+
+KINDS = ("arm", "gene", "region", "cin", "value")
+# Per-arm, per-gene and per-signature values are rows of the findings table, not key numbers.
+_ROW_PREFIXES = ("aneuploidy.calls.", "gene_cn.genes.", "cin_signatures.activities.")
+
+
+@dataclass(frozen=True)
+class KeyNumber:
+    name: str
+    display: str
+    badges: list[str]
+
+
+@dataclass(frozen=True)
+class FindingRow:
+    id: str
+    kind: str
+    call: str
+    borderline: bool
+    sensitivity: str
+    quiet: bool
+
+
+@dataclass(frozen=True)
+class AnalysisView:
+    header: dict[str, str]
+    key_numbers: list[KeyNumber]
+    findings: list[FindingRow]
+    evidence_error: str | None
+    reference_lines: list[str] = field(default_factory=list)
+
+
+def finding_kind(finding_id: str) -> str:
+    kind = finding_id.split(":", 1)[0] if ":" in finding_id else "value"
+    return kind if kind in KINDS else "value"
+
+
+def load_bundle(entry: AnalysisEntry) -> EvidenceBundle:
+    """The verified evidence bundle for an analysis; raises EvidenceError when unusable."""
+    return read_bundle(entry.path.parent / "evidence", entry.path)
+
+
+def _param_line(results: AnalysisResults) -> str:
+    parts: list[str] = []
+    for r in results.tool_results.values():
+        for key, value in r.provenance.params.items():
+            numeric = isinstance(value, int | float) and not isinstance(value, bool)
+            parts.append(f"{key} = {value:g}" if numeric else f"{key} = {value}")
+    return "; ".join(parts) if parts else "none (standard settings)"
+
+
+def _header(entry: AnalysisEntry, results: AnalysisResults) -> dict[str, str]:
+    return {
+        "Sample": results.sample_label,
+        "Cancer type": results.cancer_type or "not given",
+        "Build": str(results.build),
+        "Onca version": results.onca_version,
+        "Date": entry.created,
+        "Changed parameters": _param_line(results),
+        "Input sha256": results.input_sha256,
+    }
+
+
+def _finding_id_for_value(value_id: str) -> str | None:
+    parts = value_id.split(".")
+    if value_id == "wgd.wgd":
+        return "wgd"
+    if value_id.startswith("aneuploidy.calls."):
+        return f"arm:{parts[2]}"
+    if value_id.startswith("gene_cn.genes."):
+        return f"gene:{parts[2]}"
+    if value_id.startswith("cin_signatures.activities."):
+        return f"cin:{parts[2]}"
+    return None
+
+
+def _reference_lines(results: AnalysisResults) -> list[str]:
+    return [
+        f"{c.feature} = {c.value:g}: {percentile_ordinal(c.percentile)} percentile of "
+        f"{c.cancer_type} (n={c.cohort_size})"
+        + ("" if c.validated else " (unvalidated)")
+        + (" (see caveat above)" if c.caveat else "")
+        for c in results.reference_comparisons
+    ]
+
+
+def _row(line: IndexLine) -> FindingRow:
+    return FindingRow(
+        id=line.id,
+        kind=finding_kind(line.id),
+        call=line.call or line.status,
+        borderline=bool(line.borderline),
+        sensitivity=line.sensitivity.replace("_", " "),
+        quiet=False,
+    )
+
+
+def analysis_view(entry: AnalysisEntry) -> AnalysisView:
+    results = read_results(entry.path)
+    _, values = build_summary(results, Pseudonyms())
+    bundle: EvidenceBundle | None
+    error: str | None = None
+    try:
+        bundle = load_bundle(entry)
+    except EvidenceError as exc:
+        bundle, error = None, str(exc)
+    rows: list[FindingRow] = []
+    borderline_ids: set[str] = set()
+    if bundle is not None:
+        index = build_index(bundle)
+        rows = [_row(line) for line in index.findings]
+        borderline_ids = {r.id for r in rows if r.borderline}
+        listed = {r.id for r in rows}
+        # The quiet findings are the bundle findings the chat index only counts.
+        rows += [
+            FindingRow(
+                id=f.id,
+                kind=finding_kind(f.id),
+                call=f.call or f.status,
+                borderline=False,
+                sensitivity=f.sensitivity.status.replace("_", " "),
+                quiet=True,
+            )
+            for f in bundle.findings
+            if f.id not in listed
+        ]
+    numbers = []
+    for value in values.values():
+        if value.id.startswith(_ROW_PREFIXES):
+            continue
+        badges = [] if value.validated else ["not validated"]
+        if _finding_id_for_value(value.id) in borderline_ids:
+            badges.append("borderline")
+        numbers.append(KeyNumber(value.name or value.id, value.display, badges))
+    return AnalysisView(
+        header=_header(entry, results),
+        key_numbers=numbers,
+        findings=rows,
+        evidence_error=error,
+        reference_lines=_reference_lines(results),
+    )

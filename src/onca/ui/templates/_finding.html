@@ -1,0 +1,11 @@
+<pre class="evidence">{{ text }}</pre>
+{% for t in tables %}
+<table class="evidence-table">
+<caption>{{ t.name }}.csv</caption>
+<thead><tr>{% for c in t.columns %}<th scope="col">{{ c }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for row in t.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endfor %}

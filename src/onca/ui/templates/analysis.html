@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}{{ view.header["Sample"] }} - Onca{% endblock %}
+{% block content %}
+<p><a href="/">&larr; All analyses</a></p>
+<div class="analysis-layout">
+<div class="analysis-main" id="analysis-main" data-name="{{ name }}">
+<h1>{{ view.header["Sample"] }}</h1>
+<dl class="header-facts">
+{% for label, value in view.header.items() %}<dt>{{ label }}</dt><dd>{{ value }}</dd>
+{% endfor %}
+</dl>
+
+<section id="key-numbers">
+<h2>Key numbers</h2>
+{% if view.key_numbers %}
+<table class="key-numbers">
+<thead><tr><th scope="col">Measure</th><th scope="col">Value</th><th scope="col">Notes</th></tr></thead>
+<tbody>
+{% for k in view.key_numbers %}<tr><td>{{ k.name }}</td><td>{{ k.display }}</td><td>{% for b in k.badges %}<span class="badge">{{ b }}</span> {% endfor %}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}<p class="muted">No key numbers in this analysis.</p>{% endif %}
+{% if view.reference_lines %}
+<ul class="reference-lines">{% for line in view.reference_lines %}<li>{{ line }}</li>{% endfor %}</ul>
+{% endif %}
+</section>
+
+<section id="findings">
+<h2>Findings</h2>
+{% if view.evidence_error %}
+<p class="banner" role="alert" id="evidence-banner">{{ view.evidence_error }}</p>
+{% else %}
+<div class="filters">
+<label>Kind
+<select id="kind-filter">
+<option value="">all</option>
+{% for k in kinds %}<option value="{{ k }}">{{ k }}</option>{% endfor %}
+</select></label>
+<label><input type="checkbox" id="show-quiet"> Show quiet findings</label>
+</div>
+<table id="findings-table">
+<thead><tr><th scope="col">Finding</th><th scope="col">Call</th><th scope="col">Borderline</th><th scope="col">Sensitivity</th></tr></thead>
+<tbody>
+{% for f in view.findings %}<tr class="finding" data-kind="{{ f.kind }}" data-quiet="{{ 'true' if f.quiet else 'false' }}"{% if f.quiet %} hidden{% endif %}>
+<td><button type="button" class="finding-open" data-id="{{ f.id }}">{{ f.id }}</button></td>
+<td>{{ f.call }}</td><td>{{ "borderline" if f.borderline else "" }}</td><td>{{ f.sensitivity }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+<div id="evidence-panel" aria-live="polite"></div>
+{% endif %}
+</section>
+
+<section id="figures"><!-- Task 5: figures --></section>
+</div>
+<aside class="chat-column" id="chat-panel"><!-- Task 7: chat panel --></aside>
+</div>
+{% endblock %}
+{% block scripts %}<script nonce="{{ nonce }}" src="/static/analysis.js"></script>{% endblock %}

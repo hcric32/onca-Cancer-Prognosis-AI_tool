@@ -36,10 +36,12 @@ def create_app(settings: UiSettings) -> FastAPI:
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
     from onca.ui.routes_analyse import router as analyse_router
+    from onca.ui.routes_analysis import router as analysis_router
     from onca.ui.routes_home import router as home_router
 
     app.include_router(home_router)
     app.include_router(analyse_router)
+    app.include_router(analysis_router)
 
     @app.post("/ping")
     def ping() -> dict[str, bool]:

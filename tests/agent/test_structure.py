@@ -257,11 +257,21 @@ def test_import_helper_catches_absolute_and_relative_imports() -> None:
     assert _imports_module(ast.parse("from ..agent import x"), "onca.agent", "onca.figures")
 
 
-def test_agent_never_imports_figures() -> None:
+def test_agent_imports_figures_only_inside_draw_functions() -> None:
+    """Only agent/draw.py may import onca.figures, and only inside function bodies (never at
+    module level), so the agent package does not depend on figure code when it loads."""
+    draw = AGENT / "draw.py"
+    tree = ast.parse(draw.read_text("utf-8"))
+    assert all(
+        not _imports_module(ast.Module(body=[n], type_ignores=[]), "onca.figures")
+        for n in tree.body
+        if not isinstance(n, ast.FunctionDef)
+    )
     offenders = [
         p.relative_to(ROOT).as_posix()
         for p in AGENT.rglob("*.py")
-        if _imports_module(
+        if p != draw
+        and _imports_module(
             ast.parse(p.read_text("utf-8")),
             "onca.figures",
             ".".join(["onca", *p.relative_to(SRC).parts[:-1]]),

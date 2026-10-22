@@ -1,0 +1,139 @@
+"""Chat draw: figures for one tumour, written to the session folder and opened (4b)."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+from onca.agent.model import FakeModel, ToolCall, text_response, tool_response
+from tests.agent.support import answer_json
+from tests.agent.test_reruns import amp6_session, error_of, rerun, setting
+
+
+def draw(**kw: Any) -> ToolCall:
+    base: dict[str, Any] = {
+        "figure": "all",
+        "tumour": None,
+        "run": None,
+        "zoom": None,
+        "style": None,
+    }
+    return ToolCall(id="d", name="draw", input={**base, **kw})
+
+
+def note_of(fake: FakeModel) -> dict[str, Any]:
+    result = fake.requests[1].messages[-1]["content"][0]
+    assert not result.get("is_error"), result["content"]
+    return json.loads(result["content"])  # type: ignore[no-any-return]
+
+
+def figures_dir(tmp_path: Path) -> Path:
+    return tmp_path / "data" / "chat" / "sess" / "figures"
+
+
+def test_draw_writes_session_folder_and_opens_it(tmp_path: Path) -> None:
+    opened: list[Path] = []
+    s, fake = amp6_session(
+        tmp_path,
+        [tool_response([draw(zoom="chr8")]), text_response(answer_json())],
+        opener=lambda p: opened.append(p) or True,
+    )
+    turn = s.ask("Show me chr8")
+    folder = figures_dir(tmp_path) / "1"
+    assert opened == [folder / "index.html"]
+    assert {"fig1.svg", "fig4.svg", "index.html"} <= {p.name for p in folder.iterdir()}
+    assert not (tmp_path / "CANARY-RR-1" / "figures").exists()
+    assert f"Figure: {folder / 'index.html'}" in turn.files
+    note = note_of(fake)
+    assert note["figures"] == ["fig1", "fig2", "fig3", "fig4"] and note["zoom"] == "chr8"
+    assert str(tmp_path) not in json.dumps(fake.requests[1].messages)
+
+
+def test_style_is_applied_and_echoed(tmp_path: Path) -> None:
+    style = [{"option": "fig.colours.deep_deletion", "value": "#FF0000"}]
+    s, fake = amp6_session(
+        tmp_path, [tool_response([draw(figure="fig1", style=style)]), text_response(answer_json())]
+    )
+    s.ask("Make deletions red")
+    assert note_of(fake)["options"] == {"fig.colours.deep_deletion": "#ff0000"}
+    manifest = json.loads((figures_dir(tmp_path) / "1" / "figures.json").read_text("utf-8"))
+    assert manifest["options"]["fig.colours.deep_deletion"] == "#ff0000"
+
+
+def test_non_option_style_is_refused_with_nearest(tmp_path: Path) -> None:
+    style = [{"option": "fig.colours.deletion", "value": "#ff0000"}]
+    s, fake = amp6_session(
+        tmp_path, [tool_response([draw(style=style)]), text_response(answer_json())]
+    )
+    s.ask("Make deletions red")
+    assert "fig.colours.deep_deletion" in error_of(fake)
+    assert not figures_dir(tmp_path).exists()
+
+
+def test_draw_a_rerun(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [
+            tool_response([rerun(settings=[setting("gene.amp_ploidy_factor", 3.5)])]),
+            text_response(answer_json()),
+            tool_response([draw(run="x1", figure="fig3")]),
+            text_response(answer_json()),
+        ],
+    )
+    s.ask("Re-run")
+    s.ask("Draw regions of x1")
+    folder = figures_dir(tmp_path) / "1"
+    assert {p.name for p in folder.iterdir() if p.suffix == ".svg"} == {"fig3.svg"}
+    result = fake.requests[3].messages[-1]["content"][0]
+    assert json.loads(result["content"])["run"] == "x1"
+
+
+def test_fig4_without_zoom_is_refused(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path, [tool_response([draw(figure="fig4")]), text_response(answer_json())]
+    )
+    s.ask("fig4")
+    assert "zoom" in error_of(fake)
+    assert not figures_dir(tmp_path).exists()
+
+
+def test_bad_zoom_text_goes_to_the_model(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path, [tool_response([draw(zoom="chr99")]), text_response(answer_json())]
+    )
+    s.ask("zoom")
+    assert "chr99" in error_of(fake) or "chromosome" in error_of(fake).lower()
+
+
+def test_figure_error_with_a_path_stays_local(tmp_path: Path) -> None:
+    s, fake = amp6_session(tmp_path, [tool_response([draw()]), text_response(answer_json())])
+    (tmp_path / "CANARY-RR-1" / "evidence" / "findings.json").unlink()
+    turn = s.ask("draw")
+    content = error_of(fake)
+    assert content.startswith("The figure could not be drawn (") and content.endswith(").")
+    assert str(tmp_path) not in json.dumps(fake.requests[1].messages)
+    assert any(str(tmp_path) in n or "evidence" in n for n in turn.notes)
+
+
+def test_two_draws_keep_two_folders(tmp_path: Path) -> None:
+    calls = [
+        ToolCall(id="d1", name="draw", input=draw(figure="fig1").input),
+        ToolCall(id="d2", name="draw", input=draw(figure="fig2").input),
+    ]
+    s, _ = amp6_session(tmp_path, [tool_response(calls), text_response(answer_json())])
+    s.ask("two")
+    one, two = figures_dir(tmp_path) / "1", figures_dir(tmp_path) / "2"
+    assert (one / "fig1.svg").exists() and not (one / "fig2.svg").exists()
+    assert (two / "fig2.svg").exists()
+
+
+def test_browser_failure_still_prints_path(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [tool_response([draw(figure="fig1")]), text_response(answer_json())],
+        opener=lambda p: False,
+    )
+    turn = s.ask("draw")
+    folder = figures_dir(tmp_path) / "1"
+    assert f"Figure: {folder / 'index.html'}" in turn.files
+    assert "Could not open a browser; open the file above yourself." in turn.notes
+    assert note_of(fake)["opened"] is False

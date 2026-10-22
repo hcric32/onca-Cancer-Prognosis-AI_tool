@@ -7,7 +7,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -237,11 +237,14 @@ def write_figures(
     opts: Options,
     results_path: Path,
     formats: Sequence[str],
+    *,
+    folder: Path | None = None,
+    only: Collection[str] | None = None,
 ) -> RenderReport:
     charts = build_charts(t, opts)
     return write_folder(
-        results_path.parent / "figures",
-        {name: chart.to_dict() for name, chart in charts.items()},
+        folder if folder is not None else results_path.parent / "figures",
+        {name: chart.to_dict() for name, chart in charts.items() if only is None or name in only},
         f"Onca figures - {t.header['sample']}",
         _notes(t, opts),
         results_path,
@@ -279,11 +282,14 @@ def write_comparison_figures(
     opts: Options,
     comparison_path: Path,
     formats: Sequence[str],
+    *,
+    folder: Path | None = None,
+    only: Collection[str] | None = None,
 ) -> RenderReport:
     charts = CC.build_comparison_charts(t, opts)
     return write_folder(
-        comparison_path.parent / "figures",
-        {name: chart.to_dict() for name, chart in charts.items()},
+        folder if folder is not None else comparison_path.parent / "figures",
+        {name: chart.to_dict() for name, chart in charts.items() if only is None or name in only},
         f"Onca comparison - {', '.join(t.labels)}",
         _comparison_notes(t, opts),
         comparison_path,

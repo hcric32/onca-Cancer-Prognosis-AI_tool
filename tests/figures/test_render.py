@@ -190,3 +190,17 @@ def test_notes_list_every_marked_gene_and_every_capped_value(tmp_path: Path) -> 
     assert "has 8.00 major-allele copies" in notes
     fig4 = notes.split("Figure 4 -", 1)[1]
     assert "capped at 6.00:" in fig4 and "validated" in fig4
+
+
+def test_folder_and_only_choose_where_and_what(tmp_path: Path) -> None:
+    results = written(tmp_path, focal_profile(label="T1"))
+    inp = load_figure_input(results)
+    out = tmp_path / "out"
+    rep = render.write_figures(
+        D.figure_tables(inp, DEFAULT), DEFAULT, results, ("svg",), folder=out, only={"fig2"}
+    )
+    assert rep.folder == out
+    names = {p.name for p in out.iterdir()}
+    assert "fig2.svg" in names and "index.html" in names
+    assert not any(n.startswith(("fig1", "fig3")) for n in names)
+    assert not (results.parent / "figures").exists()

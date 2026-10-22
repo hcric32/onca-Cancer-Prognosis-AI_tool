@@ -12,6 +12,16 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from onca.agent.draw import (
+    DrawArgs,
+    DrawOut,
+    DrawRefused,
+    draw_single,
+    draw_tool_spec,
+    drawn_figures,
+    option_text,
+    style_options,
+)
 from onca.agent.egress import EgressGate, OutboundPayload
 from onca.agent.glossary import load_glossary
 from onca.agent.grounding import (
@@ -364,6 +374,8 @@ class ChatSession:
         if self.bundle is not None or self.runs:
             specs.append(evidence_tool_spec(None, list(self.runs)))
             specs.append(chromosome_tool_spec(None, list(self.runs)))
+        if self.results_path is not None or self.runs:
+            specs.append(draw_tool_spec(None, list(self.runs)))
         return specs
 
     def _context(self) -> GroundingContext:
@@ -532,6 +544,10 @@ class ChatSession:
                 content = self._rerun(
                     RerunArgs.model_validate(call.input), notes, files if files is not None else []
                 )
+            elif call.name == "draw":
+                content = self._draw(
+                    DrawArgs.model_validate(call.input), notes, files if files is not None else []
+                )
             elif call.name == "compare_reference":
                 content = self._compare(CompareArgs.model_validate(call.input))
             else:
@@ -539,7 +555,7 @@ class ChatSession:
         except ValidationError as exc:
             detail = "; ".join(str(e["msg"]) for e in exc.errors())
             return _tool_result(call.id, f"Invalid arguments: {detail}", error=True)
-        except (ChatToolError, ToolInputError) as exc:
+        except (ChatToolError, ToolInputError, DrawRefused) as exc:
             return _tool_result(call.id, str(exc), error=True)
         except Exception as exc:  # never forward exception text: it can contain paths
             return _tool_result(call.id, f"The tool failed ({type(exc).__name__}).", error=True)
@@ -661,6 +677,46 @@ class ChatSession:
                 "analysis": summary.model_dump(mode="json"),
             }
         )
+
+    def _draw(self, args: DrawArgs, notes: list[str], files: list[str]) -> str:
+        if args.tumour is not None:
+            raise ToolInputError("This chat has one tumour; leave tumour empty.")
+        source: Path | None
+        if args.run is not None:
+            record = self.runs.get(args.run)
+            if record is None:
+                raise ToolInputError(
+                    f"No such run {args.run!r}. Runs so far: {', '.join(self.runs) or 'none'}."
+                )
+            source = record.tumours.get(None)
+        else:
+            source = self.results_path
+        if source is None:
+            raise DrawRefused("Figures need the saved results file; start chat on a results.json.")
+        style = style_options(args.style or [])
+        if args.figure == "fig4" and args.zoom is None:
+            raise DrawRefused("fig4 is the zoom figure; give a zoom (chr8 or region:<id>).")
+        folder = self.workspace.next_figure_dir()
+        index = draw_single(source, args.figure, args.zoom, style, folder, notes)
+        opened = self.opener(index)
+        files.append(f"Figure: {index}")
+        if not opened:
+            notes.append("Could not open a browser; open the file above yourself.")
+        self.gate.record_local("chat", f"figure written: {index}")
+        figures = drawn_figures(args.figure, args.zoom)
+        ref = self.pseudonyms.result_ref(f"draw-{folder.name}")
+        self.ref_status[ref] = RefStatus(
+            validated=True, exploratory=args.run is not None, name=f"Figure {', '.join(figures)}"
+        )
+        return DrawOut(
+            ref=ref,
+            figures=figures,
+            tumour=None,
+            run=args.run,
+            zoom=args.zoom,
+            options={k: option_text(v) for k, v in style.items()},
+            opened=opened,
+        ).model_dump_json()
 
     def _compare(self, args: CompareArgs) -> str:
         if self.reference is None:

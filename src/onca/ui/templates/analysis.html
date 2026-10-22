@@ -52,9 +52,39 @@
 {% endif %}
 </section>
 
-<section id="figures"><!-- Task 5: figures --></section>
+<section id="figures" data-kind="analysis" data-base="/analysis/{{ name }}" data-embed-actions='{{ embed_actions|tojson }}'>
+<h2>Figures</h2>
+<div class="figure-controls">
+<label>Zoom
+<select id="zoom-picker">
+<option value="">whole genome</option>
+{% for c in range(1, 23) %}<option value="chr{{ c }}">chr{{ c }}</option>{% endfor %}
+<option value="chrX">chrX</option>
+{% for r in region_ids %}<option value="region:{{ r }}">region {{ r }}</option>{% endfor %}
+</select></label>
+<details id="style-panel"><summary>Style options</summary>
+<div id="style-fields" class="style-fields"></div>
+<button type="button" id="style-reset">Reset to defaults</button>
+</details>
+</div>
+<p id="figure-problems" class="error" role="alert" hidden></p>
+<div id="figure-tabs" class="figure-tabs" role="tablist"></div>
+<div id="figure-view" class="figure-view"></div>
+<div class="figure-export">
+<fieldset><legend>Export</legend>
+<label><input type="checkbox" name="export-format" value="svg" checked> svg</label>
+<label><input type="checkbox" name="export-format" value="png" checked> png</label>
+<label><input type="checkbox" name="export-format" value="pdf" checked> pdf</label>
+<button type="button" id="export-button">Export figures</button>
+</fieldset>
+<p id="export-status" class="muted" aria-live="polite"></p>
+<ul id="export-files"></ul>
+</div>
+</section>
 </div>
 <aside class="chat-column" id="chat-panel"><!-- Task 7: chat panel --></aside>
 </div>
 {% endblock %}
-{% block scripts %}<script nonce="{{ nonce }}" src="/static/analysis.js"></script>{% endblock %}
+{% block scripts %}<script nonce="{{ nonce }}" src="/static/analysis.js"></script>
+<script nonce="{{ nonce }}" src="/static-vega/vega.js"></script>
+<script nonce="{{ nonce }}" src="/static/figures.js"></script>{% endblock %}

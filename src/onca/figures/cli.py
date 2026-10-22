@@ -24,6 +24,7 @@ from onca.figures.data import (
 from onca.figures.options import (
     OPTIONS,
     OptionError,
+    OptionSpec,
     load_style_file,
     parse_option_set,
     resolve_options,
@@ -39,6 +40,15 @@ _ALLOWED_BY_KIND = {
     "text": "plain text",
     "chromosomes": "e.g. 1-22,X",
 }
+
+
+def allowed_text(spec: OptionSpec) -> str:
+    """The allowed values of an option, as `onca figures options` prints them."""
+    if spec.minimum is not None and spec.maximum is not None:
+        return f"{spec.minimum:g} to {spec.maximum:g}"
+    if spec.choices:
+        return ", ".join(spec.choices)
+    return _ALLOWED_BY_KIND.get(spec.kind, spec.kind)
 
 
 def _formats(text: str) -> tuple[str, ...]:
@@ -127,12 +137,6 @@ def plot_command(
 def figures_options() -> None:
     """List every figure option with its default and allowed values."""
     for spec in OPTIONS.values():
-        allowed = (
-            f"{spec.minimum:g} to {spec.maximum:g}"
-            if spec.minimum is not None and spec.maximum is not None
-            else ", ".join(spec.choices)
-            if spec.choices
-            else _ALLOWED_BY_KIND.get(spec.kind, spec.kind)
-        )
+        allowed = allowed_text(spec)
         typer.echo(f"{spec.key} = {DEFAULTS[spec.key]}  [{allowed}]")
         typer.echo(f"    {spec.meaning}.")

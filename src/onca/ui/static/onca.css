@@ -26,3 +26,8 @@ pre.evidence { white-space: pre-wrap; background: #f4f4f4; padding: 0.6rem; }
 table { border-collapse: collapse; }
 th, td { text-align: left; padding: 0.2rem 0.6rem; border-bottom: 1px solid #ddd; }
 @media (max-width: 50rem) { .analysis-layout { flex-direction: column; } }
+.figure-controls, .figure-export { margin: 0.6rem 0; }
+.figure-tabs button { margin-right: 0.3rem; }
+.figure-tabs button[aria-selected="true"] { font-weight: 700; border-bottom: 2px solid #333; }
+.style-fields { display: grid; gap: 0.3rem; margin: 0.5rem 0; }
+.figure-view { overflow-x: auto; }

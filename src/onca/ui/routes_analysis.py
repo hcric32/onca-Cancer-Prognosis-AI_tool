@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse
 from onca.evidence.bundle import EvidenceError
 from onca.evidence.explain import format_finding
 from onca.evidence.model import EvidenceBundle, Finding
+from onca.figures.render import EMBED_ACTIONS
 from onca.ui.app import render
 from onca.ui.library import analysis_by_name
 from onca.ui.views import KINDS, analysis_view, load_bundle
@@ -43,7 +44,20 @@ def _evidence_tables(f: Finding, bundle: EvidenceBundle) -> list[dict[str, Any]]
 def analysis_page(request: Request, name: str) -> HTMLResponse:
     entry = analysis_by_name(request.app.state.settings, name)
     view = analysis_view(entry)
-    return render(request, "analysis.html", name=entry.name, view=view, kinds=KINDS)
+    try:
+        region_ids = [str(r["region_id"]) for r in load_bundle(entry).tables.get("regions", [])]
+    except EvidenceError:
+        region_ids = []
+    return render(
+        request,
+        "analysis.html",
+        charts=True,
+        name=entry.name,
+        view=view,
+        kinds=KINDS,
+        region_ids=region_ids,
+        embed_actions=EMBED_ACTIONS,
+    )
 
 
 @router.get("/analysis/{name}/finding/{finding_id}", response_class=HTMLResponse)

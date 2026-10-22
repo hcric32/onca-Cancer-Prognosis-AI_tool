@@ -127,6 +127,9 @@ EVIDENCE_READERS = {
     "src/onca/agent/compare_chat.py",
     # chat re-runs: saves a re-run's own bundle to its run folder; never sent to the model
     "src/onca/agent/reruns.py",
+    # chat set-up shared by the CLI and the browser UI: reads the bundle (read_bundle,
+    # EvidenceError) only to hand it to ChatSession, as commands.py did; never serialises it
+    "src/onca/agent/sessions.py",
 }
 
 

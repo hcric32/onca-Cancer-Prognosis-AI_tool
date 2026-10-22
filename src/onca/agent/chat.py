@@ -7,6 +7,7 @@ import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -30,6 +31,7 @@ from onca.agent.grounding import (
     RemovedClaim,
     RenderedClaim,
     closing_line,
+    fill_slots,
     ground,
     panel_symbols,
 )
@@ -175,6 +177,30 @@ class LookupArgs(BaseModel):
     run: str | None = None
 
 
+class RunCard(BaseModel):
+    """A re-run made in a turn, for local display only: never sent to the model."""
+
+    name: str  # "x1"
+    folder: Path
+    scope: str  # "whole genome" or "chromosomes 8, 11"
+    settings: dict[str, str]  # parameter -> display text
+    # The diff as the model saw it (DiffOut, or ComparisonRerunOut in a comparison) with every
+    # {slot} replaced by its display text.
+    diff: dict[str, Any] | None
+    tumours: list[str] = []  # comparison: the letter keys re-run
+
+
+class DrawingCard(BaseModel):
+    """Figures drawn in a turn, for local display only: never sent to the model."""
+
+    folder: Path
+    figures: list[str]  # e.g. ["fig1"]
+    specs: dict[str, Path]  # figure -> folder/<figure>.vl.json
+    run: str | None
+    zoom: str | None
+    options: dict[str, str]
+
+
 class TurnResult(BaseModel):
     claims: list[RenderedClaim]
     removed: list[RemovedClaim]
@@ -183,6 +209,36 @@ class TurnResult(BaseModel):
     lead: list[str] = []
     closing: list[str] = []
     files: list[str] = []  # local lines (paths): printed, never sent to the model
+    runs: list[RunCard] = []  # local only, like files
+    drawings: list[DrawingCard] = []  # local only, like files
+
+
+@dataclass
+class TurnLocal:
+    """What one turn made on this machine; it only fills TurnResult and is never sent. Made
+    fresh for each turn, so a turn that fails leaves nothing behind for the next one."""
+
+    files: list[str] = field(default_factory=list)
+    runs: list[RunCard] = field(default_factory=list)
+    drawings: list[DrawingCard] = field(default_factory=list)
+
+    def fields(self) -> dict[str, Any]:
+        return {"files": self.files, "runs": self.runs, "drawings": self.drawings}
+
+
+def drawing_card(
+    index: Path, figures: list[str], args: DrawArgs, options: dict[str, str]
+) -> DrawingCard:
+    """The local card for figures written to index.parent (one <figure>.vl.json each)."""
+    folder = index.parent
+    return DrawingCard(
+        folder=folder,
+        figures=list(figures),
+        specs={f: folder / f"{f}.vl.json" for f in figures},
+        run=args.run,
+        zoom=args.zoom,
+        options=dict(options),
+    )
 
 
 class ChatToolError(Exception):
@@ -473,18 +529,20 @@ class ChatSession:
     def _ask(self, text: str) -> TurnResult:
         self.gate.screen_user_text("chat", text)
         notes: list[str] = []
-        files: list[str] = []
+        local = TurnLocal()  # this turn's files and cards only
         audit_ids: list[str] = []
         if self.tokens_used >= self.token_budget:
             notes.append("The session's token budget is used up; start a new chat to continue.")
-            return TurnResult(claims=[], removed=[], notes=notes, audit_ids=audit_ids, files=files)
+            return TurnResult(
+                claims=[], removed=[], notes=notes, audit_ids=audit_ids, **local.fields()
+            )
         self.messages.append({"role": "user", "content": text})
         calls_made = 0
         for _round in range(MAX_TOOL_CALLS_PER_TURN + 2):
             if _round > 0 and self.tokens_used >= self.token_budget:
                 notes.append("The session's token budget is used up; start a new chat to continue.")
                 return TurnResult(
-                    claims=[], removed=[], notes=notes, audit_ids=audit_ids, files=files
+                    claims=[], removed=[], notes=notes, audit_ids=audit_ids, **local.fields()
                 )
             request = ModelRequest(
                 model=self.model,
@@ -502,7 +560,7 @@ class ChatSession:
             if response.stop_reason == "refusal":
                 notes.append("The model declined to answer this question.")
                 return TurnResult(
-                    claims=[], removed=[], notes=notes, audit_ids=audit_ids, files=files
+                    claims=[], removed=[], notes=notes, audit_ids=audit_ids, **local.fields()
                 )
             if response.tool_calls:
                 blocks: list[dict[str, Any]] = []
@@ -518,7 +576,7 @@ class ChatSession:
                             notes.append(message)
                         continue
                     calls_made += 1
-                    blocks.append(self._run_call(call, notes, files))
+                    blocks.append(self._run_call(call, notes, local))
                 self.messages.append({"role": "user", "content": blocks})
                 continue
             try:
@@ -526,7 +584,7 @@ class ChatSession:
             except ValidationError:
                 notes.append("The model's answer could not be used.")
                 return TurnResult(
-                    claims=[], removed=[], notes=notes, audit_ids=audit_ids, files=files
+                    claims=[], removed=[], notes=notes, audit_ids=audit_ids, **local.fields()
                 )
             claims = [
                 Claim(section="answer", kind=c.kind, text=c.text, citations=c.citations)
@@ -543,26 +601,23 @@ class ChatSession:
                 audit_ids=audit_ids,
                 lead=lead,
                 closing=closing,
-                files=files,
+                **local.fields(),
             )
         notes.append("The model kept calling tools without answering; stopped.")
-        return TurnResult(claims=[], removed=[], notes=notes, audit_ids=audit_ids, files=files)
+        return TurnResult(claims=[], removed=[], notes=notes, audit_ids=audit_ids, **local.fields())
 
     def _run_call(
-        self, call: ToolCall, notes: list[str], files: list[str] | None = None
+        self, call: ToolCall, notes: list[str], local: TurnLocal | None = None
     ) -> dict[str, Any]:
+        local = local if local is not None else TurnLocal()
         try:
             looked_up = self._lookup(call)
             if looked_up is not None:
                 return _tool_result(call.id, looked_up)
             if call.name == "rerun_analysis":
-                content = self._rerun(
-                    RerunArgs.model_validate(call.input), notes, files if files is not None else []
-                )
+                content = self._rerun(RerunArgs.model_validate(call.input), notes, local)
             elif call.name == "draw":
-                content = self._draw(
-                    DrawArgs.model_validate(call.input), notes, files if files is not None else []
-                )
+                content = self._draw(DrawArgs.model_validate(call.input), notes, local)
             elif call.name == "compare_reference":
                 content = self._compare(CompareArgs.model_validate(call.input))
             else:
@@ -644,7 +699,7 @@ class ChatSession:
             shown[item.parameter] = "{" + vid + "}"
         return shown
 
-    def _rerun(self, args: RerunArgs, notes: list[str], files: list[str]) -> str:
+    def _rerun(self, args: RerunArgs, notes: list[str], local: TurnLocal) -> str:
         if self.profile is None:
             raise ChatToolError("Re-runs need the original input file (start with --input).")
         if args.tumour is not None:
@@ -670,7 +725,7 @@ class ChatSession:
         self._reruns += 1
         self.runs[name] = RunRecord(name=name, folder=folder, tumours={None: saved})
         self.gate.record_local("chat", f"re-run {name} saved: {folder}")
-        files.append(f"Re-run {name} saved in {folder}")
+        local.files.append(f"Re-run {name} saved in {folder}")
         summary, values = build_summary(
             rerun, self.pseudonyms, id_prefix=f"{name}:", exploratory=True
         )
@@ -706,6 +761,15 @@ class ChatSession:
         ploidy = "" if args.ploidy is None else f", ploidy set to {args.ploidy:g}"
         changed = f", {len(shown)} setting(s) changed" if shown else ""
         notes.append(f"Ran an exploratory re-analysis ({scope}{ploidy}{changed}).")
+        local.runs.append(
+            RunCard(
+                name=name,
+                folder=folder,
+                scope=scope,
+                settings=fill_slots(shown, self.values),
+                diff=fill_slots(diff, self.values),
+            )
+        )
         return json.dumps(
             {
                 "run": name,
@@ -718,7 +782,7 @@ class ChatSession:
             }
         )
 
-    def _draw(self, args: DrawArgs, notes: list[str], files: list[str]) -> str:
+    def _draw(self, args: DrawArgs, notes: list[str], local: TurnLocal) -> str:
         if args.tumour is not None:
             raise ToolInputError("This chat has one tumour; leave tumour empty.")
         source: Path | None
@@ -739,7 +803,7 @@ class ChatSession:
         figures: list[str] = []
         index = draw_single(source, args.figure, args.zoom, style, folder, notes, figures)
         opened = self.opener(index)
-        files.append(f"Figure: {index}")
+        local.files.append(f"Figure: {index}")
         if not opened:
             notes.append("Could not open a browser; open the file above yourself.")
         self.gate.record_local("chat", f"figure written: {index}")
@@ -747,13 +811,15 @@ class ChatSession:
         self.ref_status[ref] = RefStatus(
             validated=True, exploratory=args.run is not None, name=f"Figure {', '.join(figures)}"
         )
+        options = {k: option_text(v) for k, v in style.items()}
+        local.drawings.append(drawing_card(index, figures, args, options))
         return DrawOut(
             ref=ref,
             figures=figures,
             tumour=None,
             run=args.run,
             zoom=args.zoom,
-            options={k: option_text(v) for k, v in style.items()},
+            options=options,
             opened=opened,
         ).model_dump_json()
 

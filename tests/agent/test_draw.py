@@ -332,3 +332,62 @@ def test_comparison_partial_export_lists_only_written_charts(
     assert any("fig2.svg" in n and "boom" in n for n in turn.notes)
     assert not (figures_dir(tmp_path) / "1" / "fig2.svg").exists()
     assert "secret" not in json.dumps(fake.requests[1].messages)
+
+
+# --- local drawing cards on TurnResult (browser-UI Task 6) ---------------------------------
+
+
+def test_draw_turn_has_drawing_card_with_spec_paths(tmp_path: Path) -> None:
+    style = [{"option": "fig.colours.deep_deletion", "value": "#FF0000"}]
+    s, _ = amp6_session(
+        tmp_path,
+        [tool_response([draw(zoom="chr8", style=style)]), text_response(answer_json())],
+    )
+    turn = s.ask("Show me chr8")
+    assert turn.runs == []
+    [card] = turn.drawings
+    folder = figures_dir(tmp_path) / "1"
+    assert card.folder == folder
+    assert card.figures == ["fig1", "fig2", "fig3", "fig4"]
+    assert card.specs == {f: folder / f"{f}.vl.json" for f in card.figures}
+    assert all(p.is_file() for p in card.specs.values())
+    assert card.run is None and card.zoom == "chr8"
+    assert card.options == {"fig.colours.deep_deletion": "#ff0000"}
+
+
+def test_comparison_draw_card(tmp_path: Path) -> None:
+    s, _ = compare_session_with_profiles(
+        tmp_path, [tool_response([draw(figure="fig2")]), text_response(answer_json())]
+    )
+    [card] = s.ask("Draw the arms").drawings
+    assert card.figures == ["fig2"] and card.specs["fig2"].is_file()
+    assert card.folder == figures_dir(tmp_path) / "1"
+
+
+def test_cards_never_in_requests(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [
+            tool_response([rerun(settings=[setting("gene.amp_ploidy_factor", 3.5)])]),
+            text_response(answer_json()),
+            tool_response([draw(run="x1", figure="fig3")]),
+            text_response(answer_json()),
+            text_response(answer_json()),
+        ],
+    )
+    first = s.ask("Re-run")
+    second = s.ask("Draw regions of x1")
+    s.ask("Thanks")
+    [run] = first.runs
+    [drawing] = second.drawings
+    assert drawing.run == "x1"
+    local = [str(run.folder), str(drawing.folder), *(str(p) for p in drawing.specs.values())]
+    local += [p.name for p in drawing.specs.values()]
+    for request in fake.requests:
+        body = json.dumps(request.model_dump(mode="json"))
+        for text in local:
+            assert text not in body
+            assert json.dumps(text)[1:-1] not in body
+        assert "RunCard" not in body and "DrawingCard" not in body
+    for message in s.messages:
+        assert "runs" not in message and "drawings" not in message

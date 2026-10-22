@@ -28,8 +28,11 @@ from onca.agent.chat import (
     ChatToolError,
     LookupArgs,
     RerunArgs,
+    RunCard,
+    TurnLocal,
     chromosome_tool_spec,
     derive_profile,
+    drawing_card,
     evidence_tool_spec,
     rerun_tool_spec,
 )
@@ -46,7 +49,7 @@ from onca.agent.draw import (
 )
 from onca.agent.egress import EgressGate, OutboundPayload
 from onca.agent.glossary import load_glossary
-from onca.agent.grounding import SLOT, Claim, GroundingContext, RenderedClaim
+from onca.agent.grounding import SLOT, Claim, GroundingContext, RenderedClaim, fill_slots
 from onca.agent.index import ComparisonIndex, PairIndex, VerdictLine, build_index
 from onca.agent.lookups import ChromosomeOut, EvidenceOut, Lookups, ToolInputError
 from onca.agent.model import ToolCall, ToolSpec
@@ -85,7 +88,9 @@ from onca.tools.base import Tool
 from onca.tools.registry import default_tools
 
 __all__ = [
+    "ChatTumour",
     "CompareError",
+    "ComparisonFile",
     "ComparisonSession",
     "is_comparison",
     "key_line",
@@ -477,7 +482,7 @@ class ComparisonSession(ChatSession):
             specs.append(draw_tool_spec(keys, list(self.runs)))
         return specs
 
-    def _draw(self, args: DrawArgs, notes: list[str], files: list[str]) -> str:
+    def _draw(self, args: DrawArgs, notes: list[str], local: TurnLocal) -> str:
         record: RunRecord | None = None
         if args.run is not None:
             record = self.runs.get(args.run)
@@ -513,7 +518,7 @@ class ComparisonSession(ChatSession):
         else:
             index = draw_single(source, args.figure, args.zoom, style, folder, notes, figures)
         opened = self.opener(index)
-        files.append(f"Figure: {index}")
+        local.files.append(f"Figure: {index}")
         if not opened:
             notes.append("Could not open a browser; open the file above yourself.")
         self.gate.record_local("chat", f"figure written: {index}")
@@ -521,13 +526,15 @@ class ComparisonSession(ChatSession):
         self.ref_status[ref] = RefStatus(
             validated=True, exploratory=args.run is not None, name=f"Figure {', '.join(figures)}"
         )
+        options = {k: option_text(v) for k, v in style.items()}
+        local.drawings.append(drawing_card(index, figures, args, options))
         return DrawOut(
             ref=ref,
             figures=figures,
             tumour=key,
             run=args.run,
             zoom=args.zoom,
-            options={k: option_text(v) for k, v in style.items()},
+            options=options,
             opened=opened,
         ).model_dump_json()
 
@@ -797,7 +804,7 @@ class ComparisonSession(ChatSession):
             )
         return [tumour]
 
-    def _rerun(self, args: RerunArgs, notes: list[str], files: list[str]) -> str:
+    def _rerun(self, args: RerunArgs, notes: list[str], local: TurnLocal) -> str:
         """Re-run one tumour or all, recompute the comparison with the re-run results, and
         save both to runs/x<n>/ (<key>/ per re-run tumour, cmp/ for the comparison)."""
         keys = self._rerun_keys(args.tumour)
@@ -859,7 +866,7 @@ class ComparisonSession(ChatSession):
             comparison=run_dir / "cmp" / "comparison.json",
         )
         self.gate.record_local("chat", f"re-run {name} saved: {run_dir}")
-        files.append(f"Re-run {name} saved in {run_dir}")
+        local.files.append(f"Re-run {name} saved in {run_dir}")
         ref = self.pseudonyms.result_ref(f"run-{name}")
         self.ref_status[ref] = RefStatus(validated=False, exploratory=True, name=f"Re-run {name}")
         shown = self._setting_slots(name, args.settings or [])
@@ -912,7 +919,7 @@ class ComparisonSession(ChatSession):
             f"Ran an exploratory re-analysis of tumour {', '.join(keys)} "
             f"({scope}{ploidy}{changed}) and recomputed the comparison."
         )
-        return ComparisonRerunOut(
+        out = ComparisonRerunOut(
             run=name,
             ref=ref,
             exploratory=True,
@@ -932,4 +939,15 @@ class ComparisonSession(ChatSession):
             ],
             more_verdict_changes=max(0, len(changes) - DIFF_CAP),
             verdicts_not_rerun=outside,
-        ).model_dump_json()
+        )
+        local.runs.append(
+            RunCard(
+                name=name,
+                folder=run_dir,
+                scope=scope,
+                settings=fill_slots(shown, self.values),
+                diff=fill_slots(out.model_dump(mode="json"), self.values),
+                tumours=list(keys),
+            )
+        )
+        return out.model_dump_json()

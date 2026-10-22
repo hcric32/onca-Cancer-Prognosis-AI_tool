@@ -11,8 +11,16 @@ from onca.agent import reruns as reruns_mod
 from onca.agent.audit import AuditLog
 from onca.agent.chat import ChatSession
 from onca.agent.egress import EgressGate
+from onca.agent.grounding import SLOT
 from onca.agent.lookups import Lookups, ToolInputError
-from onca.agent.model import FakeModel, ModelResponse, ToolCall, text_response, tool_response
+from onca.agent.model import (
+    FakeModel,
+    ModelError,
+    ModelResponse,
+    ToolCall,
+    text_response,
+    tool_response,
+)
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.reruns import (
     DIFF_CAP,
@@ -524,3 +532,87 @@ def test_run_lookup_works_without_original_evidence(tmp_path: Path) -> None:
     s.ask("go")
     assert json.loads(last_result(fake, 2)["content"])["call"] == "gain"
     assert "has no evidence" in last_result(fake, 3)["content"]
+
+
+# --- local run cards on TurnResult (browser-UI Task 6) -------------------------------------
+
+
+def _strings(node: Any) -> list[str]:
+    if isinstance(node, str):
+        return [node]
+    if isinstance(node, dict):
+        return [s for k, v in node.items() for s in (*_strings(k), *_strings(v))]
+    if isinstance(node, list):
+        return [s for v in node for s in _strings(v)]
+    return []
+
+
+def test_rerun_turn_has_run_card_with_filled_diff(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [
+            tool_response([rerun(settings=[setting("gene.amp_ploidy_factor", 3.5)])]),
+            text_response(answer_json()),
+            text_response(answer_json()),
+        ],
+    )
+    turn = s.ask("What if amplification needed 3.5 times ploidy?")
+    assert turn.drawings == []
+    [card] = turn.runs
+    assert card.name == "x1" and card.folder == s.runs["x1"].folder
+    assert card.scope == "whole genome"
+    assert card.settings == {"gene.amp_ploidy_factor": "3.5"}
+    assert card.tumours == []
+    assert card.diff is not None
+    assert not any(SLOT.search(x) for x in _strings(card.diff))
+    assert {"finding": "gene:CCND1", "before": "amplification", "after": "gain"} in card.diff[
+        "calls_changed"
+    ]
+    # The model saw the same diff, with slots.
+    assert diff_of(fake)["calls_changed"] == card.diff["calls_changed"]
+    # Cards are per turn: the next turn made no run and carries none.
+    assert s.ask("And now?").runs == []
+
+
+def test_run_card_values_are_the_slot_display_text(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [tool_response([rerun(ploidy=3.0, chromosomes=["8", "11"])]), text_response(answer_json())],
+    )
+    [card] = s.ask("go").runs
+    assert card.scope == "chromosomes 8, 11" and card.settings == {}
+    assert card.diff is not None
+    moved = [m for m in card.diff["values_moved"] if m["finding"] == "ploidy"]
+    assert moved == [
+        {
+            "finding": "ploidy",
+            "before": s.values["x1:diff.ploidy.before"].display,
+            "after": s.values["x1:diff.ploidy.after"].display,
+        }
+    ]
+    # The model's copy keeps the slots.
+    sent = [m for m in diff_of(fake)["values_moved"] if m["finding"] == "ploidy"]
+    assert sent[0]["after"] == "{x1:diff.ploidy.after}"
+
+
+def test_run_card_without_original_evidence_has_no_diff(tmp_path: Path) -> None:
+    s, _ = amp6_session(
+        tmp_path, [tool_response([rerun()]), text_response(answer_json())], bundle=False
+    )
+    [card] = s.ask("go").runs
+    assert card.diff is None
+
+
+def test_rolled_back_turn_leaves_no_card(tmp_path: Path) -> None:
+    def fail(_request: Any) -> ModelResponse:
+        raise ModelError("network", "The model service could not be reached.")
+
+    s, fake = amp6_session(
+        tmp_path,
+        [tool_response([rerun(settings=[setting("gene.amp_ploidy_factor", 3.5)])]), fail],
+    )
+    with pytest.raises(ModelError):  # the turn fails after the re-run was made
+        s.ask("go")
+    fake._responses.append(text_response(answer_json()))
+    again = s.ask("go on")
+    assert again.runs == [] and again.drawings == []

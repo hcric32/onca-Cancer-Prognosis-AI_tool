@@ -12,23 +12,19 @@ from pydantic import ValidationError
 
 from onca.agent.audit import AuditEntry, AuditLog, default_audit_dir
 from onca.agent.chat import ChatSession, TurnResult
-from onca.agent.compare_chat import (
-    CompareError,
-    ComparisonSession,
-    is_comparison,
-    key_line,
-    load_chat_comparison,
-)
+from onca.agent.compare_chat import CompareError, is_comparison, load_chat_comparison
 from onca.agent.egress import EgressBlocked, EgressGate
 from onca.agent.model import AnthropicAdapter, ModelError, ModelRequest
 from onca.agent.report import ReportAgent, ReportError, write_report
-from onca.errors import InputError
+from onca.agent.sessions import (
+    SessionError,
+    comparison_session,
+    single_session,
+)
+from onca.agent.sessions import load_matching_profile as load_matching_profile
 from onca.evidence.bundle import EvidenceError, read_bundle
 from onca.evidence.model import EvidenceBundle
-from onca.ingest.formats import load_profile
-from onca.models import TumourProfile
 from onca.results import AnalysisResults, read_results
-from onca.tools.base import ToolStatus
 
 egress_app = typer.Typer(help="What Onca has sent to the language model.")
 
@@ -136,29 +132,6 @@ def report_command(
     )
 
 
-def load_matching_profile(
-    path: Path, results: AnalysisResults
-) -> tuple[TumourProfile | None, str | None]:
-    """The input profile if it is the file results.json came from; otherwise None and why."""
-    purity: float | None = None
-    ploidy: float | None = None
-    p = results.tool_results.get("ploidy")
-    if p is not None and p.status is ToolStatus.OK:
-        purity = p.data.get("purity")
-        if p.data.get("ploidy_source") == "caller":
-            ploidy = p.data.get("ploidy")
-    try:
-        try:
-            profile = load_profile(path, results.build, None, purity, ploidy)
-        except InputError:
-            profile = load_profile(path, results.build, results.sample_label, purity, ploidy)
-    except (InputError, ValueError) as exc:
-        return None, f"the input file could not be read ({exc})"
-    if profile.input_sha256 != results.input_sha256:
-        return None, "the input file is not the one results.json was made from (checksum differs)"
-    return profile, None
-
-
 def print_turn(turn: TurnResult) -> None:
     for line in turn.lead:
         typer.echo(f"! {line}")
@@ -205,39 +178,23 @@ def chat_command(
         if not input_file.is_file():
             typer.echo(f"--input: no such file {input_file}.", err=True)
             raise typer.Exit(code=2)
-    results = _load_results(results_path)
-    profile: TumourProfile | None = None
-    why_off = "start with --input <segments file> to enable them"
     gate = make_gate(preview)
-    gate.protect(str(results_path), str(results_path.resolve()), results_path.name)
-    if input_file is not None:
-        gate.protect(str(input_file), str(input_file.resolve()), input_file.name)
-        profile, reason = load_matching_profile(input_file, results)
-        if reason is not None:
-            why_off = reason
-    bundle, unavailable = None, None
     try:
-        bundle = read_bundle(results_path.parent / "evidence", results_path)
-    except EvidenceError as exc:
-        unavailable = exc.kind
-        typer.echo(f"Evidence unavailable: {exc}")
-    try:
-        session = ChatSession(
-            results,
-            gate,
-            profile=profile,
-            reference=_load_reference(),
-            bundle=bundle,
-            evidence_unavailable=unavailable,
-            results_path=results_path,
+        setup = single_session(
+            results_path, gate, input_file=input_file, reference=_load_reference()
         )
-    except EgressBlocked as exc:
+    except SessionError as exc:
+        if exc.evidence_note is not None:
+            typer.echo(exc.evidence_note)
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
+    if setup.evidence_note is not None:
+        typer.echo(setup.evidence_note)
     intro = "Ask about this analysis (type 'exit' to finish)."
-    if not session.can_rerun:
+    if not setup.session.can_rerun:
+        why_off = setup.rerun_off_reason or "start with --input <segments file> to enable them"
         intro += f" Re-runs are off: {why_off}."
-    _chat_loop(session, intro)
+    _chat_loop(setup.session, intro)
 
 
 def _parse_inputs(items: list[str], labels: list[str]) -> dict[str, Path]:
@@ -270,35 +227,22 @@ def _comparison_chat(path: Path, inputs: list[str], preview: bool) -> None:
     except CompareError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
+    # The labels are needed to check --input (exit code 2) before the session is set up.
     files = _parse_inputs(inputs, [t.label for t in tumours])
     gate = make_gate(preview)
-    gate.protect(str(path), str(path.resolve()), path.name)
-    profiles: dict[str, TumourProfile] = {}
-    off: list[str] = []
-    for t in tumours:
-        file = files.get(t.label)
-        if file is None:
-            off.append(f"Re-runs are off for {t.label}: no --input was given for it.")
-            continue
-        gate.protect(str(file), str(file.resolve()), file.name)
-        profile, reason = load_matching_profile(file, t.results)
-        if profile is None:
-            off.append(f"Re-runs are off for {t.label}: {reason}.")
-        else:
-            profiles[t.label] = profile
     try:
-        session = ComparisonSession(cf, tumours, gate, comparison_path=path, profiles=profiles)
-    except EgressBlocked as exc:
+        setup = comparison_session(path, gate, inputs=files, loaded=(cf, tumours))
+    except SessionError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
-    typer.echo(key_line(tumours))  # local only: labels are shown on screen, never sent
+    typer.echo(setup.key_line)  # local only: labels are shown on screen, never sent
     intro = "Ask about this comparison (type 'exit' to finish)."
     if files:
-        for line in off:  # local only, like the key line
+        for line in setup.rerun_off:  # local only, like the key line
             typer.echo(line)
     else:
         intro += " Re-runs are off: start with --input LABEL=<segments file> to enable them."
-    _chat_loop(session, intro)
+    _chat_loop(setup.session, intro)
 
 
 def _chat_loop(session: ChatSession, intro: str) -> None:

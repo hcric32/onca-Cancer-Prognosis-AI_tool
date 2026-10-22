@@ -399,3 +399,36 @@ def test_cli_single_tumour_input_takes_one_path(env: Path) -> None:
     seg, results = _segments(env, "CANARY-ONE", 3)
     out = runner.invoke(app, ["chat", str(results), "--input", str(seg), "--input", str(seg)])
     assert out.exit_code == 2
+
+
+# --- local run cards on TurnResult (browser-UI Task 6) -------------------------------------
+
+
+def test_comparison_rerun_card_lists_tumours(tmp_path: Path) -> None:
+    from onca.agent.grounding import SLOT
+    from tests.agent.test_reruns import _strings
+
+    s, fake = compare_session_with_profiles(
+        tmp_path,
+        [
+            tool_response([rerun(tumour="all", settings=GAIN_15)]),
+            text_response(answer_json()),
+            tool_response([rerun(tumour="B", chromosomes=["8"])]),
+            text_response(answer_json()),
+        ],
+    )
+    [card] = s.ask("What if a gain needed one and a half extra copies?").runs
+    assert card.name == "x1" and card.folder == s.runs["x1"].folder
+    assert card.tumours == ["A", "B"]
+    assert card.scope == "whole genome"
+    assert card.settings == {"arm.gain_offset": "1.5"}
+    assert card.diff is not None
+    assert set(card.diff["tumours"]) == {"A", "B"}
+    assert not any(SLOT.search(x) for x in _strings(card.diff))
+    assert card.diff["verdict_changes"] == _out(fake)["verdict_changes"]
+    for key, diff in _out(fake)["tumours"].items():
+        for i, moved in enumerate(diff["values_moved"]):
+            shown = card.diff["tumours"][key]["values_moved"][i]["after"]
+            assert shown == s.values[moved["after"].strip("{}")].display
+    [second] = s.ask("Only B on chromosome 8").runs
+    assert second.name == "x2" and second.tumours == ["B"] and second.scope == "chromosomes 8"

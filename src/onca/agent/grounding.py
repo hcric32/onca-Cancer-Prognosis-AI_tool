@@ -10,7 +10,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -118,6 +118,24 @@ _TYPOGRAPHIC = str.maketrans(
 )
 _PRINTABLE_ASCII = re.compile(r"[\x20-\x7e]*")
 _INTRAWORD_PUNCT = re.compile(r"(?<=[A-Za-z0-9])[^A-Za-z0-9 ]+(?=[A-Za-z0-9])")
+
+
+def fill_slots(obj: Any, values: Mapping[str, Value]) -> Any:
+    """A deep copy of JSON-like data with every {id} in its strings (keys and values) replaced
+    by that value's display text, for local display only. Unknown ids are left as they are."""
+
+    def fill(text: str) -> str:
+        return SLOT.sub(lambda m: values[m[1]].display if m[1] in values else m[0], text)
+
+    if isinstance(obj, str):
+        return fill(obj)
+    if isinstance(obj, dict):
+        return {
+            (fill(k) if isinstance(k, str) else k): fill_slots(v, values) for k, v in obj.items()
+        }
+    if isinstance(obj, list | tuple):
+        return [fill_slots(v, values) for v in obj]
+    return obj
 
 
 class Claim(BaseModel):

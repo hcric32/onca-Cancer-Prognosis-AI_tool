@@ -1,6 +1,7 @@
 """Chat never writes saved files (wider-chat spec §1, §12)."""
 
 import hashlib
+import json
 from pathlib import Path
 
 from onca.agent.audit import AuditLog
@@ -59,6 +60,20 @@ def _ev(run: str) -> ToolCall:
     return ToolCall(id="e", name="evidence", input={"finding": "wgd", "run": run})
 
 
+def _all_accepted(fake: FakeModel, n: int) -> bool:
+    """n tool results came back (each call's answer is the last message of its next request),
+    none an error, and a re-run value id reached the model."""
+    results = [
+        b
+        for r in fake.requests
+        if isinstance(r.messages[-1]["content"], list)
+        for b in r.messages[-1]["content"]
+        if b.get("type") == "tool_result"
+    ]
+    blob = json.dumps([r.model_dump(mode="json") for r in fake.requests])
+    return len(results) == n and not any(b.get("is_error") for b in results) and "x1:" in blob
+
+
 def test_rerun_and_draw_session_writes_no_saved_file(tmp_path: Path) -> None:
     from tests.agent.test_compare_reruns import GAIN_15, compare_session_with_profiles
     from tests.agent.test_compare_reruns import rerun as cmp_rerun
@@ -68,14 +83,22 @@ def test_rerun_and_draw_session_writes_no_saved_file(tmp_path: Path) -> None:
     done = text_response(answer_json())
     single_dir = tmp_path / "single"
     single_dir.mkdir()
-    s, _ = amp6_session(
+    s, fake_s = amp6_session(
         single_dir,
         [
             tool_response([rerun(settings=[setting("gene.amp_ploidy_factor", 3.5)])]),
             done,
             tool_response([_ev("x1")]),
             done,
-            tool_response([draw(run="x1", figure="fig1")]),
+            tool_response(
+                [
+                    draw(
+                        run="x1",
+                        figure="fig1",
+                        style=[{"option": "fig.colours.deep_deletion", "value": "#FF0000"}],
+                    )
+                ]
+            ),
             done,
             tool_response([draw()]),
             done,
@@ -86,13 +109,14 @@ def test_rerun_and_draw_session_writes_no_saved_file(tmp_path: Path) -> None:
     assert any(Path(k).parts[0] == "evidence" for k in before)
     for q in ("Re-run", "Why?", "Draw the re-run", "Draw it"):
         s.ask(q)
-    assert (single_dir / "data" / "chat" / "sess" / "runs").exists()
+    assert (single_dir / "data" / "chat" / "sess" / "runs" / "x1").is_dir()
+    assert _all_accepted(fake_s, 4)
     assert (single_dir / "data" / "chat" / "sess" / "figures").exists()
     assert _digest(folder) == before
 
     cmp_dir = tmp_path / "cmp"
     cmp_dir.mkdir()
-    c, _ = compare_session_with_profiles(
+    c, fake_c = compare_session_with_profiles(
         cmp_dir,
         [
             tool_response([cmp_rerun(tumour="B", settings=GAIN_15)]),
@@ -108,5 +132,7 @@ def test_rerun_and_draw_session_writes_no_saved_file(tmp_path: Path) -> None:
     assert all(before_cmp)
     for q in ("Re-run B", "Draw the re-run", "Draw it"):
         c.ask(q)
-    assert (cmp_dir / "data" / "chat" / "sess" / "figures").exists()
+    assert (cmp_dir / "data" / "chat" / "sess" / "runs" / "x1").is_dir()
+    assert (cmp_dir / "data" / "chat" / "sess" / "figures").is_dir()
+    assert _all_accepted(fake_c, 3)
     assert [_digest(f) for f in watched] == before_cmp

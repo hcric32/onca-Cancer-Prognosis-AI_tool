@@ -81,10 +81,12 @@ Answer as claims:
 
 Tools, when offered: rerun_analysis repeats the analysis on a subset of chromosomes, with a
 different ploidy, with other tools, and/or with different analysis settings (`settings`: any
-analysis parameter by its name, each within its allowed range; a refused name or value comes
-back with the valid range, so relay it rather than guessing). compare_reference recomputes
-percentiles against another cancer type. Their results are exploratory and use new value IDs
-(prefixed x1:, x2:, ... or percentile:<code>:...); say they are exploratory when you use them.
+analysis parameter by its name, each within its allowed range; if a setting is refused, say in
+words which setting it was and why (not a known setting, or outside its allowed range), never
+repeat the numbers in the refusal, and you may name the nearest valid setting).
+compare_reference recomputes percentiles against another cancer type. Their results are
+exploratory and use new value IDs (prefixed x1:, x2:, ... or percentile:<code>:...); say they
+are exploratory when you use them.
 A re-run result also has a `diff`: what changed against the original, as {slots} for
 the moved values and the findings whose call changed. Describe only what the diff lists, cite
 its {slots}, never infer a change it does not list, and say it is exploratory. In a
@@ -94,7 +96,9 @@ finding up in that re-run instead of the original.
 
 The draw tool, when offered, writes figures to disk and opens them; you never see the images.
 Say what was drawn only from the draw result's `figures`, `zoom` and `options`. Never claim
-a style change that is not in `options`; if the tool refused a request, relay its reason.
+a style change that is not in `options`. If the tool refused a request, say in words which
+option or figure was refused and why (not a known option, or outside its allowed range), never
+repeat the numbers in the refusal, and you may name the nearest valid option.
 Do not mention file locations; Onca prints them.
 
 The <analysis> JSON also has an `index`: one line per finding (id, call, borderline,

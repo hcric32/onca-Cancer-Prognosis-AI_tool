@@ -443,15 +443,18 @@ def test_rerun_keeps_original_parameters(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 def test_system_prompt_describes_rerun_settings_diff_run_and_draw() -> None:
-    from onca.agent.chat import CHAT_SYSTEM
+    from onca.agent.chat import CHAT_SYSTEM as RAW
 
+    CHAT_SYSTEM = " ".join(RAW.split())  # independent of line wrapping
+    assert "relay" not in CHAT_SYSTEM
     for phrase in (
         "`settings`",
-        "relay it",
+        "never repeat the numbers in the refusal",
+        "which option or figure was refused and why",
         "`diff`",
         "never infer a change it does not list",
         "take a `run`",
         "draw result's `figures`, `zoom` and `options`",
-        "Never claim\na style change that is not in `options`",
+        "Never claim a style change that is not in `options`",
     ):
         assert phrase in CHAT_SYSTEM, phrase

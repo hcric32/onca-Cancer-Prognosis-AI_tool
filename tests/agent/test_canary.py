@@ -305,6 +305,12 @@ def _split_chr5(specs: list) -> list:  # type: ignore[type-arg]
     return out
 
 
+def _ws(base: Path, session_id: str):  # type: ignore[no-untyped-def]
+    from onca.agent.workspace import ChatWorkspace
+
+    return ChatWorkspace(base, session_id)
+
+
 def test_nothing_identifying_leaves_through_reruns_or_draws(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -315,6 +321,9 @@ def test_nothing_identifying_leaves_through_reruns_or_draws(
     monkeypatch.setattr(rr, "base_specs", lambda: _split_chr5(base_specs()))
     monkeypatch.setattr(cr, "base_specs", lambda: _split_chr5(base_specs()))
     barcode = "TCGA-AB-1234-01A-11D-0001-01"
+    session_id = "sesszq7k3w"
+    for mod in (rr, cr):
+        monkeypatch.setattr(mod, "ChatWorkspace", lambda base, _sid: _ws(base, session_id))
     done = text_response(answer_json())
     ev = ToolCall(id="e", name="evidence", input={"finding": "wgd", "run": "x1"})
 
@@ -356,8 +365,21 @@ def test_nothing_identifying_leaves_through_reruns_or_draws(
         s.ask(q)
     for q in ("Re-run B", "Draw the re-run", "Draw it"):
         c.ask(q)
-    assert (single_dir / "data" / "chat" / "sess" / "runs").exists()
-    assert (cmp_dir / "data" / "chat" / "sess" / "figures").exists()
+    # The calls really ran: the folders exist and no tool result was refused.
+    assert (single_dir / "data" / "chat" / session_id / "runs" / "x1").is_dir()
+    assert (single_dir / "data" / "chat" / session_id / "figures").is_dir()
+    assert (cmp_dir / "data" / "chat" / session_id / "runs" / "x1").is_dir()
+    assert (cmp_dir / "data" / "chat" / session_id / "figures").is_dir()
+    for fake, n in ((fake_s, 4), (fake_c, 3)):
+        returned = [
+            b
+            for r in fake.requests
+            if isinstance(r.messages[-1]["content"], list)
+            for b in r.messages[-1]["content"]
+            if b.get("type") == "tool_result"
+        ]
+        assert len(returned) == n and not any(b.get("is_error") for b in returned)
+        assert "x1:" in _blob(fake)
     assert barcode in Path(cmp_dir / "cmp" / "comparison.json").read_text()  # present locally
 
     forbidden = [

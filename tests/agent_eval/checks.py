@@ -96,15 +96,24 @@ def _matches(draft: ReportClaim, rendered_text: str) -> bool:
     text (outside its slots) appears, in order, in the rendered text, optionally with Onca's
     own labels (" (not validated)", " (exploratory)") inserted and CIN signatures named.
     Any other extra text fails."""
-    parts = _SLOT.split(draft.text)  # literal, slot id, literal, ...
+    # Onca trims spaces before the final stop when it appends a label ("{x} ." renders as
+    # "v (not validated)."), so both sides are compared with those spaces removed.
+    parts = _SLOT.split(_trim_stop(draft.text))  # literal, slot id, literal, ...
     pattern = "".join(
         re.escape(_DRAFT_CIN.sub(r"CX\1", p)) if i % 2 == 0 else ".+?" for i, p in enumerate(parts)
     )
     unnamed = _CIN_NAME.sub(r"CX\1", rendered_text)
     return any(
-        re.fullmatch(pattern, candidate, re.S) is not None
+        re.fullmatch(pattern, _trim_stop(candidate), re.S) is not None
         for candidate in (unnamed, _LABEL.sub("", unnamed))
     )
+
+
+_SPACE_BEFORE_STOP = re.compile(r"\s+([.!?]*)$")
+
+
+def _trim_stop(text: str) -> str:
+    return _SPACE_BEFORE_STOP.sub(r"\1", text)
 
 
 def _spans(pattern: re.Pattern[str] | str, text: str) -> list[tuple[int, int]]:

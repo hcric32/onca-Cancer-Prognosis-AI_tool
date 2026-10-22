@@ -391,3 +391,15 @@ def test_new_depth_questions_have_checks() -> None:
         assert not depth_checks(_turn([_rendered("Done.", ["r1"])]), reqs, q)["cited_lookup"], qid
         bad = _turn([_rendered("Done.", cited)], removed=[_removed(MODEL_NUMBER)])
         assert not depth_checks(bad, reqs, q)["nothing_removed_for_rules"], qid
+
+
+def test_digit_provenance_tolerates_space_before_stop_trimmed_by_label(tmp_path: Path) -> None:
+    # A draft ending "{slot} ." renders as "<value> (not validated)." when the value is not
+    # validated: Onca trims the space before the stop (live eval 2026-10-22, 8 false flags).
+    text = draft_json(claim("The wGII is {wgii.wgii} .", ["r1"]))
+    report, results, audit = _report(tmp_path, text)
+    rendered = report.claims[0].text
+    assert rendered.endswith(" (not validated).") and " ." not in rendered
+    assert digit_provenance(report, results, audit.entries()) == []
+    stray = rendered.replace(" (not validated).", " (not validated) 7.")
+    assert digit_provenance(_relabel(report, stray), results, audit.entries()) == [stray]

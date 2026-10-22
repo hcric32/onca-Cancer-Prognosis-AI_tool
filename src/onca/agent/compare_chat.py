@@ -33,6 +33,16 @@ from onca.agent.chat import (
     evidence_tool_spec,
     rerun_tool_spec,
 )
+from onca.agent.draw import (
+    DrawArgs,
+    DrawOut,
+    DrawRefused,
+    draw_comparison,
+    draw_single,
+    draw_tool_spec,
+    option_text,
+    style_options,
+)
 from onca.agent.egress import EgressGate, OutboundPayload
 from onca.agent.glossary import load_glossary
 from onca.agent.grounding import SLOT, Claim, GroundingContext, RenderedClaim
@@ -457,7 +467,63 @@ class ComparisonSession(ChatSession):
         ]
         if self.can_rerun:
             specs.append(compare_rerun_tool_spec(keys, self._tool_names))
+        if self.comparison_path is not None or self.runs:
+            specs.append(draw_tool_spec(keys, list(self.runs)))
         return specs
+
+    def _draw(self, args: DrawArgs, notes: list[str], files: list[str]) -> str:
+        record: RunRecord | None = None
+        if args.run is not None:
+            record = self.runs.get(args.run)
+            if record is None:
+                raise ToolInputError(
+                    f"No such run {args.run!r}. Runs so far: {', '.join(self.runs) or 'none'}."
+                )
+        key = args.tumour
+        source: Path | None
+        if key is not None:
+            t = self._by_key.get(key)
+            if t is None:
+                raise ToolInputError(f"Name the tumour: one of {', '.join(self._by_key)}.")
+            if record is not None:
+                source = record.tumours.get(key)
+                if source is None:
+                    raise DrawRefused(f"Tumour {key} was not re-run in {args.run}.")
+            else:
+                source = t.results_path
+        elif record is not None:
+            source = record.comparison
+        else:
+            source = self.comparison_path
+        if source is None:
+            raise DrawRefused("Figures need the saved comparison file.")
+        style = style_options(args.style or [])
+        if key is not None and args.figure == "fig4" and args.zoom is None:
+            raise DrawRefused("fig4 is the zoom figure; give a zoom (chr8 or region:<id>).")
+        folder = self.workspace.next_figure_dir()
+        figures: list[str] = []
+        if key is None:
+            index = draw_comparison(source, args.figure, args.zoom, style, folder, notes, figures)
+        else:
+            index = draw_single(source, args.figure, args.zoom, style, folder, notes, figures)
+        opened = self.opener(index)
+        files.append(f"Figure: {index}")
+        if not opened:
+            notes.append("Could not open a browser; open the file above yourself.")
+        self.gate.record_local("chat", f"figure written: {index}")
+        ref = self.pseudonyms.result_ref(f"draw-{folder.name}")
+        self.ref_status[ref] = RefStatus(
+            validated=True, exploratory=args.run is not None, name=f"Figure {', '.join(figures)}"
+        )
+        return DrawOut(
+            ref=ref,
+            figures=figures,
+            tumour=key,
+            run=args.run,
+            zoom=args.zoom,
+            options={k: option_text(v) for k, v in style.items()},
+            opened=opened,
+        ).model_dump_json()
 
     def _context(self) -> GroundingContext:
         return replace(super()._context(), evolution_words=True)

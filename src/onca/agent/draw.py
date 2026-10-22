@@ -123,6 +123,54 @@ def draw_single(
     return folder / "index.html"
 
 
+def draw_comparison(
+    comparison_path: Path,
+    figure: str,
+    zoom: str | None,
+    style: dict[str, object],
+    folder: Path,
+    notes: list[str] | None = None,
+    drawn: list[str] | None = None,
+) -> Path:
+    """Draw a comparison's figures into `folder` (svg only) and return its index.html."""
+    from onca.figures.compare_data import (
+        comparison_chromosome,
+        comparison_tables,
+        load_comparison_input,
+    )
+    from onca.figures.data import FigureError
+    from onca.figures.options import resolve_options
+    from onca.figures.render import write_comparison_figures
+
+    overrides = dict(style)
+    try:
+        if zoom is not None:
+            overrides["fig.chromosomes"] = comparison_chromosome(zoom)
+    except FigureError as exc:  # kind "zoom": Onca text with no label or path
+        raise DrawRefused(str(exc)) from exc
+    opts = resolve_options({}, overrides)
+    try:
+        tables = comparison_tables(load_comparison_input(comparison_path, opts), opts)
+    except FigureError as exc:
+        if notes is not None:
+            notes.append(f"Figure not drawn ({exc.kind}): {exc}")
+        raise DrawRefused(f"The figure could not be drawn ({exc.kind}).") from exc
+    if figure == "fig4" and not tables.difference:
+        raise DrawRefused("This comparison has no difference track (fig4).")
+    only = None if figure == "all" else {figure}
+    report = write_comparison_figures(
+        tables, opts, comparison_path, ("svg",), folder=folder, only=only
+    )
+    if notes is not None:
+        notes.extend(f"Figure export failed: {f}" for f in report.failed)
+    written = [n for n in FIGURES if f"{n}.svg" in report.written]
+    if not written:
+        raise DrawRefused("The figure could not be drawn (export).")
+    if drawn is not None:
+        drawn.extend(written)
+    return folder / "index.html"
+
+
 def draw_tool_spec(tumours: list[str] | None, runs: list[str]) -> ToolSpec:
     tumour: dict[str, Any] = (
         {"type": "null"}

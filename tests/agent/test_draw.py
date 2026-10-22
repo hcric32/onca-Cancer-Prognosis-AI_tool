@@ -1,11 +1,14 @@
 """Chat draw: figures for one tumour, written to the session folder and opened (4b)."""
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
 from onca.agent.model import FakeModel, ToolCall, text_response, tool_response
 from tests.agent.support import answer_json
+from tests.agent.test_compare_reruns import GAIN_15, compare_session_with_profiles
+from tests.agent.test_compare_reruns import rerun as cmp_rerun
 from tests.agent.test_reruns import amp6_session, error_of, rerun, setting
 
 
@@ -176,3 +179,92 @@ def test_all_exports_failed_is_refused(tmp_path: Path, monkeypatch: Any) -> None
     assert error_of(fake) == "The figure could not be drawn (export)."
     assert opened == [] and turn.files == []
     assert any("boom" in n for n in turn.notes)
+
+
+def _cmp_files(tmp_path: Path) -> dict[str, bytes]:
+    cmp = tmp_path / "cmp"
+    return {str(p): p.read_bytes() for p in sorted(cmp.rglob("*")) if p.is_file()}
+
+
+def test_comparison_draw_writes_comparison_figures(tmp_path: Path) -> None:
+    s, fake = compare_session_with_profiles(
+        tmp_path, [tool_response([draw()]), text_response(answer_json())]
+    )
+    before = _cmp_files(tmp_path)
+    turn = s.ask("Draw the comparison")
+    folder = figures_dir(tmp_path) / "1"
+    names = {p.name for p in folder.iterdir()}
+    assert {"fig1.svg", "fig2.svg", "fig3.svg", "index.html"} <= names
+    assert _cmp_files(tmp_path) == before
+    note = note_of(fake)
+    assert note["tumour"] is None and note["run"] is None
+    assert any(line.startswith("Figure: ") for line in turn.files)
+    assert str(tmp_path) not in json.dumps(fake.requests[1].messages)
+
+
+def test_comparison_region_zoom_is_refused(tmp_path: Path) -> None:
+    s, fake = compare_session_with_profiles(
+        tmp_path, [tool_response([draw(zoom="region:r1")]), text_response(answer_json())]
+    )
+    s.ask("Zoom on a region")
+    assert "cannot zoom on it" in error_of(fake)
+    assert not (figures_dir(tmp_path) / "1").exists()
+
+
+def test_comparison_chromosome_zoom(tmp_path: Path) -> None:
+    s, fake = compare_session_with_profiles(
+        tmp_path, [tool_response([draw(zoom="chr8")]), text_response(answer_json())]
+    )
+    s.ask("chr8")
+    assert note_of(fake)["zoom"] == "chr8"
+
+
+def test_comparison_draw_one_tumour_by_key(tmp_path: Path) -> None:
+    s, fake = compare_session_with_profiles(
+        tmp_path, [tool_response([draw(tumour="A", figure="fig1")]), text_response(answer_json())]
+    )
+    s.ask("Draw tumour A")
+    assert note_of(fake)["tumour"] == "A"
+    folder = figures_dir(tmp_path) / "1"
+    assert {p.name for p in folder.iterdir() if p.suffix == ".svg"} == {"fig1.svg"}
+    sent = json.dumps(fake.requests[1].messages)
+    assert "primary" not in sent and "CANARY" not in sent
+
+
+def test_comparison_draw_of_a_run(tmp_path: Path) -> None:
+    s, fake = compare_session_with_profiles(
+        tmp_path,
+        [
+            tool_response([cmp_rerun(tumour="B", settings=GAIN_15)]),
+            text_response(answer_json()),
+            tool_response([draw(run="x1", figure="fig2")]),
+            text_response(answer_json()),
+            tool_response([draw(run="x1", tumour="A")]),
+            text_response(answer_json()),
+        ],
+    )
+    s.ask("Re-run B")
+    run = s.runs["x1"]
+    assert run.comparison is not None
+    from onca.compare.output import read_comparison
+
+    for ref in read_comparison(run.comparison).tumours:
+        assert hashlib.sha256(Path(ref.results).read_bytes()).hexdigest() == ref.results_sha256
+    cmp_before = _cmp_files(tmp_path)
+    s.ask("Draw x1")
+    folder = figures_dir(tmp_path) / "1"
+    assert {p.name for p in folder.iterdir() if p.suffix == ".svg"} == {"fig2.svg"}
+    result = json.loads(fake.requests[3].messages[-1]["content"][0]["content"])
+    assert result["run"] == "x1"
+    assert _cmp_files(tmp_path) == cmp_before
+    s.ask("Draw A of x1")
+    err = fake.requests[5].messages[-1]["content"][0]
+    assert err.get("is_error") and "Tumour A was not re-run in x1." in err["content"]
+
+
+def test_comparison_fig4_is_the_difference_track(tmp_path: Path) -> None:
+    s, fake = compare_session_with_profiles(
+        tmp_path, [tool_response([draw(figure="fig4")]), text_response(answer_json())]
+    )
+    s.ask("difference track")
+    assert note_of(fake)["figures"] == ["fig4"]

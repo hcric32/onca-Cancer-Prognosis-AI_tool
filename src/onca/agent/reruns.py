@@ -4,7 +4,7 @@ are saved to. Nothing here is sent to the model; the typed notes built in chat.p
 from __future__ import annotations
 
 import difflib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict
 
 from onca.agent.lookups import Lookups, ToolInputError
 from onca.atomic import write_directory
+from onca.compare.model import Comparison, Pair
 from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
 from onca.evidence.model import EvidenceBundle, Finding
 from onca.params import PARAMS, ParamError, resolve_user_params
@@ -243,3 +244,49 @@ def diff_out(diff: FindingDiff, lookups: Lookups, prefix: str, name: str) -> Dif
         )
         result = result.model_copy(update={"note": note})
     return result
+
+
+@dataclass(frozen=True)
+class VerdictChange:
+    pair: str
+    finding: str
+    before: str | None
+    after: str | None
+    confidence_before: str | None
+    confidence_after: str | None
+
+
+def verdict_changes(
+    before: Sequence[Pair], after: Sequence[Pair], pair_key: Callable[[Pair], str]
+) -> list[VerdictChange]:
+    """Verdicts that changed between two comparisons of the same tumours, matched by
+    `kind:key` within each pair (named by `pair_key`). A finding on one side only is listed
+    with None on the other."""
+    earlier = {pair_key(p): p for p in before}
+    later = {pair_key(p): p for p in after}
+    out: list[VerdictChange] = []
+    for key in [*later, *(k for k in earlier if k not in later)]:
+        old: dict[str, Comparison] = {
+            f"{c.kind}:{c.key}": c for c in (earlier[key].comparisons if key in earlier else [])
+        }
+        new: dict[str, Comparison] = {
+            f"{c.kind}:{c.key}": c for c in (later[key].comparisons if key in later else [])
+        }
+        for finding in [*new, *(f for f in old if f not in new)]:
+            b, a = old.get(finding), new.get(finding)
+            vb, va = (b.verdict if b else None), (a.verdict if a else None)
+            cb, ca = (b.confidence if b else None), (a.confidence if a else None)
+            if (vb, cb) != (va, ca):
+                out.append(VerdictChange(key, finding, vb, va, cb, ca))
+    return out
+
+
+class VerdictChangeOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pair: str
+    finding: str
+    before: str | None
+    after: str | None
+    confidence_before: str | None
+    confidence_after: str | None

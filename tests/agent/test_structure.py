@@ -311,7 +311,12 @@ def _offenders(folder: Path, forbidden: str) -> list[str]:
 
 # The one agent module allowed to read a comparison: it sends only closed typed index lines and
 # lookup outputs with tumours as letter keys and every label replaced (wider-chat spec §5).
-COMPARE_READERS = {"src/onca/agent/compare_chat.py"}
+COMPARE_READERS = {
+    "src/onca/agent/compare_chat.py",
+    # chat re-runs: reads two comparisons' verdicts (the Pair/Comparison types only) to list
+    # what changed; its closed output names pairs by letter keys from compare_chat, never labels
+    "src/onca/agent/reruns.py",
+}
 
 
 def test_agent_never_imports_compare() -> None:

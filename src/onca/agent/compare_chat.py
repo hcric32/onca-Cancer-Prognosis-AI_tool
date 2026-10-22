@@ -13,6 +13,7 @@ import hashlib
 import json
 import re
 import string
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -24,9 +25,13 @@ from onca.agent.chat import (
     CHAT_SYSTEM,
     DEFAULT_TOKEN_BUDGET,
     ChatSession,
+    ChatToolError,
     LookupArgs,
+    RerunArgs,
     chromosome_tool_spec,
+    derive_profile,
     evidence_tool_spec,
+    rerun_tool_spec,
 )
 from onca.agent.egress import EgressGate, OutboundPayload
 from onca.agent.glossary import load_glossary
@@ -35,16 +40,36 @@ from onca.agent.index import ComparisonIndex, PairIndex, VerdictLine, build_inde
 from onca.agent.lookups import ChromosomeOut, EvidenceOut, Lookups, ToolInputError
 from onca.agent.model import ToolCall, ToolSpec
 from onca.agent.pseudonyms import Pseudonyms
-from onca.agent.reruns import RunRecord
+from onca.agent.reruns import (
+    DIFF_CAP,
+    DiffOut,
+    RunRecord,
+    VerdictChangeOut,
+    diff_findings,
+    diff_out,
+    settings_params,
+    verdict_changes,
+)
 from onca.agent.summaries import AnalysisSummary, RefStatus, Value, build_summary, ref_statuses
+from onca.agent.workspace import ChatWorkspace, open_in_browser
+from onca.analysis import params_from_results
+from onca.atomic import write_directory
 from onca.compare.match import ARM_BASELINE_CAVEAT, PURITY_CAVEAT, SEGMENTED_CAVEAT, UNASSESSED
 from onca.compare.model import Comparison, ComparisonFile, Pair, Side, ValuePair
-from onca.compare.output import read_comparison
-from onca.compare.tumourset import CompareError, load_tumour_set
+from onca.compare.output import (
+    build_comparison,
+    comparison_tables,
+    read_comparison,
+    write_comparison,
+)
+from onca.compare.tumourset import CompareError, Tumour, TumourSet, load_tumour_set
+from onca.evidence.bundle import write_bundle
 from onca.evidence.explain import margin_kind
 from onca.evidence.model import EvidenceBundle
+from onca.models import TumourProfile
 from onca.precision import Kind, display, display_difference, kind_of_basis
-from onca.results import AnalysisResults
+from onca.results import AnalysisResults, write_results
+from onca.tools.base import Tool
 from onca.tools.registry import default_tools
 
 __all__ = [
@@ -93,6 +118,8 @@ class ChatTumour:
     role: str | None
     results: AnalysisResults
     bundle: EvidenceBundle
+    results_path: Path | None = None
+    sha256: str = ""
 
 
 def role_of(label: str) -> str | None:
@@ -141,6 +168,8 @@ def load_chat_comparison(path: Path) -> tuple[ComparisonFile, list[ChatTumour]]:
             role=role_of(t.label),
             results=t.results,
             bundle=t.bundle,
+            results_path=t.results_path,
+            sha256=t.sha256,
         )
         for i, t in enumerate(ts.tumours)
     ]
@@ -193,6 +222,41 @@ class CompareOut(_Closed):
     values: dict[str, str] = {}
 
 
+def compare_rerun_tool_spec(keys: list[str], tool_names: list[str]) -> ToolSpec:
+    """rerun_analysis for a comparison: `tumour` is a key or "all" (never a label)."""
+    schema = json.loads(json.dumps(rerun_tool_spec(tool_names).input_schema))
+    schema["properties"]["tumour"] = {
+        "anyOf": [{"type": "string", "enum": [*keys, "all"]}, {"type": "null"}]
+    }
+    return ToolSpec(
+        name="rerun_analysis",
+        description=(
+            "Re-run Onca's analysis locally for one tumour (its key) or all tumours (all), on a "
+            "subset of chromosomes, with a different ploidy (0.5 to 8) and/or with changed "
+            "analysis parameters, and recompute the comparison. settings is a list of "
+            "{parameter, value} using the keys of `onca params show`, each within its range. "
+            "The result lists what changed in each re-run tumour and every verdict that "
+            "changed. A tumour re-run with settings the other tumours do not share makes the "
+            'affected verdicts "not comparable" (findings made with different parameters are '
+            "never compared); use all to compare under the new settings. Set chromosomes to "
+            "null for the whole genome; set ploidy, tools and settings to null to keep the "
+            "defaults."
+        ),
+        input_schema=schema,
+    )
+
+
+class ComparisonRerunOut(_Closed):
+    run: str
+    ref: str
+    exploratory: bool
+    note: str
+    settings: dict[str, str]
+    tumours: dict[str, DiffOut]
+    verdict_changes: list[VerdictChangeOut]
+    more_verdict_changes: int
+
+
 def compare_tool_spec(pairs: list[str]) -> ToolSpec:
     return ToolSpec(
         name="compare_finding",
@@ -216,7 +280,8 @@ def compare_tool_spec(pairs: list[str]) -> ToolSpec:
 
 class ComparisonSession(ChatSession):
     """A chat over a comparison. Does not call ChatSession.__init__: it sets every attribute
-    the base turn loop uses itself, with no re-run or reference tools."""
+    the base turn loop uses itself, with no reference tool. Re-runs are offered for tumours
+    whose input profile was given (`profiles`, by label)."""
 
     def __init__(
         self,
@@ -226,8 +291,17 @@ class ComparisonSession(ChatSession):
         *,
         model: str = CHAT_MODEL,
         token_budget: int = DEFAULT_TOKEN_BUDGET,
+        comparison_path: Path | None = None,
+        profiles: Mapping[str, TumourProfile] | None = None,
+        tools_factory: Callable[[], list[Tool]] = default_tools,
+        workspace: ChatWorkspace | None = None,
+        opener: Callable[[Path], bool] = open_in_browser,
     ) -> None:
         self.cf = cf
+        self.comparison_path = comparison_path
+        self.results_path = None
+        self.workspace = workspace if workspace is not None else ChatWorkspace()
+        self.opener = opener
         self.tumours = list(tumours)
         self._by_key = {t.key: t for t in self.tumours}
         self._key_of = {t.label: t.key for t in self.tumours}
@@ -235,8 +309,12 @@ class ComparisonSession(ChatSession):
         self.results = base.results
         self.gate = gate
         self.profile = None
+        # Profiles by tumour key; a label with no tumour is ignored.
+        self._profiles: dict[str, TumourProfile] = {
+            self._key_of[label]: p for label, p in (profiles or {}).items() if label in self._key_of
+        }
         self.reference = None
-        self.tools_factory = default_tools
+        self.tools_factory = tools_factory
         self.model = model
         self.token_budget = token_budget
         self.bundle = None
@@ -249,6 +327,7 @@ class ComparisonSession(ChatSession):
                 gate.protect_tumour_label(t.label, keys)
         for tref in cf.tumours:
             gate.protect(tref.results, str(Path(tref.results).parent))
+        gate.protect(self.workspace.session_id, str(self.workspace.root))
         # Labels rewritten in Onca text: not role words (ordinary words there, and allowed to
         # leave) and not a single letter that is its own key. One alternation, longest label
         # first: a label inside a longer one never matches on its own, and replacement text
@@ -314,7 +393,7 @@ class ComparisonSession(ChatSession):
         self.messages: list[dict[str, Any]] = []
         self.tokens_used = 0
         self._reruns = 0
-        self._tool_names: list[str] = []
+        self._tool_names: list[str] = [t.name for t in tools_factory()] if self._profiles else []
         self._pair_refs: dict[str, set[str]] = {}  # compare_finding ref or value -> its pair
         self._only_in_refs: set[str] = set()  # compare_finding refs and values of "only in"
 
@@ -365,13 +444,20 @@ class ComparisonSession(ChatSession):
 
     # --- hooks ---------------------------------------------------------------------------
 
+    @property
+    def can_rerun(self) -> bool:
+        return bool(self._profiles)
+
     def _tool_specs(self) -> list[ToolSpec]:
         keys = [t.key for t in self.tumours]
-        return [
+        specs = [
             evidence_tool_spec(keys, list(self.runs)),
             chromosome_tool_spec(keys, list(self.runs)),
             compare_tool_spec(list(self._pairs)),
         ]
+        if self.can_rerun:
+            specs.append(compare_rerun_tool_spec(keys, self._tool_names))
+        return specs
 
     def _context(self) -> GroundingContext:
         return replace(super()._context(), evolution_words=True)
@@ -627,3 +713,132 @@ class ComparisonSession(ChatSession):
         for i in (ref, *out.values, *out.a.values, *out.b.values):
             self._pair_refs[i] = {pair}
         return out
+
+    # --- re-runs -------------------------------------------------------------------------
+
+    def _rerun_keys(self, tumour: str | None) -> list[str]:
+        keys = list(self._by_key)
+        if tumour == "all":
+            if not self._profiles:
+                raise ToolInputError("No tumour can be re-run: no matching input file was given.")
+            return [k for k in keys if k in self._profiles]
+        if tumour not in self._by_key:
+            raise ToolInputError(f"Name the tumour to re-run: one of {', '.join(keys)}, or all.")
+        if tumour not in self._profiles:
+            raise ToolInputError(
+                f"Tumour {tumour} cannot be re-run: no matching input file was given for it."
+            )
+        return [tumour]
+
+    def _rerun(self, args: RerunArgs, notes: list[str], files: list[str]) -> str:
+        """Re-run one tumour or all, recompute the comparison with the re-run results, and
+        save both to runs/x<n>/ (<key>/ per re-run tumour, cmp/ for the comparison)."""
+        keys = self._rerun_keys(args.tumour)
+        params = {
+            k: settings_params(args.settings or [], params_from_results(self._by_key[k].results))
+            for k in keys
+        }
+        chromosomes, whole_genome, tools, notes_for_model = self._rerun_tools(args)
+        made: dict[str, tuple[AnalysisResults, EvidenceBundle]] = {}
+        for k in keys:
+            t = self._by_key[k]
+            derived = derive_profile(self._profiles[k], chromosomes, args.ploidy)
+            made[k] = self._run_with_timeout(
+                derived, tools, None, params[k], cancer_type=t.results.cancer_type
+            )
+        name = f"x{self._reruns + 1}"
+        run_dir = self.workspace.run_dir(name)
+        saved: dict[str | None, Path] = {k: run_dir / k / "results.json" for k in keys}
+        built: list[ComparisonFile] = []
+
+        def fill(tmp: Path) -> None:
+            ts_tumours: list[Tumour] = []
+            for t in self.tumours:
+                if t.key in made:
+                    results, bundle = made[t.key]
+                    folder = tmp / t.key
+                    folder.mkdir()
+                    write_results(results, folder / "results.json")
+                    write_bundle(bundle, folder, folder / "results.json")
+                    digest = hashlib.sha256((folder / "results.json").read_bytes()).hexdigest()
+                    ts_tumours.append(Tumour(t.label, saved[t.key], results, bundle, digest))
+                else:
+                    assert t.results_path is not None
+                    ts_tumours.append(
+                        Tumour(t.label, t.results_path, t.results, t.bundle, t.sha256)
+                    )
+            ts = TumourSet(tuple(ts_tumours), self.cf.baseline, self.cf.related)
+            cf_run = build_comparison(ts, self.cf.params)
+            write_comparison(cf_run, comparison_tables(cf_run, ts), tmp / "cmp")
+            built.append(cf_run)
+
+        try:
+            write_directory(run_dir, fill)
+        except (OSError, CompareError) as exc:  # their text can carry paths: never forwarded
+            raise ChatToolError(f"The re-run could not be saved ({type(exc).__name__}).") from exc
+        for results, _ in made.values():
+            self.gate.protect_results(results)
+        self._reruns += 1
+        self.runs[name] = RunRecord(
+            name=name,
+            folder=run_dir,
+            tumours=saved,
+            comparison=run_dir / "cmp" / "comparison.json",
+        )
+        self.gate.record_local("chat", f"re-run {name} saved: {run_dir}")
+        files.append(f"Re-run {name} saved in {run_dir}")
+        ref = self.pseudonyms.result_ref(f"run-{name}")
+        self.ref_status[ref] = RefStatus(validated=False, exploratory=True, name=f"Re-run {name}")
+        shown = self._setting_slots(name, args.settings or [])
+        diffs: dict[str, DiffOut] = {}
+        for k in keys:
+            t = self._by_key[k]
+            before = set(self.lookups.values)
+            diffs[k] = diff_out(
+                diff_findings(t.bundle.findings, made[k][1].findings, subset=not whole_genome),
+                self.lookups,
+                f"{name}:{k}:",
+                f"{t.label}: {name}",
+            )
+            for vid in set(self.lookups.values) - before:
+                self._tumour_of[vid] = k
+        self.values.update(self.lookups.values)
+        changes = verdict_changes(self.cf.pairs, built[0].pairs, self._pair_key)
+        if args.settings and len(keys) < len(self.tumours):
+            notes_for_model.append(
+                'Tumours re-run with settings the others do not share give "not comparable" '
+                "verdicts for the affected findings; re-run all to compare under the new "
+                "settings."
+            )
+        if not whole_genome:
+            notes_for_model.append(
+                "Findings outside the re-run chromosomes are missing from the re-run tumours, "
+                "so their verdicts change for that reason alone."
+            )
+        scope = "whole genome" if whole_genome else "chromosomes " + ", ".join(chromosomes)
+        ploidy = "" if args.ploidy is None else f", ploidy set to {args.ploidy:g}"
+        changed = f", {len(shown)} setting(s) changed" if shown else ""
+        notes.append(
+            f"Ran an exploratory re-analysis of tumour {', '.join(keys)} "
+            f"({scope}{ploidy}{changed}) and recomputed the comparison."
+        )
+        return ComparisonRerunOut(
+            run=name,
+            ref=ref,
+            exploratory=True,
+            note=" ".join(notes_for_model),
+            settings=shown,
+            tumours=diffs,
+            verdict_changes=[
+                VerdictChangeOut(
+                    pair=c.pair,
+                    finding=c.finding,
+                    before=c.before,
+                    after=c.after,
+                    confidence_before=c.confidence_before,
+                    confidence_after=c.confidence_after,
+                )
+                for c in changes[:DIFF_CAP]
+            ],
+            more_verdict_changes=max(0, len(changes) - DIFF_CAP),
+        ).model_dump_json()

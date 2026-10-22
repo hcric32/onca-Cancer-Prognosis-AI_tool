@@ -566,13 +566,15 @@ class ChatSession:
         tools: list[Tool],
         reference: ReferenceStore | None,
         params: dict[str, dict[str, Param]],
+        *,
+        cancer_type: str | None,
     ) -> tuple[AnalysisResults, EvidenceBundle]:
         pool = ThreadPoolExecutor(max_workers=1)
         future = pool.submit(
             run_analysis_with_evidence,
             profile,
             tools,
-            cancer_type=self.results.cancer_type,
+            cancer_type=cancer_type,
             reference=reference,
             params=params,
             sensitivity=True,
@@ -588,13 +590,10 @@ class ChatSession:
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
 
-    def _rerun(self, args: RerunArgs, notes: list[str], files: list[str]) -> str:
-        if self.profile is None:
-            raise ChatToolError("Re-runs need the original input file (start with --input).")
-        if args.tumour is not None:
-            raise ToolInputError("This chat has one tumour; leave tumour empty.")
+    def _rerun_tools(self, args: RerunArgs) -> tuple[list[str], bool, list[Tool], list[str]]:
+        """The chromosomes, whether that is the whole genome, the tools to run and the notes
+        for the model of a re-run (shared by the comparison chat)."""
         chromosomes = list(CHROMOSOMES) if args.chromosomes is None else args.chromosomes
-        params = settings_params(args.settings or [], params_from_results(self.results))
         tools = [t for t in self.tools_factory() if args.tools is None or t.name in args.tools]
         whole_genome = set(chromosomes) == set(CHROMOSOMES)
         notes_for_model: list[str] = []
@@ -610,10 +609,40 @@ class ChatSession:
             )
         if not tools:
             raise ChatToolError("No tools left to run.")
+        return chromosomes, whole_genome, tools, notes_for_model
+
+    def _setting_slots(self, name: str, settings: list[SettingItem]) -> dict[str, str]:
+        """A value slot per changed setting (x<n>:setting.<key>), by parameter name."""
+        shown: dict[str, str] = {}
+        for item in settings:
+            vid = f"{name}:setting.{item.parameter}"
+            self.values[vid] = Value(
+                id=vid,
+                display=param_text(item.parameter, item.value),
+                validated=False,
+                result_id="",
+                exploratory=True,
+                descriptive=True,
+                name=f"setting {item.parameter}",
+            )
+            shown[item.parameter] = "{" + vid + "}"
+        return shown
+
+    def _rerun(self, args: RerunArgs, notes: list[str], files: list[str]) -> str:
+        if self.profile is None:
+            raise ChatToolError("Re-runs need the original input file (start with --input).")
+        if args.tumour is not None:
+            raise ToolInputError("This chat has one tumour; leave tumour empty.")
+        params = settings_params(args.settings or [], params_from_results(self.results))
+        chromosomes, whole_genome, tools, notes_for_model = self._rerun_tools(args)
         derived = derive_profile(self.profile, chromosomes, args.ploidy)
         # Reference distributions are whole-genome: only a whole-genome re-run is ranked.
         rerun, rerun_bundle = self._run_with_timeout(
-            derived, tools, self.reference if whole_genome else None, params
+            derived,
+            tools,
+            self.reference if whole_genome else None,
+            params,
+            cancer_type=self.results.cancer_type,
         )
         name = f"x{self._reruns + 1}"
         folder = self.workspace.run_dir(name)
@@ -633,19 +662,7 @@ class ChatSession:
         self.ref_status.update(ref_statuses(rerun, self.pseudonyms, exploratory=True))
         ref = self.pseudonyms.result_ref(f"run-{name}")
         self.ref_status[ref] = RefStatus(validated=False, exploratory=True, name=f"Re-run {name}")
-        shown: dict[str, str] = {}
-        for item in args.settings or []:
-            vid = f"{name}:setting.{item.parameter}"
-            self.values[vid] = Value(
-                id=vid,
-                display=param_text(item.parameter, item.value),
-                validated=False,
-                result_id="",
-                exploratory=True,
-                descriptive=True,
-                name=f"setting {item.parameter}",
-            )
-            shown[item.parameter] = "{" + vid + "}"
+        shown = self._setting_slots(name, args.settings or [])
         diff: dict[str, object] | None = None
         if self.bundle is None:
             notes_for_model.append(

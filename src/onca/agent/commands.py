@@ -176,14 +176,12 @@ def print_turn(turn: TurnResult) -> None:
 
 def chat_command(
     results_path: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
-    input_file: Annotated[
-        Path | None,
+    inputs: Annotated[
+        list[str] | None,
         typer.Option(
             "--input",
-            exists=True,
-            dir_okay=False,
-            readable=True,
-            help="The segments file results.json was made from (enables re-runs)",
+            help="The segments file results.json was made from (enables re-runs); for a "
+            "comparison, LABEL=PATH once per tumour",
         ),
     ] = None,
     preview: Annotated[
@@ -194,8 +192,19 @@ def chat_command(
     from onca.cli import _load_reference
 
     if is_comparison(results_path):
-        _comparison_chat(results_path, input_file, preview)
+        _comparison_chat(results_path, inputs or [], preview)
         return
+    input_file: Path | None = None
+    if inputs:
+        if len(inputs) > 1:
+            typer.echo(
+                "Give --input once: the one segments file results.json was made from.", err=True
+            )
+            raise typer.Exit(code=2)
+        input_file = Path(inputs[0])
+        if not input_file.is_file():
+            typer.echo(f"--input: no such file {input_file}.", err=True)
+            raise typer.Exit(code=2)
     results = _load_results(results_path)
     profile: TumourProfile | None = None
     why_off = "start with --input <segments file> to enable them"
@@ -231,28 +240,65 @@ def chat_command(
     _chat_loop(session, intro)
 
 
-def _comparison_chat(path: Path, input_file: Path | None, preview: bool) -> None:
+def _parse_inputs(items: list[str], labels: list[str]) -> dict[str, Path]:
+    """--input LABEL=PATH items for a comparison chat; a bad item exits with code 2."""
+    valid = ", ".join(labels)
+    out: dict[str, Path] = {}
+    for item in items:
+        label, sep, rest = item.partition("=")
+        if not sep or label not in labels:
+            typer.echo(
+                f"--input {item}: give LABEL=PATH with one of this comparison's labels: {valid}.",
+                err=True,
+            )
+            raise typer.Exit(code=2)
+        if label in out:
+            typer.echo(f"--input: {label} is given more than once.", err=True)
+            raise typer.Exit(code=2)
+        path = Path(rest)
+        if not path.is_file():
+            typer.echo(f"--input {label}: no such file {path}.", err=True)
+            raise typer.Exit(code=2)
+        out[label] = path
+    return out
+
+
+def _comparison_chat(path: Path, inputs: list[str], preview: bool) -> None:
     """Chat over a comparison.json: tumours leave as letter keys, never as labels."""
-    if input_file is not None:
-        typer.echo(
-            "Re-runs from a comparison chat are not available yet; start without --input.",
-            err=True,
-        )
-        raise typer.Exit(code=1)
     try:
         cf, tumours = load_chat_comparison(path)
     except CompareError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
+    files = _parse_inputs(inputs, [t.label for t in tumours])
     gate = make_gate(preview)
     gate.protect(str(path), str(path.resolve()), path.name)
+    profiles: dict[str, TumourProfile] = {}
+    off: list[str] = []
+    for t in tumours:
+        file = files.get(t.label)
+        if file is None:
+            off.append(f"Re-runs are off for {t.label}: no --input was given for it.")
+            continue
+        gate.protect(str(file), str(file.resolve()), file.name)
+        profile, reason = load_matching_profile(file, t.results)
+        if profile is None:
+            off.append(f"Re-runs are off for {t.label}: {reason}.")
+        else:
+            profiles[t.label] = profile
     try:
-        session = ComparisonSession(cf, tumours, gate)
+        session = ComparisonSession(cf, tumours, gate, comparison_path=path, profiles=profiles)
     except EgressBlocked as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(key_line(tumours))  # local only: labels are shown on screen, never sent
-    _chat_loop(session, "Ask about this comparison (type 'exit' to finish).")
+    intro = "Ask about this comparison (type 'exit' to finish)."
+    if files:
+        for line in off:  # local only, like the key line
+            typer.echo(line)
+    else:
+        intro += " Re-runs are off: start with --input LABEL=<segments file> to enable them."
+    _chat_loop(session, intro)
 
 
 def _chat_loop(session: ChatSession, intro: str) -> None:

@@ -145,14 +145,6 @@ def test_stale_comparison_refuses(tmp_path: Path) -> None:
         load_chat_comparison(path)
 
 
-def test_cli_chat_detects_comparison_and_refuses_input(tmp_path: Path) -> None:
-    path = _comparison(tmp_path)
-    seg = tmp_path / "x.tsv"
-    seg.write_text("x", encoding="utf-8")
-    r = runner.invoke(app, ["chat", str(path), "--input", str(seg)])
-    assert r.exit_code == 1 and "comparison" in r.output.lower()
-
-
 # --- Rulings: local names, letter keys outbound, neutral text, data errors ----------------
 
 

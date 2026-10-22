@@ -248,7 +248,7 @@ def test_render_all_validated_not_flagged() -> None:
 def test_ruleset_version_bumped() -> None:
     from onca.agent.grounding import RULESET_VERSION
 
-    assert RULESET_VERSION == "2"
+    assert RULESET_VERSION == "3"
 
 
 @pytest.mark.parametrize(
@@ -894,3 +894,21 @@ def test_cin_names_only_cx1_to_cx17() -> None:
     assert out.text == "CIN signature 17 (CX17) and CX18 differ from CX0 and CX01."
     (out,) = apply_cin_names([r.model_copy(update={"text": "signature CX18 is not named."})])
     assert out.text == "signature CX18 is not named."
+
+
+@pytest.mark.parametrize("text", ["I redrew fig1 with a red loss colour.", "fig4 zooms on 8q."])
+def test_figure_names_allowed(text: str) -> None:
+    assert _reason(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "fig5 is drawn.",
+        "fig12 is drawn.",
+        "fig1 shows 40% altered.",
+        "Taylor et al. (2018) and fig1.",
+    ],
+)
+def test_figure_names_cannot_smuggle_numbers(text: str) -> None:
+    assert _reason(text) == "number not inserted by Onca"

@@ -458,3 +458,16 @@ def test_system_prompt_describes_rerun_settings_diff_run_and_draw() -> None:
         "Never claim a style change that is not in `options`",
     ):
         assert phrase in CHAT_SYSTEM, phrase
+
+
+def test_system_prompt_warns_against_counts_years_and_treat() -> None:
+    from onca.agent.chat import CHAT_SYSTEM as RAW
+
+    CHAT_SYSTEM = " ".join(RAW.split())
+    for phrase in (
+        "figure names (fig1)",
+        'never "two tumours"',
+        "Never give publication years",
+        'Never use the verb "treat"',
+    ):
+        assert phrase in CHAT_SYSTEM, phrase

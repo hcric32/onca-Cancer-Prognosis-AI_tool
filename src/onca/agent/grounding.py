@@ -18,7 +18,7 @@ from onca.agent.summaries import RefStatus, Value
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
 
-RULESET_VERSION = "2"
+RULESET_VERSION = "3"
 SLOT = re.compile(r"\{([A-Za-z0-9_.:\-]+)\}")
 Section = Literal["summary", "genome_state", "reference_comparison", "caveats", "answer"]
 Kind = Literal["observation", "interpretation"]
@@ -34,6 +34,8 @@ _ALLOWED_TOKENS = (
         re.ASCII | re.I,
     ),
     re.compile(r"\b(?:GRCh3[78]|hg19|hg38)\b", re.ASCII),
+    # Figure names (fig1 to fig4) that chat's draw tool reports.
+    re.compile(r"\bfig[1-4]\b", re.ASCII),
 )
 _GENE_LIKE = re.compile(r"\b[A-Z][A-Z0-9-]*[0-9][A-Z0-9-]*\b", re.ASCII)
 _NUMBER_WORDS = re.compile(

@@ -31,3 +31,14 @@ th, td { text-align: left; padding: 0.2rem 0.6rem; border-bottom: 1px solid #ddd
 .figure-tabs button[aria-selected="true"] { font-weight: 700; border-bottom: 2px solid #333; }
 .style-fields { display: grid; gap: 0.3rem; margin: 0.5rem 0; }
 .figure-view { overflow-x: auto; }
+.chat-panel > summary h2 { display: inline; }
+.chat-log { display: grid; gap: 0.6rem; margin: 0.6rem 0; }
+.chat-turn { border-top: 1px solid #ccc; padding-top: 0.4rem; }
+.chat-question { font-weight: 700; }
+.chat-claims { margin: 0.3rem 0; padding-left: 1.2rem; }
+.chat-card { border: 1px solid #a60; border-radius: 0.3rem; padding: 0.4rem; margin: 0.4rem 0; }
+.chat-card h3 { font-size: 1em; margin: 0 0 0.3rem; }
+.chat-pending pre { max-height: 20rem; overflow: auto; font-size: 0.8em; background: #f4f4f4; }
+.chat-figure { max-width: 100%; overflow-x: auto; }
+#chat-text { width: 100%; box-sizing: border-box; }
+.small { font-size: 0.85em; }

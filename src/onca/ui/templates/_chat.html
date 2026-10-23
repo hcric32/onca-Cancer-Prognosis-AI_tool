@@ -1,0 +1,36 @@
+<details class="chat-panel" id="chat-details" open>
+<summary><h2>Chat</h2></summary>
+{% if chat_blocked %}
+<p class="banner" role="alert" id="chat-blocked">{{ chat_blocked }}</p>
+{% else %}
+<div id="chat" data-kind="analysis" data-name="{{ name }}">
+<p class="muted">Answers come from this analysis only. Research use only.</p>
+<label class="chat-preview-toggle"><input type="checkbox" id="chat-preview"> Preview each request before it is sent</label>
+<ul id="chat-notes" class="chat-notes"></ul>
+<div id="chat-log" class="chat-log" aria-live="polite"></div>
+<div id="chat-pending" class="chat-pending" hidden>
+<p><strong>About to send this request to the model.</strong></p>
+<pre id="chat-pending-body"></pre>
+<button type="button" id="chat-send">Send</button>
+<button type="button" id="chat-cancel">Cancel</button>
+</div>
+<p id="chat-status" class="muted" hidden></p>
+<p id="chat-error" class="error" role="alert" hidden></p>
+<form id="chat-form">
+<label for="chat-text">Your question</label>
+<textarea id="chat-text" name="text" rows="3" required></textarea>
+<button type="submit" id="chat-ask">Ask</button>
+</form>
+<p id="chat-usage" class="muted small"></p>
+<details id="input-panel"{% if not has_input %} open{% endif %}>
+<summary>Attach input file</summary>
+<p class="muted">Re-runs need the segments file this analysis was made from. It is checked against the recorded input checksum before it is stored.</p>
+<form id="input-form">
+<input type="file" id="input-file" name="file" required>
+<button type="submit">Attach input file</button>
+</form>
+<p id="input-status" class="muted" aria-live="polite"></p>
+</details>
+</div>
+{% endif %}
+</details>

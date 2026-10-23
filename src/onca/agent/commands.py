@@ -18,6 +18,7 @@ from onca.agent.model import AnthropicAdapter, ModelError, ModelRequest
 from onca.agent.report import ReportAgent, ReportError, write_report
 from onca.agent.sessions import (
     SessionError,
+    _Snapshot,
     comparison_session,
     single_session,
 )
@@ -55,29 +56,6 @@ def _load_results(path: Path) -> AnalysisResults:
     except (ValidationError, ValueError, OSError) as exc:
         typer.echo(f"This is not an Onca results.json: {path}", err=True)
         raise typer.Exit(code=1) from exc
-
-
-class _Snapshot:
-    """The gate's counters at the start of a command or chat turn."""
-
-    def __init__(self, gate: EgressGate) -> None:
-        self.gate = gate
-        self.sent = gate.requests_sent
-        self.unrecorded = gate.unrecorded_outcomes
-
-    def audit_failure(self, exc: OSError) -> str:
-        """Say what is true about an audit-log failure: whether a request had gone out."""
-        if self.gate.unrecorded_outcomes > self.unrecorded:
-            return (
-                f"The request was sent to the model, but its outcome could not be recorded in "
-                f"the audit log ({exc}). Check `onca egress log`; the response was not used."
-            )
-        if self.gate.requests_sent > self.sent:
-            return (
-                "Earlier requests in this command were sent and recorded; the next one could "
-                f"not be audited and was not sent ({exc})."
-            )
-        return f"The audit log could not be written ({exc}). Nothing was sent."
 
 
 def _load_evidence(results_path: Path) -> EvidenceBundle | None:

@@ -101,7 +101,15 @@ def test_waiting_state_is_visible_over_http(ui_client: TestClient) -> None:
     body = ui_client.get(f"/job/{job.id}").json()
     assert body["state"] == "waiting"
     assert body["pending"] == {"preview": "x"}
-    assert set(body) == {"state", "elapsed_s", "error", "problems", "redirect", "pending"}
+    assert set(body) == {
+        "state",
+        "elapsed_s",
+        "error",
+        "problems",
+        "redirect",
+        "pending",
+        "result",
+    }
     job.decide(True)
     wait_for(job, {"done"})
     body = ui_client.get(f"/job/{job.id}").json()

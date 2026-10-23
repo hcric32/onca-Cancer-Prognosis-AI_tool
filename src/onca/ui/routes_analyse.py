@@ -326,6 +326,7 @@ def job_status(request: Request, job_id: str) -> JSONResponse:
             "problems": job.problems,
             "redirect": job.redirect if job.state == "done" else None,
             "pending": job.pending,
+            "result": job.result if job.state == "done" else None,
         }
     )
 

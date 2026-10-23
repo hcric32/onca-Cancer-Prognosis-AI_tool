@@ -1,0 +1,293 @@
+// Chat panel: one chat per open page, opened on the first question. Each question is a
+// background job polled here; with preview on, the job pauses before every model request and
+// the page shows the request with Send / Cancel. Everything shown is text from the server
+// (set with textContent); figures are Onca's own Vega-Lite specs fetched from this chat.
+(function () {
+  "use strict";
+  var root = document.getElementById("chat");
+  if (!root) return;
+  var kind = root.dataset.kind;
+  var name = root.dataset.name;
+  var form = document.getElementById("chat-form");
+  var text = document.getElementById("chat-text");
+  var askButton = document.getElementById("chat-ask");
+  var previewBox = document.getElementById("chat-preview");
+  var notesEl = document.getElementById("chat-notes");
+  var log = document.getElementById("chat-log");
+  var statusEl = document.getElementById("chat-status");
+  var errorEl = document.getElementById("chat-error");
+  var pending = document.getElementById("chat-pending");
+  var pendingBody = document.getElementById("chat-pending-body");
+  var usageEl = document.getElementById("chat-usage");
+  var figures = document.getElementById("figures");
+  var actions = figures ? JSON.parse(figures.dataset.embedActions || "{}") : false;
+  var chatId = null;
+  var jobId = null;
+  var reopen = false;
+
+  function el(tag, cls, content) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (content !== undefined) node.textContent = content;
+    return node;
+  }
+
+  function showError(message) {
+    errorEl.textContent = message;
+    errorEl.hidden = !message;
+  }
+
+  function post(url, body) {
+    return fetch(url, {
+      method: "POST",
+      headers: { "X-Onca": "1" },
+      body: body,
+      credentials: "same-origin",
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        return { ok: r.ok, status: r.status, data: data };
+      });
+    });
+  }
+
+  function restarted(status) {
+    if (status === 403) {
+      showError("Onca was restarted: open the new link from the terminal.");
+      return true;
+    }
+    return false;
+  }
+
+  function setNotes(list) {
+    notesEl.textContent = "";
+    (list || []).forEach(function (n) { notesEl.appendChild(el("li", null, n)); });
+  }
+
+  // A new chat is opened on the next question (after preview is changed or input attached).
+  // While a question is being answered the reset waits until it is done.
+  function reset() {
+    if (jobId) { reopen = true; return; }
+    reopen = false;
+    if (chatId) log.appendChild(el("p", "muted", "A new chat starts with the next question."));
+    chatId = null;
+    setNotes([]);
+  }
+
+  function openChat() {
+    if (chatId) return Promise.resolve(chatId);
+    var body = new FormData();
+    body.append("kind", kind);
+    body.append("name", name);
+    body.append("preview", previewBox.checked ? "true" : "false");
+    return post("/chat/open", body).then(function (res) {
+      if (restarted(res.status)) return null;
+      setNotes(res.data.notes);
+      if (!res.ok) {
+        showError(res.data.error || "The chat could not be started.");
+        return null;
+      }
+      chatId = res.data.chat;
+      return chatId;
+    });
+  }
+
+  function lines(parent, items, prefix) {
+    (items || []).forEach(function (line) { parent.appendChild(el("p", null, prefix + line)); });
+  }
+
+  function diffList(card, title, items, show) {
+    if (!items || !items.length) return;
+    card.appendChild(el("h4", null, title));
+    var ul = el("ul");
+    items.forEach(function (item) { ul.appendChild(el("li", null, show(item))); });
+    card.appendChild(ul);
+  }
+
+  function runCard(run) {
+    var card = el("div", "chat-card");
+    card.appendChild(el("h3", null, "Re-run " + run.name + " (exploratory)"));
+    card.appendChild(el("p", null, "Scope: " + run.scope));
+    var keys = Object.keys(run.settings || {});
+    card.appendChild(el("p", null, "Settings changed: " + (keys.length
+      ? keys.map(function (k) { return k + " = " + run.settings[k]; }).join("; ")
+      : "none")));
+    var diff = run.diff;
+    if (!diff) {
+      card.appendChild(el("p", "muted", "No diff: the original analysis has no evidence to compare with."));
+      return card;
+    }
+    var change = function (c) { return c.finding + ": " + c.before + " → " + c.after; };
+    diffList(card, "Calls changed", diff.calls_changed, change);
+    diffList(card, "Borderline changed", diff.borderline_changed, change);
+    diffList(card, "Values moved", diff.values_moved, change);
+    diffList(card, "Only in the original", diff.only_in_original, String);
+    diffList(card, "Only in the re-run", diff.only_in_rerun, String);
+    var counts = [];
+    if (diff.not_rerun) counts.push(diff.not_rerun + " finding(s) not re-run");
+    if (diff.more) counts.push(diff.more + " more change(s) not listed");
+    if (counts.length) card.appendChild(el("p", "muted", counts.join("; ")));
+    if (diff.note) card.appendChild(el("p", "muted", diff.note));
+    return card;
+  }
+
+  function drawingCard(drawing) {
+    var card = el("div", "chat-card");
+    var what = drawing.figures.join(", ") + (drawing.run ? " of re-run " + drawing.run : "");
+    card.appendChild(el("h3", null, "Drawn: " + what + (drawing.zoom ? " (" + drawing.zoom + ")" : "")));
+    drawing.figures.forEach(function (fig) {
+      var div = el("div", "chat-figure");
+      card.appendChild(div);
+      fetch(drawing.urls[fig], { credentials: "same-origin" })
+        .then(function (r) { if (!r.ok) throw new Error("figure"); return r.json(); })
+        .then(function (spec) {
+          if (typeof vegaEmbed === "undefined") throw new Error("vega");
+          return vegaEmbed(div, spec, { actions: actions });
+        })
+        .catch(function () { div.textContent = "This figure could not be drawn."; });
+    });
+    return card;
+  }
+
+  function showTurn(view) {
+    var turn = el("div", "chat-turn");
+    turn.appendChild(el("p", "chat-question", "You: " + view.question));
+    lines(turn, view.lead, "! ");
+    if (view.claims.length) {
+      var ul = el("ul", "chat-claims");
+      view.claims.forEach(function (c) { ul.appendChild(el("li", null, c)); });
+      turn.appendChild(ul);
+    }
+    lines(turn, view.closing, "");
+    (view.removed || []).forEach(function (r) {
+      turn.appendChild(el("p", "muted", "[removed: not grounded - " + r + "]"));
+    });
+    (view.notes || []).forEach(function (n) { turn.appendChild(el("p", "muted", "Note: " + n)); });
+    (view.runs || []).forEach(function (run) { turn.appendChild(runCard(run)); });
+    (view.drawings || []).forEach(function (d) { turn.appendChild(drawingCard(d)); });
+    turn.appendChild(el("p", "muted small", "Tokens: " + view.tokens_in + " in, " + view.tokens_out + " out"));
+    log.appendChild(turn);
+  }
+
+  function refreshUsage() {
+    if (!chatId) return;
+    fetch("/chat/" + chatId + "/usage", { credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (u) {
+        if (!u) return;
+        var cost = u.approx_usd === null ? "unknown" : "US$" + u.approx_usd.toFixed(4);
+        usageEl.textContent = "This chat: " + u.tokens_in + " tokens in, " + u.tokens_out +
+          " tokens out; approximate cost " + cost + " (approximate).";
+      })
+      .catch(function () {});
+  }
+
+  function finish(message) {
+    jobId = null;
+    statusEl.hidden = true;
+    pending.hidden = true;
+    askButton.disabled = false;
+    if (message) showError(message);
+    if (reopen) reset();
+  }
+
+  function poll() {
+    if (!jobId) return;
+    fetch("/job/" + jobId, { credentials: "same-origin" })
+      .then(function (r) {
+        if (r.status === 403) { finish("Onca was restarted: open the new link from the terminal."); return null; }
+        if (r.status === 404) { finish("This question is no longer known to Onca."); return null; }
+        return r.ok ? r.json() : {};
+      })
+      .then(function (data) {
+        if (data === null) return;
+        if (data.state === "done") {
+          if (data.result) showTurn(data.result);
+          refreshUsage();
+          finish("");
+          return;
+        }
+        if (data.state === "failed" || data.state === "cancelled") {
+          finish(data.error || "The question was not answered.");
+          return;
+        }
+        if (data.state === "waiting" && data.pending) {
+          if (pending.hidden) {
+            pendingBody.textContent = JSON.stringify(data.pending, null, 2);
+            pending.hidden = false;
+          }
+        } else {
+          pending.hidden = true;
+        }
+        if (data.elapsed_s !== undefined) {
+          statusEl.textContent = "Answering… " + Math.floor(data.elapsed_s) + " s";
+        }
+        window.setTimeout(poll, 1000);
+      })
+      .catch(function () { window.setTimeout(poll, 2000); });
+  }
+
+  function decide(send) {
+    if (!jobId) return;
+    pending.hidden = true;
+    var body = new FormData();
+    body.append("send", send ? "true" : "false");
+    post("/job/" + jobId + "/decide", body).catch(function () {});
+  }
+
+  document.getElementById("chat-send").addEventListener("click", function () { decide(true); });
+  document.getElementById("chat-cancel").addEventListener("click", function () { decide(false); });
+  previewBox.addEventListener("change", reset);
+
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();
+    var question = text.value.trim();
+    if (!question || jobId) return;
+    showError("");
+    askButton.disabled = true;
+    openChat()
+      .then(function (id) {
+        if (!id) { askButton.disabled = false; return; }
+        var body = new FormData();
+        body.append("text", question);
+        return post("/chat/" + id + "/ask", body).then(function (res) {
+          if (restarted(res.status)) { askButton.disabled = false; return; }
+          if (!res.ok) {
+            showError(res.data.error || "The question was refused.");
+            askButton.disabled = false;
+            return;
+          }
+          text.value = "";
+          jobId = res.data.job;
+          statusEl.textContent = "Answering…";
+          statusEl.hidden = false;
+          poll();
+        });
+      })
+      .catch(function () {
+        showError("Could not reach Onca. Is it still running?");
+        askButton.disabled = false;
+      });
+  });
+
+  var inputForm = document.getElementById("input-form");
+  var inputStatus = document.getElementById("input-status");
+  inputForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    var file = document.getElementById("input-file").files[0];
+    if (!file) return;
+    var body = new FormData();
+    body.append("file", file);
+    inputStatus.textContent = "Checking…";
+    post("/analysis/" + encodeURIComponent(name) + "/input", body)
+      .then(function (res) {
+        if (restarted(res.status)) { inputStatus.textContent = ""; return; }
+        if (res.ok) {
+          inputStatus.textContent = "Attached. Re-runs are on from the next question.";
+          reset();
+        } else {
+          inputStatus.textContent = res.data.error || "The file was not attached.";
+        }
+      })
+      .catch(function () { inputStatus.textContent = "Could not reach Onca. Is it still running?"; });
+  });
+})();

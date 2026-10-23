@@ -171,6 +171,27 @@ def _analyse(
     user_params: dict[str, dict[str, Param]],
     label: str,
 ) -> object:
+    """Run one analysis; the upload is removed afterwards, whether it worked or not."""
+    try:
+        return _analyse_stored(
+            settings, job, stored, build, cancer_type, sample, purity, ploidy, user_params, label
+        )
+    finally:
+        shutil.rmtree(stored.parent, ignore_errors=True)
+
+
+def _analyse_stored(
+    settings: UiSettings,
+    job: Job,
+    stored: Path,
+    build: GenomeBuild,
+    cancer_type: str,
+    sample: str | None,
+    purity: float | None,
+    ploidy: float | None,
+    user_params: dict[str, dict[str, Param]],
+    label: str,
+) -> object:
     try:
         profile = load_profile(stored, build, sample, purity, ploidy)
     except ValueError as exc:
@@ -277,6 +298,14 @@ def _extract(zf: zipfile.ZipFile, members: list[zipfile.ZipInfo], dest: Path) ->
 
 
 def _import(settings: UiSettings, job: Job, stored: Path) -> object:
+    """Import one results zip; the uploaded zip is removed afterwards, whether it worked or not."""
+    try:
+        return _import_stored(settings, job, stored)
+    finally:
+        shutil.rmtree(stored.parent, ignore_errors=True)
+
+
+def _import_stored(settings: UiSettings, job: Job, stored: Path) -> object:
     built = work_dir(settings)
     try:
         try:

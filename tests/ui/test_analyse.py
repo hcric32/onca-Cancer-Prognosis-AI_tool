@@ -55,16 +55,19 @@ def test_analyse_writes_folder_and_input_copy(ui_client: TestClient, tmp_path: P
     copies = list((tmp_path / "ui" / "inputs" / name).iterdir())
     assert [c.name for c in copies] == ["input.tsv"]
     assert copies[0].read_bytes() == segments_bytes(tmp_path)
+    # the upload is removed once the input copy is made
+    assert list((tmp_path / "ui" / "uploads").iterdir()) == []
     body = ui_client.get(f"/job/{job.id}").json()
     assert body["state"] == "done"
     assert body["redirect"] == job.redirect
 
 
-def test_analyse_bad_file_shows_ingest_message(ui_client: TestClient) -> None:
+def test_analyse_bad_file_shows_ingest_message(ui_client: TestClient, tmp_path: Path) -> None:
     resp = post_analysis(ui_client, b"this is not a segments file\nat all\n")
     assert resp.status_code == 200
     job = finish(ui_client, resp.json()["job"])
     assert job.state == "failed"
+    assert list((tmp_path / "ui" / "uploads").iterdir()) == []  # removed on failure too
     assert job.error is not None
     assert not job.error.startswith("Something went wrong")
     assert "columns" in job.error
@@ -185,6 +188,7 @@ def test_import_zip_roundtrip(ui_client: TestClient, tmp_path: Path) -> None:
     dest = tmp_path / "analyses" / job.redirect.removeprefix("/analysis/")
     assert (dest / "results.json").read_bytes() == (folder / "results.json").read_bytes()
     assert (dest / "evidence" / "manifest.json").is_file()
+    assert list((tmp_path / "ui" / "uploads").iterdir()) == []  # the zip is removed after use
 
 
 def test_import_zip_slip_refused(ui_client: TestClient, tmp_path: Path) -> None:

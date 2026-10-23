@@ -286,6 +286,7 @@ def test_missing_input_turns_reruns_off_for_that_tumour(
     assert ok.status_code == 200, ok.text
     stored = list((tmp_path / "ui" / "inputs" / NAME_B).iterdir())
     assert [p.name for p in stored] == ["b.tsv"]
+    assert list((tmp_path / "ui" / "uploads").iterdir()) == []  # uploads removed after use
     _, again = open_cmp_chat(ui_client, monkeypatch, name, FakeModel([]))
     assert again["notes"] == []
 

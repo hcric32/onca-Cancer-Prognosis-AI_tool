@@ -96,14 +96,18 @@ def decide(
 def chat_history(request: Request, chat_id: str) -> JSONResponse:
     """The turns answered so far, for a page reopened in the same server run. A turn's view is
     appended before the busy lock is released (which is before its job is marked done), so
-    `busy` false means every finished turn is in `turns`."""
+    `busy` false means every finished turn is in `turns`. `job` is the running turn's job id
+    (null when none, or before its thread has started), so a reloaded page can poll it and show
+    a request waiting at preview."""
     handle = _handle(request, chat_id)
     busy = handle.busy.locked()
+    running = handle.job
     turns = [view.model_dump(mode="json") for view in handle.history]
     return JSONResponse(
         {
             "turns": turns,
             "busy": busy,
+            "job": running.id if busy and running is not None else None,
             "preview": handle.preview,
             "notes": handle.notes,
             "key_line": handle.key_line,

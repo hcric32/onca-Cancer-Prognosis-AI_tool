@@ -196,7 +196,7 @@
         if (!u) return;
         var cost = u.approx_usd === null ? "unknown" : "US$" + u.approx_usd.toFixed(4);
         usageEl.textContent = "This chat: " + u.tokens_in + " tokens in, " + u.tokens_out +
-          " tokens out; approximate cost " + cost + " (approximate).";
+          " tokens out; approximate cost " + cost + ".";
       })
       .catch(function () {});
   }
@@ -315,7 +315,14 @@
         data.turns.slice(restored).forEach(showTurn);
         restored = data.turns.length;
         refreshUsage();
-        if (data.busy) {
+        if (data.busy && data.job) {
+          // A turn is running (perhaps waiting at preview): follow its job, as after asking.
+          jobId = data.job;
+          askButton.disabled = true;
+          statusEl.textContent = "Answering…";
+          statusEl.hidden = false;
+          poll();
+        } else if (data.busy) {
           askButton.disabled = true;
           statusEl.textContent = "A question is still being answered…";
           statusEl.hidden = false;

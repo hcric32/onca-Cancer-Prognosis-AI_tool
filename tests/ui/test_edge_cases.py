@@ -57,7 +57,7 @@ def test_history_after_reload(
     use_fake(monkeypatch, [text_response(ANSWER)])
     chat, _ = open_chat(ui_client)
     empty = ui_client.get(f"/chat/{chat}/history").json()
-    assert empty["turns"] == [] and empty["busy"] is False
+    assert empty["turns"] == [] and empty["busy"] is False and empty["job"] is None
     view = turn(ui_client, chat, "What is the ploidy?")
     # the tab is closed and reopened in the same server run: only the chat id is remembered
     again = ui_client.get(f"/chat/{chat}/history").json()
@@ -77,10 +77,12 @@ def test_history_reports_a_turn_still_running(
     waiting = poll(ui_client, job, {"waiting"})
     mid = ui_client.get(f"/chat/{chat}/history").json()
     assert mid["busy"] is True and mid["turns"] == [] and mid["preview"] is True
+    # a reloaded page follows the running turn's job, so the waiting request shows again
+    assert mid["job"] == job
     ui_client.post(f"/job/{job}/decide", data={"send": "true", "pending_id": waiting["pending_id"]})
     poll(ui_client, job, {"done"})
     done = ui_client.get(f"/chat/{chat}/history").json()
-    assert done["busy"] is False and len(done["turns"]) == 1
+    assert done["busy"] is False and len(done["turns"]) == 1 and done["job"] is None
 
 
 def test_two_tabs_two_sessions(

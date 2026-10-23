@@ -10,6 +10,22 @@
 {% endfor %}
 </dl>
 
+<section id="report">
+<h2>Report</h2>
+{% if chat_blocked %}<p class="muted">{{ chat_blocked }}</p>{% else %}
+<form id="report-form" action="/analysis/{{ name }}/report" method="post" class="report-actions">
+<button type="submit">Write report</button>
+<span class="muted">One model call; saved under Onca's data folder, not in this analysis.</span>
+</form>
+<p id="report-error" class="error" role="alert" hidden></p>
+{% endif %}
+{% if reports %}
+<h3>Earlier reports</h3>
+<ul id="earlier-reports">{% for stamp in reports %}<li><a href="/analysis/{{ name }}/report/{{ stamp }}">{{ stamp }}</a></li>
+{% endfor %}</ul>
+{% endif %}
+</section>
+
 <section id="key-numbers">
 <h2>Key numbers</h2>
 {% if view.key_numbers %}
@@ -88,4 +104,5 @@
 {% block scripts %}<script nonce="{{ nonce }}" src="/static/analysis.js"></script>
 <script nonce="{{ nonce }}" src="/static-vega/vega.js"></script>
 <script nonce="{{ nonce }}" src="/static/figures.js"></script>
-<script nonce="{{ nonce }}" src="/static/chat.js"></script>{% endblock %}
+<script nonce="{{ nonce }}" src="/static/chat.js"></script>
+<script nonce="{{ nonce }}" src="/static/report.js"></script>{% endblock %}

@@ -43,7 +43,7 @@ def make_gate(preview: bool) -> EgressGate:
     )
 
 
-def _unpaired_sent(entries: list[AuditEntry]) -> list[AuditEntry]:
+def unpaired_sent(entries: list[AuditEntry]) -> list[AuditEntry]:
     """ "sent" entries that no response entry points back to."""
     answered = {e.request_entry for e in entries if e.request_entry}
     return [e for e in entries if e.outcome == "sent" and e.id not in answered]
@@ -264,7 +264,7 @@ def egress_log(
         )
     if not read.entries:
         typer.echo("No requests recorded.")
-    unpaired = {e.id for e in _unpaired_sent(read.entries)}
+    unpaired = {e.id for e in unpaired_sent(read.entries)}
     for e in read.entries:
         outcome = UNRECORDED if e.id in unpaired else e.outcome
         typer.echo(

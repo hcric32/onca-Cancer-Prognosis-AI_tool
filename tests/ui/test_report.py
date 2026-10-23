@@ -1,0 +1,106 @@
+"""The report page (browser-UI Task 9). Fake model only; synthetic data only."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from onca.agent.audit import AuditLog, default_audit_dir
+from onca.agent.model import FakeModel, text_response
+from onca.ui.chat import NO_KEY
+from tests.agent.support import claim, draft_json
+from tests.ui.test_chat import LABEL, NAME, make_analysis, poll, use_fake
+
+DRAFT = draft_json(
+    claim("Ploidy is {ploidy.ploidy}.", ["r1"]),
+    claim(
+        "CCND1 copy number is {gene_cn.genes.CCND1.copy_number}.", ["r1"], section="genome_state"
+    ),
+)
+
+
+@pytest.fixture(autouse=True)
+def _api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
+
+
+def digests(folder: Path) -> dict[str, str]:
+    return {
+        str(p.relative_to(folder)): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(folder.rglob("*"))
+        if p.is_file()
+    }
+
+
+def write(client: TestClient) -> dict[str, object]:
+    r = client.post(f"/analysis/{NAME}/report")
+    assert r.status_code == 200, r.text
+    body = poll(client, r.json()["job"], {"done", "failed"})
+    assert body["state"] == "done", body
+    return body  # type: ignore[no-any-return]
+
+
+def test_report_written_under_ui_reports_and_analysis_untouched(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results_path, _ = make_analysis(tmp_path)
+    before = digests(results_path.parent)
+    fake = use_fake(monkeypatch, [text_response(DRAFT)])
+    body = write(ui_client)
+    redirect = str(body["redirect"])
+    prefix = f"/analysis/{NAME}/report/"
+    assert redirect.startswith(prefix)
+    stamp = redirect[len(prefix) :]
+    folder = tmp_path / "ui" / "reports" / NAME / stamp
+    assert (folder / "report.md").is_file() and (folder / "report.json").is_file()
+    assert digests(results_path.parent) == before  # not one byte written into the analysis
+    assert len(fake.requests) == 1
+    sent = json.dumps(fake.requests[0].model_dump(mode="json"))
+    assert LABEL not in sent and str(results_path) not in sent
+    page = ui_client.get(redirect)
+    assert page.status_code == 200
+    assert "Ploidy is " in page.text
+    # the audit log holds the call
+    assert AuditLog(default_audit_dir()).entries()
+    # the analysis page lists it
+    assert stamp in ui_client.get(f"/analysis/{NAME}").text
+
+
+def test_report_page_escapes_and_downloads(ui_client: TestClient, tmp_path: Path) -> None:
+    make_analysis(tmp_path)
+    folder = tmp_path / "ui" / "reports" / NAME / "20261023T101010"
+    folder.mkdir(parents=True)
+    text = "# Report\n\n<script>alert(1)</script> & more\n"
+    (folder / "report.md").write_text(text, encoding="utf-8", newline="\n")
+    page = ui_client.get(f"/analysis/{NAME}/report/20261023T101010")
+    assert page.status_code == 200
+    assert "&lt;script&gt;alert(1)&lt;/script&gt; &amp; more" in page.text
+    assert "<script>alert(1)" not in page.text
+    assert '<pre class="report">' in page.text
+    dl = ui_client.get(f"/analysis/{NAME}/report/20261023T101010/report.md")
+    assert dl.status_code == 200
+    assert dl.content == text.encode()
+    assert "attachment" in dl.headers["content-disposition"]
+    assert ui_client.get(f"/analysis/{NAME}/report/..%2f..").status_code in (400, 404)
+    assert ui_client.get(f"/analysis/{NAME}/report/notastamp").status_code == 404
+    assert ui_client.get(f"/analysis/{NAME}/report/20261023T999999").status_code == 404
+
+
+def test_report_without_api_key_message(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_analysis(tmp_path)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    fake = FakeModel([])
+    monkeypatch.setattr("onca.ui.chat.make_adapter", lambda: fake)
+    r = ui_client.post(f"/analysis/{NAME}/report")
+    assert r.status_code == 409
+    assert r.json()["error"] == NO_KEY
+    assert fake.requests == []
+    assert not (tmp_path / "ui" / "reports").exists()
+    page = ui_client.get(f"/analysis/{NAME}")
+    assert NO_KEY in page.text

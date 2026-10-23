@@ -1,0 +1,134 @@
+"""Write a report for a saved analysis, and show it (browser-UI spec §5.7).
+
+The report is written only under ONCA_DATA_DIR/ui/reports/<analysis folder name>/<stamp>/,
+never into the analysis folder."""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+
+from onca.agent.audit import AuditLog, default_audit_dir
+from onca.agent.egress import EgressGate
+from onca.agent.report import ReportAgent, ReportError, write_report
+from onca.agent.sessions import _Snapshot
+from onca.evidence.bundle import EvidenceError, read_bundle
+from onca.evidence.model import EvidenceBundle
+from onca.results import read_results
+from onca.ui import chat
+from onca.ui.app import UiSettings, render
+from onca.ui.jobs import Job
+from onca.ui.library import AnalysisEntry, analysis_by_name
+
+router = APIRouter()
+STAMP = re.compile(r"^\d{8}T\d{6}$")
+
+
+def reports_dir(settings: UiSettings, name: str) -> Path:
+    return settings.data_dir / "ui" / "reports" / name
+
+
+def list_reports(settings: UiSettings, name: str) -> list[str]:
+    """Stamps of the reports written for an analysis, newest first."""
+    try:
+        found = [
+            p.name
+            for p in reports_dir(settings, name).iterdir()
+            if STAMP.fullmatch(p.name) and (p / "report.md").is_file()
+        ]
+    except OSError:
+        return []
+    return sorted(found, reverse=True)
+
+
+def _load_evidence(entry: AnalysisEntry) -> EvidenceBundle | None:
+    """The analysis's evidence bundle, or None when missing, stale or damaged (the report's
+    Evidence section then says it is unavailable)."""
+    try:
+        return read_bundle(entry.path.parent / "evidence", entry.path)
+    except EvidenceError:
+        return None
+
+
+def _new_folder(settings: UiSettings, name: str) -> tuple[str, Path]:
+    when = datetime.now()
+    while True:
+        stamp = when.strftime("%Y%m%dT%H%M%S")
+        folder = reports_dir(settings, name) / stamp
+        if not folder.exists():
+            return stamp, folder
+        when += timedelta(seconds=1)
+
+
+def _write(settings: UiSettings, entry: AnalysisEntry, job: Job) -> object:
+    try:
+        results = read_results(entry.path)
+    except (OSError, ValueError) as exc:
+        raise ReportError("The results.json of this analysis could not be read.") from exc
+    gate = EgressGate(chat.make_adapter(), AuditLog(default_audit_dir()), confirm=None)
+    gate.protect(str(entry.path), str(entry.path.resolve()), entry.path.name)
+    snap = _Snapshot(gate)
+    try:
+        report = ReportAgent(gate).generate(results)
+    except OSError as exc:
+        raise ReportError(f"Report not written: {snap.audit_failure(exc)}") from exc
+    # Read only after every model request: the bundle is local and only renders the
+    # report's Evidence section.
+    evidence = _load_evidence(entry)
+    stamp, folder = _new_folder(settings, entry.name)
+    try:
+        write_report(report, results, folder, evidence)
+    except OSError as exc:
+        raise ReportError(
+            f"Report not written ({exc}). The model call was made and is in the audit log."
+        ) from exc
+    job.redirect = f"/analysis/{entry.name}/report/{stamp}"
+    return {"stamp": stamp}
+
+
+@router.post("/analysis/{name}/report", response_model=None)
+def write_report_job(request: Request, name: str) -> JSONResponse:
+    settings: UiSettings = request.app.state.settings
+    entry = analysis_by_name(settings, name)
+    if chat.key_missing():
+        return JSONResponse({"error": chat.NO_KEY}, status_code=409)
+    job = request.app.state.jobs.submit("report", lambda j: _write(settings, entry, j))
+    return JSONResponse({"job": job.id})
+
+
+def _report_file(request: Request, name: str, stamp: str) -> Path:
+    entry = analysis_by_name(request.app.state.settings, name)
+    if not STAMP.fullmatch(stamp):
+        raise HTTPException(status_code=404)
+    path = reports_dir(request.app.state.settings, entry.name) / stamp / "report.md"
+    if not path.is_file():
+        raise HTTPException(status_code=404)
+    return path
+
+
+@router.get("/analysis/{name}/report/{stamp}", response_class=HTMLResponse)
+def report_page(request: Request, name: str, stamp: str) -> HTMLResponse:
+    path = _report_file(request, name, stamp)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise HTTPException(status_code=404) from exc
+    return render(request, "report.html", name=name, stamp=stamp, text=text)
+
+
+@router.get("/analysis/{name}/report/{stamp}/report.md")
+def report_download(request: Request, name: str, stamp: str) -> Response:
+    path = _report_file(request, name, stamp)
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise HTTPException(status_code=404) from exc
+    return Response(
+        data,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="report.md"'},
+    )

@@ -38,10 +38,12 @@ def create_app(settings: UiSettings) -> FastAPI:
     from onca.ui.chat import ChatRegistry
     from onca.ui.routes_analyse import router as analyse_router
     from onca.ui.routes_analysis import router as analysis_router
+    from onca.ui.routes_audit import router as audit_router
     from onca.ui.routes_chat import router as chat_router
     from onca.ui.routes_compare import router as compare_router
     from onca.ui.routes_figures import router as figures_router
     from onca.ui.routes_home import router as home_router
+    from onca.ui.routes_report import router as report_router
 
     app.include_router(home_router)
     app.include_router(analyse_router)
@@ -49,6 +51,8 @@ def create_app(settings: UiSettings) -> FastAPI:
     app.include_router(compare_router)
     app.include_router(figures_router)
     app.include_router(chat_router)
+    app.include_router(report_router)
+    app.include_router(audit_router)
     app.state.chats = ChatRegistry(settings)
 
     @app.post("/ping")

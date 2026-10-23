@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Audit entry - Onca{% endblock %}
+{% block content %}
+<p><a href="/audit">&larr; What was sent</a></p>
+<h1>Audit entry {{ entry.id }}</h1>
+<dl class="header-facts">
+<dt>Time</dt><dd>{{ entry.timestamp }}</dd>
+<dt>Command</dt><dd>{{ entry.command }}</dd>
+<dt>Outcome</dt><dd>{{ entry.outcome }}</dd>
+<dt>Model</dt><dd>{{ entry.model }}</dd>
+<dt>Tokens in / out</dt><dd>{{ entry.input_tokens }} / {{ entry.output_tokens }}</dd>
+<dt>Cost (approximate)</dt><dd>{{ cost }}</dd>
+{% if entry.reason %}<dt>Reason</dt><dd>{{ entry.reason }}</dd>{% endif %}
+</dl>
+<h2>Request (exactly what was sent)</h2>
+{% if request_json is not none %}<pre class="audit-json">{{ request_json }}</pre>{% else %}<p class="muted">No request body is stored for this entry.</p>{% endif %}
+<h2>Response</h2>
+{% if response_json is not none %}<pre class="audit-json">{{ response_json }}</pre>{% else %}<p class="muted">No response is stored for this entry.</p>{% endif %}
+{% endblock %}

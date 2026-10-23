@@ -278,25 +278,26 @@
       });
   });
 
-  var inputForm = document.getElementById("input-form");
-  var inputStatus = document.getElementById("input-status");
-  inputForm.addEventListener("submit", function (event) {
-    event.preventDefault();
-    var file = document.getElementById("input-file").files[0];
-    if (!file) return;
-    var body = new FormData();
-    body.append("file", file);
-    inputStatus.textContent = "Checking…";
-    post("/analysis/" + encodeURIComponent(name) + "/input", body)
-      .then(function (res) {
-        if (restarted(res.status)) { inputStatus.textContent = ""; return; }
-        if (res.ok) {
-          inputStatus.textContent = "Attached. Re-runs are on from the next question.";
-          reset();
-        } else {
-          inputStatus.textContent = res.data.error || "The file was not attached.";
-        }
-      })
-      .catch(function () { inputStatus.textContent = "Could not reach Onca. Is it still running?"; });
+  document.querySelectorAll("form.input-form").forEach(function (inputForm) {
+    var inputStatus = inputForm.querySelector(".input-status");
+    inputForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var file = inputForm.querySelector("input[type=file]").files[0];
+      if (!file) return;
+      var body = new FormData();
+      body.append("file", file);
+      inputStatus.textContent = "Checking…";
+      post(inputForm.dataset.url, body)
+        .then(function (res) {
+          if (restarted(res.status)) { inputStatus.textContent = ""; return; }
+          if (res.ok) {
+            inputStatus.textContent = "Attached. Re-runs are on from the next question.";
+            reset();
+          } else {
+            inputStatus.textContent = res.data.error || "The file was not attached.";
+          }
+        })
+        .catch(function () { inputStatus.textContent = "Could not reach Onca. Is it still running?"; });
+    });
   });
 })();

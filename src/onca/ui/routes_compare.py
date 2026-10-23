@@ -1,0 +1,271 @@
+"""New comparison form, the comparison page, and attaching a tumour's input file."""
+
+from __future__ import annotations
+
+import shutil
+import string
+from datetime import datetime
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import APIRouter, File, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import ValidationError
+
+from onca.agent.compare_chat import key_line, load_chat_comparison
+from onca.agent.sessions import load_matching_profile
+from onca.compare.model import ComparisonFile
+from onca.compare.output import (
+    build_comparison,
+    check_out,
+    comparison_tables,
+    read_comparison,
+    summary_text,
+    write_comparison,
+)
+from onca.compare.tumourset import MIN_TUMOURS, CompareError, TumourSet, load_tumour_set
+from onca.figures.compare_data import load_comparison_input
+from onca.figures.data import FigureError
+from onca.figures.options import resolve_options
+from onca.figures.render import EMBED_ACTIONS
+from onca.params import COMPARE_PARAMS, ParamError, number_text, parse_set, resolve_compare_params
+from onca.results import read_results
+from onca.ui.app import UiSettings, render
+from onca.ui.chat import NO_KEY, inputs_dir, key_missing, safe_file_name, tumour_input_name
+from onca.ui.jobs import Job
+from onca.ui.library import (
+    AnalysisEntry,
+    comparison_by_name,
+    comparisons_dir,
+    list_analyses,
+)
+from onca.ui.routes_analyse import _name_lock, slugify
+from onca.ui.uploads import UploadError, store_upload
+
+router = APIRouter()
+
+MAX_PICKS = 6
+PICK_COUNT = "Pick between 2 and 6 analyses."
+VERDICT_WORDS = {
+    "shared": "shared",
+    "only_in": "only in",
+    "different": "different",
+    "partly_overlapping": "partly overlapping",
+    "shared_split": "shared, split differently",
+    "not_comparable": "not comparable",
+    "not_assessed": "not assessed",
+}
+
+
+def unique_labels(entries: list[AnalysisEntry]) -> list[str]:
+    """Each analysis's sample label; a repeat gets -2, -3, ... so every label is different."""
+    taken: set[str] = set()
+    out: list[str] = []
+    for entry in entries:
+        label, n = entry.sample_label, 1
+        while label in taken:
+            n += 1
+            label = f"{entry.sample_label}-{n}"
+        taken.add(label)
+        out.append(label)
+    return out
+
+
+def _bad(message: str, status: int = 400) -> JSONResponse:
+    return JSONResponse({"error": message}, status_code=status)
+
+
+@router.get("/compare", response_class=HTMLResponse)
+def compare_form(request: Request) -> HTMLResponse:
+    entries = list_analyses(request.app.state.settings)
+    return render(
+        request,
+        "compare_new.html",
+        rows=list(zip(entries, unique_labels(entries), strict=True)),
+        params=list(COMPARE_PARAMS.values()),
+        number_text=number_text,
+    )
+
+
+def _comparison_name(settings: UiSettings, labels: list[str]) -> str:
+    base = f"{slugify('-'.join(labels))}-{datetime.now().strftime('%Y%m%dT%H%M%S')}"
+    name, n = base, 1
+    while (comparisons_dir(settings) / name).exists():
+        n += 1
+        name = f"{base}-{n}"
+    return name
+
+
+def _write(settings: UiSettings, job: Job, ts: TumourSet, params: dict[str, float]) -> object:
+    cf = build_comparison(ts, params)
+    parent = comparisons_dir(settings)
+    parent.mkdir(parents=True, exist_ok=True)
+    with _name_lock:
+        name = _comparison_name(settings, [t.label for t in ts.tumours])
+        check_out(cf, parent / name)
+        write_comparison(cf, comparison_tables(cf, ts), parent / name)
+    job.redirect = f"/comparison/{name}"
+    return name
+
+
+@router.post("/compare", response_model=None)
+async def start_comparison(request: Request) -> JSONResponse:
+    settings: UiSettings = request.app.state.settings
+    form = await request.form()
+    picks = [str(v) for v in form.getlist("pick")]
+    if not MIN_TUMOURS <= len(picks) <= MAX_PICKS or len(set(picks)) != len(picks):
+        return _bad(PICK_COUNT)
+    by_name = {e.name: e for e in list_analyses(settings)}
+    specs: list[tuple[str, Path]] = []
+    for pick in picks:
+        entry = by_name.get(pick)
+        if entry is None:
+            return _bad("One of the picked analyses is no longer in the library.")
+        specs.append((str(form.get(f"label:{pick}") or "").strip(), entry.path))
+    baseline = str(form.get("baseline") or "").strip() or None
+    related = str(form.get("related") or "") in ("true", "on", "1")
+    try:
+        params = resolve_compare_params(parse_set([str(v) for v in form.getlist("set")]))
+        ts = load_tumour_set(specs, baseline, related)
+    except (CompareError, ParamError) as exc:
+        return _bad(str(exc))
+    job = request.app.state.jobs.submit("compare", lambda j: _write(settings, j, ts, params))
+    return JSONResponse({"job": job.id})
+
+
+def _verdict(verdict: str, only_in: str | None) -> str:
+    return VERDICT_WORDS[verdict] + (f" {only_in}" if only_in else "")
+
+
+def _pair_views(cf: ComparisonFile) -> list[dict[str, Any]]:
+    views: list[dict[str, Any]] = []
+    for p in cf.pairs:
+        rows = []
+        hidden = 0
+        for c in p.comparisons:
+            if not (c.event or c.verdict in ("not_comparable", "not_assessed")):
+                hidden += 1
+                continue
+            rows.append(
+                {
+                    "finding": c.title,
+                    "kind": c.kind,
+                    "verdict": _verdict(c.verdict, c.only_in),
+                    "confidence": c.confidence or "",
+                    "a": c.a.display,
+                    "b": c.b.display,
+                    "reason": c.reason,
+                }
+            )
+        views.append(
+            {
+                "a": p.a,
+                "b": p.b,
+                "baseline": cf.baseline == p.a,
+                "caveats": p.caveats,
+                "rows": rows,
+                "hidden": hidden,
+                "measured": [
+                    {
+                        "title": v.title,
+                        "a": v.a_display,
+                        "b": v.b_display,
+                        "difference": "not available"
+                        if v.difference is None
+                        else f"{v.difference:+.4g}",
+                        "note": v.note,
+                    }
+                    for v in p.values
+                ],
+            }
+        )
+    return views
+
+
+def _tumour_inputs(settings: UiSettings, name: str, cf: ComparisonFile) -> list[dict[str, Any]]:
+    out = []
+    for i, ref in enumerate(cf.tumours):
+        folder = inputs_dir(settings, tumour_input_name(settings, name, ref.results, ref.label))
+        out.append(
+            {
+                "key": string.ascii_uppercase[i % 26],
+                "label": ref.label,
+                "has_input": folder.is_dir() and any(folder.iterdir()),
+            }
+        )
+    return out
+
+
+@router.get("/comparison/{name}", response_class=HTMLResponse)
+def comparison_page(request: Request, name: str) -> HTMLResponse:
+    settings: UiSettings = request.app.state.settings
+    entry = comparison_by_name(settings, name)
+    cf = read_comparison(entry.path)
+    keys = [
+        {"key": string.ascii_uppercase[i % 26], "label": t.label} for i, t in enumerate(cf.tumours)
+    ]
+    keys_text = None
+    chat_blocked: str | None = None
+    if entry.stale:
+        chat_blocked = f"Chat is off for this comparison: {entry.stale}"
+    else:
+        try:
+            keys_text = key_line(load_chat_comparison(entry.path)[1])
+        except CompareError as exc:
+            chat_blocked = str(exc)
+        if chat_blocked is None and key_missing():
+            chat_blocked = NO_KEY
+    figure_problem: str | None = None
+    try:
+        load_comparison_input(entry.path, resolve_options({}, {}))
+    except FigureError as exc:
+        figure_problem = str(exc)
+    return render(
+        request,
+        "comparison.html",
+        charts=True,
+        name=entry.name,
+        keys=keys,
+        key_line=keys_text,
+        cf=cf,
+        stale=entry.stale,
+        summary=summary_text(cf),
+        pairs=_pair_views(cf),
+        figure_problem=figure_problem,
+        embed_actions=EMBED_ACTIONS,
+        chat_blocked=chat_blocked,
+        tumours=_tumour_inputs(settings, entry.name, cf),
+    )
+
+
+@router.post("/comparison/{name}/input/{label}", response_model=None)
+def attach_tumour_input(
+    request: Request, name: str, label: str, file: Annotated[UploadFile, File()]
+) -> JSONResponse:
+    """Store one tumour's segments file, after the CLI's --input check."""
+    settings: UiSettings = request.app.state.settings
+    entry = comparison_by_name(settings, name)
+    cf = read_comparison(entry.path)
+    ref = next((t for t in cf.tumours if t.label == label), None)
+    if ref is None:
+        return _bad("That tumour is not in this comparison.", 404)
+    try:
+        stored = store_upload(settings, file)
+    except UploadError as exc:
+        return _bad(str(exc))
+    try:
+        try:
+            results = read_results(Path(ref.results))
+        except (ValidationError, ValueError, OSError):
+            return _bad("This tumour's results file can no longer be read.")
+        profile, reason = load_matching_profile(stored, results)
+        if profile is None:
+            return _bad(f"The file was not attached: {reason}.")
+        target = inputs_dir(settings, tumour_input_name(settings, entry.name, ref.results, label))
+        if target.exists():
+            shutil.rmtree(target)
+        target.mkdir(parents=True)
+        shutil.copy2(stored, target / safe_file_name(file.filename))
+    finally:
+        shutil.rmtree(stored.parent, ignore_errors=True)
+    return JSONResponse({"ok": True})

@@ -21,14 +21,16 @@ from onca.agent.audit import AuditLog, default_audit_dir
 from onca.agent.chat import ChatSession, DrawingCard, RunCard, TurnResult
 from onca.agent.egress import EgressBlocked, EgressGate
 from onca.agent.model import AnthropicAdapter, ModelAdapter, ModelError, ModelRequest
-from onca.agent.sessions import SessionError, _Snapshot, single_session
+from onca.agent.sessions import SessionError, _Snapshot, comparison_session, single_session
 from onca.agent.workspace import ChatWorkspace
+from onca.compare.output import read_comparison
+from onca.compare.tumourset import CompareError
 from onca.config import approx_usd
 from onca.errors import ReferenceDataError
 from onca.reference.store import load_default_reference
 from onca.ui.app import UiSettings
 from onca.ui.jobs import Job
-from onca.ui.library import analysis_by_name
+from onca.ui.library import analyses_dir, analysis_by_name, comparison_by_name
 from onca.ui.routes_analyse import reference_dir
 
 PREVIEW_TIMEOUT_S = 600.0
@@ -36,7 +38,6 @@ NO_KEY = (
     "Chat needs an Anthropic API key. Set ANTHROPIC_API_KEY in the environment that runs "
     "`onca ui`, then restart it."
 )
-NO_COMPARISON = "Comparison chat is not available yet."
 BUSY = "A question is still being answered."
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -96,6 +97,7 @@ class ChatHandle:
     history: list[TurnView] = field(default_factory=list)
     drawings: list[DrawingCard] = field(default_factory=list)
     job: Job | None = None  # the job running the current turn
+    key_line: str | None = None  # comparison chats: which letter is which tumour (local only)
 
 
 def inputs_dir(settings: UiSettings, name: str) -> Path:
@@ -109,6 +111,15 @@ def stored_input(settings: UiSettings, name: str) -> Path | None:
         return None
     files = sorted(p for p in folder.iterdir() if p.is_file())
     return files[0] if files else None
+
+
+def tumour_input_name(settings: UiSettings, comparison: str, results: str, label: str) -> str:
+    """The inputs folder name for one tumour of a comparison: the tumour's own analysis folder
+    when its results sit under analyses/, else a folder named for the comparison and label."""
+    folder = Path(results).resolve().parent
+    if folder.parent == analyses_dir(settings).resolve():
+        return folder.name
+    return f"comparison-{comparison}-{_UNSAFE.sub('_', label)}"[:120]
 
 
 def safe_file_name(filename: str | None) -> str:
@@ -140,9 +151,25 @@ class ChatRegistry:
         with self._lock:
             return self._chats[chat_id]
 
+    def _gate(self, preview: bool, holder: list[ChatHandle]) -> tuple[EgressGate, AuditLog]:
+        def confirm(request: ModelRequest) -> bool:
+            job = holder[0].job if holder else None
+            if job is None:
+                return False
+            return job.wait_for_decision(request.model_dump(mode="json"), PREVIEW_TIMEOUT_S)
+
+        audit = AuditLog(default_audit_dir())
+        return EgressGate(make_adapter(), audit, confirm=confirm if preview else None), audit
+
+    def _register(self, handle: ChatHandle, holder: list[ChatHandle]) -> ChatHandle:
+        holder.append(handle)
+        with self._lock:
+            self._chats[handle.id] = handle
+        return handle
+
     def open(self, kind: Literal["analysis", "comparison"], name: str, preview: bool) -> ChatHandle:
-        if kind != "analysis":
-            raise ChatOpenError(NO_COMPARISON)
+        if kind == "comparison":
+            return self._open_comparison(name, preview)
         entry = analysis_by_name(self.settings, name)
         if key_missing():
             raise ChatOpenError(NO_KEY)
@@ -151,15 +178,7 @@ class ChatRegistry:
         except ReferenceDataError as exc:
             raise ChatOpenError(f"Reference problem: {exc}") from exc
         holder: list[ChatHandle] = []
-
-        def confirm(request: ModelRequest) -> bool:
-            job = holder[0].job if holder else None
-            if job is None:
-                return False
-            return job.wait_for_decision(request.model_dump(mode="json"), PREVIEW_TIMEOUT_S)
-
-        audit = AuditLog(default_audit_dir())
-        gate = EgressGate(make_adapter(), audit, confirm=confirm if preview else None)
+        gate, audit = self._gate(preview, holder)
         try:
             setup = single_session(
                 entry.path,
@@ -188,10 +207,49 @@ class ChatRegistry:
             rerun_off=None if setup.session.can_rerun else notes[-1],
             notes=notes,
         )
-        holder.append(handle)
-        with self._lock:
-            self._chats[handle.id] = handle
-        return handle
+        return self._register(handle, holder)
+
+    def _open_comparison(self, name: str, preview: bool) -> ChatHandle:
+        entry = comparison_by_name(self.settings, name)
+        if entry.stale:
+            raise ChatOpenError(f"Chat is off for this comparison: {entry.stale}")
+        if key_missing():
+            raise ChatOpenError(NO_KEY)
+        try:
+            cf = read_comparison(entry.path)
+        except CompareError as exc:
+            raise ChatOpenError(str(exc)) from exc
+        inputs: dict[str, Path] = {}
+        for ref in cf.tumours:
+            stored = stored_input(
+                self.settings, tumour_input_name(self.settings, entry.name, ref.results, ref.label)
+            )
+            if stored is not None:
+                inputs[ref.label] = stored
+        holder: list[ChatHandle] = []
+        gate, audit = self._gate(preview, holder)
+        try:
+            setup = comparison_session(
+                entry.path,
+                gate,
+                inputs=inputs,
+                workspace=ChatWorkspace(self.settings.data_dir),
+                opener=lambda _p: True,  # figures show in the page
+            )
+        except SessionError as exc:
+            raise ChatOpenError(str(exc)) from exc
+        handle = ChatHandle(
+            id=uuid.uuid4().hex,
+            kind="comparison",
+            name=entry.name,
+            session=setup.session,
+            audit=audit,
+            preview=preview,
+            rerun_off="; ".join(setup.rerun_off) or None,
+            notes=list(setup.rerun_off),
+            key_line=setup.key_line,
+        )
+        return self._register(handle, holder)
 
 
 def _view(handle: ChatHandle, question: str, turn: TurnResult) -> TurnView:

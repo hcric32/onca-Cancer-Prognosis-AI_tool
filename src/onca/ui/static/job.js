@@ -91,6 +91,37 @@
     });
   }
 
+  const compare = document.getElementById("compare-form");
+  if (compare) {
+    const error = document.getElementById("form-error");
+    submitJob(compare, error, function (body) {
+      document.querySelectorAll("input[data-param]").forEach(function (input) {
+        const value = input.value.trim();
+        if (value !== "" && Number(value) !== Number(input.dataset.default)) {
+          body.append("set", input.dataset.param + "=" + value);
+        }
+      });
+    });
+    const boxes = compare.querySelectorAll("input[name=pick]");
+    const baseline = document.getElementById("baseline");
+    const labelOf = function (box) {
+      return compare.querySelector('input[name="label:' + box.value + '"]').value.trim();
+    };
+    const refresh = function () {
+      const keep = baseline.value;
+      baseline.replaceChildren(new Option("none (compare every pair)", ""));
+      boxes.forEach(function (box) {
+        if (box.checked && labelOf(box) !== "") {
+          baseline.appendChild(new Option(labelOf(box), labelOf(box)));
+        }
+      });
+      baseline.value = keep;
+    };
+    compare.addEventListener("input", refresh);
+    compare.addEventListener("change", refresh);
+    refresh();
+  }
+
   const importForm = document.getElementById("import-form");
   if (importForm) {
     submitJob(importForm, document.getElementById("import-error"), null);

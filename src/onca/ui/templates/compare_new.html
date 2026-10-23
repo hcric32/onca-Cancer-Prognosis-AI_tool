@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}New comparison - Onca{% endblock %}
+{% block content %}
+<p><a href="/">Back to the library</a></p>
+<h1>New comparison</h1>
+<p class="help">Research use only. Pick between 2 and 6 analyses. Tumour labels stay on this computer; a chat about the comparison only ever sees tumours as letters.</p>
+
+{% if rows %}
+<form id="compare-form" method="post" action="/compare">
+  <table>
+    <thead><tr><th scope="col">Compare</th><th scope="col">Analysis</th><th scope="col">Label</th></tr></thead>
+    <tbody>
+    {% for a, label in rows %}
+    <tr>
+      <td><input type="checkbox" name="pick" value="{{ a.name }}" aria-label="Compare {{ a.sample_label }}"></td>
+      <td>{{ a.sample_label }} <span class="muted">{{ a.name }} ({{ a.cancer_type or "no cancer type" }}, {{ a.build }})</span></td>
+      <td><input type="text" name="label:{{ a.name }}" value="{{ label }}" maxlength="40" aria-label="Label for {{ a.sample_label }}" size="20"></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p>
+    <label for="baseline">Baseline (compare each other tumour with this one)</label><br>
+    <select id="baseline" name="baseline"><option value="">none (compare every pair)</option></select>
+  </p>
+  <p><label><input type="checkbox" name="related" value="true"> Related tumours (same patient)</label></p>
+
+  <details>
+    <summary>Advanced: comparison parameters</summary>
+    <p class="help">Only values you change are sent.</p>
+    <table>
+      <thead><tr><th>Parameter</th><th>Default</th><th>Range</th><th>Value</th></tr></thead>
+      <tbody>
+      {% for p in params %}
+      <tr>
+        <td><code>{{ p.key }}</code> <span class="muted">{{ p.meaning }}</span></td>
+        <td>{{ number_text(p.default) }}</td>
+        <td>{{ number_text(p.minimum) }} to {{ number_text(p.maximum) }} {{ p.units }}</td>
+        <td><input type="text" inputmode="decimal" data-param="{{ p.key }}" data-default="{{ number_text(p.default) }}" aria-label="{{ p.key }}" size="8"></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </details>
+
+  <p><button type="submit" class="button">Compare</button></p>
+  <p id="form-error" class="error" role="alert" hidden></p>
+</form>
+{% else %}
+<p class="muted">No analyses yet. <a href="/analyse">Make an analysis</a> first.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script nonce="{{ nonce }}" src="/static/job.js"></script>{% endblock %}

@@ -379,12 +379,6 @@ def test_no_api_key_message(
     assert 'id="chat-form"' not in page
 
 
-def test_comparison_chat_not_available_yet(ui_client: TestClient) -> None:
-    r = ui_client.post("/chat/open", data={"kind": "comparison", "name": "c1", "preview": False})
-    assert r.status_code == 400
-    assert r.json()["error"] == "Comparison chat is not available yet."
-
-
 def test_turn_errors_show_onca_text(
     ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

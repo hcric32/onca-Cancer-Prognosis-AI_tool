@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Comparison {{ name }} - Onca{% endblock %}
+{% block content %}
+<p><a href="/">&larr; Library</a></p>
+<div class="analysis-layout">
+<div class="analysis-main" id="comparison-main" data-name="{{ name }}">
+<h1>Comparison</h1>
+{% if stale %}<p class="banner" role="alert" id="stale-banner">Out of date: {{ stale }}</p>{% endif %}
+<dl class="header-facts" id="tumour-keys">
+{% for k in keys %}<dt>Tumour {{ k.key }}</dt><dd>{{ k.label }}</dd>
+{% endfor %}
+<dt>Made</dt><dd>{{ cf.created_at }} (Onca {{ cf.onca_version }})</dd>
+<dt>Relationship</dt><dd>{{ cf.relationship }}</dd>
+{% if cf.baseline %}<dt>Baseline</dt><dd>{{ cf.baseline }}</dd>{% endif %}
+</dl>
+{% if key_line %}<p class="muted" id="key-line">{{ key_line }}</p>{% endif %}
+
+<section id="overview">
+<h2>Overview</h2>
+<pre id="summary-text">{{ summary }}</pre>
+</section>
+
+<section id="verdicts">
+<h2>Verdicts</h2>
+{% for p in pairs %}
+<h3>{{ p.a }}{% if p.baseline %} (baseline){% endif %} and {{ p.b }}</h3>
+{% if p.caveats %}<ul class="reference-lines">{% for c in p.caveats %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
+<table class="verdict-table">
+<thead><tr><th scope="col">Finding</th><th scope="col">Verdict</th><th scope="col">Clear or borderline</th><th scope="col">{{ p.a }}</th><th scope="col">{{ p.b }}</th><th scope="col">Note</th></tr></thead>
+<tbody>
+{% for r in p.rows %}<tr class="verdict-row" data-kind="{{ r.kind }}"><td>{{ r.finding }}</td><td>{{ r.verdict }}</td><td>{{ r.confidence }}</td><td>{{ r.a }}</td><td>{{ r.b }}</td><td>{{ r.reason }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% if p.hidden %}<p class="muted">{{ p.hidden }} finding(s) with no event in either tumour are not listed.</p>{% endif %}
+{% if p.measured %}
+<table class="value-table">
+<thead><tr><th scope="col">Measured value</th><th scope="col">{{ p.a }}</th><th scope="col">{{ p.b }}</th><th scope="col">Difference</th><th scope="col">Note</th></tr></thead>
+<tbody>
+{% for v in p.measured %}<tr><td>{{ v.title }}</td><td>{{ v.a }}</td><td>{{ v.b }}</td><td>{{ v.difference }}</td><td>{{ v.note }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+{% endfor %}
+</section>
+
+<section id="figures" data-kind="comparison" data-base="/comparison/{{ name }}" data-embed-actions='{{ embed_actions|tojson }}'>
+<h2>Figures</h2>
+{% if figure_problem %}
+<p class="banner" role="alert" id="figure-banner">{{ figure_problem }}</p>
+{% else %}
+<div class="figure-controls">
+<label>Zoom
+<select id="zoom-picker">
+<option value="">whole genome</option>
+{% for c in range(1, 23) %}<option value="chr{{ c }}">chr{{ c }}</option>{% endfor %}
+<option value="chrX">chrX</option>
+</select></label>
+<details id="style-panel"><summary>Style options</summary>
+<div id="style-fields" class="style-fields"></div>
+<button type="button" id="style-reset">Reset to defaults</button>
+</details>
+</div>
+<p id="figure-problems" class="error" role="alert" hidden></p>
+<div id="figure-tabs" class="figure-tabs" role="tablist"></div>
+<div id="figure-view" class="figure-view"></div>
+<div class="figure-export">
+<fieldset><legend>Export</legend>
+<label><input type="checkbox" name="export-format" value="svg" checked> svg</label>
+<label><input type="checkbox" name="export-format" value="png" checked> png</label>
+<label><input type="checkbox" name="export-format" value="pdf" checked> pdf</label>
+<button type="button" id="export-button">Export figures</button>
+</fieldset>
+<p id="export-status" class="muted" aria-live="polite"></p>
+<ul id="export-files"></ul>
+</div>
+{% endif %}
+</section>
+</div>
+<aside class="chat-column" id="chat-panel">{% set chat_kind = "comparison" %}{% include "_chat.html" %}</aside>
+</div>
+{% endblock %}
+{% block scripts %}{% if not figure_problem %}<script nonce="{{ nonce }}" src="/static-vega/vega.js"></script>
+<script nonce="{{ nonce }}" src="/static/figures.js"></script>{% endif %}
+<script nonce="{{ nonce }}" src="/static/chat.js"></script>{% endblock %}

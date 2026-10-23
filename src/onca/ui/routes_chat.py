@@ -53,7 +53,7 @@ def open_chat(
         handle = chats.open(kind, name, preview)
     except ChatOpenError as exc:
         return JSONResponse({"error": str(exc), "notes": exc.notes}, status_code=400)
-    return JSONResponse({"chat": handle.id, "notes": handle.notes})
+    return JSONResponse({"chat": handle.id, "notes": handle.notes, "key_line": handle.key_line})
 
 
 @router.post("/chat/{chat_id}/ask", response_model=None)

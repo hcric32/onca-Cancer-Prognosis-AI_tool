@@ -3,8 +3,10 @@
 {% if chat_blocked %}
 <p class="banner" role="alert" id="chat-blocked">{{ chat_blocked }}</p>
 {% else %}
-<div id="chat" data-kind="analysis" data-name="{{ name }}">
-<p class="muted">Answers come from this analysis only. Research use only.</p>
+{% set chat_kind = chat_kind|default("analysis") %}
+<div id="chat" data-kind="{{ chat_kind }}" data-name="{{ name }}">
+<p class="muted">Answers come from this {{ chat_kind }} only. Research use only.</p>
+{% if key_line %}<p id="chat-key-line" class="chat-key-line">{{ key_line }}</p>{% endif %}
 <label class="chat-preview-toggle"><input type="checkbox" id="chat-preview"> Preview each request before it is sent</label>
 <ul id="chat-notes" class="chat-notes"></ul>
 <div id="chat-log" class="chat-log" aria-live="polite"></div>
@@ -22,15 +24,29 @@
 <button type="submit" id="chat-ask">Ask</button>
 </form>
 <p id="chat-usage" class="muted small"></p>
+{% if chat_kind == "comparison" %}
+<details id="input-panel"{% if not tumours|selectattr("has_input")|list %} open{% endif %}>
+<summary>Attach input files</summary>
+<p class="muted">Re-runs for a tumour need the segments file it was made from. Each file is checked against the recorded input checksum before it is stored.</p>
+{% for t in tumours %}<form class="input-form" data-url="/comparison/{{ name }}/input/{{ t.label|urlencode }}">
+<label>Tumour {{ t.key }} ({{ t.label }}){% if t.has_input %} <span class="badge">attached</span>{% endif %}
+<input type="file" name="file" required></label>
+<button type="submit">Attach</button>
+<span class="input-status muted" aria-live="polite"></span>
+</form>
+{% endfor %}
+</details>
+{% else %}
 <details id="input-panel"{% if not has_input %} open{% endif %}>
 <summary>Attach input file</summary>
 <p class="muted">Re-runs need the segments file this analysis was made from. It is checked against the recorded input checksum before it is stored.</p>
-<form id="input-form">
-<input type="file" id="input-file" name="file" required>
+<form class="input-form" data-url="/analysis/{{ name }}/input">
+<input type="file" name="file" required>
 <button type="submit">Attach input file</button>
+<span class="input-status muted" aria-live="polite"></span>
 </form>
-<p id="input-status" class="muted" aria-live="polite"></p>
 </details>
+{% endif %}
 </div>
 {% endif %}
 </details>

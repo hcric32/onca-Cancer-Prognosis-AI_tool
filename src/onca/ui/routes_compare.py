@@ -16,9 +16,11 @@ from onca.agent.compare_chat import key_line, load_chat_comparison
 from onca.agent.sessions import load_matching_profile
 from onca.compare.model import ComparisonFile
 from onca.compare.output import (
+    VERDICT_WORDS,
     build_comparison,
     check_out,
     comparison_tables,
+    difference_text,
     read_comparison,
     summary_text,
     write_comparison,
@@ -46,15 +48,6 @@ router = APIRouter()
 
 MAX_PICKS = 6
 PICK_COUNT = "Pick between 2 and 6 analyses."
-VERDICT_WORDS = {
-    "shared": "shared",
-    "only_in": "only in",
-    "different": "different",
-    "partly_overlapping": "partly overlapping",
-    "shared_split": "shared, split differently",
-    "not_comparable": "not comparable",
-    "not_assessed": "not assessed",
-}
 
 
 def unique_labels(entries: list[AnalysisEntry]) -> list[str]:
@@ -170,9 +163,7 @@ def _pair_views(cf: ComparisonFile) -> list[dict[str, Any]]:
                         "title": v.title,
                         "a": v.a_display,
                         "b": v.b_display,
-                        "difference": "not available"
-                        if v.difference is None
-                        else f"{v.difference:+.4g}",
+                        "difference": difference_text(v),
                         "note": v.note,
                     }
                     for v in p.values

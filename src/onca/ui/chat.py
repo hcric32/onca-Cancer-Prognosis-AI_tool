@@ -7,6 +7,7 @@ callback pauses the job that is running the turn until the page answers Send or 
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import threading
@@ -119,7 +120,19 @@ def tumour_input_name(settings: UiSettings, comparison: str, results: str, label
     folder = Path(results).resolve().parent
     if folder.parent == analyses_dir(settings).resolve():
         return folder.name
-    return f"comparison-{comparison}-{_UNSAFE.sub('_', label)}"[:120]
+    digest = hashlib.sha256(f"{comparison}|{label}".encode()).hexdigest()[:12]
+    return f"comparison-{digest}-{comparison[:50]}-{_UNSAFE.sub('_', label)[:30]}"
+
+
+def _page_off_note(line: str, labels: list[str]) -> str:
+    """The CLI's 'no --input was given' line, worded for the page (the CLI text is unchanged)."""
+    for label in labels:
+        if line == f"Re-runs are off for {label}: no --input was given for it.":
+            return (
+                f"{label}: re-runs are off - attach this tumour's segments file below "
+                "to enable them."
+            )
+    return line
 
 
 def safe_file_name(filename: str | None) -> str:
@@ -238,6 +251,9 @@ class ChatRegistry:
             )
         except SessionError as exc:
             raise ChatOpenError(str(exc)) from exc
+        notes = [
+            _page_off_note(line, [ref.label for ref in cf.tumours]) for line in setup.rerun_off
+        ]
         handle = ChatHandle(
             id=uuid.uuid4().hex,
             kind="comparison",
@@ -245,8 +261,8 @@ class ChatRegistry:
             session=setup.session,
             audit=audit,
             preview=preview,
-            rerun_off="; ".join(setup.rerun_off) or None,
-            notes=list(setup.rerun_off),
+            rerun_off="; ".join(notes) or None,
+            notes=notes,
             key_line=setup.key_line,
         )
         return self._register(handle, holder)

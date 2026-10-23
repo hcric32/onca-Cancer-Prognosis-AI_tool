@@ -4,6 +4,7 @@ Synthetic tumours, fake model."""
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -263,7 +264,9 @@ def test_missing_input_turns_reruns_off_for_that_tumour(
     shutil.rmtree(tmp_path / "ui" / "inputs" / NAME_B)
     name = make_comparison(ui_client)
     _, body = open_cmp_chat(ui_client, monkeypatch, name, FakeModel([]))
-    assert len(body["notes"]) == 1 and f"Re-runs are off for {LABEL_B}" in body["notes"][0]
+    assert body["notes"] == [
+        f"{LABEL_B}: re-runs are off - attach this tumour's segments file below to enable them."
+    ]
     # Attaching B's own file turns them on; a wrong file is refused with the reason.
     src = next((tmp_path / "ui" / "inputs" / NAME_A).iterdir())
     wrong = ui_client.post(
@@ -315,3 +318,58 @@ def test_comparison_no_touch(
     exported = ui_client.post(f"/comparison/{name}/export", data={"formats": ["svg"]})
     assert exported.status_code == 200, exported.text
     assert [_digest(f) for f in folders] == before
+
+
+def test_prefilled_duplicate_labels_never_leave(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two analyses with one sample label: the form's own S / S-2 go through the gate."""
+    specs = base_specs()
+    names = ("s-20261023T101010", "s-20261023T101011")
+    for name in names:
+        src = tmp_path / "src" / name
+        src.mkdir(parents=True)
+        seg = write_segments(src / "S.tsv", make_profile(specs, label="S"))
+        profile = load_profile(seg, GenomeBuild.GRCH38)
+        results, bundle = run_analysis_with_evidence(profile, default_tools(FakeBackend()))
+        folder = tmp_path / "analyses" / name
+        folder.mkdir(parents=True)
+        write_results(results, folder / "results.json")
+        write_bundle(bundle, folder, folder / "results.json")
+    page = ui_client.get("/compare").text
+    prefilled = re.findall(r'name="label:([^"]+)" value="([^"]*)"', page)
+    assert sorted(v for _, v in prefilled) == ["S", "S-2"]
+    data: dict[str, Any] = {"pick": [n for n, _ in prefilled]}
+    data.update({f"label:{n}": v for n, v in prefilled})
+    r = ui_client.post("/compare", data=data)
+    done = poll(ui_client, r.json()["job"], {"done", "failed"})
+    assert done["state"] == "done", done
+    cmp_name = str(done["redirect"]).removeprefix("/comparison/")
+    answer = text_response(answer_json(claim("{t.A} and {t.B}.", ["r1"])))
+    fake = FakeModel([answer, answer])
+    chat, _ = open_cmp_chat(ui_client, monkeypatch, cmp_name, fake)
+    turn(ui_client, chat, "What does tumour A have that tumour B lacks?")
+    for typed in ("Tell me about S-2", "tell me about s-2"):
+        view = turn(ui_client, chat, typed)
+        assert "a tumour label" in view["notes"][0] and "tumour A, tumour B" in view["notes"][0]
+    assert len(fake.requests) == 1
+    blob = json.dumps([q.model_dump(mode="json") for q in fake.requests])
+    for secret in ("S-2", "s-2", *names, cmp_name, chat):
+        assert secret not in blob, secret
+
+
+def test_input_folders_never_collide(tmp_path: Path, ui_client: TestClient) -> None:
+    from onca.ui.app import UiSettings
+    from onca.ui.chat import tumour_input_name
+
+    settings = UiSettings(data_dir=tmp_path, token="x", port=1)
+    elsewhere = str(tmp_path / "elsewhere" / "results.json")
+    long = "x" * 100
+    names = {
+        tumour_input_name(settings, long + "1", elsewhere, "a b"),
+        tumour_input_name(settings, long + "2", elsewhere, "a b"),
+        tumour_input_name(settings, "c", elsewhere, "a b"),
+        tumour_input_name(settings, "c", elsewhere, "a_b"),
+        tumour_input_name(settings, "c", elsewhere, "a-b"),
+    }
+    assert len(names) == 5 and all(len(n) <= 120 for n in names)

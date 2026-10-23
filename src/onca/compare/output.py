@@ -18,7 +18,7 @@ from onca import __version__
 from onca.atomic import write_directory
 from onca.compare.difference import DIFFERENCE_COLUMNS, difference_rows
 from onca.compare.match import TOOL_KEY, compare_pair
-from onca.compare.model import Comparison, ComparisonFile, Pair, TumourRef
+from onca.compare.model import Comparison, ComparisonFile, Pair, TumourRef, ValuePair
 from onca.compare.tumourset import CompareError, TumourSet
 from onca.genome import to_ucsc
 
@@ -203,6 +203,11 @@ def _line(c: Comparison) -> str:
     return f"  {c.title}: {word}{tail} ({both})" + (f" - {c.reason}" if c.reason else "")
 
 
+def difference_text(v: ValuePair) -> str:
+    """A measured value's difference as the summary and the page show it."""
+    return "not available" if v.difference is None else f"{v.difference:+.4g}"
+
+
 def _pair_text(p: Pair, baseline: str | None) -> list[str]:
     mark = " (baseline)" if baseline == p.a else ""
     lines = [f"Comparison of {p.a}{mark} and {p.b}"]
@@ -224,7 +229,7 @@ def _pair_text(p: Pair, baseline: str | None) -> list[str]:
         lines += [_line(c) for c in shown]
     lines.append("Measured values (both shown with the difference; no same/different label):")
     for v in p.values:
-        diff = "not available" if v.difference is None else f"{v.difference:+.4g}"
+        diff = difference_text(v)
         note = f" ({v.note})" if v.note else ""
         lines.append(
             f"  {v.title}: {p.a} {v.a_display}; {p.b} {v.b_display}; difference {diff}{note}"

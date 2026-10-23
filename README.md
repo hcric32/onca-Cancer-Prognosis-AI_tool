@@ -118,3 +118,17 @@ What leaves the machine: summaries of the findings, a compact index of them, the
 Answers that rest on methods not yet validated end with a line starting "Not yet validated against a truth set:" naming them.
 
 Re-runs and figures. With the segments file given by `--input`, you can ask for a re-run ("what if amplification needed three times ploidy?") with any analysis parameter (`onca params show` lists them with their ranges); a name or value outside the range is refused and nothing runs. Re-runs are exploratory, are labelled so, and come with a list of what changed. For a comparison, give `--input LABEL=PATH` once per tumour you want to re-run (`onca chat cmp/comparison.json --input left=left.tsv --input right=right.tsv`); re-running one tumour with new settings makes the affected verdicts "not comparable", and re-running all applies the 300 s limit to each tumour. You can also ask for figures ("show me chromosome 8", "make deletions red in the genome-wide figure"): they are written as SVG with an `index.html` and opened in your browser. Chat files go to `ONCA_DATA_DIR/chat/<session>/runs/` and `.../figures/`; the paths are printed on screen but never sent to the model, which is told only which figures were drawn and with which options.
+
+## Browser interface
+
+    pixi run onca ui                 # starts the server and opens your browser
+    pixi run onca ui --no-browser    # only print the link
+    pixi run onca ui --port 9000     # default 8765; the next free port is used if it is taken
+
+Onca prints a start link such as `http://127.0.0.1:8765/?token=...`. Open it once: it sets a session cookie and moves to the home page. The server listens on `127.0.0.1` only (never the network); every page needs that cookie, so a link or tab from an earlier run says "Onca was restarted: open the new link from the terminal." and you open the new link. The link carries a secret, so do not share it.
+
+From the browser you can analyse a segments file or import a `results.json`, look at each finding and its evidence, draw and export the figures with style options, compare saved analyses, chat about an analysis or comparison (with an optional preview of each model request before it is sent), write a report and see what was sent to the model (the audit page). It shows the same numbers and wording as the CLI and the files. Chat and reports need `ANTHROPIC_API_KEY` in the environment that runs `onca ui`; everything else works without it.
+
+Under WSL2 run `onca ui` inside WSL and open the printed link in your Windows browser (WSL forwards `localhost`); Onca tries `wslview`, then `explorer.exe`, to open it for you.
+
+Where files go (all under `ONCA_DATA_DIR`, default `~/onca-data`): analyses `analyses/<sample>-<timestamp>/`, comparisons `comparisons/<name>-<timestamp>/`, and everything else the interface writes under `ui/`: `ui/uploads/` (temporary uploads), `ui/inputs/<analysis>/` (the segments file kept so chat can re-run), `ui/figures/` (figure exports), `ui/reports/<analysis>/<timestamp>/`. Saved analysis and comparison folders are never changed by the interface.

@@ -7,18 +7,24 @@ also carries ``X-Onca: 1``. No CORS headers are ever sent.
 
 from __future__ import annotations
 
+import html
+import logging
 import secrets
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+
+from onca.ui.jobs import error_text
 
 if TYPE_CHECKING:
     from onca.ui.app import UiSettings
 
 COOKIE_NAME = "onca_session"
 POST_HEADER = "x-onca"
+RESTARTED = "Onca was restarted: open the new link from the terminal."
+log = logging.getLogger(__name__)
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
@@ -39,7 +45,24 @@ def content_security_policy(nonce: str, *, charts: bool = False) -> str:
     )
 
 
-def _forbidden(reason: str) -> Response:
+def _wants_html(request: Request) -> bool:
+    return "text/html" in request.headers.get("accept", "")
+
+
+def _page(title: str, message: str, status: int) -> Response:
+    body = (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>{html.escape(title)}</title></head><body>"
+        f"<h1>{html.escape(title)}</h1><p>{html.escape(message)}</p></body></html>"
+    )
+    return HTMLResponse(body, status_code=status)
+
+
+def _forbidden(request: Request, reason: str, *, page: str | None = None) -> Response:
+    """403: a short HTML page for browsers (with `page` as its message), plain text otherwise."""
+    if _wants_html(request):
+        return _page("403 Forbidden", page or reason, 403)
     return PlainTextResponse(f"403 Forbidden: {reason}\n", status_code=403)
 
 
@@ -64,11 +87,11 @@ def install_security(app: FastAPI) -> None:
         settings: UiSettings = request.app.state.settings
         host = request.headers.get("host", "")
         if host not in {f"127.0.0.1:{settings.port}", f"localhost:{settings.port}"}:
-            return _finish(_forbidden("unexpected Host header"))
+            return _finish(_forbidden(request, "unexpected Host header"))
 
         if request.method == "GET" and request.url.path == "/" and "token" in request.query_params:
             if not _same(request.query_params["token"], settings.token):
-                return _finish(_forbidden("bad start link"))
+                return _finish(_forbidden(request, "bad start link"))
             redirect = RedirectResponse("/", status_code=303)
             redirect.set_cookie(
                 COOKIE_NAME, settings.token, httponly=True, samesite="strict", path="/"
@@ -76,7 +99,18 @@ def install_security(app: FastAPI) -> None:
             return _finish(redirect)
 
         if not _same(request.cookies.get(COOKIE_NAME), settings.token):
-            return _finish(_forbidden("open Onca with the link printed by `onca ui`"))
+            return _finish(
+                _forbidden(request, "open Onca with the link printed by `onca ui`", page=RESTARTED)
+            )
         if request.method not in SAFE_METHODS and request.headers.get(POST_HEADER) != "1":
-            return _finish(_forbidden("missing X-Onca header"))
-        return _finish(await call_next(request))
+            return _finish(_forbidden(request, "missing X-Onca header"))
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            # Never a traceback on the page; the page still carries the security headers.
+            log.exception("unhandled error in %s %s", request.method, request.url.path)
+            message = error_text(exc)
+            if _wants_html(request):
+                return _finish(_page("500 Error", message, 500))
+            return _finish(PlainTextResponse(f"500 {message}\n", status_code=500))
+        return _finish(response)

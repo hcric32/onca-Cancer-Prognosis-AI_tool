@@ -92,6 +92,25 @@ def decide(
     return JSONResponse({"ok": True})
 
 
+@router.get("/chat/{chat_id}/history")
+def chat_history(request: Request, chat_id: str) -> JSONResponse:
+    """The turns answered so far, for a page reopened in the same server run. A turn's view is
+    appended before the busy lock is released (which is before its job is marked done), so
+    `busy` false means every finished turn is in `turns`."""
+    handle = _handle(request, chat_id)
+    busy = handle.busy.locked()
+    turns = [view.model_dump(mode="json") for view in handle.history]
+    return JSONResponse(
+        {
+            "turns": turns,
+            "busy": busy,
+            "preview": handle.preview,
+            "notes": handle.notes,
+            "key_line": handle.key_line,
+        }
+    )
+
+
 @router.get("/chat/{chat_id}/usage")
 def chat_usage(request: Request, chat_id: str) -> JSONResponse:
     return JSONResponse(usage(_handle(request, chat_id)))

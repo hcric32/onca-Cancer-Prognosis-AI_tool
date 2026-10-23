@@ -45,9 +45,10 @@ def error_text(exc: Exception) -> str:
 
 
 class Job:
-    def __init__(self, kind: str) -> None:
+    def __init__(self, kind: str, back: str | None = None) -> None:
         self.id = uuid.uuid4().hex
         self.kind = kind
+        self.back = back  # where the job page's back link goes, when the kind alone is not enough
         self.state: State = "running"
         self.started = time.time()
         self.finished: float | None = None
@@ -121,8 +122,8 @@ class JobStore:
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
 
-    def submit(self, kind: str, fn: Callable[[Job], object]) -> Job:
-        job = Job(kind)
+    def submit(self, kind: str, fn: Callable[[Job], object], *, back: str | None = None) -> Job:
+        job = Job(kind, back)
         with self._lock:
             self._jobs[job.id] = job
 

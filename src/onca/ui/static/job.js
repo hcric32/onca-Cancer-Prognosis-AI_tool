@@ -131,7 +131,7 @@
   if (status) {
     const elapsed = document.getElementById("job-elapsed");
     const errorEl = document.getElementById("job-error");
-    const kind = { import: "Importing", report: "Writing the report" }[status.dataset.kind] || "Analysing";
+    const kind = { import: "Importing", compare: "Comparing", report: "Writing the report" }[status.dataset.kind] || "Analysing";
     const waiting = document.getElementById("job-waiting");
     const problems = document.getElementById("job-problems");
     const stop = function (text) {

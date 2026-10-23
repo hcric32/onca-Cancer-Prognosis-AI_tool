@@ -96,7 +96,9 @@ def write_report_job(request: Request, name: str) -> JSONResponse:
     entry = analysis_by_name(settings, name)
     if chat.key_missing():
         return JSONResponse({"error": chat.NO_KEY}, status_code=409)
-    job = request.app.state.jobs.submit("report", lambda j: _write(settings, entry, j))
+    job = request.app.state.jobs.submit(
+        "report", lambda j: _write(settings, entry, j), back=f"/analysis/{entry.name}"
+    )
     return JSONResponse({"job": job.id})
 
 

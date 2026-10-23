@@ -26,6 +26,22 @@
   var reopen = false;
   var shownId = null; // the pending request id whose body is on screen
   var decidedId = null; // the last pending request id the user answered
+  var storeKey = "onca-chat:" + kind + ":" + name;
+  var RESTARTED = "Onca was restarted: open the new link from the terminal.";
+
+  // The chat id lives in this tab's sessionStorage, so a reload (or a tab closed and reopened
+  // in the same server run) finds its chat again; a second tab has its own. Storage may be
+  // unavailable, in which case a reload simply starts a new chat.
+  function remember(id) {
+    try {
+      if (id) window.sessionStorage.setItem(storeKey, id);
+      else window.sessionStorage.removeItem(storeKey);
+    } catch (err) { /* no storage */ }
+  }
+
+  function remembered() {
+    try { return window.sessionStorage.getItem(storeKey); } catch (err) { return null; }
+  }
 
   function el(tag, cls, content) {
     var node = document.createElement(tag);
@@ -54,7 +70,7 @@
 
   function restarted(status) {
     if (status === 403) {
-      showError("Onca was restarted: open the new link from the terminal.");
+      showError(RESTARTED);
       return true;
     }
     return false;
@@ -72,6 +88,7 @@
     reopen = false;
     if (chatId) log.appendChild(el("p", "muted", "A new chat starts with the next question."));
     chatId = null;
+    remember(null);
     setNotes([]);
   }
 
@@ -89,6 +106,7 @@
         return null;
       }
       chatId = res.data.chat;
+      remember(chatId);
       return chatId;
     });
   }
@@ -196,7 +214,7 @@
     if (!jobId) return;
     fetch("/job/" + jobId, { credentials: "same-origin" })
       .then(function (r) {
-        if (r.status === 403) { finish("Onca was restarted: open the new link from the terminal."); return null; }
+        if (r.status === 403) { finish(RESTARTED); return null; }
         if (r.status === 404) { finish("This question is no longer known to Onca."); return null; }
         return r.ok ? r.json() : {};
       })
@@ -277,6 +295,41 @@
         askButton.disabled = false;
       });
   });
+
+  // Reopened page: show the turns this chat has answered, and wait for one still running.
+  var restored = 0;
+  function restore(saved) {
+    fetch("/chat/" + saved + "/history", { credentials: "same-origin" })
+      .then(function (r) {
+        if (r.status === 403) { showError(RESTARTED); return null; }
+        if (r.status === 404) { remember(null); return null; }
+        return r.ok ? r.json() : null;
+      })
+      .then(function (data) {
+        if (!data) { askButton.disabled = false; return; }
+        if (!chatId) {
+          chatId = saved;
+          previewBox.checked = !!data.preview;
+          setNotes(data.notes);
+        }
+        data.turns.slice(restored).forEach(showTurn);
+        restored = data.turns.length;
+        refreshUsage();
+        if (data.busy) {
+          askButton.disabled = true;
+          statusEl.textContent = "A question is still being answered…";
+          statusEl.hidden = false;
+          window.setTimeout(function () { restore(saved); }, 2000);
+        } else {
+          statusEl.hidden = true;
+          askButton.disabled = false;
+        }
+      })
+      .catch(function () { askButton.disabled = false; });
+  }
+
+  var saved = remembered();
+  if (saved) restore(saved);
 
   document.querySelectorAll("form.input-form").forEach(function (inputForm) {
     var inputStatus = inputForm.querySelector(".input-status");

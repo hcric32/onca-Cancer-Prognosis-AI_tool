@@ -102,6 +102,7 @@ def test_waiting_state_is_visible_over_http(ui_client: TestClient) -> None:
     assert body["state"] == "waiting"
     assert body["pending"] == {"preview": "x"}
     assert set(body) == {
+        "back",
         "state",
         "elapsed_s",
         "error",

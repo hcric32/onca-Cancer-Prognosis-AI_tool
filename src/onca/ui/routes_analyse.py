@@ -315,11 +315,23 @@ def import_results(request: Request, file: Annotated[UploadFile, File()]) -> JSO
     return JSONResponse({"job": job.id})
 
 
+def back_link(job: Job) -> tuple[str, str]:
+    """Where the job page leads back to, and what the link says."""
+    if job.back is not None:
+        return job.back, "Back to the analysis"
+    if job.kind in ("analyse", "import"):
+        return "/analyse", "Back to the form"
+    if job.kind == "compare":
+        return "/compare", "Back to the comparison form"
+    return "/", "Back to Onca"
+
+
 @router.get("/job/{job_id}", response_model=None)
 def job_status(request: Request, job_id: str) -> JSONResponse:
     job = _job(request, job_id)
     return JSONResponse(
         {
+            "back": back_link(job)[0],
             "state": job.state,
             "elapsed_s": round(job.elapsed_s(), 1),
             "error": job.error,
@@ -335,7 +347,8 @@ def job_status(request: Request, job_id: str) -> JSONResponse:
 @router.get("/job/{job_id}/page", response_class=HTMLResponse)
 def job_page(request: Request, job_id: str) -> HTMLResponse:
     job = _job(request, job_id)
-    return render(request, "job.html", job_id=job.id, kind=job.kind)
+    href, label = back_link(job)
+    return render(request, "job.html", job_id=job.id, kind=job.kind, back=href, back_label=label)
 
 
 def _job(request: Request, job_id: str) -> Job:

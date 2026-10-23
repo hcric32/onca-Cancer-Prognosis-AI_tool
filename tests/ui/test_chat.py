@@ -530,3 +530,42 @@ def test_usage_tokens_and_approx_cost(
 def test_approx_usd_price_table() -> None:
     assert approx_usd("claude-opus-5-5", 1_000_000, 1_000_000) == pytest.approx(24.0)
     assert approx_usd("some-other-model", 10, 10) is None
+
+
+def test_browser_made_analysis_reruns_under_its_own_label(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An analysis made with POST /analyse keeps its input as ui/inputs/<name>/input.<ext>; a
+    re-run must still carry the analysis's sample label, not "input", so a question that says
+    "input" is not refused and the re-run's results are not headed "sample: input"."""
+    from tests.ui.test_analyse import finish, post_analysis, segments_bytes
+
+    _no_browser(monkeypatch)
+    resp = post_analysis(ui_client, segments_bytes(tmp_path), filename="TUMOUR-A1.tsv")
+    job = finish(ui_client, resp.json()["job"])
+    assert job.state == "done", job.error
+    name = (job.redirect or "").removeprefix("/analysis/")
+    analysed = json.loads((tmp_path / "analyses" / name / "results.json").read_text())
+    assert analysed["sample_label"] == "TUMOUR-A1"
+    stored = list((tmp_path / "ui" / "inputs" / name).iterdir())
+    assert [p.name for p in stored] == ["input.tsv"]
+
+    fake = use_fake(
+        monkeypatch,
+        [
+            tool_response([rerun(settings=[setting("gene.amp_ploidy_factor", 3.5)])]),
+            text_response(answer_json()),
+            text_response(ANSWER),
+        ],
+    )
+    r = ui_client.post("/chat/open", data={"kind": "analysis", "name": name, "preview": False})
+    assert r.status_code == 200, r.text
+    chat = r.json()["chat"]
+    registry(ui_client).get(chat).session.tools_factory = lambda: default_tools(FakeBackend())
+    first = turn(ui_client, chat, "What if amplification needed more copies?")
+    [card] = first["runs"]
+    rerun_results = json.loads((Path(card["folder"]) / "results.json").read_text())
+    assert rerun_results["sample_label"] == "TUMOUR-A1"
+    second = turn(ui_client, chat, "Which input file settings matter most?")
+    assert not any("Nothing was sent" in n for n in second["notes"]), second
+    assert len(fake.requests) == 3

@@ -99,7 +99,9 @@ def load_matching_profile(
         return None, f"the input file could not be read ({exc})"
     if profile.input_sha256 != results.input_sha256:
         return None, "the input file is not the one results.json was made from (checksum differs)"
-    return profile, None
+    # Same bytes as the analysed file: keep the analysis's sample label, even when the file was
+    # stored under another name (the browser keeps inputs as input.<ext>).
+    return profile.model_copy(update={"sample_label": results.sample_label}), None
 
 
 def _protect_path(gate: EgressGate, path: Path) -> None:

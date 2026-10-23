@@ -373,3 +373,19 @@ def test_chat_says_when_evidence_is_unavailable(env: Path, monkeypatch: pytest.M
     assert out.exit_code == 0, out.output
     assert "Evidence unavailable" in out.output
     assert "onca evidence build" in out.output
+
+
+def test_matching_input_keeps_the_results_label_when_renamed(env: Path) -> None:
+    """A matching input file stored under another name still gives the results' sample label
+    (the browser keeps inputs as input.<ext>; a re-run must not be labelled "input")."""
+    from tests.helpers import busy_profile
+    from tests.test_cli import write_segments
+
+    seg = write_segments(env / "MY-TUMOUR-1.tsv", busy_profile())
+    results = run_analysis(load_profile(seg, GenomeBuild.GRCH38), default_tools(FakeBackend()))
+    assert results.sample_label == "MY-TUMOUR-1"
+    renamed = env / "input.tsv"
+    renamed.write_bytes(seg.read_bytes())
+    profile, reason = commands.load_matching_profile(renamed, results)
+    assert reason is None and profile is not None
+    assert profile.sample_label == "MY-TUMOUR-1"

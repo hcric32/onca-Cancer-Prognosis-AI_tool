@@ -108,6 +108,7 @@ def test_waiting_state_is_visible_over_http(ui_client: TestClient) -> None:
         "problems",
         "redirect",
         "pending",
+        "pending_id",
         "result",
     }
     job.decide(True)
@@ -135,6 +136,19 @@ def test_decide_after_timeout_has_no_effect() -> None:
     job.decide(True)
     assert got == [False]
     assert job.pending is None
+
+
+def test_decide_with_a_stale_id_is_ignored() -> None:
+    store = JobStore()
+    job, got = _wait_job(store, {"n": 1}, 30.0)
+    wait_for(job, {"waiting"})
+    current = job.pending_id
+    assert current is not None
+    assert job.decide(True, "stale") is False
+    assert job.state == "waiting" and got == []
+    assert job.decide(False, current) is True
+    wait_for(job, {"done"})
+    assert got == [False] and job.pending_id is None
 
 
 def test_double_decide_first_wins() -> None:

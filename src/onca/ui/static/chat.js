@@ -24,6 +24,8 @@
   var chatId = null;
   var jobId = null;
   var reopen = false;
+  var shownId = null; // the pending request id whose body is on screen
+  var decidedId = null; // the last pending request id the user answered
 
   function el(tag, cls, content) {
     var node = document.createElement(tag);
@@ -210,11 +212,16 @@
           finish(data.error || "The question was not answered.");
           return;
         }
-        if (data.state === "waiting" && data.pending) {
-          if (pending.hidden) {
+        // Each waiting request has its own id: the body on screen is always the request
+        // with that id, and a request already answered (a poll that was in flight) is not
+        // shown again.
+        if (data.state === "waiting" && data.pending && data.pending_id &&
+            data.pending_id !== decidedId) {
+          if (data.pending_id !== shownId) {
             pendingBody.textContent = JSON.stringify(data.pending, null, 2);
-            pending.hidden = false;
+            shownId = data.pending_id;
           }
+          pending.hidden = false;
         } else {
           pending.hidden = true;
         }
@@ -227,10 +234,12 @@
   }
 
   function decide(send) {
-    if (!jobId) return;
+    if (!jobId || !shownId || pending.hidden) return;
     pending.hidden = true;
+    decidedId = shownId;
     var body = new FormData();
     body.append("send", send ? "true" : "false");
+    body.append("pending_id", shownId);
     post("/job/" + jobId + "/decide", body).catch(function () {});
   }
 

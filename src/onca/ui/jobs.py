@@ -56,6 +56,7 @@ class Job:
         self.problems: list[str] = []
         self.redirect: str | None = None
         self.pending: dict[str, object] | None = None
+        self.pending_id: str | None = None  # a fresh id for each request waiting for a decision
         self._lock = threading.Lock()
         self._decision_event: threading.Event | None = None
         self._decision: bool | None = None
@@ -73,6 +74,7 @@ class Job:
             self._decision_event = event
             self._decision = None
             self.pending = request
+            self.pending_id = uuid.uuid4().hex
             self.state = "waiting"
         answered = event.wait(timeout_s)
         with self._lock:
@@ -80,18 +82,23 @@ class Job:
             self._decision_event = None
             self._decision = None
             self.pending = None
+            self.pending_id = None
             if self.state == "waiting":
                 self.state = "running"
         return send
 
-    def decide(self, send: bool) -> None:
-        """Answer a waiting request; ignored when nothing is waiting."""
+    def decide(self, send: bool, pending_id: str | None = None) -> bool:
+        """Answer a waiting request; ignored (False) when nothing is waiting, or when
+        `pending_id` is given and is not the id of the request waiting now."""
         with self._lock:
+            if pending_id is not None and pending_id != self.pending_id:
+                return False  # an answer to a request the page showed earlier
             event, self._decision_event = self._decision_event, None
             if event is None:
-                return  # nothing waiting, or already answered: the first answer counts
+                return False  # nothing waiting, or already answered: the first answer counts
             self._decision = send
             event.set()
+            return True
 
     def _finish(
         self,

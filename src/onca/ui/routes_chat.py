@@ -73,12 +73,22 @@ def ask(request: Request, chat_id: str, text: Annotated[str, Form()] = "") -> JS
 
 
 @router.post("/job/{job_id}/decide", response_model=None)
-def decide(request: Request, job_id: str, send: Annotated[bool, Form()]) -> JSONResponse:
+def decide(
+    request: Request,
+    job_id: str,
+    send: Annotated[bool, Form()],
+    pending_id: Annotated[str, Form()],
+) -> JSONResponse:
+    """Send or cancel the request the page showed; ignored (409) unless `pending_id` is the
+    request waiting now, so a decision never applies to a request the user did not see."""
     try:
         job: Job = request.app.state.jobs.get(job_id)
     except KeyError:
         raise HTTPException(status_code=404) from None
-    job.decide(send)
+    if not job.decide(send, pending_id):
+        return JSONResponse(
+            {"ok": False, "error": "That request is no longer waiting."}, status_code=409
+        )
     return JSONResponse({"ok": True})
 
 

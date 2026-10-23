@@ -194,7 +194,9 @@ def test_preview_waits_then_send(
     assert waiting["state"] == "waiting"
     assert waiting["pending"]["model"] and waiting["pending"]["messages"]
     assert fake.requests == []
-    assert ui_client.post(f"/job/{job}/decide", data={"send": "true"}).status_code == 200
+    assert len(waiting["pending_id"]) == 32
+    send = {"send": "true", "pending_id": waiting["pending_id"]}
+    assert ui_client.post(f"/job/{job}/decide", data=send).status_code == 200
     done = poll(ui_client, job, {"done", "failed"})
     assert done["state"] == "done" and done["result"]["claims"]
     assert len(fake.requests) == 1
@@ -207,8 +209,10 @@ def test_preview_cancel_sends_nothing(
     fake = use_fake(monkeypatch, [text_response(ANSWER)])
     chat, _ = open_chat(ui_client, preview=True)
     job = ask(ui_client, chat, "What is the ploidy?")
-    assert poll(ui_client, job, {"waiting", "done", "failed"})["state"] == "waiting"
-    assert ui_client.post(f"/job/{job}/decide", data={"send": "false"}).status_code == 200
+    waiting = poll(ui_client, job, {"waiting", "done", "failed"})
+    assert waiting["state"] == "waiting"
+    cancel = {"send": "false", "pending_id": waiting["pending_id"]}
+    assert ui_client.post(f"/job/{job}/decide", data=cancel).status_code == 200
     done = poll(ui_client, job, {"done", "failed"})
     assert done["state"] == "done"
     assert done["result"]["claims"] == []
@@ -216,6 +220,47 @@ def test_preview_cancel_sends_nothing(
     assert fake.requests == []
     # The chat is free again.
     assert ui_client.post(f"/chat/{chat}/ask", data={"text": "x"}).status_code == 200
+
+
+def test_decide_answers_only_the_request_shown(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_analysis(tmp_path)
+    lookup = ToolCall(id="e", name="evidence", input={"finding": "wgd", "run": None})
+    fake = use_fake(monkeypatch, [tool_response([lookup]), text_response(ANSWER)])
+    chat, _ = open_chat(ui_client, preview=True)
+    job = ask(ui_client, chat, "Why is that the WGD call?")
+    first = poll(ui_client, job, {"waiting", "done", "failed"})
+    assert first["state"] == "waiting"
+    url = f"/job/{job}/decide"
+    # No id, or an id that was never shown: refused, nothing sent, still waiting.
+    assert ui_client.post(url, data={"send": "true"}).status_code == 422
+    stale = ui_client.post(url, data={"send": "true", "pending_id": "0" * 32})
+    assert stale.status_code == 409 and stale.json()["ok"] is False
+    assert fake.requests == []
+    assert ui_client.get(f"/job/{job}").json()["pending_id"] == first["pending_id"]
+    assert ui_client.post(url, data={"send": "true", "pending_id": first["pending_id"]}).json() == {
+        "ok": True
+    }
+    deadline = time.monotonic() + 30
+    while True:
+        second = ui_client.get(f"/job/{job}").json()
+        if second["state"] == "waiting" and second["pending_id"] != first["pending_id"]:
+            break
+        assert time.monotonic() < deadline and second["state"] in ("running", "waiting")
+        time.sleep(0.02)
+    assert len(fake.requests) == 1
+    # Answering the first request again does not approve the second one.
+    old = ui_client.post(url, data={"send": "true", "pending_id": first["pending_id"]})
+    assert old.status_code == 409
+    time.sleep(0.1)
+    assert len(fake.requests) == 1
+    assert ui_client.get(f"/job/{job}").json()["state"] == "waiting"
+    ok = ui_client.post(url, data={"send": "true", "pending_id": second["pending_id"]})
+    assert ok.status_code == 200
+    done = poll(ui_client, job, {"done", "failed"})
+    assert done["state"] == "done" and done["result"]["claims"]
+    assert len(fake.requests) == 2
 
 
 def test_preview_timeout_is_cancel(

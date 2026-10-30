@@ -347,3 +347,34 @@ This log is the readable summary that links them. Entries for 2026-09-24 to 2026
 - **Edge cases (spec section 6):** a stale cookie after a restart gives a page saying "Onca was restarted: open the new link from the terminal."; a chat turn finishes if the tab is closed, and reopening the analysis page in the same server run restores the chat from `GET /chat/<id>/history` (the chat id is kept in the tab's `sessionStorage`; a turn still running is waited for); two tabs have two chats; the job page's back link depends on the job (report to its analysis, analysis and import to the form, comparison to the comparison form, other to home).
 - **Not done:** editing saved analyses; authentication beyond the single-user session token; multi-user or remote use; persistence of jobs or chats across a server restart (a restart ends them, by design); a CSP-safe Vega build (chart pages keep `'unsafe-eval'`); the "open in Vega editor" action stays disabled; no JavaScript unit tests (the page scripts are checked in a real browser only).
 - **Manual browser check:** <to be filled by the controller>
+
+## 2026-10-30 — Browser interface: final fix wave and browser check (branch `m1c-browser-ui`)
+
+- **Final review fix wave finished** (commits 2082583, 9a0d68a, b2ab518 from the interrupted implementer; 5ca26b7 by the controller). Important 1, 2 and 4 and Minors 5–12 of the final opus review are all done:
+  - Browser-made analyses re-run under their own sample label, not "input" (the matching-input rule in `load_matching_profile`).
+  - A reloaded page follows a chat turn that is waiting at preview; the usage line says "approximate" once.
+  - Upload and import files are removed after use, whether the job succeeds or fails.
+  - The analysis page shows the lines `onca analyse` prints besides the OK summaries (custom parameters, ingest notes, tools not run and why, CIN licence). These come from shared formatters in `formatting.py`, now used by the CLI as well. The evidence banner reads "Evidence unavailable: …".
+  - The home page has an "Open a results file" button. Re-run and figure cards in the chat say where their files were saved.
+  - A failed chat turn (blocked by the egress rules, declined at preview, model or audit problem) shows the CLI's line without a "Note:" prefix (`TurnView.problem`).
+  - The comparison page loads the chart library even when its own figures cannot be drawn, so chat drawings still render.
+  - A comparison that cannot be written says "Comparison not written: …", as `onca compare` does.
+  - The security-model paragraph of the 2026-10-23 entry now states what the external-URL test does and does not scan.
+- **Tests:** 1582 passed, 1 skipped; ruff and mypy clean.
+- **Browser check (Final review Important 3).** Claude in Chrome was not connected, so the check used headless Chrome 156 on Windows, driven over the DevTools protocol, against `onca ui` in WSL with the synthetic smoke-test data.
+  - Every page rendered: home, new analysis, new comparison, analysis, comparison, audit.
+  - The analysis page had its notes section, 669 finding rows and 2 charts drawn. The comparison page had 676 verdict rows, 2 charts drawn and the Vega library loaded.
+  - No JavaScript exceptions; the only console errors were the missing favicon.
+  - With preview on, a question showed the request and Cancel sent nothing: the page showed "Not sent: declined at preview." with no prefix, and the audit log recorded `blocked`.
+  - After a reload, the preview box matched the restored chat.
+  - **One paid call was made by mistake.** In the first scripted run the test script looked for the preview box inside the chat form, but the box sits outside it. Preview therefore stayed off (the default) and the question "What is the ploidy?" on the synthetic analysis went to the model: 13,252 tokens in, 855 out, about US$0.07 (audit ids 0a813ebeda09 / 390d7bf7a72b). All later runs used a dummy key and a dead API address.
+  - One run showed the box unticked while the chat still paused at preview. That is the safe direction, and it could not be reproduced.
+- **Design note from the check:** whole-genome figures are wider than the page column and scroll sideways (`.figure-view { overflow-x: auto }`). A fit-to-width default would show the whole genome at once.
+- **Not done, needs the owner:** merging `m1c-browser-ui` into main.
+- **Groundwork for validation (sub-project 6): what is still "not validated"** (from `src/onca/data/validation_status.json`):
+  - gene copy-number calls: deep deletion vs GISTIC −2 FAIL, kappa 0.286, while amplification passed at kappa 0.529;
+  - wGII: FAIL vs ASCAT GI, r = 0.885, because GI is a different definition;
+  - fraction genome altered and the WGD major-allele fraction: no check registered;
+  - CIN reference percentiles: built from whole-number ASCAT copy number, outside the validated input;
+  - focal regions: no check registered at all;
+  - ploidy and WGD pass against ASCAT but fail against ABSOLUTE, so they carry a mandatory caveat.

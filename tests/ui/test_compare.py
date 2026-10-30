@@ -195,6 +195,8 @@ def test_stale_comparison_banner_and_chat_disabled(
     assert 'id="stale-banner"' in page and LABEL_A in page.split('id="stale-banner"')[1][:300]
     assert 'id="chat-form"' not in page and 'id="chat-blocked"' in page
     assert 'id="figure-banner"' in page  # figures say why they are not drawn
+    # Chat drawings still need the chart library when the page's own figures fail.
+    assert "/static-vega/vega.js" in page and "/static/figures.js" not in page
     r = ui_client.post("/chat/open", data={"kind": "comparison", "name": name})
     assert r.status_code == 400 and "changed since the comparison was made" in r.json()["error"]
     assert made == []
@@ -249,8 +251,9 @@ def test_comparison_chat_letter_keys_only(
     view = turn(ui_client, chat, "What does tumour A have that tumour B lacks?")
     assert view["claims"] == ["left and right."]  # letters filled locally
     blocked = turn(ui_client, chat, "Is the Left one gained?")
-    assert blocked["notes"] and "a tumour label" in blocked["notes"][0]
-    assert "tumour A, tumour B" in blocked["notes"][0] and "left" not in blocked["notes"][0]
+    problem = blocked["problem"]
+    assert blocked["notes"] == [] and problem and "a tumour label" in problem
+    assert "tumour A, tumour B" in problem and "left" not in problem
     assert len(fake.requests) == 1
     blob = json.dumps([q.model_dump(mode="json") for q in fake.requests])
     for secret in ("left", "right", LABEL_A, LABEL_B, NAME_A, NAME_B, cmp_name, chat):
@@ -352,7 +355,8 @@ def test_prefilled_duplicate_labels_never_leave(
     turn(ui_client, chat, "What does tumour A have that tumour B lacks?")
     for typed in ("Tell me about S-2", "tell me about s-2"):
         view = turn(ui_client, chat, typed)
-        assert "a tumour label" in view["notes"][0] and "tumour A, tumour B" in view["notes"][0]
+        problem = view["problem"]
+        assert "a tumour label" in problem and "tumour A, tumour B" in problem
     assert len(fake.requests) == 1
     blob = json.dumps([q.model_dump(mode="json") for q in fake.requests])
     for secret in ("S-2", "s-2", *names, cmp_name, chat):
@@ -374,3 +378,21 @@ def test_input_folders_never_collide(tmp_path: Path, ui_client: TestClient) -> N
         tumour_input_name(settings, "c", elsewhere, "a-b"),
     }
     assert len(names) == 5 and all(len(n) <= 120 for n in names)
+
+
+def test_comparison_write_failure_uses_cli_wording(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import onca.ui.routes_compare as routes
+
+    make_pair(tmp_path)
+
+    def full(*_a: object, **_k: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(routes, "write_comparison", full)
+    r = ui_client.post("/compare", data=compare_form())
+    assert r.status_code == 200, r.text
+    done = poll(ui_client, r.json()["job"], {"done", "failed"})
+    assert done["state"] == "failed"
+    assert "Comparison not written: disk full" in str(done)

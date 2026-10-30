@@ -23,7 +23,13 @@ from onca.evidence.bundle import write_bundle
 from onca.evidence.cli import evidence_app, explain_command, params_app
 from onca.evidence.model import EvidenceBundle
 from onca.figures.cli import figures_app, plot_command
-from onca.formatting import purity_problem, reference_line
+from onca.formatting import (
+    custom_params_note,
+    licence_line,
+    purity_problem,
+    reference_line,
+    tool_status_line,
+)
 from onca.genome import parse_build
 from onca.ingest.formats import load_profile
 from onca.params import ParamError, load_params_file, parse_set, resolve_user_params
@@ -114,14 +120,9 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
             typer.echo(("✓ " if item.available else "✗ ") + item.message)
     # The not-validated note and any validation caveat are already part of each summary.
     for r in results.tool_results.values():
-        typer.echo(f"[{r.status.value}] {r.title}: {r.summary or r.reason}")
-    cin = results.tool_results.get("cin_signatures")
-    if (
-        cin is not None
-        and cin.status is ToolStatus.OK
-        and (notice := cin.data.get("licence_notice"))
-    ):
-        typer.echo(f"Licence: {notice}")
+        typer.echo(tool_status_line(r))
+    if (licence := licence_line(results)) is not None:
+        typer.echo(licence)
     for c in results.reference_comparisons:
         typer.echo("  " + reference_line(c, " (see caveat above)"))
 
@@ -179,11 +180,8 @@ def analyse(
     except ParamError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=2) from exc
-    if user_params:
-        listed = "; ".join(f"{k} = {v:g}" for ov in user_params.values() for k, v in ov.items())
-        typer.echo(
-            f"Note: custom parameters in use: {listed}. Results are outside validated settings."
-        )
+    if (custom := custom_params_note(user_params)) is not None:
+        typer.echo(custom)
     try:
         profile = load_profile(segments, parse_build(build), sample, purity, ploidy)
     except InputError as exc:

@@ -156,3 +156,9 @@ def test_safe_name_rejects_traversal(bad: str) -> None:
 def test_safe_name_accepts_plain_names() -> None:
     for ok in ("a", "tumour-1_x.v2", "x" * 120, "..x"):
         assert safe_name(ok) == ok
+
+
+def test_home_page_links_to_import_form(ui_client: TestClient) -> None:
+    home = ui_client.get("/").text
+    assert 'href="/analyse#import"' in home and "Open a results file" in home
+    assert 'id="import"' in ui_client.get("/analyse").text

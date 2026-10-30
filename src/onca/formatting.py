@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from onca.results import ReferenceComparison
+    from onca.results import AnalysisResults, ReferenceComparison
+    from onca.tools.base import Param, ToolResult
 
 
 def percentile_ordinal(percentile: float) -> str:
@@ -37,3 +39,34 @@ def purity_problem(purity: float | None) -> str | None:
     if 1 < purity <= PERCENT_SCALE:
         return message + f"; did you mean {purity / PERCENT_SCALE:g}?"
     return message + f" (got {purity:g})."
+
+
+def _param_text(value: Param) -> str:
+    numeric = isinstance(value, int | float) and not isinstance(value, bool)
+    return f"{value:g}" if numeric else str(value)
+
+
+def custom_params_note(params: Mapping[str, Mapping[str, Param]]) -> str | None:
+    """The "custom parameters in use" line `onca analyse` prints, or None for standard
+    settings. ``params`` is tool -> {key: value}, as resolve_user_params returns it (or
+    params_from_results for a saved analysis). Shared by the CLI and the browser page."""
+    listed = "; ".join(f"{k} = {_param_text(v)}" for ov in params.values() for k, v in ov.items())
+    if not listed:
+        return None
+    return f"Note: custom parameters in use: {listed}. Results are outside validated settings."
+
+
+def tool_status_line(r: ToolResult) -> str:
+    """One tool's "[status] title: summary-or-reason" line, as `onca analyse` prints it."""
+    return f"[{r.status.value}] {r.title}: {r.summary or r.reason}"
+
+
+def licence_line(results: AnalysisResults) -> str | None:
+    """The CIN signatures licence notice line `onca analyse` prints, or None."""
+    from onca.tools.base import ToolStatus
+
+    cin = results.tool_results.get("cin_signatures")
+    if cin is None or cin.status is not ToolStatus.OK:
+        return None
+    notice = cin.data.get("licence_notice")
+    return f"Licence: {notice}" if notice else None

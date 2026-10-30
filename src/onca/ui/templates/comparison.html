@@ -81,6 +81,6 @@
 <aside class="chat-column" id="chat-panel">{% set chat_kind = "comparison" %}{% include "_chat.html" %}</aside>
 </div>
 {% endblock %}
-{% block scripts %}{% if not figure_problem %}<script nonce="{{ nonce }}" src="/static-vega/vega.js"></script>
-<script nonce="{{ nonce }}" src="/static/figures.js"></script>{% endif %}
+{% block scripts %}<script nonce="{{ nonce }}" src="/static-vega/vega.js"></script>
+{% if not figure_problem %}<script nonce="{{ nonce }}" src="/static/figures.js"></script>{% endif %}
 <script nonce="{{ nonce }}" src="/static/chat.js"></script>{% endblock %}

@@ -9,6 +9,13 @@
 {% for label, value in view.header.items() %}<dt>{{ label }}</dt><dd>{{ value }}</dd>
 {% endfor %}
 </dl>
+{% if view.notes %}
+<section id="run-notes">
+<h2>Notes</h2>
+<ul class="run-notes">{% for line in view.notes %}<li>{{ line }}</li>
+{% endfor %}</ul>
+</section>
+{% endif %}
 
 <section id="report">
 <h2>Report</h2>

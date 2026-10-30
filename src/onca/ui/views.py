@@ -13,10 +13,12 @@ from onca.agent.index import IndexLine, build_index
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.report import _top_cin as top_cin
 from onca.agent.summaries import build_summary
+from onca.analysis import params_from_results
 from onca.evidence.bundle import EvidenceError, read_bundle
 from onca.evidence.model import EvidenceBundle
-from onca.formatting import reference_line
+from onca.formatting import custom_params_note, licence_line, reference_line, tool_status_line
 from onca.results import AnalysisResults, read_results
+from onca.tools.base import ToolStatus
 from onca.ui.library import AnalysisEntry
 
 KINDS = ("arm", "gene", "region", "cin", "value")
@@ -57,6 +59,7 @@ class AnalysisView:
     findings: list[FindingRow]
     evidence_error: str | None
     reference_lines: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
 
 def finding_kind(finding_id: str) -> str:
@@ -107,6 +110,18 @@ def _reference_lines(results: AnalysisResults) -> list[str]:
     return [reference_line(c, f" (caveat: {c.caveat})") for c in results.reference_comparisons]
 
 
+def _notes(results: AnalysisResults) -> list[str]:
+    """The lines `onca analyse` prints besides the OK tool summaries, in the CLI's order and
+    wording: custom parameters, ingest notes, tools not run (and why), the CIN licence."""
+    lines = [custom_params_note(params_from_results(results))]
+    lines += [f"Note: {note}" for note in results.ingest_notes]
+    lines += [
+        tool_status_line(r) for r in results.tool_results.values() if r.status is not ToolStatus.OK
+    ]
+    lines.append(licence_line(results))
+    return [line for line in lines if line is not None]
+
+
 def _row(line: IndexLine) -> FindingRow:
     return FindingRow(
         id=line.id,
@@ -126,7 +141,7 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
     try:
         bundle = load_bundle(entry)
     except EvidenceError as exc:
-        bundle, error = None, str(exc)
+        bundle, error = None, f"Evidence unavailable: {exc}"
     rows: list[FindingRow] = []
     borderline_ids: set[str] = set()
     if bundle is not None:
@@ -165,4 +180,5 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
         findings=rows,
         evidence_error=error,
         reference_lines=_reference_lines(results),
+        notes=_notes(results),
     )

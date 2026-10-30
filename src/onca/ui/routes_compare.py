@@ -96,7 +96,11 @@ def _write(settings: UiSettings, job: Job, ts: TumourSet, params: dict[str, floa
     with _name_lock:
         name = _comparison_name(settings, [t.label for t in ts.tumours])
         check_out(cf, parent / name)
-        write_comparison(cf, comparison_tables(cf, ts), parent / name)
+        try:
+            write_comparison(cf, comparison_tables(cf, ts), parent / name)
+        except OSError as exc:
+            # Same wording as `onca compare`.
+            raise CompareError(f"Comparison not written: {exc}") from exc
     job.redirect = f"/comparison/{name}"
     return name
 

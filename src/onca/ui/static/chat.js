@@ -127,6 +127,7 @@
     var card = el("div", "chat-card");
     card.appendChild(el("h3", null, "Re-run " + run.name + " (exploratory)"));
     card.appendChild(el("p", null, "Scope: " + run.scope));
+    card.appendChild(el("p", "muted", "Re-run " + run.name + " saved in " + run.folder));
     var keys = Object.keys(run.settings || {});
     card.appendChild(el("p", null, "Settings changed: " + (keys.length
       ? keys.map(function (k) { return k + " = " + run.settings[k]; }).join("; ")
@@ -154,6 +155,7 @@
     var card = el("div", "chat-card");
     var what = drawing.figures.join(", ") + (drawing.run ? " of re-run " + drawing.run : "");
     card.appendChild(el("h3", null, "Drawn: " + what + (drawing.zoom ? " (" + drawing.zoom + ")" : "")));
+    card.appendChild(el("p", "muted", "Figure files saved in " + drawing.folder));
     drawing.figures.forEach(function (fig) {
       var div = el("div", "chat-figure");
       card.appendChild(div);
@@ -182,6 +184,7 @@
       turn.appendChild(el("p", "muted", "[removed: not grounded - " + r + "]"));
     });
     (view.notes || []).forEach(function (n) { turn.appendChild(el("p", "muted", "Note: " + n)); });
+    if (view.problem) turn.appendChild(el("p", null, view.problem));
     (view.runs || []).forEach(function (run) { turn.appendChild(runCard(run)); });
     (view.drawings || []).forEach(function (d) { turn.appendChild(drawingCard(d)); });
     turn.appendChild(el("p", "muted small", "Tokens: " + view.tokens_in + " in, " + view.tokens_out + " out"));

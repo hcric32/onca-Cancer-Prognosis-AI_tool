@@ -6,6 +6,7 @@ import html
 import json
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from onca.agent.pseudonyms import Pseudonyms
@@ -176,3 +177,31 @@ def test_reference_line_shows_caveat_text() -> None:
     )
     caveated = ReferenceComparison(**fields, caveat="small cohort")
     assert reference_line(caveated, " (caveat: small cohort)").endswith("(caveat: small cohort)")
+
+
+def test_run_notes_match_cli_lines(
+    ui_client: TestClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from onca.cli import _report
+
+    path = make(tmp_path, params={"arm.gain_offset": 0.6})
+    view = analysis_view(analysis_by_name(settings(tmp_path), "t1"))
+    assert view.notes[0] == (
+        "Note: custom parameters in use: arm.gain_offset = 0.6. "
+        "Results are outside validated settings."
+    )
+    _report(read_results(path), show_capability=False)
+    cli = capsys.readouterr().out.splitlines()
+    # Every note after the custom-parameter one is a line `onca analyse` prints.
+    for line in view.notes[1:]:
+        assert line in cli
+    body = page(ui_client, "t1")
+    assert 'id="run-notes"' in body
+    for line in view.notes:
+        assert html.escape(line) in body
+
+
+def test_standard_run_has_no_custom_params_note(tmp_path: Path) -> None:
+    make(tmp_path)
+    view = analysis_view(analysis_by_name(settings(tmp_path), "t1"))
+    assert not any("custom parameters" in n for n in view.notes)

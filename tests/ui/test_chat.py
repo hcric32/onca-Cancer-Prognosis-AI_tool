@@ -133,6 +133,7 @@ def cli_lines(view: dict[str, Any]) -> list[str]:
         *view["closing"],
         *(f"[removed: not grounded - {r}]" for r in view["removed"]),
         *(f"Note: {n}" for n in view["notes"]),
+        *([view["problem"]] if view["problem"] else []),
     ]
 
 
@@ -216,7 +217,7 @@ def test_preview_cancel_sends_nothing(
     done = poll(ui_client, job, {"done", "failed"})
     assert done["state"] == "done"
     assert done["result"]["claims"] == []
-    assert done["result"]["notes"] == ["Not sent: declined at preview."]
+    assert done["result"]["problem"] == "Not sent: declined at preview."
     assert fake.requests == []
     # The chat is free again.
     assert ui_client.post(f"/chat/{chat}/ask", data={"text": "x"}).status_code == 200
@@ -272,7 +273,7 @@ def test_preview_timeout_is_cancel(
     chat, _ = open_chat(ui_client, preview=True)
     done = poll(ui_client, ask(ui_client, chat, "What is the ploidy?"), {"done", "failed"})
     assert done["state"] == "done"
-    assert done["result"]["notes"] == ["Not sent: declined at preview."]
+    assert done["result"]["problem"] == "Not sent: declined at preview."
     assert fake.requests == []
 
 
@@ -312,6 +313,7 @@ def test_rerun_card_and_inline_figure(
     second = turn(ui_client, chat, "Draw the re-run")
     [drawing] = second["drawings"]
     assert drawing["figures"] == ["fig1"] and drawing["run"] == "x1"
+    assert (Path(drawing["folder"]) / "fig1.vl.json").is_file()  # the card says where
     url = drawing["urls"]["fig1"]
     assert url == f"/chat/{chat}/figure/0/fig1"
     spec = ui_client.get(url)
@@ -390,13 +392,14 @@ def test_turn_errors_show_onca_text(
     fake = use_fake(monkeypatch, [broken])
     chat, _ = open_chat(ui_client)
     view = turn(ui_client, chat, f"What about {LABEL}?")
-    assert view["notes"] == [
+    assert view["notes"] == []
+    assert view["problem"] == (
         "The message contains the sample name or an input file name or path. Nothing was "
         "sent; please rephrase."
-    ]
+    )
     assert fake.requests == []
     view = turn(ui_client, chat, "What is the ploidy?")
-    assert view["notes"] == ["Model problem: The model service had a problem."]
+    assert view["problem"] == "Model problem: The model service had a problem."
 
 
 def test_audit_failure_uses_snapshot_wording(
@@ -411,9 +414,9 @@ def test_audit_failure_uses_snapshot_wording(
 
     monkeypatch.setattr(AuditLog, "record", fail)
     view = turn(ui_client, chat, "What is the ploidy?")
-    assert view["notes"] == [
+    assert view["problem"] == (
         "Audit problem: The audit log could not be written (disk full). Nothing was sent."
-    ]
+    )
 
 
 def _sweep_responses() -> list[Any]:
@@ -567,5 +570,5 @@ def test_browser_made_analysis_reruns_under_its_own_label(
     rerun_results = json.loads((Path(card["folder"]) / "results.json").read_text())
     assert rerun_results["sample_label"] == "TUMOUR-A1"
     second = turn(ui_client, chat, "Which input file settings matter most?")
-    assert not any("Nothing was sent" in n for n in second["notes"]), second
+    assert second["problem"] is None, second
     assert len(fake.requests) == 3

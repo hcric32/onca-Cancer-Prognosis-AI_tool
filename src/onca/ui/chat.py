@@ -66,6 +66,7 @@ class DrawingView(BaseModel):
     run: str | None
     zoom: str | None
     options: dict[str, str]
+    folder: str  # where the figure files were written (local only)
     urls: dict[str, str]  # figure -> /chat/<id>/figure/<k>/<figure>
 
 
@@ -78,6 +79,8 @@ class TurnView(BaseModel):
     closing: list[str] = []
     removed: list[str] = []  # reasons, as "[removed: not grounded - <reason>]" in the CLI
     notes: list[str] = []
+    # A turn that failed: the line the CLI prints for it, with no "Note:" prefix.
+    problem: str | None = None
     runs: list[RunCard] = []
     drawings: list[DrawingView] = []
     tokens_in: int = 0
@@ -280,6 +283,7 @@ def _view(handle: ChatHandle, question: str, turn: TurnResult) -> TurnView:
                 run=card.run,
                 zoom=card.zoom,
                 options=dict(card.options),
+                folder=str(card.folder),
                 urls={f: f"/chat/{handle.id}/figure/{k}/{f}" for f in card.figures},
             )
         )
@@ -307,11 +311,11 @@ def run_turn(handle: ChatHandle, question: str, job: Job) -> dict[str, Any]:
             turn = handle.session.ask(question)
         except EgressBlocked as exc:
             # Every EgressBlocked message already says that nothing was sent.
-            view = TurnView(question=question, notes=[str(exc)])
+            view = TurnView(question=question, problem=str(exc))
         except ModelError as exc:
-            view = TurnView(question=question, notes=[f"Model problem: {exc}"])
+            view = TurnView(question=question, problem=f"Model problem: {exc}")
         except OSError as exc:
-            view = TurnView(question=question, notes=[f"Audit problem: {snap.audit_failure(exc)}"])
+            view = TurnView(question=question, problem=f"Audit problem: {snap.audit_failure(exc)}")
         else:
             view = _view(handle, question, turn)
         handle.history.append(view)

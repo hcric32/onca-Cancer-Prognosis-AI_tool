@@ -245,6 +245,8 @@ def format_finding(f: Finding, bundle: EvidenceBundle) -> str:
     notes = [t for t in (f.validation.caveat, f.validation.note) if t]
     if notes:
         lines.append(f"Validation: {' '.join(notes)}")
+    if f.validation.failed_checks:
+        lines.append(f"Failed known-biology checks: {'; '.join(f.validation.failed_checks)}")
     return NL.join(lines)
 
 

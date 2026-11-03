@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from functools import cache
 from importlib.resources import files
 from pathlib import Path
@@ -92,6 +93,47 @@ def failed_checks(
     return out
 
 
+def check_name(outcome: CheckOutcome) -> str:
+    """A check's statement with the cancer type it was run on in brackets, when it has one."""
+    if outcome.cancer_type:
+        return f"{outcome.statement} ({outcome.cancer_type})"
+    return outcome.statement
+
+
+def _tool_keys(tool: str) -> list[str]:
+    """The tool's status key and its feature keys ("ploidy", "ploidy.fraction_genome_altered")."""
+    return [tool, *(k for k in load_validation_status() if k.startswith(tool + "."))]
+
+
+def finding_failed_checks(
+    tool: str, *, genes: Collection[str] = (), arm: str | None = None
+) -> list[str]:
+    """Names of the failed known-biology checks stored on ``tool`` that apply to one of its
+    findings: checks not scoped to a gene or arm, and checks scoped to one of ``genes`` or to
+    ``arm``. The tumour's own cancer type does not matter: a failure is shown whatever type is
+    analysed, naming the type it failed in. (Checks on a feature key, e.g.
+    "ploidy.fraction_genome_altered", belong to that feature's reference comparisons.)"""
+    names = [
+        check_name(o)
+        for o in failed_checks(tool)
+        if (o.gene is None or o.gene in genes) and (o.arm is None or o.arm == arm)
+    ]
+    return list(dict.fromkeys(names))
+
+
+def known_biology_lines(tool: str) -> list[str]:
+    """The known-biology line of the tool and of each of its features that has outcomes; a
+    feature's line is prefixed with the feature's name."""
+    lines: list[str] = []
+    for key in _tool_keys(tool):
+        line = known_biology_line(key)
+        if line is None:
+            continue
+        feature = key.split(".", 1)[1].replace("_", " ") if "." in key else None
+        lines.append(f"{feature}: {line}" if feature else line)
+    return lines
+
+
 def known_biology_line(key: str) -> str | None:
     entry = load_validation_status().get(key)
     if entry is None or not entry.known_biology:
@@ -103,9 +145,7 @@ def known_biology_line(key: str) -> str | None:
     line = f"Known-biology checks: {passed} of {passed + len(failed)} passed"
     parts = []
     if failed:
-        names = "; ".join(
-            f"{o.statement} ({o.cancer_type})" if o.cancer_type else o.statement for o in failed
-        )
+        names = "; ".join(check_name(o) for o in failed)
         parts.append(f"{len(failed)} failed: {names}")
     if unchecked:
         parts.append(f"{unchecked} not checked")

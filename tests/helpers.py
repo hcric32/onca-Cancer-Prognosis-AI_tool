@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import pytest
+
+from onca import validation_status as vs
 from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
+from onca.known_biology import CheckOutcome
 from onca.models import CopyNumberSegment, TumourProfile
 
 SegmentSpec = tuple[str, int, int, float, float | None, float | None]
@@ -52,3 +56,71 @@ def busy_profile(build: GenomeBuild = GenomeBuild.GRCH38) -> TumourProfile:
             end = length if i == 5 else (i + 1) * step
             specs.append((c, start, end, ma + mi, ma, mi))
     return make_profile(specs, build=build)
+
+
+ERBB2_FAILED = "ERBB2 amplification frequency in BRCA (BRCA)"
+
+
+def check_outcome(**fields: object) -> CheckOutcome:
+    """A known-biology outcome with placeholder figures; `fields` override them."""
+    base: dict[str, object] = {
+        "id": "test_check",
+        "output": "gene_cn",
+        "statement": "test statement",
+        "status": "passed",
+        "observed": "15%",
+        "expected": "10% to 20%",
+        "statistic": "frequency",
+        "n": 1000,
+        "run_date": "2026-11-03",
+        "onca_version": "0.0.0",
+    }
+    return CheckOutcome.model_validate({**base, **fields})
+
+
+def patch_known_biology(
+    monkeypatch: pytest.MonkeyPatch, outcomes: dict[str, list[CheckOutcome]]
+) -> None:
+    """Replace the loaded validation status with one carrying `outcomes` per status key; a key
+    with a failed outcome is not validated (the strict rule)."""
+    status = dict(vs.load_validation_status())
+    for key, outs in outcomes.items():
+        entry = status[key]
+        failed = any(o.status == "failed" for o in outs)
+        status[key] = entry.model_copy(
+            update={"known_biology": outs, "validated": entry.validated and not failed}
+        )
+    monkeypatch.setattr(vs, "load_validation_status", lambda: status)
+
+
+def patch_erbb2_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    """gene_cn: one failed ERBB2 check (BRCA) and one passed; aneuploidy: one passed check."""
+    patch_known_biology(
+        monkeypatch,
+        {
+            "gene_cn": [
+                check_outcome(
+                    id="erbb2_amp_brca",
+                    statement="ERBB2 amplification frequency in BRCA",
+                    gene="ERBB2",
+                    cancer_type="BRCA",
+                    status="failed",
+                    observed="2%",
+                ),
+                check_outcome(
+                    id="myc_amp_ov",
+                    statement="MYC amplification frequency in OV",
+                    gene="MYC",
+                    cancer_type="OV",
+                ),
+            ],
+            "aneuploidy": [
+                check_outcome(
+                    id="arm_8q_gain",
+                    output="aneuploidy",
+                    statement="8q gain is common across cancers",
+                    arm="8q",
+                )
+            ],
+        },
+    )

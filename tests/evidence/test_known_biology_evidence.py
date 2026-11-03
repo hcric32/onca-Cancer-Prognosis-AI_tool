@@ -1,0 +1,103 @@
+"""Known-biology outcomes on evidence findings: failures shown on the findings they concern."""
+
+from __future__ import annotations
+
+import pytest
+
+from onca import validation_status as vs
+from onca.evidence.build import run_analysis_with_evidence
+from onca.evidence.explain import format_finding
+from onca.evidence.model import EvidenceBundle, Finding
+from onca.results import AnalysisResults
+from onca.tools.registry import default_tools
+from tests.compare.helpers import base_specs
+from tests.helpers import (
+    ERBB2_FAILED,
+    busy_profile,
+    check_outcome,
+    make_profile,
+    patch_erbb2_failure,
+    patch_known_biology,
+)
+from tests.test_cin_signatures import FakeBackend
+
+
+def _run(profile=None, cancer_type: str | None = None) -> tuple[AnalysisResults, EvidenceBundle]:  # type: ignore[no-untyped-def]
+    return run_analysis_with_evidence(
+        profile or busy_profile(),
+        default_tools(FakeBackend()),
+        cancer_type=cancer_type,
+        created_at="2026-11-03T00:00:00+00:00",
+        sensitivity=False,
+    )
+
+
+def _finding(bundle: EvidenceBundle, fid: str) -> Finding:
+    return next(f for f in bundle.findings if f.id == fid)
+
+
+@pytest.mark.parametrize("cancer_type", [None, "LUAD", "BRCA"])
+def test_gene_failure_is_on_that_gene_whatever_the_tumour_type(
+    monkeypatch: pytest.MonkeyPatch, cancer_type: str | None
+) -> None:
+    patch_erbb2_failure(monkeypatch)
+    results, bundle = _run(cancer_type=cancer_type)
+    erbb2 = _finding(bundle, "gene:ERBB2")
+    assert erbb2.validation.failed_checks == [ERBB2_FAILED]
+    assert erbb2.validation.validated is False
+    assert _finding(bundle, "gene:CDKN2A").validation.failed_checks == []
+    # Passed outcomes are never listed as failures.
+    assert _finding(bundle, "gene:MYC").validation.failed_checks == []
+    assert all(f.validation.failed_checks == [] for f in bundle.findings if f.tool != "gene_cn")
+    gene_cn = results.tool_results["gene_cn"]
+    assert gene_cn.summary.endswith(vs.FAILED_CHECK_NOTE)
+    assert vs.NOT_VALIDATED_NOTE not in gene_cn.summary
+    assert "method_not_validated" in gene_cn.qc_flags
+    assert ERBB2_FAILED in format_finding(erbb2, bundle)
+    assert "known-biology" not in format_finding(_finding(bundle, "gene:CDKN2A"), bundle)
+
+
+def test_region_failure_tool_wide_failure_and_arm_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_known_biology(
+        monkeypatch,
+        {
+            "gene_cn": [
+                check_outcome(
+                    statement="CCND1 amplification frequency in BRCA",
+                    gene="CCND1",
+                    cancer_type="BRCA",
+                    status="failed",
+                ),
+                check_outcome(statement="Amplified genes per tumour", status="failed"),
+            ],
+            "aneuploidy": [
+                check_outcome(
+                    output="aneuploidy",
+                    statement="1p loss in LGG",
+                    arm="1p",
+                    cancer_type="LGG",
+                    status="failed",
+                )
+            ],
+        },
+    )
+    results, bundle = _run(make_profile(base_specs()))
+    region = next(f for f in bundle.findings if f.id.startswith("region:amplification-11-"))
+    assert region.validation.failed_checks == [
+        "CCND1 amplification frequency in BRCA (BRCA)",
+        "Amplified genes per tumour",
+    ]
+    assert _finding(bundle, "gene:CDKN2A").validation.failed_checks == [
+        "Amplified genes per tumour"
+    ]
+    assert _finding(bundle, "arm:1p").validation.failed_checks == ["1p loss in LGG (LGG)"]
+    assert _finding(bundle, "arm:1q").validation.failed_checks == []
+    assert _finding(bundle, "aneuploidy_score").validation.failed_checks == []
+    assert results.tool_results["aneuploidy"].summary.endswith(vs.FAILED_CHECK_NOTE)
+
+
+def test_no_outcomes_means_no_failed_checks() -> None:
+    _, bundle = _run()
+    assert all(f.validation.failed_checks == [] for f in bundle.findings)

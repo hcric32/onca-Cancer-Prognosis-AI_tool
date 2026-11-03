@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from onca import validation_status
 from onca.agent.index import IndexLine, build_index
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.report import _top_cin as top_cin
@@ -22,6 +23,7 @@ from onca.tools.base import ToolStatus
 from onca.ui.library import AnalysisEntry
 
 KINDS = ("arm", "gene", "region", "cin", "value")
+FAILED_CHECK_BADGE = "failed known-biology check"
 # The key numbers, in order (value ids from build_summary); the top CIN signatures follow.
 KEY_VALUE_IDS = (
     "ploidy.ploidy",
@@ -50,6 +52,7 @@ class FindingRow:
     borderline: bool
     sensitivity: str
     quiet: bool
+    badges: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -122,7 +125,13 @@ def _notes(results: AnalysisResults) -> list[str]:
     return [line for line in lines if line is not None]
 
 
-def _row(line: IndexLine) -> FindingRow:
+def _key_number_failed(value_id: str) -> bool:
+    """Whether a failed known-biology check not scoped to a gene or arm is recorded on the key
+    number's feature key (e.g. "ploidy.fraction_genome_altered") or on its tool."""
+    return any(o.gene is None and o.arm is None for o in validation_status.failed_checks(value_id))
+
+
+def _row(line: IndexLine, failed: bool = False) -> FindingRow:
     return FindingRow(
         id=line.id,
         kind=finding_kind(line.id),
@@ -130,6 +139,7 @@ def _row(line: IndexLine) -> FindingRow:
         borderline=bool(line.borderline),
         sensitivity=line.sensitivity.replace("_", " "),
         quiet=False,
+        badges=[FAILED_CHECK_BADGE] if failed else [],
     )
 
 
@@ -146,7 +156,8 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
     borderline_ids: set[str] = set()
     if bundle is not None:
         index = build_index(bundle)
-        rows = [_row(line) for line in index.findings]
+        failed_ids = {f.id for f in bundle.findings if f.validation.failed_checks}
+        rows = [_row(line, line.id in failed_ids) for line in index.findings]
         borderline_ids = {r.id for r in rows if r.borderline}
         listed = {r.id for r in rows}
         # The quiet findings are the bundle findings the chat index only counts.
@@ -158,6 +169,7 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
                 borderline=False,
                 sensitivity=f.sensitivity.status.replace("_", " "),
                 quiet=True,
+                badges=[FAILED_CHECK_BADGE] if f.id in failed_ids else [],
             )
             for f in bundle.findings
             if f.id not in listed
@@ -171,6 +183,8 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
         if value is None:
             continue
         badges = [] if value.validated else ["not validated"]
+        if _key_number_failed(vid):
+            badges.append(FAILED_CHECK_BADGE)
         if _finding_id_for_value(vid) in borderline_ids:
             badges.append("borderline")
         numbers.append(KeyNumber(vid, value.name or vid, value.display, badges))

@@ -205,3 +205,60 @@ def test_standard_run_has_no_custom_params_note(tmp_path: Path) -> None:
     make(tmp_path)
     view = analysis_view(analysis_by_name(settings(tmp_path), "t1"))
     assert not any("custom parameters" in n for n in view.notes)
+
+
+def test_failed_known_biology_badge(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.compare.helpers import base_specs
+    from tests.helpers import check_outcome, patch_known_biology
+
+    patch_known_biology(
+        monkeypatch,
+        {
+            "gene_cn": [
+                check_outcome(
+                    statement="CDKN2A deep deletion frequency in GBM",
+                    gene="CDKN2A",
+                    cancer_type="GBM",
+                    status="failed",
+                )
+            ],
+            "ploidy": [check_outcome(output="ploidy", statement="ploidy check")],
+            "aneuploidy": [
+                check_outcome(output="aneuploidy", statement="aneuploidy fails", status="failed")
+            ],
+        },
+    )
+    analysed(tmp_path / "analyses", "t1", specs=base_specs())
+    view = analysis_view(analysis_by_name(settings(tmp_path), "t1"))
+    rows = {r.id: r for r in view.findings}
+    assert rows["gene:CDKN2A"].badges == ["failed known-biology check"]
+    assert rows["gene:CCND1"].badges == []
+    assert rows["ploidy"].badges == []  # only passed outcomes: no badge
+    numbers = {k.id: k for k in view.key_numbers}
+    assert "failed known-biology check" in numbers["aneuploidy.score"].badges
+    assert "failed known-biology check" not in numbers["ploidy.ploidy"].badges
+    assert '<span class="badge">failed known-biology check</span>' in page(ui_client, "t1")
+
+
+def test_feature_failure_badges_only_that_key_number(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.helpers import check_outcome, patch_known_biology
+
+    patch_known_biology(
+        monkeypatch,
+        {
+            "ploidy.fraction_genome_altered": [
+                check_outcome(
+                    output="ploidy.fraction_genome_altered", statement="FGA", status="failed"
+                )
+            ]
+        },
+    )
+    make(tmp_path)
+    view = analysis_view(analysis_by_name(settings(tmp_path), "t1"))
+    numbers = {k.id: k for k in view.key_numbers}
+    assert "failed known-biology check" in numbers["ploidy.fraction_genome_altered"].badges
+    assert "failed known-biology check" not in numbers["ploidy.ploidy"].badges

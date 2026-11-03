@@ -189,3 +189,18 @@ def test_descriptive_values_are_marked() -> None:
     assert values["wgii.wgii"].descriptive is False
     _, rerun = build_summary(make_results(), Pseudonyms(), id_prefix="x1:", exploratory=True)
     assert rerun["x1:wgii.chromosomes_used"].descriptive is True
+
+
+def test_tool_summary_carries_known_biology_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    from onca import validation_status
+    from tests.helpers import ERBB2_FAILED, patch_erbb2_failure
+
+    patch_erbb2_failure(monkeypatch)
+    summary, _ = build_summary(make_results(), Pseudonyms())
+    by_tool = {t.tool: t for t in summary.tools}
+    line = validation_status.known_biology_line("gene_cn")
+    assert line is not None and ERBB2_FAILED in line
+    assert by_tool["gene_cn"].known_biology == [line]
+    assert by_tool["aneuploidy"].known_biology == ["Known-biology checks: 1 of 1 passed"]
+    assert by_tool["wgii"].known_biology == []
+    assert line in summary.model_dump_json()

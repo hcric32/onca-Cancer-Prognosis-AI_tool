@@ -46,16 +46,21 @@ log = logging.getLogger(__name__)
 
 def _label(tool: Tool, result: ToolResult, overrides: Mapping[str, Param]) -> ToolResult:
     """Mark a result's validation status: custom parameters, unvalidated method or input
-    outside validation, then the tool's caveat."""
+    outside validation, then a failed known-biology check, then the tool's caveat."""
+    failed = bool(validation_status.failed_checks(tool.name))
     if overrides and result.status is ToolStatus.OK:
         result = validation_status.mark_unvalidated(result, validation_status.CUSTOM_PARAMS_NOTE)
         result = result.model_copy(update={"qc_flags": [*result.qc_flags, CUSTOM_PARAMS_FLAG]})
+    elif failed:
+        pass  # the specific failed-check note below replaces the general one
     elif not validation_status.tool_validated(tool.name):
         result = validation_status.mark_unvalidated(result)
     elif INPUT_OUTSIDE_VALIDATION in result.qc_flags:
         result = validation_status.mark_unvalidated(
             result, validation_status.OUTSIDE_VALIDATED_INPUT_NOTE
         )
+    if failed:
+        result = validation_status.mark_unvalidated(result, validation_status.FAILED_CHECK_NOTE)
     if caveat := validation_status.tool_caveat(tool.name):
         result = validation_status.add_caveat(result, caveat)
     return result
@@ -69,9 +74,35 @@ def _numeric_params(params: Mapping[str, Param]) -> dict[str, float]:
     }
 
 
-def finalise_findings(results: AnalysisResults, findings: Sequence[Finding]) -> list[Finding]:
+def _failed_checks(f: Finding, region_genes: Mapping[str, Sequence[str]]) -> list[str]:
+    """The failed known-biology checks shown on a finding: its gene's (a region's: any of its
+    genes'), its arm's, and the tool's unscoped ones."""
+    kind, _, key = f.id.partition(":")
+    genes: Sequence[str] = ()
+    if kind == "gene":
+        genes = [key]
+    elif kind == "region":
+        genes = region_genes.get(key, ())
+    arm = key if kind == "arm" else None
+    return validation_status.finding_failed_checks(f.tool, genes=genes, arm=arm)
+
+
+def _region_genes(regions: Sequence[Mapping[str, Any]]) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for r in regions:
+        genes = r.get("genes") or []
+        out[str(r["region_id"])] = genes.split(";") if isinstance(genes, str) else list(genes)
+    return out
+
+
+def finalise_findings(
+    results: AnalysisResults,
+    findings: Sequence[Finding],
+    region_genes: Mapping[str, Sequence[str]] | None = None,
+) -> list[Finding]:
     """Fill each finding's tool_version, result_id, source params and citation, and validation
-    from its tool's result."""
+    from its tool's result and the failed known-biology checks that concern it
+    (``region_genes``: region_id -> genes, for region findings)."""
     out: list[Finding] = []
     for f in findings:
         r = results.tool_results[f.tool]
@@ -82,10 +113,13 @@ def finalise_findings(results: AnalysisResults, findings: Sequence[Finding]) -> 
             }
         )
         custom = CUSTOM_PARAMS_FLAG in r.qc_flags
+        failed = _failed_checks(f, region_genes or {})
         validation = f.validation.model_copy(
             update={
                 "validated": "method_not_validated" not in r.qc_flags
-                and validation_status.tool_validated(f.tool),
+                and validation_status.tool_validated(f.tool)
+                and not failed,
+                "failed_checks": failed,
                 "caveat": validation_status.tool_caveat(f.tool),
                 "note": validation_status.CUSTOM_PARAMS_NOTE.strip() if custom else None,
             }
@@ -143,12 +177,13 @@ def _bundle_for(
                     reason=DERIVATION_FAILED,
                 )
             )
-    findings = finalise_findings(results, findings)
+    regions = _rows(collected, "regions")
+    findings = finalise_findings(results, findings, _region_genes(regions))
     tables: dict[TableName, list[dict[str, Any]]] = {
         "segments": segments_table(profile, baseline),
         "arms": _rows(collected, "arms"),
         "genes": _rows(collected, "genes"),
-        "regions": _rows(collected, "regions"),
+        "regions": regions,
         "sensitivity": [],
     }
     evidence_bundle = EvidenceBundle(

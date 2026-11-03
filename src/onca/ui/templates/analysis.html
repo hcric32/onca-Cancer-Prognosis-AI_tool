@@ -63,11 +63,11 @@
 <label><input type="checkbox" id="show-quiet"> Show quiet findings</label>
 </div>
 <table id="findings-table">
-<thead><tr><th scope="col">Finding</th><th scope="col">Call</th><th scope="col">Borderline</th><th scope="col">Sensitivity</th></tr></thead>
+<thead><tr><th scope="col">Finding</th><th scope="col">Call</th><th scope="col">Borderline</th><th scope="col">Sensitivity</th><th scope="col">Notes</th></tr></thead>
 <tbody>
 {% for f in view.findings %}<tr class="finding" data-kind="{{ f.kind }}" data-quiet="{{ 'true' if f.quiet else 'false' }}"{% if f.quiet %} hidden{% endif %}>
 <td><button type="button" class="finding-open" data-id="{{ f.id }}">{{ f.id }}</button></td>
-<td>{{ f.call }}</td><td>{{ "borderline" if f.borderline else "" }}</td><td>{{ f.sensitivity }}</td></tr>
+<td>{{ f.call }}</td><td>{{ "borderline" if f.borderline else "" }}</td><td>{{ f.sensitivity }}</td><td>{% for b in f.badges %}<span class="badge">{{ b }}</span> {% endfor %}</td></tr>
 {% endfor %}
 </tbody>
 </table>

@@ -42,6 +42,9 @@ class Validation(BaseModel):
     validated: bool
     caveat: str | None = None
     note: str | None = None
+    # Failed known-biology checks on this finding's gene, arm or tool, each with the cancer
+    # type it failed in (bracketed); never filtered by the analysed tumour's cancer type.
+    failed_checks: list[str] = Field(default_factory=list)
 
 
 class Source(BaseModel):

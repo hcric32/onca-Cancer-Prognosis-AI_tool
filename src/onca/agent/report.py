@@ -170,6 +170,8 @@ def deterministic_caveats(results: AnalysisResults) -> list[str]:
                 out.append(f"{r.title}: {QC_CAVEATS[flag]}")
         if caveat := validation_status.tool_caveat(r.tool_name):
             out.append(f"{r.title}: {caveat}")
+        # Every outcome, passed or failed, is shown (spec §6.5).
+        out += [f"{r.title}: {line}" for line in validation_status.known_biology_lines(r.tool_name)]
     if any(not c.validated for c in results.reference_comparisons):
         out.append("Some reference percentiles are not validated (see results.json).")
     return list(dict.fromkeys(out))

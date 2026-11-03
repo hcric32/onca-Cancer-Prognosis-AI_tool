@@ -472,3 +472,40 @@ def test_report_names_cin_signatures_in_section_order() -> None:
     md = render_markdown(_fake_report().model_copy(update={"claims": rendered}), make_results())
     assert "- CIN signature 3 (CX3) is strongest." in _section(md, "Summary")
     assert "- CIN signature 3 may be noisy." in _section(md, "Caveats")
+
+
+def test_caveats_carry_known_biology_lines_pass_or_fail(monkeypatch: pytest.MonkeyPatch) -> None:
+    from onca import validation_status
+    from tests.helpers import ERBB2_FAILED, patch_erbb2_failure
+
+    patch_erbb2_failure(monkeypatch)
+    results = make_results()
+    caveats = deterministic_caveats(results)
+    gene_cn = results.tool_results["gene_cn"].title
+    aneuploidy = results.tool_results["aneuploidy"].title
+    gene_line = validation_status.known_biology_line("gene_cn")
+    assert gene_line is not None and ERBB2_FAILED in gene_line
+    assert f"{gene_cn}: {gene_line}" in caveats
+    assert f"{aneuploidy}: Known-biology checks: 1 of 1 passed" in caveats
+    assert not any(
+        "Known-biology" in c for c in caveats if c.startswith(results.tool_results["wgii"].title)
+    )
+
+
+def test_caveats_name_the_feature_of_a_feature_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.helpers import check_outcome, patch_known_biology
+
+    patch_known_biology(
+        monkeypatch,
+        {
+            "ploidy.fraction_genome_altered": [
+                check_outcome(output="ploidy.fraction_genome_altered", statement="FGA check")
+            ]
+        },
+    )
+    results = make_results()
+    title = results.tool_results["ploidy"].title
+    assert (
+        f"{title}: fraction genome altered: Known-biology checks: 1 of 1 passed"
+        in deterministic_caveats(results)
+    )

@@ -7,7 +7,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from onca import validation_status
 from onca.agent.pseudonyms import Pseudonyms
@@ -139,6 +139,8 @@ class ToolSummary(BaseModel):
     reason: str | None
     qc_flags: list[str]
     value_ids: list[str]
+    # Fixed Onca-written lines on the tool's known-biology checks, passed and failed.
+    known_biology: list[str] = Field(default_factory=list)
 
 
 class AnalysisSummary(BaseModel):
@@ -304,6 +306,7 @@ def build_summary(
                 reason=_safe_reason(r),
                 qc_flags=list(r.qc_flags),
                 value_ids=ids,
+                known_biology=validation_status.known_biology_lines(name),
             )
         )
     for c in results.reference_comparisons:

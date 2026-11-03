@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 from functools import cache
 from importlib.resources import files
+from pathlib import Path
 
 from pydantic import BaseModel
 
+from onca.known_biology import CheckOutcome
 from onca.tools.base import ToolResult, ToolStatus
 
 NOT_VALIDATED_NOTE = (
@@ -21,6 +23,9 @@ OUTSIDE_VALIDATED_INPUT_NOTE = (
 CUSTOM_PARAMS_NOTE = (
     " This result used custom parameters (see the methods), which are outside the validated "
     "settings; reference percentiles are withheld for it."
+)
+FAILED_CHECK_NOTE = (
+    " This result failed a known-biology check (see docs/validation/known-biology-checks.md)."
 )
 
 
@@ -38,16 +43,73 @@ class FeatureStatus(BaseModel):
     evidence: str
     date: str
     caveat: str | None = None
+    known_biology: list[CheckOutcome] = []
 
 
 @cache
-def _load() -> dict[str, FeatureStatus]:
-    raw = json.loads(files("onca").joinpath("data", "validation_status.json").read_text())
-    return {k: FeatureStatus.model_validate(v) for k, v in raw.items()}
+def _load_default() -> dict[str, FeatureStatus]:
+    return _load()
+
+
+def _load(path: Path | None = None) -> dict[str, FeatureStatus]:
+    """Load a status file (default: the packaged one). Strict rule: an entry is never
+    ``validated`` while any of its known-biology checks failed."""
+    if path is None:
+        text = files("onca").joinpath("data", "validation_status.json").read_text()
+    else:
+        text = path.read_text()
+    status = {k: FeatureStatus.model_validate(v) for k, v in json.loads(text).items()}
+    for key, entry in status.items():
+        if entry.validated and any(o.status == "failed" for o in entry.known_biology):
+            raise ValueError(f"{key}: marked validated but a known-biology check failed")
+    return status
 
 
 def load_validation_status() -> dict[str, FeatureStatus]:
-    return _load()
+    return _load_default()
+
+
+def failed_checks(
+    key: str, *, gene: str | None = None, arm: str | None = None
+) -> list[CheckOutcome]:
+    """Failed known-biology outcomes stored under ``key`` and under its tool, optionally
+    restricted to a gene and/or arm."""
+    status = load_validation_status()
+    keys = [key] if "." not in key else [key, key.split(".", 1)[0]]
+    out: list[CheckOutcome] = []
+    for k in keys:
+        entry = status.get(k)
+        if entry is None:
+            continue
+        for o in entry.known_biology:
+            if o.status != "failed":
+                continue
+            if gene is not None and o.gene != gene:
+                continue
+            if arm is not None and o.arm != arm:
+                continue
+            out.append(o)
+    return out
+
+
+def known_biology_line(key: str) -> str | None:
+    entry = load_validation_status().get(key)
+    if entry is None or not entry.known_biology:
+        return None
+    outcomes = entry.known_biology
+    passed = sum(o.status == "passed" for o in outcomes)
+    failed = [o for o in outcomes if o.status == "failed"]
+    unchecked = sum(o.status == "not checked" for o in outcomes)
+    line = f"Known-biology checks: {passed} of {passed + len(failed)} passed"
+    parts = []
+    if failed:
+        names = "; ".join(
+            f"{o.statement} ({o.cancer_type})" if o.cancer_type else o.statement for o in failed
+        )
+        parts.append(f"{len(failed)} failed: {names}")
+    if unchecked:
+        parts.append(f"{unchecked} not checked")
+    return "; ".join([line, *parts])
 
 
 def tool_validated(tool_name: str) -> bool:

@@ -1,7 +1,11 @@
+import json
+from pathlib import Path
+
 import pytest
 
 from onca import validation_status as vs
 from onca.analysis import run_analysis
+from onca.known_biology import CheckOutcome
 from onca.tools.base import ToolStatus
 from onca.tools.genome_state import PloidyTool, WgdTool
 from tests.helpers import uniform_profile
@@ -128,3 +132,100 @@ def test_shipped_uncovered_features_are_not_validated() -> None:
     assert vs.feature_validated("ploidy.ploidy") and vs.feature_validated("aneuploidy.score")
     tools = {k for k in status if "." not in k}
     assert all(k.split(".", 1)[0] in tools for k in status)  # feature keys name a known tool
+
+
+def _outcome(**kw: object) -> CheckOutcome:
+    base: dict[str, object] = dict(
+        id="c1",
+        output="ploidy",
+        statement="TP53 loss is common",
+        gene=None,
+        arm=None,
+        cancer_type="BRCA",
+        status="passed",
+        observed="1",
+        expected="2",
+        statistic="s",
+        n=10,
+        reason=None,
+        run_date="2026-11-03",
+        onca_version="0",
+    )
+    base.update(kw)
+    return CheckOutcome.model_validate(base)
+
+
+def test_loader_rejects_validated_with_failed_check(tmp_path: Path) -> None:
+    bad = {
+        "ploidy": {
+            "validated": True,
+            "evidence": "e",
+            "date": "2026-01-01",
+            "known_biology": [_outcome(status="failed").model_dump()],
+        }
+    }
+    p = tmp_path / "status.json"
+    p.write_text(json.dumps(bad))
+    with pytest.raises(ValueError, match="ploidy"):
+        vs._load(p)
+    bad["ploidy"]["validated"] = False
+    p.write_text(json.dumps(bad))
+    assert not vs._load(p)["ploidy"].validated
+    ok = {"ploidy": {**bad["ploidy"], "validated": True}}
+    ok["ploidy"]["known_biology"] = [_outcome(status="not checked").model_dump()]
+    p.write_text(json.dumps(ok))
+    assert vs._load(p)["ploidy"].validated
+
+
+def _patch_checks(monkeypatch: pytest.MonkeyPatch, outcomes: list[CheckOutcome]) -> None:
+    status = {
+        "ploidy": vs.FeatureStatus(validated=False, evidence="t", date="d", known_biology=outcomes),
+        "ploidy.fraction_genome_altered": vs.FeatureStatus(
+            validated=False,
+            evidence="t",
+            date="d",
+            known_biology=[_outcome(id="f1", status="failed", gene="MYC")],
+        ),
+    }
+    monkeypatch.setattr(vs, "load_validation_status", lambda: status)
+
+
+def test_failed_checks_scoped_by_gene(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_checks(
+        monkeypatch,
+        [
+            _outcome(id="a", status="failed", gene="TP53", arm="17p"),
+            _outcome(id="b", status="failed", gene="RB1", arm="13q"),
+            _outcome(id="c", status="passed", gene="TP53"),
+        ],
+    )
+    assert {o.id for o in vs.failed_checks("ploidy")} == {"a", "b"}
+    assert [o.id for o in vs.failed_checks("ploidy", gene="TP53")] == ["a"]
+    assert [o.id for o in vs.failed_checks("ploidy", arm="13q")] == ["b"]
+    assert {o.id for o in vs.failed_checks("ploidy.fraction_genome_altered")} == {"a", "b", "f1"}
+    assert vs.failed_checks("nothing") == []
+
+
+def test_known_biology_line_wording(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_checks(monkeypatch, [_outcome(id=str(i)) for i in range(3)])
+    assert vs.known_biology_line("ploidy") == "Known-biology checks: 3 of 3 passed"
+    assert vs.known_biology_line("nothing") is None
+    _patch_checks(
+        monkeypatch,
+        [
+            _outcome(id="1"),
+            _outcome(id="2", status="failed"),
+            _outcome(id="3", status="failed", cancer_type=None, statement="X"),
+            _outcome(id="4", status="not checked"),
+        ],
+    )
+    assert vs.known_biology_line("ploidy") == (
+        "Known-biology checks: 1 of 3 passed; 2 failed: TP53 loss is common (BRCA); X; "
+        "1 not checked"
+    )
+
+
+def test_shipped_status_file_obeys_strict_rule() -> None:
+    for key, entry in vs.load_validation_status().items():
+        if entry.validated:
+            assert all(o.status != "failed" for o in entry.known_biology), key

@@ -10,9 +10,8 @@ import pandas as pd
 import pytest
 
 from onca.config import data_dir
-from onca.genome import GenomeBuild
-from onca.models import CopyNumberSegment, TumourProfile
 from onca.tools.cin_signatures import DrewsBackend
+from scripts.validation.cin_unrounded_activities import _profiles
 from tests.concordance.metrics import signature_concordance
 
 pytestmark = pytest.mark.reference
@@ -20,22 +19,6 @@ pytestmark = pytest.mark.reference
 SEGMENTS = data_dir() / "validation" / "drews2022_tcga_segments.tsv"
 PUBLISHED = data_dir() / "validation" / "drews2022_tcga_activities.tsv"
 BATCH = 200  # as reference/build.py's CIN_BATCH
-
-
-def _profiles(segs: pd.DataFrame) -> list[TumourProfile]:
-    return [
-        TumourProfile(
-            sample_label=str(sample),
-            build=GenomeBuild.GRCH37,
-            source_format="drews2022_segments",
-            segments=tuple(
-                CopyNumberSegment(chromosome=str(c), start=int(s), end=int(e), total_cn=float(v))
-                for c, s, e, v in zip(g.chromosome, g.start, g.end, g.segVal, strict=True)
-            ),
-            input_sha256="drews2022_tcga_segments",
-        )
-        for sample, g in segs.groupby("sample", sort=True)
-    ]
 
 
 def test_cin_unrounded_input_matches_published() -> None:

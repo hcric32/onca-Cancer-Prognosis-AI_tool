@@ -241,3 +241,30 @@ def test_summary_without_qc_column_is_rejected(tmp_path: Path) -> None:
     )
     with pytest.raises(InputError, match="QC"):
         build_reference(raw, out, FakeBackend())
+
+
+def test_build_writes_region_features(tmp_path: Path) -> None:
+    raw, out = tmp_path / "raw", tmp_path / "ref"
+    write_raw(raw)
+    length = chromosome_length(GenomeBuild.GRCH37, "7")
+    amp = f"TCGA-A\t7\t1\t{length}\t20\t0"
+    seg = raw / "segments" / "TCGA-A.segments.txt"
+    kept = [ln for ln in seg.read_text().splitlines() if ln.split("\t")[1] != "7"]
+    seg.write_text("\n".join([*kept, amp]) + "\n")
+    build_reference(raw, out, FakeBackend())
+    store = ReferenceStore.load(out, all_features=True)
+    v = store.values
+    row = v[(v.case == "TCGA-A") & (v.feature == "regions.amplification.EGFR")]
+    assert len(row) == 1
+    assert float(row.value.iloc[0]) == length - 1
+    assert not v[v.feature.str.startswith("regions.deep_deletion.")].shape[0]
+    assert not v[(v.case == "TCGA-B") & v.feature.str.startswith("regions.")].shape[0]
+
+
+def test_manifest_records_git_commit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    raw, out = tmp_path / "raw", tmp_path / "ref"
+    write_raw(raw)
+    monkeypatch.setattr("onca.reference.build._git_commit", lambda: "abc123")
+    manifest = build_reference(raw, out, FakeBackend())
+    assert manifest.git_commit == "abc123"
+    assert ReferenceStore.load(out, all_features=True).manifest.git_commit == "abc123"

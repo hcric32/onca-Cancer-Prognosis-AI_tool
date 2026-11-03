@@ -231,6 +231,19 @@
           "title": "Cohort",
           "type": "string"
         },
+        "git_commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Git commit the build ran from ('-dirty' suffix if uncommitted changes).",
+          "title": "Git Commit"
+        },
         "n_cases": {
           "title": "N Cases",
           "type": "integer"

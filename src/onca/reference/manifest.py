@@ -19,3 +19,7 @@ class ReferenceManifest(BaseModel):
     n_dropped_qc: int | None = Field(
         default=None, description="Cases excluded by the QC filter (None: not recorded)."
     )
+    git_commit: str | None = Field(
+        default=None,
+        description="Git commit the build ran from ('-dirty' suffix if uncommitted changes).",
+    )

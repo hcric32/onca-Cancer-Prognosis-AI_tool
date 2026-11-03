@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import subprocess
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,7 +20,7 @@ from onca.models import TumourProfile
 from onca.reference.manifest import ReferenceManifest
 from onca.reference.sources import ASCAT_COHORT, ASCAT_TCGA_HG19, ASCAT_VERSION
 from onca.tools.aneuploidy import AneuploidyTool
-from onca.tools.base import ToolStatus, execute_tool
+from onca.tools.base import ToolStatus, execute_tool, execute_tool_with_evidence
 from onca.tools.cin_signatures import (
     MIN_CN_EVENTS,
     WITHHELD_ON_ROUNDED_INPUT,
@@ -44,6 +45,23 @@ log = logging.getLogger(__name__)
 def _parse_ascat_wgd(raw: object) -> float:
     """ASCAT's WGD column is '0', '1', or '1+' (WGD with further rounds); collapse to 0/1."""
     return 1.0 if str(raw).strip().startswith("1") else 0.0
+
+
+def _git_commit() -> str | None:
+    """HEAD of the repository the onca package lives in ('-dirty' if uncommitted changes)."""
+    repo = Path(__file__).resolve().parent
+    try:
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        status = subprocess.run(
+            ["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True, check=True
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    if not head:
+        return None
+    return f"{head}-dirty" if status else head
 
 
 def build_reference(
@@ -145,7 +163,7 @@ def build_reference(
                         }
                     )
 
-        gene_cn = execute_tool(GeneCnTool(), profile)
+        gene_cn, gene_cn_evidence = execute_tool_with_evidence(GeneCnTool(), profile)
         if gene_cn.status is ToolStatus.OK:
             genes = cast("dict[str, dict[str, object]]", gene_cn.data["genes"])
             for gene, info in genes.items():
@@ -160,6 +178,18 @@ def build_reference(
                             "value": float(code),
                         }
                     )
+            if gene_cn_evidence is not None:
+                for region in gene_cn_evidence.regions:
+                    length = float(region["end"] - region["start"])
+                    for sym in region["genes"]:
+                        rows.append(
+                            {
+                                "case": name,
+                                "cancer_type": cancer,
+                                "feature": f"regions.{region['type']}.{sym}",
+                                "value": length,
+                            }
+                        )
 
         if count_cn_events(profile) >= MIN_CN_EVENTS:
             profiles.append((profile, cancer))
@@ -210,6 +240,7 @@ def build_reference(
         n_cases=int(values["case"].nunique()),
         qc_filter=QC_PASS,
         n_dropped_qc=n_dropped_qc,
+        git_commit=_git_commit(),
     )
     (out_dir / "manifest.json").write_text(json.dumps(manifest.model_dump(), indent=2))
     return manifest

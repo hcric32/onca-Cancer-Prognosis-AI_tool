@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from functools import cache
 from importlib.resources import files
 from pathlib import Path
@@ -105,20 +105,40 @@ def _tool_keys(tool: str) -> list[str]:
     return [tool, *(k for k in load_validation_status() if k.startswith(tool + "."))]
 
 
+def tool_has_failed_check(tool: str) -> bool:
+    """Whether any known-biology check on the tool or on one of its features failed."""
+    return any(failed_checks(k) for k in _tool_keys(tool))
+
+
 def finding_failed_checks(
-    tool: str, *, genes: Collection[str] = (), arm: str | None = None
+    tool: str,
+    *,
+    feature: str | None = None,
+    genes: Collection[str] = (),
+    arm: str | None = None,
 ) -> list[str]:
-    """Names of the failed known-biology checks stored on ``tool`` that apply to one of its
-    findings: checks not scoped to a gene or arm, and checks scoped to one of ``genes`` or to
-    ``arm``. The tumour's own cancer type does not matter: a failure is shown whatever type is
-    analysed, naming the type it failed in. (Checks on a feature key, e.g.
-    "ploidy.fraction_genome_altered", belong to that feature's reference comparisons.)"""
+    """Names of the failed known-biology checks that apply to one finding of ``tool``: checks
+    on the tool, and on ``feature`` (the finding's feature key, e.g.
+    "ploidy.fraction_genome_altered") when it has one, that are not scoped to a gene or arm, or
+    are scoped to one of ``genes`` or to ``arm``. The tumour's own cancer type does not matter:
+    a failure is shown whatever type is analysed, naming the type it failed in."""
     names = [
         check_name(o)
-        for o in failed_checks(tool)
+        for o in failed_checks(feature or tool)
         if (o.gene is None or o.gene in genes) and (o.arm is None or o.arm == arm)
     ]
     return list(dict.fromkeys(names))
+
+
+FAILED_CHECKS_CLOSING = "Failed known-biology checks: "
+
+
+def failed_checks_line(tools: Iterable[str]) -> str | None:
+    """Onca's fixed closing line naming every failed known-biology check on the given tools
+    (and their features), each with the cancer type it failed in; None when none failed."""
+    names = [check_name(o) for t in tools for k in _tool_keys(t) for o in failed_checks(k)]
+    unique = list(dict.fromkeys(names))
+    return FAILED_CHECKS_CLOSING + "; ".join(unique) + "." if unique else None
 
 
 def known_biology_lines(tool: str) -> list[str]:

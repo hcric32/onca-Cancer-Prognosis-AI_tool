@@ -471,3 +471,41 @@ def test_system_prompt_warns_against_counts_years_and_treat() -> None:
         'Never use the verb "treat"',
     ):
         assert phrase in CHAT_SYSTEM, phrase
+
+
+def test_answer_citing_a_tool_with_a_failed_check_closes_with_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.helpers import ERBB2_FAILED, patch_erbb2_failure
+
+    patch_erbb2_failure(monkeypatch)
+    refs: list[str] = []
+    s, _ = session(
+        tmp_path,
+        [lambda _req: text_response(answer_json(claim("Onca assessed the gene panel.", refs)))],
+    )
+    refs.append(s.pseudonyms.result_ref(s.results.tool_results["gene_cn"].result_id))
+    turn = s.ask("Which genes were assessed?")
+    assert turn.claims, turn.removed
+    assert turn.closing[-1] == f"Failed known-biology checks: {ERBB2_FAILED}."
+
+
+def test_answer_citing_only_passed_checks_has_no_failed_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.helpers import patch_erbb2_failure
+
+    patch_erbb2_failure(monkeypatch)
+    s, _ = session(
+        tmp_path,
+        [
+            text_response(
+                answer_json(
+                    claim("The aneuploidy score is {aneuploidy.score}.", ["aneuploidy.score"])
+                )
+            )
+        ],
+    )
+    turn = s.ask("What is the aneuploidy score?")
+    assert turn.claims, turn.removed
+    assert not any("known-biology" in line for line in turn.closing)

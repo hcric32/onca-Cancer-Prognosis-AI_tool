@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from onca import validation_status
 from onca.agent.draw import (
     DrawArgs,
     DrawOut,
@@ -26,6 +27,7 @@ from onca.agent.draw import (
 from onca.agent.egress import EgressGate, OutboundPayload
 from onca.agent.glossary import load_glossary
 from onca.agent.grounding import (
+    SLOT,
     Claim,
     GroundingContext,
     RemovedClaim,
@@ -466,6 +468,26 @@ class ChatSession:
             labels="closing_line",
         )
 
+    def _tool_of(self, cited: str) -> str | None:
+        """The tool behind a cited reference or value id, when Onca can tell."""
+        value = self.values.get(cited) or self.lookups.values.get(cited)
+        result_id = value.result_id if value is not None else self.pseudonyms.real_result_id(cited)
+        tools = self.results.tool_results
+        for r in tools.values():
+            if r.result_id == result_id:
+                return r.tool_name
+        # Re-run, percentile and per-tumour ids end in "<tool>.<key>" after their prefixes.
+        tool = cited.rsplit(":", 1)[-1].split(".", 1)[0]
+        return tool if tool in tools else None
+
+    def _failed_checks_line(self, rendered: list[RenderedClaim], claims: list[Claim]) -> str | None:
+        """Onca's line naming the failed known-biology checks of every tool the answer cites
+        (citations and slots), so a failure never depends on the model repeating it."""
+        ids = [i for r in rendered for i in r.citations]
+        ids += [slot for c in claims for slot in SLOT.findall(c.text)]
+        tools = dict.fromkeys(t for t in map(self._tool_of, ids) if t is not None)
+        return validation_status.failed_checks_line(tools)
+
     def _frame(
         self, rendered: list[RenderedClaim], claims: list[Claim]
     ) -> tuple[list[str], list[str]]:
@@ -592,8 +614,11 @@ class ChatSession:
             ]
             rendered, removed = ground(claims, self._context())
             dropped = {id(r.claim) for r in removed}
-            lead, extra = self._frame(rendered, [c for c in claims if id(c) not in dropped])
-            closing = [c for c in (closing_line(rendered),) if c] + extra
+            kept = [c for c in claims if id(c) not in dropped]
+            lead, extra = self._frame(rendered, kept)
+            closing = [
+                c for c in (closing_line(rendered), self._failed_checks_line(rendered, kept)) if c
+            ] + extra
             return TurnResult(
                 claims=rendered,
                 removed=removed,

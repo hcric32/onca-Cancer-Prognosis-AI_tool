@@ -188,3 +188,12 @@ def test_load_rejects_dangling_superseded_by(tmp_path: Path) -> None:
 def test_load_rejects_duplicate_ids(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="duplicate"):
         load_checks(_write(tmp_path, [_check(id="a"), _check(id="a")]))
+
+
+def test_registered_statements_carry_no_dates() -> None:
+    """Statements reach chat's closing line, which must pass the egress date screen."""
+    from onca.agent.egress import _DATES
+    from onca.known_biology import load_checks
+
+    for check in load_checks():
+        assert not any(p.search(check.statement) for p in _DATES), check.id

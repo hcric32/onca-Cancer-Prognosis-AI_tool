@@ -47,7 +47,7 @@ log = logging.getLogger(__name__)
 def _label(tool: Tool, result: ToolResult, overrides: Mapping[str, Param]) -> ToolResult:
     """Mark a result's validation status: custom parameters, unvalidated method or input
     outside validation, then a failed known-biology check, then the tool's caveat."""
-    failed = bool(validation_status.failed_checks(tool.name))
+    failed = validation_status.tool_has_failed_check(tool.name)
     if overrides and result.status is ToolStatus.OK:
         result = validation_status.mark_unvalidated(result, validation_status.CUSTOM_PARAMS_NOTE)
         result = result.model_copy(update={"qc_flags": [*result.qc_flags, CUSTOM_PARAMS_FLAG]})
@@ -74,9 +74,23 @@ def _numeric_params(params: Mapping[str, Param]) -> dict[str, float]:
     }
 
 
+# Findings whose value is a feature with its own validation-status key.
+FINDING_FEATURES = {
+    "fga": "ploidy.fraction_genome_altered",
+    "wgd": "wgd.fraction_major_cn_ge_2",
+}
+
+
+def finding_feature(finding_id: str) -> str | None:
+    """The validation-status feature key of a finding's value, if it has one."""
+    if finding_id.startswith("cin:"):
+        return f"cin_signatures.{finding_id[4:]}"
+    return FINDING_FEATURES.get(finding_id)
+
+
 def _failed_checks(f: Finding, region_genes: Mapping[str, Sequence[str]]) -> list[str]:
     """The failed known-biology checks shown on a finding: its gene's (a region's: any of its
-    genes'), its arm's, and the tool's unscoped ones."""
+    genes'), its arm's, its feature's, and the tool's unscoped ones."""
     kind, _, key = f.id.partition(":")
     genes: Sequence[str] = ()
     if kind == "gene":
@@ -84,7 +98,9 @@ def _failed_checks(f: Finding, region_genes: Mapping[str, Sequence[str]]) -> lis
     elif kind == "region":
         genes = region_genes.get(key, ())
     arm = key if kind == "arm" else None
-    return validation_status.finding_failed_checks(f.tool, genes=genes, arm=arm)
+    return validation_status.finding_failed_checks(
+        f.tool, feature=finding_feature(f.id), genes=genes, arm=arm
+    )
 
 
 def _region_genes(regions: Sequence[Mapping[str, Any]]) -> dict[str, list[str]]:

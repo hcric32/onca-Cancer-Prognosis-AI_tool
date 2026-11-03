@@ -101,3 +101,40 @@ def test_region_failure_tool_wide_failure_and_arm_failure(
 def test_no_outcomes_means_no_failed_checks() -> None:
     _, bundle = _run()
     assert all(f.validation.failed_checks == [] for f in bundle.findings)
+
+
+def test_feature_failure_reaches_its_finding_and_the_tool_summary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_known_biology(
+        monkeypatch,
+        {
+            "ploidy.fraction_genome_altered": [
+                check_outcome(
+                    output="ploidy.fraction_genome_altered",
+                    statement="Fraction genome altered higher in OV than THCA",
+                    status="failed",
+                )
+            ]
+        },
+    )
+    results, bundle = _run()
+    fga = _finding(bundle, "fga")
+    assert fga.validation.validated is False
+    assert fga.validation.failed_checks == ["Fraction genome altered higher in OV than THCA"]
+    assert _finding(bundle, "ploidy").validation.failed_checks == []
+    assert _finding(bundle, "wgd").validation.failed_checks == []
+    assert vs.FAILED_CHECK_NOTE in results.tool_results["ploidy"].summary  # caveat follows
+    assert "method_not_validated" in results.tool_results["ploidy"].qc_flags
+
+
+def test_every_feature_status_key_has_a_finding() -> None:
+    from onca.evidence.build import finding_feature
+
+    _, bundle = _run()
+    # The fake CIN back-end returns only some signatures; a real run has a finding (activity or
+    # withheld) for each of CX1-CX17.
+    ids = {f.id for f in bundle.findings} | {f"cin:CX{i}" for i in range(1, 18)}
+    mapped = {finding_feature(i) for i in ids}
+    features = {k for k in vs.load_validation_status() if "." in k}
+    assert features <= mapped

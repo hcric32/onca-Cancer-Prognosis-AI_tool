@@ -82,8 +82,12 @@ def patch_known_biology(
     monkeypatch: pytest.MonkeyPatch, outcomes: dict[str, list[CheckOutcome]]
 ) -> None:
     """Replace the loaded validation status with one carrying `outcomes` per status key; a key
-    with a failed outcome is not validated (the strict rule)."""
-    status = dict(vs.load_validation_status())
+    with a failed outcome is not validated (the strict rule). Keys not in `outcomes` carry no
+    outcomes, so tests do not depend on the shipped results."""
+    status = {
+        k: e.model_copy(update={"known_biology": []})
+        for k, e in vs.load_validation_status().items()
+    }
     for key, outs in outcomes.items():
         entry = status[key]
         failed = any(o.status == "failed" for o in outs)

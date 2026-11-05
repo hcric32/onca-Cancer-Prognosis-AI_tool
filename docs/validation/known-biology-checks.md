@@ -1,7 +1,7 @@
 # Known-biology checks (registration)
 
 Status: **REGISTERED — approved by Harry 2026-11-05 (as drafted, no changes).** Pass marks are frozen.
-Drafted 2026-11-03; registered 2026-11-05. Approval commit: _see the commit after this one_.
+Drafted 2026-11-03; registered 2026-11-05. Approval commit: `af8d267`.
 Registry file: `src/onca/data/known_biology_checks.json` (22 checks). This document
 mirrors it; if they ever differ, the JSON is what runs.
 

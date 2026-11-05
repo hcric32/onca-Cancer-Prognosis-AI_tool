@@ -378,3 +378,26 @@ This log is the readable summary that links them. Entries for 2026-09-24 to 2026
   - CIN reference percentiles: built from whole-number ASCAT copy number, outside the validated input;
   - focal regions: no check registered at all;
   - ploidy and WGD pass against ASCAT but fail against ABSOLUTE, so they carry a mandatory caveat.
+
+## 2026-11-05 — Known-biology validation, stage 1: checks registered and run (branch `m1c-validation-known-biology`)
+
+- **Registered:** 22 known-biology checks (`src/onca/data/known_biology_checks.json`, mirrored in `docs/validation/known-biology-checks.md`). Drafted 2026-11-03 from the papers' text and supplementary tables. Harry approved them on 2026-11-05 with no changes (commit `af8d267`), before any check was run. Pass marks are now frozen; changing one means a new check with a new id.
+- **Rebuild provenance:** the TCGA reference was rebuilt with current code on 2026-11-03 (manifest `git_commit` a323567). It has 9,966 cases, with 708 excluded by QC. The previous store is kept at `~/onca-data/reference/ascat_tcga_hg19.2026-10-01`. The unrounded CIN table (`~/onca-data/validation/cin_unrounded_activities.tsv`) has 6,263 cases; 72 have no cancer type and are left out of the checks.
+- **Caller concordance after the rebuild:** `pytest -m reference` gave the same verdicts as before: 45 passed, 1 expected failure, 4 failed. The 4 failures have the same values as already logged: ploidy vs ABSOLUTE r = 0.504; WGD vs ABSOLUTE agreement 0.826; deep deletion vs GISTIC κ = 0.286; wGII vs ASCAT GI r = 0.885. Nothing changed, so nothing new was added to `concordance-thresholds.md`.
+- **Results:** 22 passed, 0 failed, 0 not checked (dated table in the results log of `known-biology-checks.md`). The closest results:
+  - OV WGD rate 0.665, inside the 0.38–0.69 range but near its top;
+  - LUSC 3q gain 0.589 (range starts at 0.55);
+  - KIRC 3p loss 0.666 (range starts at 0.63).
+  - CDKN2A deep deletion in GBM passed (0.535, published 55%), even though Onca's deep-deletion calls disagree with GISTIC across the panel.
+- **Validated status:** no flag changed. The recording script (`scripts/validation/record_known_biology.py`) only removes "validated" when a check fails, and none did. Outputs whose known-biology checks all pass but which stay **not validated** because of earlier results, awaiting Harry's decision:
+  - `gene_cn` (8/8 checks): deep deletion vs GISTIC FAIL;
+  - `wgii` (1/1): FAIL vs ASCAT GI (a different definition);
+  - `ploidy.fraction_genome_altered` (1/1) and `wgd.fraction_major_cn_ge_2` (1/1): previously had no check of any kind.
+- **Caveat on strength of evidence:** several checks reuse data Onca's caller checks already used:
+  - Taylor arm calls and aneuploidy scores;
+  - Drews CIN activities, which reproduced at ρ = 1.00, as expected because it is the same method on the same input;
+  - Drews ASCAT ploidy, from the same caller family.
+  These checks show that Onca reproduces published TCGA biology on largely the same tumours. They are not independent replication.
+- **Code:** run test `tests/concordance/test_known_biology.py::test_known_biology_checks` (marker `reference`), which writes `~/onca-data/validation/known_biology_results.json`. The recorder has unit tests in `tests/test_record_known_biology.py`. The test helper `patch_known_biology` now clears outcomes for keys it is not given, so tests do not depend on the shipped results.
+- **Tests:** 1620 passed, 1 skipped; ruff and mypy clean.
+- **Deferred minors** from task reviews are listed in `.superpowers/sdd/2026-11-03-onca-known-biology-validation/progress.md`, for example a Spearman NaN on constant rates and git calls without a timeout. None of them affects today's results.

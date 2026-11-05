@@ -16,7 +16,7 @@
       "cohort": "TCGA GBM, 206 tumours with copy number; 91 also sequenced"
     },
     "derivation": "Published 55%. Rule for focal gene frequencies: pass if within the published value x 2/3 to x 4/3 (one third either way, rounded outward to 2 dp), because Onca calls amplification and deep deletion relative to ploidy on ASCAT segments, while the paper used its own thresholds (GISTIC/array log-ratio), so exact agreement is not expected. 0.55 x 2/3 = 0.367, x 4/3 = 0.733 -> 0.36 to 0.74. The paper does not state plainly whether 55% is of the 206 copy-number tumours or the 91 sequenced; the pathway figure it cites covers the sequenced set. Onca's deep-deletion calls already failed caller concordance against GISTIC (kappa 0.286), so this check may fail for that known reason. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "gene": "CDKN2A",
     "cancer_type": "GBM",
     "event": {
@@ -43,7 +43,7 @@
       "cohort": "TCGA GBM, 206 tumours with copy number; 91 also sequenced"
     },
     "derivation": "Published 38/91 = 0.418. Rule for focal gene frequencies: pass if within the published value x 2/3 to x 4/3 (one third either way, rounded outward to 2 dp), because Onca calls amplification and deep deletion relative to ploidy on ASCAT segments, while the paper used its own thresholds (GISTIC/array log-ratio), so exact agreement is not expected. 0.418 x 2/3 = 0.278, x 4/3 = 0.557 -> 0.27 to 0.56. The figure comes from a 91-tumour subset; the later TCGA GBM paper (Brennan et al. 2013, Cell) states that the main amplifications, EGFR among them, were found at higher frequencies than previously reported, so the true TCGA value may sit near or above the upper bound. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "gene": "EGFR",
     "cancer_type": "GBM",
     "event": {
@@ -70,7 +70,7 @@
       "cohort": "TCGA OV, 489 high-grade serous tumours with copy-number profiles"
     },
     "derivation": "Published: more than 20% of OV highly amplified at CCNE1, one of the three most common focal amplifications. Rule for enrichment checks: one-sided test (Fisher for an event, Mann-Whitney for a continuous value), pass if p < 0.001. The paper reports the event as a top recurrent, highly significant feature of this cancer type; the check asks only that Onca finds it more often (or higher) in this type than in all other types pooled. Event: Onca state amplification (2). Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "gene": "CCNE1",
     "cancer_type": "OV",
     "event": {
@@ -99,7 +99,7 @@
       "cohort": "TCGA BRCA, percentages based on a 466-tumour overlap list"
     },
     "derivation": "Published: ERBB2 focal amplification defines the HER2-enriched subtype (71% of HER2-enriched tumours). The paper gives subtype figures, not an all-BRCA rate, so this is registered as an enrichment, not a frequency. Rule for enrichment checks: one-sided test (Fisher for an event, Mann-Whitney for a continuous value), pass if p < 0.001. The paper reports the event as a top recurrent, highly significant feature of this cancer type; the check asks only that Onca finds it more often (or higher) in this type than in all other types pooled. Event: Onca state amplification (2). Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "gene": "ERBB2",
     "cancer_type": "BRCA",
     "event": {
@@ -128,7 +128,7 @@
       "cohort": "TCGA Pan-Cancer, 4,934 tumours of 11 types (SNP6), GISTIC2 and ABSOLUTE"
     },
     "derivation": "Published: GBM amplification peak 1 at 7p11.2 containing EGFR, q = 0 (GISTIC2 significant focal peak in this lineage). Rule for enrichment checks: one-sided test (Fisher for an event, Mann-Whitney for a continuous value), pass if p < 0.001. The paper reports the event as a top recurrent, highly significant feature of this cancer type; the check asks only that Onca finds it more often (or higher) in this type than in all other types pooled. Event: a row for regions.amplification.EGFR is present, i.e. the gene lies inside an Onca focal amplification region. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "gene": "EGFR",
     "cancer_type": "GBM",
     "event": {
@@ -156,7 +156,7 @@
       "cohort": "TCGA Pan-Cancer, 4,934 tumours of 11 types (SNP6), GISTIC2 and ABSOLUTE"
     },
     "derivation": "Published: GBM deletion peak 1 at 9p21.3 containing CDKN2A, q = 0 (GISTIC2 significant focal peak in this lineage). Rule for enrichment checks: one-sided test (Fisher for an event, Mann-Whitney for a continuous value), pass if p < 0.001. The paper reports the event as a top recurrent, highly significant feature of this cancer type; the check asks only that Onca finds it more often (or higher) in this type than in all other types pooled. Event: a row for regions.deep_deletion.CDKN2A is present, i.e. the gene lies inside an Onca focal deep deletion region. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "gene": "CDKN2A",
     "cancer_type": "GBM",
     "event": {
@@ -184,7 +184,7 @@
       "cohort": "TCGA Pan-Cancer, 4,934 tumours of 11 types (SNP6), GISTIC2 and ABSOLUTE"
     },
     "derivation": "Published: BRCA amplification peak 2 at 17q12 containing ERBB2, q = 3.98e-106 (GISTIC2 significant focal peak in this lineage). Rule for enrichment checks: one-sided test (Fisher for an event, Mann-Whitney for a continuous value), pass if p < 0.001. The paper reports the event as a top recurrent, highly significant feature of this cancer type; the check asks only that Onca finds it more often (or higher) in this type than in all other types pooled. Event: a row for regions.amplification.ERBB2 is present, i.e. the gene lies inside an Onca focal amplification region. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "gene": "ERBB2",
     "cancer_type": "BRCA",
     "event": {
@@ -212,7 +212,7 @@
       "cohort": "TCGA Pan-Cancer, 4,934 tumours of 11 types (SNP6), GISTIC2 and ABSOLUTE"
     },
     "derivation": "Published: OV amplification peak 3 at 19q12 containing CCNE1, q = 2.49e-84 (GISTIC2 significant focal peak in this lineage). Rule for enrichment checks: one-sided test (Fisher for an event, Mann-Whitney for a continuous value), pass if p < 0.001. The paper reports the event as a top recurrent, highly significant feature of this cancer type; the check asks only that Onca finds it more often (or higher) in this type than in all other types pooled. Event: a row for regions.amplification.CCNE1 is present, i.e. the gene lies inside an Onca focal amplification region. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "gene": "CCNE1",
     "cancer_type": "OV",
     "event": {
@@ -240,7 +240,7 @@
       "cohort": "TCGA, 10,522 tumours of 33 types, ABSOLUTE on SNP6 arrays"
     },
     "derivation": "Rule for arm frequencies: Taylor et al. Table S2 leaves some arms uncalled (NaN), as Onca does ('not_called'). Pass if within [published fraction of all tumours - 0.05, published fraction of called tumours + 0.05], rounded outward to 2 dp. 0.681 - 0.05 to 0.859 + 0.05 -> 0.63 to 0.91. The TCGA KIRC paper (Nature 2013, doi 10.1038/nature12222) reports 3p loss in 91% of 417 samples by a different arm-calling method; that figure sits at the upper edge of this range. Onca's arm calls follow Taylor's method and were checked against these same calls (agreement 0.926), so this check is close to that concordance check. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "arm": "3p",
     "cancer_type": "KIRC",
     "event": {
@@ -267,7 +267,7 @@
       "cohort": "TCGA, 10,522 tumours of 33 types, ABSOLUTE on SNP6 arrays"
     },
     "derivation": "Rule for arm frequencies: Taylor et al. Table S2 leaves some arms uncalled (NaN), as Onca does ('not_called'). Pass if within [published fraction of all tumours - 0.05, published fraction of called tumours + 0.05], rounded outward to 2 dp. 0.602 - 0.05 to 0.829 + 0.05 -> 0.55 to 0.88. Paper text: 3q gained 'in over 60% of tumors' in LUSC. Onca's arm calls follow Taylor's method and were checked against these same calls (agreement 0.926), so this check is close to that concordance check. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "arm": "3q",
     "cancer_type": "LUSC",
     "event": {
@@ -294,7 +294,7 @@
       "cohort": "TCGA, 10,522 tumours of 33 types, ABSOLUTE on SNP6 arrays"
     },
     "derivation": "Rule for arm frequencies: Taylor et al. Table S2 leaves some arms uncalled (NaN), as Onca does ('not_called'). Pass if within [published fraction of all tumours - 0.05, published fraction of called tumours + 0.05], rounded outward to 2 dp. 0.837 - 0.05 to 0.875 + 0.05 -> 0.78 to 0.93. Onca's arm calls follow Taylor's method and were checked against these same calls (agreement 0.926), so this check is close to that concordance check. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "arm": "10q",
     "cancer_type": "GBM",
     "event": {
@@ -321,7 +321,7 @@
       "cohort": "TCGA, 10,522 tumours of 33 types, ABSOLUTE on SNP6 arrays"
     },
     "derivation": "Rule for arm frequencies: Taylor et al. Table S2 leaves some arms uncalled (NaN), as Onca does ('not_called'). Pass if within [published fraction of all tumours - 0.05, published fraction of called tumours + 0.05], rounded outward to 2 dp. 0.679 - 0.05 to 0.690 + 0.05 -> 0.62 to 0.75. Onca's arm calls follow Taylor's method and were checked against these same calls (agreement 0.926), so this check is close to that concordance check. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "arm": "20q",
     "cancer_type": "COAD",
     "event": {
@@ -348,7 +348,7 @@
       "cohort": "TCGA, 10,522 tumours of 33 types, ABSOLUTE on SNP6 arrays"
     },
     "derivation": "Published: almost 80% (LUSC) vs less than half (LUAD). Table S2 counts: LUSC 379/482, LUAD 219/503. One-sided Fisher test LUSC vs LUAD, pass if p < 0.001. Arm calls follow Taylor's method (concordance agreement 0.926). Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "arm": "3p",
     "cancer_type": "LUSC",
     "event": {
@@ -377,7 +377,7 @@
       "cohort": "TCGA, 10,522 tumours of 33 types, ABSOLUTE on SNP6 arrays"
     },
     "derivation": "Per-type medians of Table S2 aneuploidy scores; Onca compares its per-type medians. Rule for rank checks on the same quantity: pass if Spearman rho >= 0.80 across cancer types with >= 30 Onca cases (the same strength used for the CIN concordance check). Onca's per-tumour scores were checked against Taylor's (rho 0.910), so this is close to that concordance check. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "expected_per_type": {
       "ACC": 17.0,
       "BLCA": 14.0,
@@ -432,7 +432,7 @@
       "cohort": "TCGA, 7,880 SNP6 tumours of 33 types re-processed with ASCAT by the authors"
     },
     "derivation": "Per-type medians of the authors' ASCAT ploidy. Onca's per-type median ploidy is compared. Rule for rank checks on the same quantity: pass if Spearman rho >= 0.80 across cancer types with >= 30 Onca cases (the same strength used for the CIN concordance check). Caution: both are ASCAT-based solutions on the same arrays, so this is not independent of the caller (ploidy against ABSOLUTE failed caller concordance). Many types have medians near 2.0 (ties). Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "expected_per_type": {
       "ACC": 2.94,
       "BLCA": 3.286,
@@ -487,7 +487,7 @@
       "cohort": "TCGA, 10,522 tumours of 33 types, ABSOLUTE on SNP6 arrays"
     },
     "derivation": "Per-type fraction of tumours with ABSOLUTE genome doublings >= 1. Rule for rank checks on a related but not identical quantity, or a quantity with a recorded caller disagreement: pass if Spearman rho >= 0.70 across cancer types with >= 30 Onca cases. Lower bar because Onca's WGD call (Bielski criterion on ASCAT) and ABSOLUTE disagree on 17% of tumours (recorded caller-concordance result 0.826). Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "event": {
       "op": "eq",
       "value": 1
@@ -546,7 +546,7 @@
       "cohort": "TCGA Pan-Cancer, 4,934 tumours of 11 types (SNP6), GISTIC2 and ABSOLUTE"
     },
     "derivation": "Published 0.534. Pass if within +/- 0.15 (rounded outward), because Onca's WGD call and ABSOLUTE disagree on 17% of TCGA tumours (recorded caller-concordance result 0.826): 0.384 to 0.684 -> 0.38 to 0.69. Taylor et al. Table S2 gives 0.585 for OV, inside this range. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "cancer_type": "OV",
     "event": {
       "op": "eq",
@@ -572,7 +572,7 @@
       "cohort": "TCGA Pan-Cancer, 4,934 tumours of 11 types (SNP6), GISTIC2 and ABSOLUTE"
     },
     "derivation": "Onca's WGD call is 'major copy number >= 2 over more than half the genome' (Bielski et al. 2018, Nature Genetics, doi 10.1038/s41588-018-0165-1), so the per-type median of this fraction should rank with published WGD prevalence. Colorectal is mapped to COAD only (READ not added, to avoid counting one published value twice). Rule for rank checks on a related but not identical quantity, or a quantity with a recorded caller disagreement: pass if Spearman rho >= 0.70 across cancer types with >= 30 Onca cases. Related, not identical, quantity (median fraction vs WGD rate). Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "expected_per_type": {
       "BLCA": 0.622,
       "BRCA": 0.454,
@@ -604,7 +604,7 @@
       "cohort": "TCGA PanCanAtlas, about 10,000 tumours of 33 types"
     },
     "derivation": "Same concept as Onca's fraction genome altered (share of the genome whose copy number differs from the baseline). Rule for rank checks on the same quantity: pass if Spearman rho >= 0.80 across cancer types with >= 30 Onca cases (the same strength used for the CIN concordance check). Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "expected_per_type": {
       "ACC": 0.944,
       "BLCA": 0.547,
@@ -659,7 +659,7 @@
       "cohort": "TCGA PanCanAtlas, about 10,000 tumours of 33 types"
     },
     "derivation": "No published per-cancer-type wGII for TCGA was found. wGII is the fraction of each chromosome altered relative to ploidy, averaged over chromosomes, so its per-type median should rank with published fraction altered. Rule for rank checks on a related but not identical quantity, or a quantity with a recorded caller disagreement: pass if Spearman rho >= 0.70 across cancer types with >= 30 Onca cases. Related, not identical, quantity. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "expected_per_type": {
       "ACC": 0.944,
       "BLCA": 0.547,
@@ -714,7 +714,7 @@
       "cohort": "TCGA KICH, 66 tumours"
     },
     "derivation": "Whole-chromosome single-copy loss of chromosomes 1, 2, 6, 10, 13 and 17 leaves those chromosomes (roughly a third of the autosomal genome) with loss of heterozygosity. One-sided Mann-Whitney on loh.loh_fraction, KICH vs all other types pooled, pass if p < 0.001. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "cancer_type": "KICH",
     "compare_to": [
       "REST"
@@ -738,7 +738,7 @@
       "cohort": "TCGA, 6,335 tumours with detectable CIN of 7,880 SNP6 tumours, 33 types"
     },
     "derivation": "The heatmap Prop is N over all 7,880 tumours of the type; Onca's unrounded dataset holds only the 6,335 detectable-CIN tumours, so the expected value is re-expressed as N / detectable-CIN count. The builder confirmed that N equals the count of published activities above zero for all 561 type-signature cells (published activities are already noise-thresholded, and Onca uses the package's default thresholded activities), so the event is activity >= 1e-9. Rule for rank checks on the same quantity: pass if Spearman rho >= 0.80 across cancer types with >= 30 Onca cases (the same strength used for the CIN concordance check). Caution: Onca's back-end reproduces the published activities (rho 1.000), so this mainly confirms the cancer-type mapping and the activity call. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
-    "registered": "2026-11-03",
+    "registered": "2026-11-05",
     "event": {
       "op": "ge",
       "value": 1e-09

@@ -36,6 +36,8 @@ def _check(**kw: object) -> KnownBiologyCheck:
         "feature": "gene_cn.state.ERBB2",
         "event": Event(op="eq", value=2),
         "cancer_type": "BRCA",
+        "expected_low": 0.0,
+        "expected_high": 1.0,
         "citation": CITATION,
         "derivation": "d",
         "registered": "2026-11-03",
@@ -197,3 +199,70 @@ def test_registered_statements_carry_no_dates() -> None:
 
     for check in load_checks():
         assert not any(p.search(check.statement) for p in _DATES), check.id
+
+
+def test_rank_correlation_of_constant_values_is_not_checked_not_failed() -> None:
+    out = evaluate(_rank_check(), _rank_frame(dict.fromkeys("ABCDEF", 30)), "2026-11-03")
+    assert out.status == "not checked"
+    assert out.reason == "observed values constant"
+
+
+def test_rest_leaves_out_small_types_and_says_so() -> None:
+    frame = _enrich_frame(40, 5)
+    small = _frame(_cases("TINY", 10, "gene_cn.state.CDKN2A", 0, -2))
+    out = evaluate(_enrich(), pd.concat([frame, small]), "2026-11-03")
+    assert out.status == "passed"
+    assert "REST leaves out TINY" in out.observed
+    assert "REST leaves out" not in evaluate(_enrich(), frame, "2026-11-03").observed
+
+
+def test_rest_with_no_other_type_with_enough_cases_is_not_checked() -> None:
+    gbm_only = _frame(_cases("GBM", 100, "gene_cn.state.CDKN2A", 40, -2))
+    out = evaluate(_enrich(), gbm_only, "2026-11-03")
+    assert out.status == "not checked" and out.reason is not None
+    assert "no other cancer type" in out.reason
+    tiny = pd.concat([gbm_only, _frame(_cases("TINY", 5, "gene_cn.state.CDKN2A", 0, -2))])
+    assert evaluate(_enrich(), tiny, "2026-11-03").status == "not checked"
+
+
+def test_named_comparison_type_under_min_n_is_still_not_checked() -> None:
+    check = _enrich(min_n=30)
+    check = check.model_copy(update={"compare_to": ["TINY"]})
+    frame = pd.concat(
+        [_enrich_frame(40, 5), _frame(_cases("TINY", 10, "gene_cn.state.CDKN2A", 0, -2))]
+    )
+    assert evaluate(check, frame, "2026-11-03").status == "not checked"
+
+
+@pytest.mark.parametrize(
+    ("kind", "fields", "missing"),
+    [
+        ("frequency", {"expected_low": None}, "expected_low"),
+        ("frequency", {"event": None}, "event"),
+        ("frequency", {"cancer_type": None}, "cancer_type"),
+        ("enrichment", {"alpha": None, "compare_to": ["REST"]}, "alpha"),
+        ("enrichment", {"compare_to": [], "alpha": 0.01}, "compare_to"),
+        ("rank_correlation", {"min_rho": None, "expected_per_type": {"A": 1.0}}, "min_rho"),
+        ("rank_correlation", {"min_rho": 0.5}, "expected_per_type"),
+    ],
+)
+def test_required_fields_are_checked_per_kind_at_load(
+    kind: str, fields: dict[str, object], missing: str
+) -> None:
+    with pytest.raises(ValueError, match=missing):
+        _check(kind=kind, **fields)
+
+
+def test_zero_is_a_valid_number_for_a_required_field() -> None:
+    assert _check(expected_low=0.0, expected_high=0.0).expected_low == 0.0
+
+
+def test_min_n_must_be_positive() -> None:
+    with pytest.raises(ValueError, match="min_n"):
+        _check(min_n=0)
+
+
+def test_event_comparison_needs_a_value() -> None:
+    with pytest.raises(ValueError, match="needs a value"):
+        Event(op="ge")
+    assert Event(op="present").value is None

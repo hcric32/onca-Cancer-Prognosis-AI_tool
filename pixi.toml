@@ -24,6 +24,7 @@ pytest-cov = "*"
 mypy = ">=1.11"
 ruff = ">=0.6"
 pandas-stubs = "*"
+openpyxl = "*"
 
 [feature.r.dependencies]
 r-base = "4.4.*"

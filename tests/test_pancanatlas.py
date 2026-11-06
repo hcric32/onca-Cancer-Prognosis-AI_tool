@@ -1,15 +1,20 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
+from openpyxl import Workbook
 
 from onca.annotation import TAYLOR_ARMS
 from onca.reference.pancanatlas import (
     is_primary,
     patient_barcode,
     read_absolute,
+    read_cbioportal_fga,
     read_gistic_thresholded,
     read_taylor,
+    read_thorsson,
 )
+from onca.reference.sources import PANCANATLAS
 
 ARM_HEADER = [
     "1p",
@@ -95,3 +100,57 @@ def test_read_gistic_filters_genes_and_primaries(tmp_path: Path) -> None:
     g = read_gistic_thresholded(p, genes={"MYC"})
     assert list(g.index) == ["MYC"] and list(g.columns) == ["TCGA-AA-0001"]
     assert int(g.loc["MYC", "TCGA-AA-0001"]) == 2
+
+
+def _thorsson_xlsx(path: Path, rows: list[tuple[object, object]]) -> Path:
+    wb = Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.title = "PanImmune_MS"
+    ws.append(["TCGA Participant Barcode", "Fraction Altered"])
+    for r in rows:
+        ws.append(list(r))
+    wb.save(path)
+    return path
+
+
+def test_read_thorsson_drops_na_and_blank(tmp_path: Path) -> None:
+    f = _thorsson_xlsx(
+        tmp_path / "t.xlsx",
+        [
+            ("TCGA-AA-0001", "NA"),
+            ("TCGA-AA-0002", ""),
+            ("TCGA-AA-0003", 0.3),
+            ("TCGA-AA-0004", 0),
+            ("TCGA-AA-0005", "abc"),
+            ("TCGA-AA-0006", None),
+        ],
+    )
+    s = read_thorsson(f)
+    assert s.name == "fraction_altered"
+    assert s.to_dict() == {"TCGA-AA-0003": 0.3, "TCGA-AA-0004": 0.0}
+
+
+def test_read_thorsson_duplicate_barcode_raises(tmp_path: Path) -> None:
+    f = _thorsson_xlsx(tmp_path / "t.xlsx", [("TCGA-AA-0001", 0.1), ("TCGA-AA-0001", 0.2)])
+    with pytest.raises(ValueError, match="TCGA-AA-0001"):
+        read_thorsson(f)
+
+
+def test_read_cbioportal_fga_primary_first_per_patient(tmp_path: Path) -> None:
+    f = tmp_path / "fga.tsv"
+    rows = [
+        ("sample_id", "study_id", "fraction_genome_altered"),
+        ("TCGA-AA-0001-06", "x", "0.9"),
+        ("TCGA-AA-0001-01B", "x", "0.2"),
+        ("TCGA-AA-0001-01A", "x", "0.1"),
+        ("TCGA-AA-0002-01", "x", "0.0"),
+    ]
+    f.write_text("".join(chr(9).join(r) + chr(10) for r in rows))
+    s = read_cbioportal_fga(f)
+    assert s.to_dict() == {"TCGA-AA-0001": 0.1, "TCGA-AA-0002": 0.0}
+    assert s.index.name == "patient"
+
+
+def test_pancanatlas_sources_include_absolute_segments() -> None:
+    assert any(s.key == "absolute_segments" for s in PANCANATLAS)

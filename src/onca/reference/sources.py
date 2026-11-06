@@ -53,4 +53,10 @@ PANCANATLAS: tuple[Source, ...] = (
         "all_thresholded.by_genes_whitelisted.tsv",
         "2385dbf568458ae943c51b6f29b1e933ebb5b83acb03e783cb89ccaf241abfb1",
     ),
+    Source(
+        "absolute_segments",
+        f"{_GDC}/0f4f5701-7b61-41ae-bda9-2805d1ca9781",
+        "TCGA_mastercalls.abs_segtabs.fixed.txt",
+        "04080d7705471dc6988326cb64457c9e59bad7e9af3d7562ae9a7a615ab238ea",
+    ),
 )

@@ -7,6 +7,10 @@ from pathlib import Path
 import pandas as pd
 
 from onca.annotation import TAYLOR_ARMS
+from onca.config import data_dir
+
+THORSSON_TABLE = data_dir() / "validation" / "thorsson_2018_table_s1.xlsx"
+THORSSON_SHA256 = "86fd9fc2b1eacbb8f24a6a382464b33f65d5be727beb4a177780eb4a3dc609c1"
 
 
 def patient_barcode(sample: str) -> str:
@@ -72,3 +76,33 @@ def read_gistic_thresholded(
     df = pd.concat(parts).drop_duplicates("Gene Symbol").set_index("Gene Symbol")
     df.columns = [patient_barcode(c) for c in df.columns]
     return df
+
+
+def read_thorsson(path: Path) -> pd.Series:
+    """Thorsson 2018 Table S1 (sheet PanImmune_MS): fraction altered per participant."""
+    df = pd.read_excel(
+        path,
+        sheet_name="PanImmune_MS",
+        usecols=["TCGA Participant Barcode", "Fraction Altered"],
+        dtype=object,
+        keep_default_na=False,
+    )
+    df["Fraction Altered"] = pd.to_numeric(df["Fraction Altered"], errors="coerce")
+    df = df.dropna(subset=["Fraction Altered"])
+    barcodes = df["TCGA Participant Barcode"].astype(str)
+    dup = barcodes[barcodes.duplicated()].unique().tolist()
+    if dup:
+        raise ValueError(f"duplicate participant barcodes in Thorsson table: {dup[:5]}")
+    return pd.Series(
+        df["Fraction Altered"].astype(float).to_numpy(),
+        index=pd.Index(barcodes.to_numpy(), name="patient"),
+        name="fraction_altered",
+    )
+
+
+def read_cbioportal_fga(path: Path) -> pd.Series:
+    """cBioPortal FRACTION_GENOME_ALTERED, primary samples, first per patient."""
+    df = pd.read_csv(path, sep="	", dtype={"sample_id": str})
+    df = df.dropna(subset=["fraction_genome_altered"])
+    df = _first_per_patient(df, "sample_id")
+    return df["fraction_genome_altered"].astype(float).rename("fraction_genome_altered")

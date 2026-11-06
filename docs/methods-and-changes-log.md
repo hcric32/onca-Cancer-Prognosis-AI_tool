@@ -401,3 +401,16 @@ This log is the readable summary that links them. Entries for 2026-09-24 to 2026
 - **Code:** run test `tests/concordance/test_known_biology.py::test_known_biology_checks` (marker `reference`), which writes `~/onca-data/validation/known_biology_results.json`. The recorder has unit tests in `tests/test_record_known_biology.py`. The test helper `patch_known_biology` now clears outcomes for keys it is not given, so tests do not depend on the shipped results.
 - **Tests:** 1620 passed, 1 skipped; ruff and mypy clean.
 - **Deferred minors** from task reviews are listed in `.superpowers/sdd/2026-11-03-onca-known-biology-validation/progress.md`, for example a Spearman NaN on constant rates and git calls without a timeout. None of them affects today's results.
+
+## 2026-11-06 — Independent-reference validation (stage 1b): built up to owner approval (branch `m1c-validation-independent-reference`)
+
+- **Pushed** stage 1 to GitHub (main at `6c4dbf5`).
+- **Design and plan approved by Harry:** `docs/superpowers/specs/2026-11-06-onca-independent-reference-validation-design.md`, `docs/superpowers/plans/2026-11-06-onca-independent-reference-validation.md`. Reference search: Burrell 2013 publishes no per-tumour wGII (supplement checked); Thorsson 2018 Table S1 has per-tumour `Fraction Altered` (10,713 values); cBioPortal publishes `FRACTION_GENOME_ALTERED`; ABSOLUTE allele-specific segments are open on GDC.
+- **Stage 1 final review** (skipped on 2026-11-05) run and its findings fixed: the chat's failed-checks line now traces every cited tool; a failed known-biology check no longer hides the not-validated note; saved analyses show saved plus current failures; known-biology evaluator edge cases (constant values -> not checked; small REST types); finding validation follows its feature's status. Real known-biology re-run after the fixes: 22/22 passed, identical outcomes.
+- **Caller checks recorded as structured entries** in `validation_status.json`; the strict rule now covers them. wGII vs ASCAT `GI` **retired** (superseded: wrong yardstick), approved by Harry, still shown.
+- **Gene copy number validated by call type:** amplification validated (passed narrowly, κ 0.529 vs 0.50); deep deletion (κ 0.286, failed) and gain/loss (no check) not validated; regions not validated; analyses saved before the change print exactly as before.
+- **New sources:** ABSOLUTE segments (SHA pinned, 253,061,161 bytes), Thorsson Table S1 (SHA pinned), cBioPortal FGA (10,767 samples, 32 studies).
+- **Independent recount** of Burrell wGII and the Bielski major-CN fraction from ABSOLUTE segments, written without seeing Onca's code (9,302 tumours).
+- **Check engine** for independent-reference checks: doubling-agreement subset, 0.75 coverage floor, per-tumour disagreement list, purity bands; missing doubling calls are unmatched, and too few matched tumours gives "not checked".
+- **Draft registry** (6 checks) written from confirmed definitions — Thorsson FGA: |log2| > 0.1 from baseline ploidy, ABSOLUTE-based (Knijnenburg 2018); cBioPortal FGA: |seg.mean| ≥ 0.2, no purity/ploidy adjustment. **No results looked at.** Awaiting Harry's approval before anything runs.
+- **Tests:** 1702 passed, 1 skipped; ruff and mypy clean.

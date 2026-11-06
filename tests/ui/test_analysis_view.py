@@ -262,3 +262,47 @@ def test_feature_failure_badges_only_that_key_number(
     numbers = {k.id: k for k in view.key_numbers}
     assert "failed known-biology check" in numbers["ploidy.fraction_genome_altered"].badges
     assert "failed known-biology check" not in numbers["ploidy.ploidy"].badges
+
+
+def test_failure_recorded_after_the_analysis_was_saved_is_badged_and_saved_one_stays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Saved findings show the union of the failures saved with them and the current ones."""
+    from tests.compare.helpers import base_specs
+    from tests.helpers import check_outcome, patch_known_biology
+
+    analysed(tmp_path / "analyses", "t1", specs=base_specs())  # saved with no failures
+    patch_known_biology(
+        monkeypatch,
+        {
+            "gene_cn": [
+                check_outcome(
+                    statement="CDKN2A deep deletion frequency in GBM",
+                    gene="CDKN2A",
+                    cancer_type="GBM",
+                    status="failed",
+                )
+            ]
+        },
+    )
+    rows = {r.id: r for r in analysis_view(analysis_by_name(settings(tmp_path), "t1")).findings}
+    assert rows["gene:CDKN2A"].badges == ["failed known-biology check"]
+    assert rows["gene:CCND1"].badges == []
+    # Saved with a failure, since passed: the saved failure is still shown.
+    patch_known_biology(
+        monkeypatch,
+        {
+            "gene_cn": [
+                check_outcome(
+                    statement="CDKN2A deep deletion frequency in GBM",
+                    gene="CDKN2A",
+                    cancer_type="GBM",
+                    status="failed",
+                )
+            ]
+        },
+    )
+    analysed(tmp_path / "analyses", "t2", specs=base_specs())
+    patch_known_biology(monkeypatch, {})
+    rows = {r.id: r for r in analysis_view(analysis_by_name(settings(tmp_path), "t2")).findings}
+    assert rows["gene:CDKN2A"].badges == ["failed known-biology check"]

@@ -15,6 +15,7 @@ from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.report import _top_cin as top_cin
 from onca.agent.summaries import build_summary
 from onca.analysis import params_from_results
+from onca.evidence.build import live_failed_checks
 from onca.evidence.bundle import EvidenceError, read_bundle
 from onca.evidence.model import EvidenceBundle
 from onca.formatting import custom_params_note, licence_line, reference_line, tool_status_line
@@ -156,7 +157,7 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
     borderline_ids: set[str] = set()
     if bundle is not None:
         index = build_index(bundle)
-        failed_ids = {f.id for f in bundle.findings if f.validation.failed_checks}
+        failed_ids = {f.id for f in bundle.findings if live_failed_checks(f, bundle)}
         rows = [_row(line, line.id in failed_ids) for line in index.findings]
         borderline_ids = {r.id for r in rows if r.borderline}
         listed = {r.id for r in rows}

@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from onca.evidence.build import live_failed_checks
 from onca.evidence.model import EvidenceBundle, Finding, Pointer, param_text
 from onca.params import PARAMS
 from onca.precision import Kind, display
@@ -245,8 +246,8 @@ def format_finding(f: Finding, bundle: EvidenceBundle) -> str:
     notes = [t for t in (f.validation.caveat, f.validation.note) if t]
     if notes:
         lines.append(f"Validation: {' '.join(notes)}")
-    if f.validation.failed_checks:
-        lines.append(f"Failed known-biology checks: {'; '.join(f.validation.failed_checks)}")
+    if failed := live_failed_checks(f, bundle):
+        lines.append(f"Failed known-biology checks: {'; '.join(failed)}")
     return NL.join(lines)
 
 

@@ -153,3 +153,25 @@ def test_failed_check_note_is_added_after_the_caller_failure_note(
     out = _label(tool, base, {})
     assert out.summary == "Base." + vs.NOT_VALIDATED_NOTE + vs.FAILED_CHECK_NOTE
     assert out.qc_flags.count("method_not_validated") == 1
+
+
+def test_saved_bundle_shows_saved_and_current_failures_without_being_rewritten(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from onca.evidence.build import live_failed_checks
+
+    _, bundle = _run()  # saved with no failures
+    erbb2 = _finding(bundle, "gene:ERBB2")
+    assert erbb2.validation.failed_checks == []
+    patch_erbb2_failure(monkeypatch)
+    assert live_failed_checks(erbb2, bundle) == [ERBB2_FAILED]
+    assert ERBB2_FAILED in format_finding(erbb2, bundle)
+    assert erbb2.validation.failed_checks == []  # the saved finding is untouched
+    assert live_failed_checks(_finding(bundle, "gene:CDKN2A"), bundle) == []
+    # A failure frozen into the bundle is kept when it is no longer failing.
+    _, failed_bundle = _run()
+    saved = _finding(failed_bundle, "gene:ERBB2")
+    saved = saved.model_copy(
+        update={"validation": saved.validation.model_copy(update={"failed_checks": ["old (X)"]})}
+    )
+    assert live_failed_checks(saved, failed_bundle) == ["old (X)", ERBB2_FAILED]

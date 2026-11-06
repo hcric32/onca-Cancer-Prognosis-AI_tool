@@ -110,6 +110,14 @@ def _region_genes(regions: Sequence[Mapping[str, Any]]) -> dict[str, list[str]]:
     return out
 
 
+def live_failed_checks(f: Finding, bundle: EvidenceBundle) -> list[str]:
+    """The failed known-biology checks to show on a saved finding: those frozen into the bundle
+    when the analysis was made, plus any that concern it now. Saved folders are never
+    rewritten, so every display surface uses this union."""
+    live = _failed_checks(f, _region_genes(bundle.tables.get("regions", [])))
+    return list(dict.fromkeys([*f.validation.failed_checks, *live]))
+
+
 def finalise_findings(
     results: AnalysisResults,
     findings: Sequence[Finding],

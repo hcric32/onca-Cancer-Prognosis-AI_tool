@@ -85,7 +85,14 @@ DOUBLING_CAVEAT = (
 def test_shipped_status_matches_owner_decision_2026_10_01() -> None:
     status = vs.load_validation_status()
     validated = {name for name, entry in status.items() if entry.validated}
-    assert validated == {"ploidy", "wgd", "aneuploidy", "loh", "cin_signatures"}
+    assert validated == {
+        "ploidy",
+        "wgd",
+        "aneuploidy",
+        "loh",
+        "cin_signatures",
+        "gene_cn.amplification",
+    }
     assert {"gene_cn", "wgii", "cin_signatures"} <= set(status)
     for name in ("ploidy", "wgd"):
         entry = status[name]
@@ -312,7 +319,9 @@ def test_packaged_validated_set_unchanged_and_nothing_blocks() -> None:
         "cin_signatures",
         "aneuploidy",
         "loh",
+        "gene_cn.amplification",
     }
     assert all(not vs.blocking_checks(e) for e in s.values() if e.validated)
-    # gene_cn stays unvalidated: its deep-deletion check still blocks
-    assert [c.id for c in vs.blocking_checks(s["gene_cn"])] == ["gistic_deep_deletion"]
+    # deep deletion stays unvalidated: its GISTIC check still blocks
+    blocking = vs.blocking_checks(s["gene_cn.deep_deletion"])
+    assert [c.id for c in blocking] == ["gistic_deep_deletion"]

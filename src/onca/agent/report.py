@@ -161,7 +161,10 @@ def deterministic_caveats(results: AnalysisResults) -> list[str]:
         if r.status is not ToolStatus.OK:
             out.append(f"{r.title} was not run: {r.reason}")
             continue
-        if not validation_status.tool_validated(r.tool_name):
+        if validation_status.BY_CALL_FLAG in r.qc_flags:
+            # gene_cn labelled by call type; results made before the split lack the flag.
+            out.append(f"{r.title}:{validation_status.gene_cn_call_note()}")
+        elif not validation_status.tool_validated(r.tool_name):
             out.append(f"{r.title}:{validation_status.NOT_VALIDATED_NOTE}")
         elif "method_not_validated" in r.qc_flags or INPUT_OUTSIDE_VALIDATION in r.qc_flags:
             out.append(f"{r.title}:{validation_status.OUTSIDE_VALIDATED_INPUT_NOTE}")

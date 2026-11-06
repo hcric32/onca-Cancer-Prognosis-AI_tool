@@ -12,7 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from onca.known_biology import CheckOutcome
-from onca.tools.base import ToolResult, ToolStatus
+from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolResult, ToolStatus
 
 NOT_VALIDATED_NOTE = (
     " This method has not yet passed its pre-registered validation "
@@ -235,6 +235,72 @@ def _feature_entry(feature: str) -> FeatureStatus | None:
 def feature_validated(feature: str) -> bool:
     entry = _feature_entry(feature)
     return entry is not None and entry.validated
+
+
+# Gene copy-number calls are validated by call type (spec §5.2): each gene call reads the
+# status of its own key; the gene_cn tool key keeps a mixed (not validated) state.
+GENE_CALL_KEYS: dict[str, str] = {
+    "amplification": "gene_cn.amplification",
+    "deep_deletion": "gene_cn.deep_deletion",
+    "gain": "gene_cn.gain_loss",
+    "loss": "gene_cn.gain_loss",
+    "neutral": "gene_cn.gain_loss",
+}
+# On every gene_cn result labelled with the call-type split; results made before the split lack
+# it and read exactly as they did then.
+BY_CALL_FLAG = "gene_validation_by_call"
+_CALL_KEY_NAMES = {
+    "gene_cn.amplification": "amplification",
+    "gene_cn.deep_deletion": "deep-deletion",
+    "gene_cn.gain_loss": "gain/loss",
+}
+_CONCORDANCE_DOC = "docs/validation/concordance-thresholds.md"
+
+
+def gene_call_validated(call: str) -> bool:
+    """Whether a gene call type (``finding.call`` / the gene's state) is validated."""
+    key = GENE_CALL_KEYS.get(call)
+    return key is not None and feature_validated(key)
+
+
+def gene_call_result_validated(qc_flags: Collection[str], call: str, gene: str) -> bool:
+    """Whether one gene's call on a gene_cn result is validated: the result was labelled by call
+    type, used standard settings on validated input, the call type is validated, and no failed
+    known-biology check (on the call's key or on the gene_cn tool) concerns the gene."""
+    from onca.analysis import CUSTOM_PARAMS_FLAG  # local: onca.analysis imports this module
+
+    return (
+        BY_CALL_FLAG in qc_flags
+        and CUSTOM_PARAMS_FLAG not in qc_flags
+        and INPUT_OUTSIDE_VALIDATION not in qc_flags
+        and gene_call_validated(call)
+        and not finding_failed_checks("gene_cn", feature=GENE_CALL_KEYS[call], genes=[gene])
+    )
+
+
+def _join(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def gene_cn_call_note() -> str:
+    """The gene_cn summary's note on which call types are validated, built from the call keys'
+    statuses; a validated key's reason is its evidence's lead clause (up to the first "; ")."""
+    status = load_validation_status()
+    keys = list(_CALL_KEY_NAMES)
+    yes = [k for k in keys if (e := status.get(k)) is not None and e.validated]
+    no = [k for k in keys if k not in yes]
+    parts = [
+        f"{_CALL_KEY_NAMES[k].capitalize()} calls are validated: "
+        f"{status[k].evidence.split('; ', 1)[0]}."
+        for k in yes
+    ]
+    if no:
+        names = _join([_CALL_KEY_NAMES[k] for k in no])
+        names = names[0].upper() + names[1:]
+        parts.append(f"{names} calls are not validated (see {_CONCORDANCE_DOC}).")
+    else:
+        parts[-1] = parts[-1][:-1] + f" (see {_CONCORDANCE_DOC})."
+    return " " + " ".join(parts)
 
 
 def tool_caveat(tool_name: str) -> str | None:

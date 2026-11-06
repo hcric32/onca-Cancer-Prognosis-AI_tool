@@ -46,12 +46,21 @@ log = logging.getLogger(__name__)
 
 def _label(tool: Tool, result: ToolResult, overrides: Mapping[str, Param]) -> ToolResult:
     """Mark a result's validation status: custom parameters, unvalidated method or input
-    outside validation (each as before), then, after them, a failed known-biology check, then
-    the tool's caveat. A failed check adds its note; it never replaces another."""
+    outside validation (each as before; gene_cn without custom parameters or a failed check
+    gets the call-type note and BY_CALL_FLAG instead of the not-validated note), then, after
+    them, a failed known-biology check, then the tool's caveat. A failed check adds its note;
+    it never replaces another."""
     failed = validation_status.tool_has_failed_check(tool.name)
     if overrides and result.status is ToolStatus.OK:
         result = validation_status.mark_unvalidated(result, validation_status.CUSTOM_PARAMS_NOTE)
         result = result.model_copy(update={"qc_flags": [*result.qc_flags, CUSTOM_PARAMS_FLAG]})
+    elif tool.name == "gene_cn" and not failed and result.status is ToolStatus.OK:
+        # Validated by call type (spec §5.2): the tool as a whole stays mixed, so
+        # method_not_validated is kept; its summary says which call types are validated.
+        result = validation_status.mark_unvalidated(result, validation_status.gene_cn_call_note())
+        result = result.model_copy(
+            update={"qc_flags": [*result.qc_flags, validation_status.BY_CALL_FLAG]}
+        )
     elif not validation_status.tool_validated(tool.name):
         result = validation_status.mark_unvalidated(result)
     elif INPUT_OUTSIDE_VALIDATION in result.qc_flags:
@@ -87,9 +96,18 @@ def finding_feature(finding_id: str) -> str | None:
     return FINDING_FEATURES.get(finding_id)
 
 
+def _check_key(f: Finding) -> str | None:
+    """The status key a finding's failed checks are looked up under (besides its tool's): its
+    feature's, or for a gene or region call of gene_cn, its call type's."""
+    kind = f.id.partition(":")[0]
+    if f.tool == "gene_cn" and kind in ("gene", "region") and f.call is not None:
+        return validation_status.GENE_CALL_KEYS.get(f.call)
+    return finding_feature(f.id)
+
+
 def _failed_checks(f: Finding, region_genes: Mapping[str, Sequence[str]]) -> list[str]:
     """The failed known-biology checks shown on a finding: its gene's (a region's: any of its
-    genes'), its arm's, its feature's, and the tool's unscoped ones."""
+    genes'), its arm's, its feature's or call type's, and the tool's unscoped ones."""
     kind, _, key = f.id.partition(":")
     genes: Sequence[str] = ()
     if kind == "gene":
@@ -98,8 +116,27 @@ def _failed_checks(f: Finding, region_genes: Mapping[str, Sequence[str]]) -> lis
         genes = region_genes.get(key, ())
     arm = key if kind == "arm" else None
     return validation_status.finding_failed_checks(
-        f.tool, feature=finding_feature(f.id), genes=genes, arm=arm
+        f.tool, feature=_check_key(f), genes=genes, arm=arm
     )
+
+
+def _finding_validated(f: Finding, r: ToolResult, failed: Sequence[str]) -> bool:
+    """A gene finding of gene_cn takes its call type's status (spec §5.2); a finding whose
+    value is a feature with its own entry takes that entry's; any other its tool's."""
+    if failed:
+        return False
+    kind, _, gene = f.id.partition(":")
+    if f.tool == "gene_cn" and kind == "gene":
+        return f.call is not None and validation_status.gene_call_result_validated(
+            r.qc_flags, f.call, gene
+        )
+    feature = finding_feature(f.id)
+    method_validated = (
+        validation_status.feature_validated(feature)
+        if feature is not None
+        else validation_status.tool_validated(f.tool)
+    )
+    return "method_not_validated" not in r.qc_flags and method_validated
 
 
 def _region_genes(regions: Sequence[Mapping[str, Any]]) -> dict[str, list[str]]:
@@ -137,18 +174,9 @@ def finalise_findings(
         )
         custom = CUSTOM_PARAMS_FLAG in r.qc_flags
         failed = _failed_checks(f, region_genes or {})
-        feature = finding_feature(f.id)
-        # A finding whose value is a feature with its own entry takes that entry's status.
-        method_validated = (
-            validation_status.feature_validated(feature)
-            if feature is not None
-            else validation_status.tool_validated(f.tool)
-        )
         validation = f.validation.model_copy(
             update={
-                "validated": "method_not_validated" not in r.qc_flags
-                and method_validated
-                and not failed,
+                "validated": _finding_validated(f, r, failed),
                 "failed_checks": failed,
                 "caveat": validation_status.tool_caveat(f.tool),
                 "note": validation_status.CUSTOM_PARAMS_NOTE.strip() if custom else None,

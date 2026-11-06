@@ -136,6 +136,8 @@ def test_every_feature_status_key_has_a_finding() -> None:
     # withheld) for each of CX1-CX17.
     ids = {f.id for f in bundle.findings} | {f"cin:CX{i}" for i in range(1, 18)}
     mapped = {finding_feature(i) for i in ids}
+    # Gene findings read their call type's key (spec §5.2), whatever calls this profile has.
+    mapped |= set(vs.GENE_CALL_KEYS.values())
     features = {k for k in vs.load_validation_status() if "." in k}
     assert features <= mapped
 

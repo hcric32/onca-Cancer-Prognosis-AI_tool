@@ -1,7 +1,7 @@
 [
   {
     "id": "gbm_cdkn2a_deep_deletion",
-    "output": "gene_cn",
+    "output": "gene_cn.deep_deletion",
     "statement": "CDKN2A deep deletion is common in glioblastoma (GBM)",
     "dataset": "reference",
     "kind": "frequency",
@@ -28,7 +28,7 @@
   },
   {
     "id": "gbm_egfr_amplification",
-    "output": "gene_cn",
+    "output": "gene_cn.amplification",
     "statement": "EGFR amplification is common in glioblastoma (GBM)",
     "dataset": "reference",
     "kind": "frequency",
@@ -55,7 +55,7 @@
   },
   {
     "id": "ov_ccne1_amp_enriched",
-    "output": "gene_cn",
+    "output": "gene_cn.amplification",
     "statement": "CCNE1 amplification is more common in high-grade serous ovarian cancer (OV) than in other cancer types",
     "dataset": "reference",
     "kind": "enrichment",
@@ -84,7 +84,7 @@
   },
   {
     "id": "brca_erbb2_amp_enriched",
-    "output": "gene_cn",
+    "output": "gene_cn.amplification",
     "statement": "ERBB2 amplification is more common in breast cancer (BRCA) than in other cancer types",
     "dataset": "reference",
     "kind": "enrichment",
@@ -113,7 +113,7 @@
   },
   {
     "id": "region_egfr_amp_gbm",
-    "output": "gene_cn",
+    "output": "gene_cn.amplification",
     "statement": "A focal amplified region containing EGFR is more common in glioblastoma (GBM) than in other cancer types",
     "dataset": "reference",
     "kind": "enrichment",
@@ -141,7 +141,7 @@
   },
   {
     "id": "region_cdkn2a_del_gbm",
-    "output": "gene_cn",
+    "output": "gene_cn.deep_deletion",
     "statement": "A focal deep-deleted region containing CDKN2A is more common in glioblastoma (GBM) than in other cancer types",
     "dataset": "reference",
     "kind": "enrichment",
@@ -169,7 +169,7 @@
   },
   {
     "id": "region_erbb2_amp_brca",
-    "output": "gene_cn",
+    "output": "gene_cn.amplification",
     "statement": "A focal amplified region containing ERBB2 is more common in breast cancer (BRCA) than in other cancer types",
     "dataset": "reference",
     "kind": "enrichment",
@@ -197,7 +197,7 @@
   },
   {
     "id": "region_ccne1_amp_ov",
-    "output": "gene_cn",
+    "output": "gene_cn.amplification",
     "statement": "A focal amplified region containing CCNE1 is more common in ovarian cancer (OV) than in other cancer types",
     "dataset": "reference",
     "kind": "enrichment",

@@ -256,9 +256,24 @@ def _safe_reason(r: ToolResult) -> str | None:
 
 
 def result_validated(r: ToolResult) -> bool:
+    """Whether a tool result as a whole is validated. gene_cn never is: it is validated by
+    call type (spec §5.2), so only its per-gene values can be (see ``value_validated``)."""
     return (
         validation_status.tool_validated(r.tool_name) and "method_not_validated" not in r.qc_flags
     )
+
+
+def value_validated(r: ToolResult, vid: str) -> bool:
+    """Whether one summary value of ``r`` is validated: a per-gene value of gene_cn
+    (``gene_cn.genes.<GENE>.state`` / ``.copy_number``) takes its gene's call type's status
+    when the result was labelled by call type; any other value takes the result's."""
+    if r.tool_name == "gene_cn" and vid.startswith("gene_cn.genes."):
+        gene = vid.split(".")[2]
+        state = r.data.get("genes", {}).get(gene, {}).get("state")
+        return isinstance(state, str) and validation_status.gene_call_result_validated(
+            r.qc_flags, state, gene
+        )
+    return result_validated(r)
 
 
 def ref_statuses(
@@ -287,7 +302,6 @@ def build_summary(
     tools: list[ToolSummary] = []
     for name, r in results.tool_results.items():
         ok = r.status is ToolStatus.OK
-        validated = result_validated(r)
         ids: list[str] = []
         if ok:
             for vid, display in _tool_values(name, r.data):
@@ -295,7 +309,7 @@ def build_summary(
                 values[full] = Value(
                     id=full,
                     display=display,
-                    validated=validated,
+                    validated=value_validated(r, vid),
                     result_id=r.result_id,
                     exploratory=exploratory,
                     descriptive=vid in DESCRIPTIVE_KEYS,

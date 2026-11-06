@@ -32,7 +32,11 @@ from onca.analysis import run_analysis
 from onca.results import AnalysisResults, write_results
 from onca.tools import base as tools_base
 from onca.tools.registry import default_tools
-from onca.validation_status import NOT_VALIDATED_NOTE, OUTSIDE_VALIDATED_INPUT_NOTE
+from onca.validation_status import (
+    NOT_VALIDATED_NOTE,
+    OUTSIDE_VALIDATED_INPUT_NOTE,
+    gene_cn_call_note,
+)
 from tests.agent.support import claim, draft_json, make_results
 from tests.helpers import busy_profile, make_profile
 from tests.test_cin_signatures import FakeBackend
@@ -252,7 +256,9 @@ def test_unvalidated_methods_use_the_not_validated_wording() -> None:
     caveats = deterministic_caveats(results)
     for tool in ("gene_cn", "wgii"):
         title = results.tool_results[tool].title
-        assert f"{title}:{NOT_VALIDATED_NOTE}" in caveats
+        # gene_cn is validated by call type: its caveat is the call-type note.
+        note = gene_cn_call_note() if tool == "gene_cn" else NOT_VALIDATED_NOTE
+        assert f"{title}:{note}" in caveats
         assert f"{title}: not validated for this input." not in caveats
 
 

@@ -51,7 +51,7 @@ def test_gene_failure_is_on_that_gene_whatever_the_tumour_type(
     assert all(f.validation.failed_checks == [] for f in bundle.findings if f.tool != "gene_cn")
     gene_cn = results.tool_results["gene_cn"]
     assert gene_cn.summary.endswith(vs.FAILED_CHECK_NOTE)
-    assert vs.NOT_VALIDATED_NOTE not in gene_cn.summary
+    assert vs.NOT_VALIDATED_NOTE in gene_cn.summary  # the usual chain still runs
     assert "method_not_validated" in gene_cn.qc_flags
     assert ERBB2_FAILED in format_finding(erbb2, bundle)
     assert "known-biology" not in format_finding(_finding(bundle, "gene:CDKN2A"), bundle)
@@ -138,3 +138,18 @@ def test_every_feature_status_key_has_a_finding() -> None:
     mapped = {finding_feature(i) for i in ids}
     features = {k for k in vs.load_validation_status() if "." in k}
     assert features <= mapped
+
+
+def test_failed_check_note_is_added_after_the_caller_failure_note(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A tool not validated on caller concordance that then fails a known-biology check shows
+    both notes (strict rule: a known-biology result never stands in for a caller result)."""
+    from onca.evidence.build import _label
+
+    patch_erbb2_failure(monkeypatch)
+    tool = next(t for t in default_tools(FakeBackend()) if t.name == "gene_cn")
+    base = _run()[0].tool_results["gene_cn"].model_copy(update={"summary": "Base.", "qc_flags": []})
+    out = _label(tool, base, {})
+    assert out.summary == "Base." + vs.NOT_VALIDATED_NOTE + vs.FAILED_CHECK_NOTE
+    assert out.qc_flags.count("method_not_validated") == 1

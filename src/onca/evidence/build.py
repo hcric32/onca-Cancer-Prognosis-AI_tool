@@ -46,13 +46,12 @@ log = logging.getLogger(__name__)
 
 def _label(tool: Tool, result: ToolResult, overrides: Mapping[str, Param]) -> ToolResult:
     """Mark a result's validation status: custom parameters, unvalidated method or input
-    outside validation, then a failed known-biology check, then the tool's caveat."""
+    outside validation (each as before), then, after them, a failed known-biology check, then
+    the tool's caveat. A failed check adds its note; it never replaces another."""
     failed = validation_status.tool_has_failed_check(tool.name)
     if overrides and result.status is ToolStatus.OK:
         result = validation_status.mark_unvalidated(result, validation_status.CUSTOM_PARAMS_NOTE)
         result = result.model_copy(update={"qc_flags": [*result.qc_flags, CUSTOM_PARAMS_FLAG]})
-    elif failed:
-        pass  # the specific failed-check note below replaces the general one
     elif not validation_status.tool_validated(tool.name):
         result = validation_status.mark_unvalidated(result)
     elif INPUT_OUTSIDE_VALIDATION in result.qc_flags:

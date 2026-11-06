@@ -151,7 +151,9 @@ Published cross-caller agreement figures were searched for on 2026-11-06. No pub
 per-tumour FGA agreement figure between ASCAT and ABSOLUTE, or between an integer caller and
 cBioPortal, was found. The FGA bars therefore rest on the definitional gap only, measured
 against stage 1's rank-correlation convention: ρ ≥ 0.80 for a matching quantity and ρ ≥ 0.70
-for a related one.
+for a related one. That convention was set for cancer-type-level medians (about 33 points per
+check). Here it is carried over as a convention for per-tumour agreement; it is not an
+expectation derived for per-tumour data, where noise is larger.
 
 **How far purity hides a one-copy change from a log-ratio threshold.** The figures below are
 the minimum purity at which the change reaches the threshold, with normal cells diploid.
@@ -161,7 +163,7 @@ the minimum purity at which the change reaches the threshold, with normal cells 
 | 2 → 3 | 0.14 | 0.30 |
 | 2 → 1 | 0.13 | 0.26 |
 | 4 → 5 | 0.17 | 0.42 |
-| 4 → 3 | 0.16 | 0.35 |
+| 4 → 3 | 0.15 | 0.35 |
 
 ### `fga_thorsson`: Spearman ρ ≥ 0.80
 
@@ -181,8 +183,9 @@ Both values are fractions measured from baseline ploidy. A different doubling-so
 moves the baseline and the copy numbers together, so it should matter little, and no doubling
 subset is used.
 
-The bar is stage 1's bar for a matching quantity. It is not set higher because both the
-threshold and the caller differ.
+The bar is stage 1's bar for a matching quantity, carried over as a convention from
+cancer-type-level medians (about 33 points), not derived for per-tumour agreement. It is not
+set higher because both the threshold and the caller differ.
 
 ### `fga_cbioportal`: Spearman ρ ≥ 0.75
 
@@ -190,18 +193,36 @@ cBioPortal's definition is looser than Thorsson's in three ways:
 
 - **Fixed cut-off.** The ±0.2 cut is fixed and ignores purity and ploidy. In the table above,
   a one-copy gain in a tetraploid tumour is missed below purity 0.42.
-- **Centring.** The log ratio is centred on the sample average, not on an integer baseline. In
-  highly aneuploid tumours, large regions at the modal state can sit off zero and be counted.
+- **Centring.** The log ratio is typically centred on the sample average, not on an integer
+  baseline. This is assumed, because the upstream segmentation pipeline of the datahub seg file
+  is not recorded. If so, large regions at the modal state in highly aneuploid tumours can sit
+  off zero and be counted.
 - **Denominator.** It includes every chromosome in the seg file.
 
 The bar is one step below Thorsson's, between stage 1's 0.80 and 0.70: the concept is the same
-but the measurement is cruder. This check counts towards status (Harry, 2026-11-06: FGA is
+but the measurement is cruder. Like those values, it is a convention carried over from
+cancer-type-level medians (about 33 points), not an expectation derived for per-tumour
+agreement. This check counts towards status (Harry, 2026-11-06: FGA is
 validated only if both FGA checks pass).
 
 ### `wgii_burrell_absolute` and `major_cn_fraction_absolute`: Pearson r ≥ 0.90
 
 Both sides use the same definition, so these checks use the spec §5.5 default for
 same-definition recounts: Pearson r ≥ 0.90.
+
+Precedents in `concordance-thresholds.md`:
+
+- The same-segment implementation checks (LOH and homozygous-deletion fraction vs ASCAT, and
+  ploidy vs ASCAT) used **r ≥ 0.95**. They compare Onca with the caller whose segments it
+  reads, so they test only the code.
+- The retired wGII vs ASCAT `GI` check used r ≥ 0.90, but it compared different definitions.
+- The closest precedent for an ASCAT-vs-ABSOLUTE comparison is the independent ploidy check,
+  registered at **r ≥ 0.85**. It was judged on all tumours, including doubling disagreements,
+  and failed at r = 0.504.
+
+The 0.90 draft sits between those precedents. It is stricter than the 0.85 cross-caller bar
+because the doubling-agree subset removes the solution-choice disagreement, the main gap that
+bar had to allow for. It is looser than the 0.95 same-segment bar because the caller differs.
 
 What still differs is the caller: segmentation and the purity/ploidy fit.
 
@@ -213,7 +234,8 @@ What still differs is the caller: segmentation and the purity/ploidy fit.
   was 0.826 at M1a+.
 
 **Known risk, stated before running.** Even within doubling-agreeing tumours, ABSOLUTE and
-ASCAT ploidy correlate at only r = 0.892 (concordance log). A residual caller gap could
+ASCAT ploidy correlate at only r = 0.892 (n = 7,025, concordance log). Within tumours whose
+ploidy ratio is about 1, they correlate at r = 0.951 (n = 7,011). A residual caller gap could
 therefore hold r below 0.90 for a correct calculation. A failure would be investigated as a
 caller gap first, not assumed to be an Onca error.
 
@@ -231,8 +253,9 @@ Limits expected before running:
   cannot be reproduced.
 - A ratio near 0.5, with half-to-even rounding, maps 1 → 0 and 3 → 2.
 - For the major-CN fraction, rescaling largely just lifts major 1 to 2.
-- The disagreeing set is about 17% of matched tumours, so it may fall below `min_n` and come
-  out *not checked*.
+- The disagreeing set is about 17% of matched tumours: roughly 1,475 of about 8,500 in the
+  earlier ABSOLUTE join. That is far above `min_n` = 100, so *not checked* is unlikely on a
+  TCGA-scale join.
 
 ## Decisions for the owner (spec §9)
 
@@ -245,12 +268,22 @@ Limits expected before running:
 
    *Recommendation:* approve as drafted.
 
-   The one real alternative is lowering the two recount bars to 0.85, because of the known
-   residual caller gap (ploidy r = 0.892 within agreeing tumours). I recommend keeping 0.90:
-   - it is the spec default, and the bar every earlier same-definition caller check used;
-   - choosing a lower bar because a fail looks likely would be tuning before running;
-   - a fail at 0.90 would be shown with the side-by-side and per-tumour detail, so a caller
-     gap stays distinguishable from an Onca error.
+   The one real alternative is r ≥ 0.85 for the two recount bars (and their secondaries).
+
+   | | r ≥ 0.85 | r ≥ 0.90 (drafted) |
+   |---|---|---|
+   | Precedent | The registered ASCAT-vs-ABSOLUTE ploidy check, the closest precedent for a cross-caller comparison | The spec §5.5 default for same-definition recounts. No earlier check used it for a same-definition comparison: the same-segment checks used 0.95, and wGII vs `GI` used 0.90 across different definitions |
+   | Known data | Below the 0.892 ploidy r within doubling-agreeing tumours, so a residual caller gap alone is unlikely to fail it | Between 0.892 (agreeing tumours) and 0.951 (ratio about 1), so a residual caller gap could fail it |
+   | Weakness | Earlier ploidy figures are known, so choosing it now could look like tuning; it may pass a small real Onca error hidden in the caller noise | A fail may reflect the callers, not Onca; it would be investigated as such |
+
+   I recommend keeping **0.90**:
+   - the doubling-agree subset removes the main gap the 0.85 cross-caller bar allowed for, so
+     a stricter bar is justified;
+   - the ratio-about-1 figure (0.951) shows that callers agreeing on the solution can reach it;
+   - a fail at 0.90 would be shown with the side-by-side and per-tumour detail, so a caller gap
+     stays distinguishable from an Onca error.
+
+   Choosing 0.85 is a defensible choice for Harry on the precedent alone.
 2. **Whether the rescaled secondary checks count towards validated status.**
    *Recommendation:* reported only (`counts_toward_status: false`, as drafted).
    - They test an explanation of caller disagreement, not Onca's calculation.

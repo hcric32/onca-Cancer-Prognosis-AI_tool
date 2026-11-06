@@ -150,11 +150,16 @@ class Lookups:
         self.values: dict[str, Value] = {}
         self.ref_status: dict[str, RefStatus] = {}
         self._n = 0
+        self._tools: tuple[str, ...] = ()  # the tools behind the lookup being built
 
-    def _open(self, name: str, validated: bool) -> tuple[str, str]:
+    def _open(self, name: str, validated: bool, tools: tuple[str, ...] = ()) -> tuple[str, str]:
+        """Start a lookup. Its result and every value put until the next `_open` record `tools`."""
         self._n += 1
+        self._tools = tools
         ref = self.pseudonyms.result_ref(f"lookup-{self._n}")
-        self.ref_status[ref] = RefStatus(validated=validated, exploratory=False, name=name)
+        self.ref_status[ref] = RefStatus(
+            validated=validated, exploratory=False, name=name, tools=tools
+        )
         return f"e{self._n}:", ref
 
     def put(
@@ -167,7 +172,9 @@ class Lookups:
         validated: bool,
         descriptive: bool = False,
         exploratory: bool = False,
+        tools: tuple[str, ...] | None = None,
     ) -> None:
+        """Record a value; its tools are `tools`, else those of the lookup being built."""
         self.values[vid] = Value(
             id=vid,
             display=shown,
@@ -176,6 +183,7 @@ class Lookups:
             name=name,
             descriptive=descriptive,
             exploratory=exploratory,
+            tools=self._tools if tools is None else tools,
         )
         out[vid] = shown
 
@@ -269,7 +277,7 @@ class Lookups:
                 f"No such finding {finding!r}." + (f" Nearest: {', '.join(near)}." if near else "")
             )
         validated = f.validation.validated
-        prefix, ref = self._open(f.title, validated)
+        prefix, ref = self._open(f.title, validated, (f.tool,))
         values: dict[str, str] = {}
         p = f"{prefix}{f.id}."
         units: Kind = margin_kind(f.margin_units)

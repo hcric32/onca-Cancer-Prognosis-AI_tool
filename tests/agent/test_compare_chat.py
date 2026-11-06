@@ -483,3 +483,46 @@ def test_run_before_any_run_is_refused(tmp_path: Path) -> None:
     for spec in s._tool_specs():
         if spec.name in ("evidence", "chromosome"):
             assert "run" in spec.input_schema["required"]
+
+
+def _failed_on(tool: str) -> dict:  # type: ignore[type-arg]
+    from tests.helpers import check_outcome
+
+    return {tool: [check_outcome(id=f"{tool}_fail", output=tool, status="failed", statement="X")]}
+
+
+def test_comparison_summary_ref_of_any_tumour_closes_with_failed_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.helpers import patch_known_biology
+
+    path = _comparison(tmp_path)
+    first = next(iter(load_chat_comparison(path)[1][0].results.tool_results))
+    patch_known_biology(monkeypatch, _failed_on(first))
+    for key in ("A", "B"):
+        probe, _ = _session(path, [])
+        ref = _summary_ref(probe, key)
+        s, _ = _session(path, [text_response(answer_json(claim("Hi.", [ref])))])
+        turn = s.ask("Anything?")
+        assert turn.claims, turn.removed
+        assert any("Failed known-biology checks" in c for c in turn.closing), key
+
+
+def test_compare_finding_and_evidence_citations_close_with_failed_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.helpers import patch_known_biology
+
+    patch_known_biology(monkeypatch, _failed_on("aneuploidy"))
+    call = ToolCall(id="c1", name="compare_finding", input={"finding": "arm:8q", "pair": None})
+    s, _ = _session(_comparison(tmp_path), [tool_response([call]), _cite_tool_ref("8q differs.")])
+    turn = s.ask("Is 8q different?")
+    assert turn.claims, turn.removed
+    assert any("Failed known-biology checks" in c for c in turn.closing)
+    ev = ToolCall(id="c1", name="evidence", input={"finding": "arm:8q", "tumour": "B"})
+    s2, _ = _session(
+        _comparison(tmp_path / "again"), [tool_response([ev]), _cite_tool_ref("8q in B.")]
+    )
+    turn = s2.ask("Evidence for 8q in the met?")
+    assert turn.claims, turn.removed
+    assert any("Failed known-biology checks" in c for c in turn.closing)

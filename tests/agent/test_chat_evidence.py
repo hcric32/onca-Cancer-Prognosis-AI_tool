@@ -9,7 +9,14 @@ from onca.agent.audit import AuditLog
 from onca.agent.chat import MAX_TOOL_CALLS_PER_TURN, ChatSession, LookupArgs
 from onca.agent.egress import EgressGate
 from onca.agent.index import EVIDENCE_REASONS
-from onca.agent.model import FakeModel, ToolCall, text_response, tool_response
+from onca.agent.model import (
+    FakeModel,
+    ModelRequest,
+    ModelResponse,
+    ToolCall,
+    text_response,
+    tool_response,
+)
 from onca.evidence.bundle import EvidenceError, read_bundle
 from onca.results import read_results
 from tests.agent.support import answer_json, claim
@@ -144,3 +151,44 @@ def test_data_errors_are_not_reported_as_invalid_arguments(
     assert blocks[0]["content"].startswith("Invalid arguments")
     assert blocks[1]["content"] == "The tool failed (RuntimeError)."
     assert "CANARY-PYDANTIC" not in json.dumps(fake.requests[1].model_dump(mode="json"))
+
+
+def _failed(tool: str, **fields: object) -> dict:  # type: ignore[type-arg]
+    from tests.helpers import check_outcome
+
+    return {tool: [check_outcome(id=f"{tool}_fail", output=tool, status="failed", **fields)]}
+
+
+def _cite_lookup_ref(request: ModelRequest) -> ModelResponse:
+    ref = json.loads(request.messages[-1]["content"][0]["content"])["ref"]
+    return text_response(answer_json(claim("It was looked at.", [ref])))
+
+
+def test_evidence_lookup_citations_carry_their_tools_failed_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.helpers import patch_known_biology
+
+    patch_known_biology(monkeypatch, _failed("aneuploidy", arm="8q", statement="8q gain"))
+    answers = {
+        "ref": _cite_lookup_ref,
+        "value": text_response(answer_json(claim("8q was looked at.", ["e1:arm:8q.value"]))),
+    }
+    for name, final in answers.items():
+        call = tool_response([_evidence("t1", "arm:8q")])
+        s, _ = _session(tmp_path / name, [call, final])
+        turn = s.ask("What about 8q?")
+        assert turn.claims, turn.removed
+        assert turn.closing[-1].startswith("Failed known-biology checks: 8q gain"), name
+
+
+def test_evidence_lookup_of_another_tool_gets_no_failed_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.helpers import patch_known_biology
+
+    patch_known_biology(monkeypatch, _failed("aneuploidy", arm="8q", statement="8q gain"))
+    s, _ = _session(tmp_path, [tool_response([_evidence("t1", "wgd")]), _cite_lookup_ref])
+    turn = s.ask("What about WGD?")
+    assert turn.claims, turn.removed
+    assert not any("known-biology" in line for line in turn.closing)

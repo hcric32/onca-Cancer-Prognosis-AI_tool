@@ -118,6 +118,7 @@ class Value(BaseModel):
     exploratory: bool = False
     descriptive: bool = False
     name: str = ""  # a reader's name for the chat's closing line
+    tools: tuple[str, ...] = ()  # the tools behind the value, recorded when it is made
 
 
 class RefStatus(BaseModel):
@@ -126,6 +127,7 @@ class RefStatus(BaseModel):
     validated: bool
     exploratory: bool
     name: str = ""  # a reader's name for the chat's closing line
+    tools: tuple[str, ...] = ()  # the tools behind the result, recorded when it is made
 
 
 class ToolSummary(BaseModel):
@@ -234,6 +236,7 @@ def percentile_value(
         result_id=c.source_result_id,
         exploratory=exploratory,
         name=f"{c.feature} percentile ({c.cancer_type})",
+        tools=(c.feature.split(".", 1)[0],),
     )
 
 
@@ -264,7 +267,10 @@ def ref_statuses(
     """The labels each tool result's pseudonymous reference carries."""
     return {
         pseudonyms.result_ref(r.result_id): RefStatus(
-            validated=result_validated(r), exploratory=exploratory, name=r.title
+            validated=result_validated(r),
+            exploratory=exploratory,
+            name=r.title,
+            tools=(r.tool_name,),
         )
         for r in results.tool_results.values()
     }
@@ -294,6 +300,7 @@ def build_summary(
                     exploratory=exploratory,
                     descriptive=vid in DESCRIPTIVE_KEYS,
                     name=_value_name(r.title, vid),
+                    tools=(r.tool_name,),
                 )
                 ids.append(full)
         tools.append(

@@ -696,12 +696,25 @@ class ComparisonSession(ChatSession):
             + (f" Nearest: {', '.join(near)}." if near else "")
         )
 
+    def _tools_in(self, finding_ids: list[tuple[ChatTumour, list[str]]]) -> tuple[str, ...]:
+        """The tools behind the named findings of each tumour (what a comparison rests on)."""
+        tools: dict[str, None] = {}
+        for t, ids in finding_ids:
+            for f in t.bundle.findings:
+                if f.id in ids:
+                    tools[f.tool] = None
+        return tuple(tools)
+
     def _from_comparison(
         self, pair: str, c: Comparison, ta: ChatTumour, tb: ChatTumour
     ) -> CompareOut:
         finding = f"{c.kind}:{c.key}"
         validated = self._validated(ta, c.a.finding_ids) and self._validated(tb, c.b.finding_ids)
-        prefix, ref = self.lookups._open(c.title, validated)
+        prefix, ref = self.lookups._open(
+            c.title,
+            validated,
+            self._tools_in([(ta, c.a.finding_ids), (tb, c.b.finding_ids)]),
+        )
         # Numbers in Onca's title and reason (positions, overlap shares) leave as slots.
         text: dict[str, str] = {}
         p = f"{prefix}{finding}."
@@ -747,7 +760,9 @@ class ComparisonSession(ChatSession):
 
     def _from_values(self, pair: str, vp: ValuePair, ta: ChatTumour, tb: ChatTumour) -> CompareOut:
         validated = self._validated(ta, [vp.key]) and self._validated(tb, [vp.key])
-        prefix, ref = self.lookups._open(vp.title, validated)
+        prefix, ref = self.lookups._open(
+            vp.title, validated, self._tools_in([(ta, [vp.key]), (tb, [vp.key])])
+        )
         sides: list[CompareSideOut] = []
         for t, number, shown in ((ta, vp.a, vp.a_display), (tb, vp.b, vp.b_display)):
             values: dict[str, str] = {}

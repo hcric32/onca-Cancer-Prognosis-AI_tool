@@ -273,7 +273,12 @@ def diff_out(diff: FindingDiff, lookups: Lookups, prefix: str, name: str) -> Dif
         out: dict[str, str] = {}
         b, a = f"{prefix}diff.{m.finding}.before", f"{prefix}diff.{m.finding}.after"
         lookups.put(
-            out, b, m.before, name=f"{name}: {m.title} (before)", validated=m.validated_before
+            out,
+            b,
+            m.before,
+            name=f"{name}: {m.title} (before)",
+            validated=m.validated_before,
+            tools=(),
         )
         lookups.put(
             out,
@@ -282,6 +287,7 @@ def diff_out(diff: FindingDiff, lookups: Lookups, prefix: str, name: str) -> Dif
             name=f"{name}: {m.title} (after re-run)",
             validated=False,
             exploratory=True,
+            tools=(),
         )
         moved.append(MovedOut(finding=m.finding, before="{" + b + "}", after="{" + a + "}"))
     result = DiffOut(

@@ -229,3 +229,90 @@ def test_shipped_status_file_obeys_strict_rule() -> None:
     for key, entry in vs.load_validation_status().items():
         if entry.validated:
             assert all(o.status != "failed" for o in entry.known_biology), key
+
+
+# --- structured caller-check records (stage 1b, task 2) ---
+
+
+def _caller_check(**over: object) -> dict[str, object]:
+    base: dict[str, object] = {
+        "id": "gistic_deep_deletion",
+        "kind": "caller",
+        "statement": "Deep deletion vs GISTIC -2",
+        "status": "failed",
+        "statistic": "kappa=0.286",
+        "expected": "kappa >= 0.40",
+        "n": 5448524,
+        "run_date": "2026-10-01",
+        "source": "concordance-thresholds.md, entry 2026-10-01",
+    }
+    base.update(over)
+    return base
+
+
+def _load_with_check(
+    tmp_path: Path, validated: bool, **over: object
+) -> dict[str, vs.FeatureStatus]:
+    entry = {
+        "validated": validated,
+        "evidence": "e",
+        "date": "2026-11-06",
+        "checks": [_caller_check(**over)],
+    }
+    p = tmp_path / "status.json"
+    p.write_text(json.dumps({"gene_cn": entry}))
+    return vs._load(p)
+
+
+def test_validated_with_blocking_caller_check_rejected(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="check gistic_deep_deletion failed"):
+        _load_with_check(tmp_path, True)
+    assert not _load_with_check(tmp_path, False)["gene_cn"].validated
+
+
+def test_superseded_failed_check_does_not_block(tmp_path: Path) -> None:
+    # superseded_by need not resolve to anything at load time
+    loaded = _load_with_check(tmp_path, True, superseded_by="wgii_burrell_absolute")
+    assert loaded["gene_cn"].validated
+    assert vs.blocking_checks(loaded["gene_cn"]) == []
+
+
+def test_owner_exception_does_not_block(tmp_path: Path) -> None:
+    assert _load_with_check(tmp_path, True, owner_exception="owner decision 2026-10-01")
+
+
+def test_not_counting_check_does_not_block(tmp_path: Path) -> None:
+    assert _load_with_check(tmp_path, True, counts_toward_status=False)
+
+
+def test_passed_check_does_not_block(tmp_path: Path) -> None:
+    assert _load_with_check(tmp_path, True, status="passed")
+
+
+def test_packaged_status_records_existing_caller_checks() -> None:
+    s = vs.load_validation_status()
+    gi = next(c for c in s["wgii"].checks if c.id == "wgii_vs_ascat_gi")
+    assert gi.status == "failed" and gi.superseded_by == "wgii_burrell_absolute"
+    assert gi.superseded_reason is not None
+    assert gi.superseded_reason.startswith("wrong yardstick")
+    abs_ploidy = next(c for c in s["ploidy"].checks if c.id == "ploidy_vs_absolute")
+    assert abs_ploidy.owner_exception
+    abs_wgd = next(c for c in s["wgd"].checks if c.id == "wgd_vs_absolute")
+    assert abs_wgd.owner_exception
+    cin = next(c for c in s["cin_signatures"].checks if c.id == "cin_whole_number")
+    assert cin.status == "failed" and not cin.counts_toward_status
+    assert all(c.kind == "caller" for e in s.values() for c in e.checks)
+
+
+def test_packaged_validated_set_unchanged_and_nothing_blocks() -> None:
+    s = vs.load_validation_status()
+    assert {k for k, v in s.items() if v.validated} == {
+        "ploidy",
+        "wgd",
+        "cin_signatures",
+        "aneuploidy",
+        "loh",
+    }
+    assert all(not vs.blocking_checks(e) for e in s.values() if e.validated)
+    # gene_cn stays unvalidated: its deep-deletion check still blocks
+    assert [c.id for c in vs.blocking_checks(s["gene_cn"])] == ["gistic_deep_deletion"]

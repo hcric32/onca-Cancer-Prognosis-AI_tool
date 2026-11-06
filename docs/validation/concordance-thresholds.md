@@ -296,6 +296,12 @@ the M1a ASCAT checks do.
   `wgii` unvalidated; Harrison to decide whether to pre-register a new implementation check
   against an independent wGII recomputation or a published wGII set. No threshold is changed.
 
+  **Retired 2026-11-06 (Harry).** The `wGII vs ASCAT GI` check is retired as a status check:
+  "wrong yardstick: ASCAT GI is a different measure (plain fraction altered), found 2026-09-25".
+  Its recorded result (r = 0.885, FAIL) stays logged and shown in `validation_status.json` as
+  `wgii_vs_ascat_gi`, superseded by `wgii_burrell_absolute` (to be defined in the stage-1b
+  registry). No threshold is changed.
+
 **Verdict:** aneuploidy (score + arm calls) PASS; LOH (LOH + homdel) PASS; gene_cn FAIL
 (amplification passes, deep deletion fails); wGII FAIL; independent ploidy and WGD FAIL
 (M1a ASCAT checks still pass); CIN unchanged (FAIL). Proposed status:

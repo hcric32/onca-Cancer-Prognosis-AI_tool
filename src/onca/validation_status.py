@@ -7,8 +7,9 @@ from collections.abc import Collection, Iterable
 from functools import cache
 from importlib.resources import files
 from pathlib import Path
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from onca.known_biology import CheckOutcome
 from onca.tools.base import ToolResult, ToolStatus
@@ -30,6 +31,34 @@ FAILED_CHECK_NOTE = (
 )
 
 
+CheckKind = Literal["caller", "independent_reference"]
+
+
+class RecordedCheck(BaseModel):
+    """One recorded validation check on a feature (a caller comparison or an
+    independent-reference check), transcribed from the concordance log.
+
+    A failed check blocks ``validated`` unless it is superseded, does not count towards
+    status, or carries a recorded owner exception."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    kind: CheckKind
+    statement: str
+    status: Literal["passed", "failed", "not checked"]
+    statistic: str
+    expected: str
+    n: int
+    run_date: str
+    source: str
+    counts_toward_status: bool = True
+    superseded_by: str | None = None
+    superseded_reason: str | None = None
+    approval_commit: str | None = None
+    owner_exception: str | None = None
+
+
 class FeatureStatus(BaseModel):
     """One tool's (key "ploidy") or one feature's (key "ploidy.fraction_genome_altered")
     validation status. Feature keys are optional and take precedence over the tool key for
@@ -45,6 +74,20 @@ class FeatureStatus(BaseModel):
     date: str
     caveat: str | None = None
     known_biology: list[CheckOutcome] = []
+    checks: list[RecordedCheck] = []
+
+
+def blocking_checks(entry: FeatureStatus) -> list[RecordedCheck]:
+    """Failed recorded checks that count towards status and are neither superseded nor
+    covered by an owner exception."""
+    return [
+        c
+        for c in entry.checks
+        if c.status == "failed"
+        and c.counts_toward_status
+        and c.superseded_by is None
+        and c.owner_exception is None
+    ]
 
 
 @cache
@@ -54,7 +97,8 @@ def _load_default() -> dict[str, FeatureStatus]:
 
 def _load(path: Path | None = None) -> dict[str, FeatureStatus]:
     """Load a status file (default: the packaged one). Strict rule: an entry is never
-    ``validated`` while any of its known-biology checks failed."""
+    ``validated`` while any of its known-biology checks failed or any blocking recorded
+    check failed."""
     if path is None:
         text = files("onca").joinpath("data", "validation_status.json").read_text()
     else:
@@ -63,6 +107,9 @@ def _load(path: Path | None = None) -> dict[str, FeatureStatus]:
     for key, entry in status.items():
         if entry.validated and any(o.status == "failed" for o in entry.known_biology):
             raise ValueError(f"{key}: marked validated but a known-biology check failed")
+        if entry.validated:
+            for check in blocking_checks(entry):
+                raise ValueError(f"{key}: marked validated but check {check.id} failed")
     return status
 
 

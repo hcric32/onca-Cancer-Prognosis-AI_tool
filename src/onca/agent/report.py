@@ -161,9 +161,15 @@ def deterministic_caveats(results: AnalysisResults) -> list[str]:
         if r.status is not ToolStatus.OK:
             out.append(f"{r.title} was not run: {r.reason}")
             continue
-        if validation_status.BY_CALL_FLAG in r.qc_flags:
+        by_call = validation_status.BY_CALL_FLAG in r.qc_flags
+        if by_call:
             # gene_cn labelled by call type; results made before the split lack the flag.
-            out.append(f"{r.title}:{validation_status.gene_cn_call_note()}")
+            note = (
+                validation_status.OUTSIDE_VALIDATED_INPUT_NOTE
+                if INPUT_OUTSIDE_VALIDATION in r.qc_flags
+                else validation_status.gene_cn_call_note()
+            )
+            out.append(f"{r.title}:{note}")
         elif not validation_status.tool_validated(r.tool_name):
             out.append(f"{r.title}:{validation_status.NOT_VALIDATED_NOTE}")
         elif "method_not_validated" in r.qc_flags or INPUT_OUTSIDE_VALIDATION in r.qc_flags:
@@ -174,7 +180,8 @@ def deterministic_caveats(results: AnalysisResults) -> list[str]:
         if caveat := validation_status.tool_caveat(r.tool_name):
             out.append(f"{r.title}: {caveat}")
         # Every outcome, passed or failed, is shown (spec §6.5).
-        out += [f"{r.title}: {line}" for line in validation_status.known_biology_lines(r.tool_name)]
+        lines = validation_status.known_biology_lines(r.tool_name, by_call=by_call)
+        out += [f"{r.title}: {line}" for line in lines]
     if any(not c.validated for c in results.reference_comparisons):
         out.append("Some reference percentiles are not validated (see results.json).")
     return list(dict.fromkeys(out))

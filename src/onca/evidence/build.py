@@ -46,18 +46,30 @@ log = logging.getLogger(__name__)
 
 def _label(tool: Tool, result: ToolResult, overrides: Mapping[str, Param]) -> ToolResult:
     """Mark a result's validation status: custom parameters, unvalidated method or input
-    outside validation (each as before; gene_cn without custom parameters or a failed check
-    gets the call-type note and BY_CALL_FLAG instead of the not-validated note), then, after
+    outside validation (each as before; gene_cn without custom parameters or a failed check on
+    its tool key gets BY_CALL_FLAG and, instead of the not-validated note, the call-type note
+    or, for input outside validation, the outside-validated-input note), then, after
     them, a failed known-biology check, then the tool's caveat. A failed check adds its note;
     it never replaces another."""
     failed = validation_status.tool_has_failed_check(tool.name)
     if overrides and result.status is ToolStatus.OK:
         result = validation_status.mark_unvalidated(result, validation_status.CUSTOM_PARAMS_NOTE)
         result = result.model_copy(update={"qc_flags": [*result.qc_flags, CUSTOM_PARAMS_FLAG]})
-    elif tool.name == "gene_cn" and not failed and result.status is ToolStatus.OK:
+    elif (
+        tool.name == "gene_cn"
+        and not validation_status.failed_checks("gene_cn")
+        and result.status is ToolStatus.OK
+    ):
         # Validated by call type (spec §5.2): the tool as a whole stays mixed, so
         # method_not_validated is kept; its summary says which call types are validated.
-        result = validation_status.mark_unvalidated(result, validation_status.gene_cn_call_note())
+        # A failure on one call type's key is applied to that call's findings and values
+        # only; one on the gene_cn tool key itself blocks the split.
+        note = (
+            validation_status.OUTSIDE_VALIDATED_INPUT_NOTE
+            if INPUT_OUTSIDE_VALIDATION in result.qc_flags
+            else validation_status.gene_cn_call_note()
+        )
+        result = validation_status.mark_unvalidated(result, note)
         result = result.model_copy(
             update={"qc_flags": [*result.qc_flags, validation_status.BY_CALL_FLAG]}
         )

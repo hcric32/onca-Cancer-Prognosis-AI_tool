@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from onca.known_biology import CheckOutcome
+from onca.known_biology import CheckOutcome, load_checks
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolResult, ToolStatus
 
 NOT_VALIDATED_NOTE = (
@@ -188,9 +188,22 @@ def failed_checks_line(tools: Iterable[str]) -> str | None:
     return FAILED_CHECKS_CLOSING + "; ".join(unique) + "." if unique else None
 
 
-def known_biology_lines(tool: str) -> list[str]:
+def known_biology_lines(tool: str, *, by_call: bool = True) -> list[str]:
     """The known-biology line of the tool and of each of its features that has outcomes; a
-    feature's line is prefixed with the feature's name."""
+    feature's line is prefixed with the feature's name.
+
+    ``by_call=False`` (a gene_cn result made before the split by call type, without
+    BY_CALL_FLAG): one combined line over gene_cn and its call keys, in registry order, worded
+    exactly as before the split."""
+    if tool == "gene_cn" and not by_call:
+        status = load_validation_status()
+        order = {c.id: i for i, c in enumerate(load_checks())}
+        outcomes = sorted(
+            (o for k in _tool_keys(tool) if k in status for o in status[k].known_biology),
+            key=lambda o: order.get(o.id, len(order)),
+        )
+        line = _outcomes_line(outcomes)
+        return [] if line is None else [line]
     lines: list[str] = []
     for key in _tool_keys(tool):
         line = known_biology_line(key)
@@ -203,9 +216,12 @@ def known_biology_lines(tool: str) -> list[str]:
 
 def known_biology_line(key: str) -> str | None:
     entry = load_validation_status().get(key)
-    if entry is None or not entry.known_biology:
+    return None if entry is None else _outcomes_line(entry.known_biology)
+
+
+def _outcomes_line(outcomes: list[CheckOutcome]) -> str | None:
+    if not outcomes:
         return None
-    outcomes = entry.known_biology
     passed = sum(o.status == "passed" for o in outcomes)
     failed = [o for o in outcomes if o.status == "failed"]
     unchecked = sum(o.status == "not checked" for o in outcomes)

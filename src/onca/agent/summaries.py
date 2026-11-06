@@ -327,7 +327,9 @@ def build_summary(
                 reason=_safe_reason(r),
                 qc_flags=list(r.qc_flags),
                 value_ids=ids,
-                known_biology=validation_status.known_biology_lines(name),
+                known_biology=validation_status.known_biology_lines(
+                    name, by_call=validation_status.BY_CALL_FLAG in r.qc_flags
+                ),
             )
         )
     for c in results.reference_comparisons:

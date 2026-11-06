@@ -4,6 +4,9 @@ the split (no BY_CALL_FLAG) read exactly as before."""
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from onca import validation_status as vs
@@ -134,25 +137,39 @@ def test_gene_values_validated_by_call() -> None:
     assert values["gene_cn.amplified"].validated is False
 
 
-def test_old_results_without_flag_unchanged() -> None:
-    results, _ = _run()
+# Report caveats, summary and value validation for this profile from the pre-split code
+# (commit c57f782), captured by running that commit's run_analysis_with_evidence,
+# deterministic_caveats and build_summary on the same profile.
+PRE_SPLIT = Path(__file__).parent / "gene_cn_pre_split_output.json"
+
+
+def _strip_flag(results: AnalysisResults) -> AnalysisResults:
+    """A fresh result as the pre-split code wrote it: no BY_CALL_FLAG, the not-validated note."""
     r = results.tool_results["gene_cn"]
-    old_summary = (r.summary or "").replace(vs.gene_cn_call_note(), vs.NOT_VALIDATED_NOTE)
     old = r.model_copy(
         update={
             "qc_flags": [f for f in r.qc_flags if f != vs.BY_CALL_FLAG],
-            "summary": old_summary,
+            "summary": (r.summary or "").replace(vs.gene_cn_call_note(), vs.NOT_VALIDATED_NOTE),
         }
     )
-    results = results.model_copy(update={"tool_results": {**results.tool_results, "gene_cn": old}})
-    caveats = deterministic_caveats(results)
-    assert f"{old.title}:{vs.NOT_VALIDATED_NOTE}" in caveats
-    assert not any("Amplification calls are validated" in c for c in caveats)
+    return results.model_copy(update={"tool_results": {**results.tool_results, "gene_cn": old}})
+
+
+def test_old_results_without_flag_unchanged() -> None:
+    expected = json.loads(PRE_SPLIT.read_text(encoding="utf-8"))
+    results = _strip_flag(_run()[0])
+    assert deterministic_caveats(results) == expected["caveats"]
     summary, values = build_summary(results, Pseudonyms())
-    gene_values = [v for k, v in values.items() if k.startswith("gene_cn.")]
-    assert gene_values and not any(v.validated for v in gene_values)
-    tool = next(t for t in summary.tools if t.tool == "gene_cn")
-    assert "Amplification calls are validated" not in (tool.summary or "")
+    assert summary.model_dump(mode="json") == expected["summary"]
+    assert {k: v.validated for k, v in values.items()} == expected["validated"]
+
+
+def test_new_results_keep_per_call_known_biology_lines() -> None:
+    results, _ = _run()
+    title = results.tool_results["gene_cn"].title
+    caveats = deterministic_caveats(results)
+    assert f"{title}: amplification: Known-biology checks: 6 of 6 passed" in caveats
+    assert f"{title}: deep deletion: Known-biology checks: 2 of 2 passed" in caveats
 
 
 def test_report_prints_call_note_for_new_results() -> None:
@@ -239,6 +256,52 @@ def test_gene_call_validated() -> None:
         assert not vs.gene_call_validated(call)
 
 
+def test_failed_deep_deletion_check_leaves_amplification_validated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_known_biology(
+        monkeypatch,
+        {
+            "gene_cn.deep_deletion": [
+                check_outcome(
+                    output="gene_cn.deep_deletion",
+                    statement="CDKN2A deep deletion test",
+                    gene="CDKN2A",
+                    status="failed",
+                )
+            ]
+        },
+    )
+    results, bundle = _run()
+    r = results.tool_results["gene_cn"]
+    assert vs.BY_CALL_FLAG in r.qc_flags
+    assert (r.summary or "").endswith(vs.FAILED_CHECK_NOTE)  # the failure is still shown
+    assert _finding(bundle, "gene:ERBB2").validation.validated is True
+    cdkn2a = _finding(bundle, "gene:CDKN2A")
+    assert cdkn2a.validation.failed_checks == ["CDKN2A deep deletion test"]
+    assert cdkn2a.validation.validated is False
+    _, values = build_summary(results, Pseudonyms())
+    assert values["gene_cn.genes.ERBB2.state"].validated is True
+    assert values["gene_cn.genes.CDKN2A.state"].validated is False
+
+
+def test_input_outside_validation_gets_the_outside_note() -> None:
+    from onca.evidence.build import _label
+
+    results, _ = _run()
+    tool = next(t for t in default_tools(FakeBackend()) if t.name == "gene_cn")
+    base = results.tool_results["gene_cn"].model_copy(
+        update={"summary": "Base.", "qc_flags": [INPUT_OUTSIDE_VALIDATION]}
+    )
+    out = _label(tool, base, {})
+    assert out.summary == "Base." + vs.OUTSIDE_VALIDATED_INPUT_NOTE
+    assert "Amplification calls are validated" not in (out.summary or "")
+    results = results.model_copy(update={"tool_results": {**results.tool_results, "gene_cn": out}})
+    caveats = deterministic_caveats(results)
+    assert f"{out.title}:{vs.OUTSIDE_VALIDATED_INPUT_NOTE}" in caveats
+    assert not any("Amplification calls are validated" in c for c in caveats)
+
+
 def test_failed_amplification_check_stays_on_amplification_calls(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -268,7 +331,8 @@ def test_failed_amplification_check_stays_on_amplification_calls(
     assert erbb2.validation.failed_checks == ["ERBB2 amplification test"]
     assert erbb2.validation.validated is False
     assert _region_with(bundle, "ERBB2").validation.failed_checks == ["ERBB2 amplification test"]
-    assert vs.BY_CALL_FLAG not in results.tool_results["gene_cn"].qc_flags
+    # A failure on a call key is applied per call; the result is still labelled by call type.
+    assert vs.BY_CALL_FLAG in results.tool_results["gene_cn"].qc_flags
 
 
 def test_failed_check_on_tool_key_blocks_gene_findings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -277,6 +341,7 @@ def test_failed_check_on_tool_key_blocks_gene_findings(monkeypatch: pytest.Monke
         {"gene_cn": [check_outcome(statement="Amplified genes per tumour", status="failed")]},
     )
     results, bundle = _run()
+    assert vs.BY_CALL_FLAG not in results.tool_results["gene_cn"].qc_flags
     erbb2 = _finding(bundle, "gene:ERBB2")
     assert erbb2.validation.failed_checks == ["Amplified genes per tumour"]
     assert erbb2.validation.validated is False

@@ -137,10 +137,17 @@ def finalise_findings(
         )
         custom = CUSTOM_PARAMS_FLAG in r.qc_flags
         failed = _failed_checks(f, region_genes or {})
+        feature = finding_feature(f.id)
+        # A finding whose value is a feature with its own entry takes that entry's status.
+        method_validated = (
+            validation_status.feature_validated(feature)
+            if feature is not None
+            else validation_status.tool_validated(f.tool)
+        )
         validation = f.validation.model_copy(
             update={
                 "validated": "method_not_validated" not in r.qc_flags
-                and validation_status.tool_validated(f.tool)
+                and method_validated
                 and not failed,
                 "failed_checks": failed,
                 "caveat": validation_status.tool_caveat(f.tool),

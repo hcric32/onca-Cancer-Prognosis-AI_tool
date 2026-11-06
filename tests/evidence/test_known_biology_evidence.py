@@ -175,3 +175,34 @@ def test_saved_bundle_shows_saved_and_current_failures_without_being_rewritten(
         update={"validation": saved.validation.model_copy(update={"failed_checks": ["old (X)"]})}
     )
     assert live_failed_checks(saved, failed_bundle) == ["old (X)", ERBB2_FAILED]
+
+
+def test_finding_with_a_feature_key_takes_the_features_validation_status() -> None:
+    """fga and wgd findings are not validated while their features are not, whatever the tool's
+    status (FGA used to show as validated through the ploidy tool)."""
+    _, bundle = _run()
+    for fid, feature in (
+        ("fga", "ploidy.fraction_genome_altered"),
+        ("wgd", "wgd.fraction_major_cn_ge_2"),
+    ):
+        f = _finding(bundle, fid)
+        assert f.validation.validated is vs.feature_validated(feature), fid
+
+
+def test_feature_finding_follows_the_feature_entry_not_the_tool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    status = vs.load_validation_status()
+    patched = dict(status)
+    patched["ploidy"] = status["ploidy"].model_copy(update={"validated": True})
+    patched["ploidy.fraction_genome_altered"] = status["ploidy.fraction_genome_altered"].model_copy(
+        update={"validated": False}
+    )
+    monkeypatch.setattr(vs, "load_validation_status", lambda: patched)
+    _, bundle = _run()
+    assert _finding(bundle, "fga").validation.validated is False
+    patched["ploidy.fraction_genome_altered"] = patched[
+        "ploidy.fraction_genome_altered"
+    ].model_copy(update={"validated": True})
+    _, bundle = _run()
+    assert _finding(bundle, "fga").validation.validated is True

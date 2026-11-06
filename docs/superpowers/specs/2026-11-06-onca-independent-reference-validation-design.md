@@ -1,6 +1,6 @@
 # Onca sub-project 6, stage 1b: independent-reference validation — design
 
-Date: 2026-11-06. Status: draft, awaiting Harry's approval.
+Date: 2026-11-06. Status: approved by Harry 2026-11-06.
 
 Thorsson Table S1 is kept locally at `papers/NIHMS958212-supplement-2.xlsx` (not tracked in
 git); its SHA-256 is recorded with the registry.

@@ -184,3 +184,40 @@ def test_doubling_agree_requires_floor() -> None:
 def test_min_n_at_least_one() -> None:
     with pytest.raises(ValidationError):
         make_check(min_n=0)
+
+
+def _with_nan_wgd(t: pd.DataFrame) -> pd.DataFrame:
+    t = t.copy()
+    t["onca_wgd"] = t["onca_wgd"].astype(object)
+    t["absolute_wgd"] = t["absolute_wgd"].astype(object)
+    t.loc[t.index[:20], "absolute_wgd"] = np.nan
+    t.loc[t.index[20:30], "onca_wgd"] = np.nan
+    return t
+
+
+def test_nan_wgd_rows_unmatched_for_doubling_agree() -> None:
+    t = _with_nan_wgd(make_table())
+    o = evaluate_ir(make_check(subset="doubling_agree", coverage_floor=0.75), t, "d")
+    assert o.n_matched == 170 and o.n == 170
+    assert o.coverage == pytest.approx(1.0)
+    assert o.disagree is not None and o.disagree.endswith("(n=0)")
+
+
+def test_nan_wgd_rows_unmatched_for_secondary() -> None:
+    t = _with_nan_wgd(make_table())
+    flip = t.index[30:70]
+    t.loc[flip, "absolute_wgd"] = ~t.loc[flip, "absolute_wgd"].astype(bool)
+    o = evaluate_ir(make_check(secondary_of="main"), t, "d")
+    assert o.n_matched == 170 and o.n == 40
+
+
+def test_nan_wgd_not_listed_as_disagreement() -> None:
+    t = _with_nan_wgd(make_table(n=200))
+    assert disagreement_rows(t).empty
+
+
+def test_small_n_matched_low_coverage_not_checked() -> None:
+    t = make_table(n=5)
+    t.loc[t.index[:2], "absolute_wgd"] = ~t.loc[t.index[:2], "absolute_wgd"]  # 60% agree
+    o = evaluate_ir(make_check(subset="doubling_agree", coverage_floor=0.75, min_n=10), t, "d")
+    assert o.status == "not checked" and o.reason is not None and "5 < 10" in o.reason

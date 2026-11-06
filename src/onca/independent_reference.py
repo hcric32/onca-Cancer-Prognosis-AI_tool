@@ -150,7 +150,11 @@ def evaluate_ir(check: IndependentReferenceCheck, table: pd.DataFrame, run_date:
     label = _label(check.statistic)
     expected = f"{label} >= {check.min_value:.2f}"
 
-    matched = table.dropna(subset=[check.onca_column, check.reference_column])
+    needed = [check.onca_column, check.reference_column]
+    if check.subset == "doubling_agree" or check.secondary_of is not None:
+        # A missing doubling call is unmatched, not "not doubled".
+        needed += ["onca_wgd", "absolute_wgd"]
+    matched = table.dropna(subset=needed)
     n_matched = len(matched)
 
     def outcome(
@@ -186,6 +190,8 @@ def evaluate_ir(check: IndependentReferenceCheck, table: pd.DataFrame, run_date:
 
     if n_matched == 0:
         return outcome("not checked", 0, reason="no matched rows")
+    if n_matched < check.min_n:
+        return outcome("not checked", n_matched, reason=f"{n_matched} < {check.min_n} matched rows")
 
     coverage: float | None = None
     agree_text: str | None = None
@@ -246,5 +252,6 @@ def evaluate_ir(check: IndependentReferenceCheck, table: pd.DataFrame, run_date:
 
 def disagreement_rows(table: pd.DataFrame) -> pd.DataFrame:
     """Patients where Onca's and ABSOLUTE's genome-doubling calls differ, sorted by index."""
-    differs = table["onca_wgd"].astype(bool) != table["absolute_wgd"].astype(bool)
-    return table.loc[differs, DISAGREEMENT_COLUMNS].sort_index()
+    called = table.dropna(subset=["onca_wgd", "absolute_wgd"])
+    differs = called["onca_wgd"].astype(bool) != called["absolute_wgd"].astype(bool)
+    return called.loc[differs, DISAGREEMENT_COLUMNS].sort_index()

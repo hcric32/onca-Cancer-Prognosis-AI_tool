@@ -316,6 +316,8 @@ Onca 0.1.0. 6 passed, 0 failed, 0 not checked.
 | `major_cn_fraction_absolute` | passed | r=0.991 | r >= 0.90 | 8500 | 7025 | 0.002 | 0.826 | r=0.991 (n=7025) | r=-0.955 (n=1475) | — | yes | — |
 | `major_cn_fraction_absolute_rescaled` | passed | r=0.976 | r >= 0.90 | 8500 | 1475 | 0.001 | — | — | — | — | no (reported only) | — |
 
+Tumours with no ABSOLUTE purity (added 2026-11-10 after the final review; the run is not re-recorded): they are used in each check but fall outside the four purity bands. `fga_thorsson`: 743 of 9142 (bands total 8399). `fga_cbioportal`: 743 of 9185 (bands total 8442). Later runs report them as "no purity: n=…" in the Purity bands column.
+
 Genome-doubling disagreements: 1475 tumours (Onca's call on ASCAT input and ABSOLUTE's differ), listed one by one in `~/onca-data/validation/doubling_disagreement.tsv` as caller disagreement on doubling, not Onca errors.
 
 Rows kept at each matching step:

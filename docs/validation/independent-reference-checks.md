@@ -2,7 +2,7 @@
 
 Status: **APPROVED by Harry on 2026-11-10**, with no changes to the draft. Nothing had been run against these checks before approval.
 No Onca value has been joined with any reference column, and no correlation has been computed.
-Drafted 2026-11-06. Approved 2026-11-10. Approval commit: recorded in each JSON entry's `approval_commit`.
+Drafted 2026-11-06. Approved 2026-11-10. Approval commit: `f8618f9`.
 Registry file: `src/onca/data/independent_reference_checks.json` (6 checks). This document
 mirrors it. If they ever differ, the JSON is what runs.
 

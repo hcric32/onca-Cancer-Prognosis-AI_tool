@@ -6,11 +6,18 @@ Usage: pixi run python scripts/validation/record_independent_reference.py [resul
 tests/concordance/test_independent_reference.py, with doubling_disagreement.tsv beside it).
 
 Each outcome becomes a recorded check (kind "independent_reference") on its output's status
-key, replacing a check with the same id. Each touched key's ``validated`` is then recomputed:
-no failed known-biology check, and every non-superseded check that counts towards status
-passed or carries a recorded owner exception (a "not checked" counting check leaves the key
-not validated). Each outcome is added to the key's evidence, and a dated results table is
-appended to docs/validation/independent-reference-checks.md.
+key, replacing a check with the same id and carrying the registry's approval commit. Each
+touched key's ``validated`` is then recomputed. Its recorded checks support validation when no
+known-biology check failed, no counting check blocks (failed without an owner exception) or was
+not checked, and at least one non-superseded counting check passed (or has an owner exception);
+reported-only checks never validate a key on their own. A key that was validated stays so only
+while its checks support it. A key that was not validated becomes validated only when its
+checks support it and its old "not validated" was explained by recorded checks alone: its
+evidence said no check existed yet, or its old checks did not support validation. A key held
+back for a reason found only in its evidence text (say, outside the validated input) is never
+flipped; the script prints it for review by hand, and prints every change of ``validated``.
+Each outcome is added to the key's evidence, and a dated results table is appended to
+docs/validation/independent-reference-checks.md.
 """
 
 from __future__ import annotations
@@ -25,8 +32,13 @@ import pandas as pd
 
 import onca
 from onca.config import data_dir
-from onca.independent_reference import IROutcome
-from onca.validation_status import FeatureStatus, RecordedCheck
+from onca.independent_reference import IndependentReferenceCheck, IROutcome, load_ir_checks
+from onca.validation_status import (
+    FeatureStatus,
+    RecordedCheck,
+    blocking_checks,
+    unchecked_checks,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 STATUS = REPO / "src" / "onca" / "data" / "validation_status.json"
@@ -57,7 +69,7 @@ def _statistic(o: IROutcome) -> str:
     return "; ".join(parts)
 
 
-def _to_check(o: IROutcome, run_label: str) -> RecordedCheck:
+def _to_check(o: IROutcome, run_label: str, approval_commit: str | None = None) -> RecordedCheck:
     return RecordedCheck(
         id=o.id,
         kind="independent_reference",
@@ -69,17 +81,36 @@ def _to_check(o: IROutcome, run_label: str) -> RecordedCheck:
         run_date=o.run_date,
         source=f"docs/validation/independent-reference-checks.md, results log {run_label}",
         counts_toward_status=o.counts_toward_status,
+        approval_commit=approval_commit,
     )
 
 
-def _validated(entry: FeatureStatus) -> bool:
+def _checks_support_validated(entry: FeatureStatus) -> bool:
+    """No failed known-biology check, nothing blocking or not checked, and at least one
+    counting, non-superseded check that passed or carries an owner exception."""
     if any(o.status == "failed" for o in entry.known_biology):
         return False
-    return all(
-        c.status == "passed" or (c.status == "failed" and c.owner_exception is not None)
+    if blocking_checks(entry) or unchecked_checks(entry):
+        return False
+    return any(
+        c.counts_toward_status
+        and c.superseded_by is None
+        and (c.status == "passed" or c.owner_exception is not None)
         for c in entry.checks
-        if c.counts_toward_status and c.superseded_by is None
     )
+
+
+def _false_explained_by_checks(old: FeatureStatus) -> bool:
+    """Whether a not-validated key's status is explained by its recorded checks alone."""
+    if old.evidence == NO_CHECK_EVIDENCE:
+        return True
+    return bool(old.checks) and not _checks_support_validated(old)
+
+
+def _validated(old: FeatureStatus, new: FeatureStatus) -> bool:
+    if not _checks_support_validated(new):
+        return False
+    return old.validated or _false_explained_by_checks(old)
 
 
 def _evidence_note(outcomes: list[IROutcome], run_label: str) -> str:
@@ -166,8 +197,10 @@ def record(
     *,
     run_label: str,
     disagreements: Path | None = None,
+    registry: list[IndependentReferenceCheck] | None = None,
 ) -> None:
     outcomes = [IROutcome.model_validate(r) for r in json.loads(results.read_text())]
+    approvals = {c.id: c.approval_commit for c in (registry or load_ir_checks())}
     status: dict[str, dict[str, Any]] = json.loads(status_path.read_text(encoding="utf-8"))
     unknown = sorted({o.output for o in outcomes} - set(status))
     if unknown:
@@ -179,18 +212,27 @@ def record(
     for key in dict.fromkeys(o.output for o in outcomes):
         mine = [o for o in outcomes if o.output == key]
         entry = status[key]
+        old = FeatureStatus.model_validate(entry)
         # Other checks are kept exactly as stored; new records always carry
         # counts_toward_status.
         checks: list[dict[str, Any]] = list(entry.get("checks", []))
         for o in mine:
-            new = _to_check(o, run_label).model_dump(exclude_none=True)
+            new = _to_check(o, run_label, approvals.get(o.id)).model_dump(exclude_none=True)
             at = next((i for i, c in enumerate(checks) if c["id"] == o.id), None)
             if at is None:
                 checks.append(new)
             else:
                 checks[at] = new
         entry["checks"] = checks
-        entry["validated"] = _validated(FeatureStatus.model_validate(entry))
+        updated = FeatureStatus.model_validate(entry)
+        entry["validated"] = _validated(old, updated)
+        if entry["validated"] != old.validated:
+            print(f"{key}: validated {old.validated} -> {entry['validated']}")
+        elif not old.validated and _checks_support_validated(updated):
+            print(
+                f"{key}: kept not validated: its recorded checks pass, but it was held back "
+                "for a reason in its evidence, not in recorded checks; review by hand"
+            )
         note = _evidence_note(mine, run_label)
         evidence = entry["evidence"]
         entry["evidence"] = note if evidence == NO_CHECK_EVIDENCE else f"{evidence}; {note}"

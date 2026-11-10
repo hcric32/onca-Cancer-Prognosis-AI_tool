@@ -165,7 +165,10 @@ def _strip_flag(results: AnalysisResults) -> AnalysisResults:
 def test_old_results_without_flag_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
     # The capture predates the 2026-11-10 independent-reference results; hold those keys at
     # their status then, so this test still checks only the gene_cn split.
+    # wGII's doubling caveat (owner decision 2026-11-10) also postdates it.
     patch_unvalidated(monkeypatch, *NOT_VALIDATED_BEFORE_2026_11_10)
+    status = vs.load_validation_status()
+    status["wgii"] = status["wgii"].model_copy(update={"caveat": None})
     expected = json.loads(PRE_SPLIT.read_text(encoding="utf-8"))
     results = _strip_flag(_run()[0])
     assert deterministic_caveats(results) == expected["caveats"]

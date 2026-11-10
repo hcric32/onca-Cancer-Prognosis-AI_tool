@@ -105,7 +105,8 @@ def test_shipped_status_matches_owner_decision_2026_10_01() -> None:
         assert entry.caveat == DOUBLING_CAVEAT
         assert "ASCAT" in entry.evidence and "ABSOLUTE" in entry.evidence
         assert "PASS" in entry.evidence and "FAIL" in entry.evidence
-    uncaveated = [n for n in status if n.split(".")[0] not in ("ploidy", "wgd", "cin_signatures")]
+    caveated = ("ploidy", "wgd", "wgii", "cin_signatures")
+    uncaveated = [n for n in status if n.split(".")[0] not in caveated]
     assert all(status[n].caveat is None for n in uncaveated)
 
 
@@ -338,3 +339,38 @@ def test_packaged_validated_set_unchanged_and_nothing_blocks() -> None:
     # deep deletion stays unvalidated: its GISTIC check still blocks
     blocking = vs.blocking_checks(s["gene_cn.deep_deletion"])
     assert [c.id for c in blocking] == ["gistic_deep_deletion"]
+
+
+def test_validated_with_unchecked_counting_check_rejected(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="check gistic_deep_deletion was not checked"):
+        _load_with_check(tmp_path, True, status="not checked")
+    assert not _load_with_check(tmp_path, False, status="not checked")["gene_cn"].validated
+    # Not counting, superseded, or covered by an owner exception: does not block.
+    assert _load_with_check(tmp_path, True, status="not checked", counts_toward_status=False)
+    assert _load_with_check(tmp_path, True, status="not checked", superseded_by="x")
+    assert _load_with_check(tmp_path, True, status="not checked", owner_exception="owner 2026")
+    loaded = _load_with_check(tmp_path, False, status="not checked")
+    assert [c.id for c in vs.unchecked_checks(loaded["gene_cn"])] == ["gistic_deep_deletion"]
+
+
+def test_shipped_status_has_no_unchecked_counting_check_on_validated_key() -> None:
+    s = vs.load_validation_status()
+    assert all(not vs.unchecked_checks(e) for e in s.values() if e.validated)
+
+
+def test_wgii_carries_doubling_caveat_owner_decision_2026_11_10() -> None:
+    # Harry, 2026-11-10: wGII keeps validated, with the same genome-doubling caveat as
+    # ploidy, wgd and their feature keys; it reaches the summary and every comparison.
+    from onca.tools.wgii import WgiiTool
+
+    status = vs.load_validation_status()
+    assert status["wgii"].validated and status["wgii"].caveat == DOUBLING_CAVEAT
+    assert "owner decision 2026-11-10" in status["wgii"].evidence
+    for key in ("ploidy", "wgd", "ploidy.fraction_genome_altered", "wgd.fraction_major_cn_ge_2"):
+        assert status[key].caveat == DOUBLING_CAVEAT
+    assert vs.tool_caveat("wgii") == DOUBLING_CAVEAT
+    assert vs.feature_caveat("wgii.wgii") == DOUBLING_CAVEAT
+    assert vs.feature_caveat("wgii.chromosomes_used") == DOUBLING_CAVEAT
+    res = run_analysis(uniform_profile(2, 2), [WgiiTool()]).tool_results["wgii"]
+    assert res.summary.endswith(f" Caveat: {DOUBLING_CAVEAT}")
+    assert "method_not_validated" not in res.qc_flags

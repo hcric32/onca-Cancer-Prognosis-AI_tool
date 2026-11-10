@@ -293,3 +293,63 @@ def test_log_entry_lists_matching_counts_when_present(tmp_path: Path) -> None:
     record(results, status_path, doc, run_label="2026-11-10")
     text = doc.read_text()
     assert "- thorsson: rows read 11080; matched to Onca 9142" in text
+
+
+# --- final-review fixes: when a key may become validated, approval commits ---
+
+CX = "cin_signatures.CX3"
+CX_EVIDENCE = (
+    "reference distribution built from whole-number ASCAT copy number, outside the method's "
+    "validated input"
+)
+
+
+def test_reported_only_checks_alone_leave_key_unvalidated(tmp_path: Path) -> None:
+    out, _ = _run(tmp_path, [_outcome("fga_thorsson", FGA, "passed", counts=False)])
+    assert out[FGA]["validated"] is False
+
+
+def test_evidence_only_false_is_never_flipped(tmp_path: Path, capsys) -> None:
+    # A key not validated for a reason held only in its evidence text stays not validated,
+    # even with a passing counting check; the script says so.
+    status = _status()
+    status[CX] = {"validated": False, "evidence": CX_EVIDENCE, "date": "2026-10-01"}
+    out, _ = _run(tmp_path, [_outcome("cx3_check", CX, "passed")], status)
+    assert out[CX]["validated"] is False
+    assert f"{CX}: kept not validated" in capsys.readouterr().out
+
+
+def test_false_with_passing_checks_already_recorded_is_never_flipped(tmp_path: Path) -> None:
+    # Its False is not explained by its recorded checks (they would allow True).
+    status = _status()
+    status["loh"] = {
+        "validated": False,
+        "evidence": "owner held back",
+        "date": "2026-09-25",
+        "checks": [_caller("loh_vs_ascat", "passed")],
+    }
+    out, _ = _run(tmp_path, [_outcome("loh_extra", "loh", "passed")], status)
+    assert out["loh"]["validated"] is False
+
+
+def test_flips_are_printed(tmp_path: Path, capsys) -> None:
+    status = _status()
+    status["loh"]["checks"] = [_caller("loh_vs_ascat", "passed")]
+    _run(
+        tmp_path,
+        [
+            _outcome("fga_thorsson", FGA, "passed"),
+            _outcome("loh_extra", "loh", "failed", statistic="r=0.100"),
+        ],
+        status,
+    )
+    printed = capsys.readouterr().out
+    assert f"{FGA}: validated False -> True" in printed
+    assert "loh: validated True -> False" in printed
+
+
+def test_approval_commit_copied_from_registry(tmp_path: Path) -> None:
+    out, _ = _run(tmp_path, [_outcome("fga_thorsson", FGA, "passed")])
+    assert out[FGA]["checks"][0]["approval_commit"] == "f8618f9"
+    out2, _ = _run(tmp_path, [_outcome("not_registered", FGA, "passed")])
+    assert "approval_commit" not in out2[FGA]["checks"][0]

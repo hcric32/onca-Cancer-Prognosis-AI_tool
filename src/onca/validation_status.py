@@ -90,6 +90,19 @@ def blocking_checks(entry: FeatureStatus) -> list[RecordedCheck]:
     ]
 
 
+def unchecked_checks(entry: FeatureStatus) -> list[RecordedCheck]:
+    """Recorded checks that count towards status, are not superseded, have no owner
+    exception, and were "not checked": the feature has not shown it passes them."""
+    return [
+        c
+        for c in entry.checks
+        if c.status == "not checked"
+        and c.counts_toward_status
+        and c.superseded_by is None
+        and c.owner_exception is None
+    ]
+
+
 @cache
 def _load_default() -> dict[str, FeatureStatus]:
     return _load()
@@ -97,8 +110,8 @@ def _load_default() -> dict[str, FeatureStatus]:
 
 def _load(path: Path | None = None) -> dict[str, FeatureStatus]:
     """Load a status file (default: the packaged one). Strict rule: an entry is never
-    ``validated`` while any of its known-biology checks failed or any blocking recorded
-    check failed."""
+    ``validated`` while any of its known-biology checks failed, any blocking recorded check
+    failed, or any recorded check that counts towards status was not checked."""
     if path is None:
         text = files("onca").joinpath("data", "validation_status.json").read_text()
     else:
@@ -110,6 +123,8 @@ def _load(path: Path | None = None) -> dict[str, FeatureStatus]:
         if entry.validated:
             for check in blocking_checks(entry):
                 raise ValueError(f"{key}: marked validated but check {check.id} failed")
+            for check in unchecked_checks(entry):
+                raise ValueError(f"{key}: marked validated but check {check.id} was not checked")
     return status
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from onca.annotation import TAYLOR_ARMS
@@ -104,5 +105,9 @@ def read_cbioportal_fga(path: Path) -> pd.Series:
     """cBioPortal FRACTION_GENOME_ALTERED, primary samples, first per patient."""
     df = pd.read_csv(path, sep="	", dtype={"sample_id": str})
     df = df.dropna(subset=["fraction_genome_altered"])
+    values = pd.to_numeric(df["fraction_genome_altered"], errors="raise").astype(float)
+    bad = df.loc[~np.isfinite(values), "sample_id"].tolist()
+    if bad:
+        raise ValueError(f"non-finite fraction_genome_altered in cBioPortal table: {bad[:5]}")
     df = _first_per_patient(df, "sample_id")
     return df["fraction_genome_altered"].astype(float).rename("fraction_genome_altered")

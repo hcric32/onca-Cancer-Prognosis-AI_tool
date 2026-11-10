@@ -11,7 +11,9 @@ from onca.independent_reference import (
     disagreement_rows,
     evaluate_ir,
     load_ir_checks,
+    verify_reference_files,
 )
+from onca.reference.pancanatlas import THORSSON_SHA256, read_cbioportal_fga
 
 CITE = {"authors": "A", "year": 2020, "journal": "J", "doi": "10/x", "location": "Table 1"}
 
@@ -123,7 +125,8 @@ def test_purity_bands_reported_not_scored() -> None:
     plain = evaluate_ir(make_check(min_value=0.5), t, "d")
     banded = evaluate_ir(make_check(min_value=0.5, purity_bands=True), t, "d")
     assert banded.status == plain.status == "passed"
-    assert list(banded.purity_bands) == ["<=0.4", "0.4-0.6", "0.6-0.8", ">0.8"]
+    assert list(banded.purity_bands) == ["<=0.4", "0.4-0.6", "0.6-0.8", ">0.8", "no purity"]
+    assert banded.purity_bands["no purity"] == "n=0"
     assert banded.purity_bands["<=0.4"].startswith("r=")
     assert plain.purity_bands == {}
 
@@ -221,3 +224,43 @@ def test_small_n_matched_low_coverage_not_checked() -> None:
     t.loc[t.index[:2], "absolute_wgd"] = ~t.loc[t.index[:2], "absolute_wgd"]  # 60% agree
     o = evaluate_ir(make_check(subset="doubling_agree", coverage_floor=0.75, min_n=10), t, "d")
     assert o.status == "not checked" and o.reason is not None and "5 < 10" in o.reason
+
+
+def test_tumours_without_purity_are_counted_in_bands() -> None:
+    t = make_table()
+    t.loc[t.index[:7], "absolute_purity"] = np.nan
+    o = evaluate_ir(make_check(min_value=0.5, purity_bands=True), t, "d")
+    assert o.purity_bands["no purity"] == "n=7"
+    bands = {k: v for k, v in o.purity_bands.items() if k != "no purity"}
+    banded = sum(int(v.split("(n=")[1].rstrip(")")) for v in bands.values())
+    assert banded + 7 == o.n
+
+
+def test_verify_reference_files(tmp_path: Path) -> None:
+    import hashlib
+
+    f = tmp_path / "ref.tsv"
+    f.write_text("a\n1\n")
+    digest = hashlib.sha256(f.read_bytes()).hexdigest()
+    good = make_check(reference_file="ref.tsv", reference_sha256=digest)
+    verify_reference_files([good], {"ref.tsv": f})
+    bad = make_check(id="c2", reference_file="ref.tsv", reference_sha256="0" * 64)
+    with pytest.raises(ValueError, match=r"c2: ref\.tsv sha256"):
+        verify_reference_files([good, bad], {"ref.tsv": f})
+    with pytest.raises(ValueError, match=r"no path for c1's reference file ref\.tsv"):
+        verify_reference_files([good], {})
+
+
+def test_thorsson_hash_constant_matches_registry() -> None:
+    thorsson = next(c for c in load_ir_checks() if c.id == "fga_thorsson")
+    assert thorsson.reference_sha256 == THORSSON_SHA256
+
+
+def test_cbioportal_reader_rejects_non_finite(tmp_path: Path) -> None:
+    f = tmp_path / "cbio.tsv"
+    rows = ["sample_id\tfraction_genome_altered", "TCGA-AA-0001-01\t0.2", "TCGA-AA-0002-01\tinf"]
+    f.write_text("\n".join(rows) + "\n")
+    with pytest.raises(ValueError, match="non-finite"):
+        read_cbioportal_fga(f)
+    f.write_text("\n".join(rows[:2]) + "\n")
+    assert read_cbioportal_fga(f).tolist() == [0.2]

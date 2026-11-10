@@ -21,6 +21,7 @@ from onca.independent_reference import (
     disagreement_rows,
     evaluate_ir,
     load_ir_checks,
+    verify_reference_files,
 )
 from onca.reference.pancanatlas import (
     THORSSON_TABLE,
@@ -44,6 +45,13 @@ RECOUNT = VALIDATION / "absolute_recount.tsv"
 RESULTS = VALIDATION / "independent_reference_results.json"
 DISAGREEMENT = VALIDATION / "doubling_disagreement.tsv"
 MATCHING = VALIDATION / "independent_reference_matching.json"
+
+# Where each registered reference_file is read from; hashed against the registry first.
+REFERENCE_FILES = {
+    THORSSON_TABLE.name: THORSSON_TABLE,
+    CBIOPORTAL.name: CBIOPORTAL,
+    SEGMENTS.name: SEGMENTS,
+}
 
 ONCA_FEATURES = {
     "ploidy.fraction_genome_altered": "onca_fga",
@@ -120,7 +128,7 @@ def _recount(counts: dict[str, dict[str, int]], onca: pd.DataFrame) -> pd.DataFr
     _require(ABS_TABLES, "ABSOLUTE tables (onca validation fetch)")
     ploidy = onca["ascat_ploidy"].dropna().rename("ascat_ploidy")
     ploidy.rename_axis("patient").reset_index().to_csv(ASCAT_PLOIDY, sep="\t", index=False)
-    assert ASCAT_PLOIDY.exists(), ASCAT_PLOIDY  # a missing file is silently "absent" in the CLI
+    assert ASCAT_PLOIDY.exists(), ASCAT_PLOIDY  # the CLI also rejects a missing file
     assert (
         independent_recount.main(
             [
@@ -203,6 +211,12 @@ def test_independent_reference_checks() -> None:
     unapproved = [c.id for c in checks if not c.approval_commit]
     if unapproved:
         pytest.skip(f"checks not yet approved by the owner: {', '.join(unapproved)}")
+    for path in REFERENCE_FILES.values():
+        _require(path, path.name)
+    try:
+        verify_reference_files(checks, REFERENCE_FILES)
+    except ValueError as e:
+        pytest.fail(str(e))
     counts: dict[str, dict[str, int]] = {}
     table = build_joined_table(counts)
     for source, steps in counts.items():

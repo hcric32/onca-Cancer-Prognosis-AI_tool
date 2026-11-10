@@ -199,7 +199,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ascat-ploidy", type=Path, default=None)
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
-    ascat = args.ascat_ploidy if args.ascat_ploidy and args.ascat_ploidy.exists() else None
+    ascat = args.ascat_ploidy
+    if ascat is not None and not ascat.exists():
+        ap.error(f"--ascat-ploidy file not found: {ascat}")
     out = build_table(args.segments, args.tables, ascat)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     out.to_csv(args.out, sep="\t", index=False)

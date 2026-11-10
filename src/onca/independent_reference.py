@@ -3,8 +3,10 @@ separate published or independent source, scored passed / failed / not checked."
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+from collections.abc import Iterable, Mapping
 from importlib.resources import files
 from pathlib import Path
 from typing import Literal, Self
@@ -20,6 +22,8 @@ Status = Literal["passed", "failed", "not checked"]
 
 # ABSOLUTE purity bands in global order: <=0.4, (0.4,0.6], (0.6,0.8], >0.8.
 PURITY_BANDS: tuple[str, ...] = ("<=0.4", "0.4-0.6", "0.6-0.8", ">0.8")
+# Reported after the bands: tumours used with no ABSOLUTE purity, so the bands add up to n.
+NO_PURITY = "no purity"
 
 DISAGREEMENT_COLUMNS = [
     "cancer_type",
@@ -110,6 +114,33 @@ def load_ir_checks(path: Path | None = None) -> list[IndependentReferenceCheck]:
         if c.superseded_by is not None and c.superseded_by not in ids:
             raise ValueError(f"check {c.id}: superseded_by {c.superseded_by!r} does not exist")
     return checks
+
+
+def verify_reference_files(
+    checks: Iterable[IndependentReferenceCheck], paths: Mapping[str, Path]
+) -> None:
+    """Raise unless each check's reference file (``paths`` maps a registered
+    ``reference_file`` name to where it is) has the registered sha256."""
+    digests: dict[Path, str] = {}
+    problems = []
+    for c in checks:
+        path = paths.get(c.reference_file)
+        if path is None:
+            problems.append(f"no path for {c.id}'s reference file {c.reference_file}")
+            continue
+        if path not in digests:
+            h = hashlib.sha256()
+            with path.open("rb") as fh:
+                for block in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(block)
+            digests[path] = h.hexdigest()
+        if digests[path] != c.reference_sha256:
+            problems.append(
+                f"{c.id}: {c.reference_file} sha256 {digests[path]} != registered "
+                f"{c.reference_sha256}"
+            )
+    if problems:
+        raise ValueError("reference files differ from the registry: " + "; ".join(problems))
 
 
 def active_ir_checks(checks: list[IndependentReferenceCheck]) -> list[IndependentReferenceCheck]:
@@ -236,6 +267,7 @@ def evaluate_ir(check: IndependentReferenceCheck, table: pd.DataFrame, run_date:
     if check.purity_bands:
         for band in PURITY_BANDS:
             bands[band] = _describe(check.statistic, _band_rows(rows, band), check)
+        bands[NO_PURITY] = f"n={int(rows['absolute_purity'].isna().sum())}"
 
     diff = (rows[check.onca_column] - rows[check.reference_column]).abs()
     return outcome(

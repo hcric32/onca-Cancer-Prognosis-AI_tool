@@ -95,3 +95,25 @@ def test_choose_samples_primary_called_first_sorted():
 def test_script_imports_no_onca():
     src = SCRIPT.read_text()
     assert not re.search(r"^\s*(from|import)\s+onca\b", src, re.M)
+
+
+def test_missing_ascat_ploidy_file_is_an_error(tmp_path, capsys):
+    # Given but absent is a mistake, not "run without ASCAT ploidy".
+    import pytest
+
+    with pytest.raises(SystemExit) as exc:
+        ir.main(
+            [
+                "--segments",
+                str(tmp_path / "segs.txt"),
+                "--tables",
+                str(tmp_path / "tables.txt"),
+                "--ascat-ploidy",
+                str(tmp_path / "missing.tsv"),
+                "--out",
+                str(tmp_path / "out.tsv"),
+            ]
+        )
+    assert exc.value.code == 2
+    assert "missing.tsv" in capsys.readouterr().err
+    assert not (tmp_path / "out.tsv").exists()

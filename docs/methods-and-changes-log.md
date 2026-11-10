@@ -414,3 +414,26 @@ This log is the readable summary that links them. Entries for 2026-09-24 to 2026
 - **Check engine** for independent-reference checks: doubling-agreement subset, 0.75 coverage floor, per-tumour disagreement list, purity bands; missing doubling calls are unmatched, and too few matched tumours gives "not checked".
 - **Draft registry** (6 checks) written from confirmed definitions — Thorsson FGA: |log2| > 0.1 from baseline ploidy, ABSOLUTE-based (Knijnenburg 2018); cBioPortal FGA: |seg.mean| ≥ 0.2, no purity/ploidy adjustment. **No results looked at.** Awaiting Harry's approval before anything runs.
 - **Tests:** 1702 passed, 1 skipped; ruff and mypy clean.
+
+## 2026-11-10 — Independent-reference validation (stage 1b): checks approved, run and recorded (branch `m1c-validation-independent-reference`)
+
+- **Registered:** 6 independent-reference checks (`src/onca/data/independent_reference_checks.json`, mirrored in `docs/validation/independent-reference-checks.md`). Harry approved them on 2026-11-10 with no changes (commit `f8618f9`), before any check was run. Pass marks are now frozen.
+- **Run:** `tests/concordance/test_independent_reference.py` (marker `reference`). It writes the ASCAT-ploidy table, re-runs the independent recount with it (so the rescaled columns are filled; 8,500 tumours have one), joins every source to Onca per patient, and writes `~/onca-data/validation/independent_reference_results.json`, `doubling_disagreement.tsv` and `independent_reference_matching.json`.
+- **Rows kept at each matching step:**
+  - Onca: 9,966 reference cases; 9,497 primary (-01) tumours, one per participant.
+  - Thorsson: 11,080 rows read; 10,713 after dropping NA/blank values; 9,142 matched to Onca.
+  - cBioPortal: 10,767 samples read, none missing; 10,199 primary, one per participant; 9,185 matched to Onca.
+  - ABSOLUTE: 10,786 table rows; 9,847 called; 9,302 primary, one per participant (all have a recount); 8,500 matched to Onca.
+- **Results:** 6 passed, 0 failed, 0 not checked (dated table in the results log of `independent-reference-checks.md`):
+  - FGA vs Thorsson: ρ = 0.843 (pass mark 0.80), n = 9,142, median |diff| 0.040.
+  - FGA vs cBioPortal: ρ = 0.811 (pass mark 0.75), n = 9,185, median |diff| 0.031. The ≤0.4 purity band is the weakest (ρ = 0.659, n = 1,400), as expected from cBioPortal's unadjusted log-ratio threshold. Bands are reported only.
+  - wGII vs the Burrell recount, doubling-agreeing tumours: r = 0.940 (pass mark 0.90), n = 7,025 of 8,500 matched (agreement 0.826, floor 0.75). Disagreeing tumours: r = 0.526 (n = 1,475).
+  - Major-CN fraction vs the Bielski recount, agreeing tumours: r = 0.991, n = 7,025. Disagreeing tumours: r = −0.955 (n = 1,475): the two callers chose opposite doubling solutions.
+  - Rescaled secondary checks (reported only): wGII r = 0.900 (exactly at its pass mark: 0.9002), major-CN fraction r = 0.976, each n = 1,475. Rescaling ABSOLUTE to ASCAT's ploidy explains the disagreement for the major-CN fraction, and only just for wGII.
+- **Doubling disagreements:** 1,475 tumours, listed one by one in `~/onca-data/validation/doubling_disagreement.tsv` as caller disagreement on doubling, not Onca errors.
+- **Validated status:** three keys changed from not validated to **validated**, because every counting check on them now passes and no known-biology check failed: `wgii` (the retired wGII-vs-`GI` check is superseded and ignored), `ploidy.fraction_genome_altered` and `wgd.fraction_major_cn_ge_2`. No other key changed. The recorder is `scripts/validation/record_independent_reference.py` (unit tests in `tests/test_record_independent_reference.py`). Unlike the known-biology recorder, it can set validated to true, following the approved rule.
+- **No failures**, so no investigation was added to `concordance-thresholds.md`. No pass mark changed.
+- **Other reference tests:** not re-run today. The run was stopped part-way because the machine ran low on memory. No caller code changed, but the stage 1 verdicts (45 passed, 1 expected failure, 4 failed with known values; known biology 22/22) still need confirming.
+- **Tests updated:** tests that used wGII as their example of a not-validated method now mark it not validated themselves (`patch_unvalidated` in `tests/helpers.py`). The pre-split gene_cn capture test holds the three keys at their earlier status, so it still checks only the gene_cn split. The shipped-status tests now expect the three new validated keys.
+- **Deferred:** the focal-region caller check is the next gap (spec §8).
+- **Tests:** 1713 passed, 1 skipped; ruff and mypy clean.

@@ -18,6 +18,7 @@ from onca.agent.summaries import (
 from onca.formatting import percentile_ordinal
 from onca.tools.base import ToolStatus
 from tests.agent.support import make_results
+from tests.helpers import patch_unvalidated
 from tests.test_results_contract import GOLDEN_DATA_KEYS
 
 
@@ -55,9 +56,10 @@ def test_values_are_formatted_for_display() -> None:
     assert pct.display.startswith(percentile_ordinal(75.0)) and "BRCA (n=4)" in pct.display
 
 
-def test_unvalidated_values_are_listed() -> None:
+def test_unvalidated_values_are_listed(monkeypatch: pytest.MonkeyPatch) -> None:
+    patch_unvalidated(monkeypatch, "wgii")
     summary, values = build_summary(make_results(), Pseudonyms())
-    assert values["wgii.wgii"].validated is False  # wgii is not validated
+    assert values["wgii.wgii"].validated is False  # wgii marked not validated
     assert "wgii.wgii" in summary.not_validated
     assert values["ploidy.ploidy"].validated is True
 
@@ -164,7 +166,10 @@ def test_exploratory_summary_marks_every_value_exploratory() -> None:
     assert rerun and all(v.exploratory for v in rerun.values())
 
 
-def test_ref_statuses_follow_tool_validation_and_exploratory() -> None:
+def test_ref_statuses_follow_tool_validation_and_exploratory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_unvalidated(monkeypatch, "wgii")
     p = Pseudonyms()
     results = make_results()
     summary, _ = build_summary(results, p)

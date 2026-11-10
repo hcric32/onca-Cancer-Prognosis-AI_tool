@@ -20,7 +20,14 @@ from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.results import AnalysisResults
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION
 from onca.tools.registry import default_tools
-from tests.helpers import SegmentSpec, check_outcome, make_profile, patch_known_biology
+from tests.helpers import (
+    NOT_VALIDATED_BEFORE_2026_11_10,
+    SegmentSpec,
+    check_outcome,
+    make_profile,
+    patch_known_biology,
+    patch_unvalidated,
+)
 from tests.test_cin_signatures import FakeBackend
 
 PAD = 50_000
@@ -155,7 +162,10 @@ def _strip_flag(results: AnalysisResults) -> AnalysisResults:
     return results.model_copy(update={"tool_results": {**results.tool_results, "gene_cn": old}})
 
 
-def test_old_results_without_flag_unchanged() -> None:
+def test_old_results_without_flag_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The capture predates the 2026-11-10 independent-reference results; hold those keys at
+    # their status then, so this test still checks only the gene_cn split.
+    patch_unvalidated(monkeypatch, *NOT_VALIDATED_BEFORE_2026_11_10)
     expected = json.loads(PRE_SPLIT.read_text(encoding="utf-8"))
     results = _strip_flag(_run()[0])
     assert deterministic_caveats(results) == expected["caveats"]

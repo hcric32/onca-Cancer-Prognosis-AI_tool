@@ -303,4 +303,24 @@ registry approved as drafted.
 
 ## Results log
 
-*(Empty until the first run.)*
+### 2026-11-10
+
+Onca 0.1.0. 6 passed, 0 failed, 0 not checked.
+
+| Id | Status | Statistic | Expected | n matched | n used | Median \|diff\| | Doubling agreement | Agreeing | Disagreeing | Purity bands | Counts | Reason |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `fga_thorsson` | passed | rho=0.843 | rho >= 0.80 | 9142 | 9142 | 0.040 | — | — | — | <=0.4: rho=0.837 (n=1395); 0.4-0.6: rho=0.881 (n=2252); 0.6-0.8: rho=0.878 (n=2790); >0.8: rho=0.845 (n=1962) | yes | — |
+| `fga_cbioportal` | passed | rho=0.811 | rho >= 0.75 | 9185 | 9185 | 0.031 | — | — | — | <=0.4: rho=0.659 (n=1400); 0.4-0.6: rho=0.806 (n=2253); 0.6-0.8: rho=0.920 (n=2809); >0.8: rho=0.933 (n=1980) | yes | — |
+| `wgii_burrell_absolute` | passed | r=0.940 | r >= 0.90 | 8500 | 7025 | 0.005 | 0.826 | r=0.940 (n=7025) | r=0.526 (n=1475) | — | yes | — |
+| `wgii_burrell_absolute_rescaled` | passed | r=0.900 | r >= 0.90 | 8500 | 1475 | 0.044 | — | — | — | — | no (reported only) | — |
+| `major_cn_fraction_absolute` | passed | r=0.991 | r >= 0.90 | 8500 | 7025 | 0.002 | 0.826 | r=0.991 (n=7025) | r=-0.955 (n=1475) | — | yes | — |
+| `major_cn_fraction_absolute_rescaled` | passed | r=0.976 | r >= 0.90 | 8500 | 1475 | 0.001 | — | — | — | — | no (reported only) | — |
+
+Genome-doubling disagreements: 1475 tumours (Onca's call on ASCAT input and ABSOLUTE's differ), listed one by one in `~/onca-data/validation/doubling_disagreement.tsv` as caller disagreement on doubling, not Onca errors.
+
+Rows kept at each matching step:
+
+- onca: reference cases 9966; primary -01, one per participant 9497
+- thorsson: rows read 11080; after dropping missing (NA/blank/non-numeric) 10713; one per participant 10713; matched to Onca 9142
+- cbioportal: rows read 10767; after dropping missing 10767; primary -01 10199; one per participant 10199; matched to Onca 9185
+- absolute: table rows read 10786; called 9847; called, primary -01, one per participant 9302; matched to Onca 8500; recount rows (chosen sample has segments) 9302; recount wGII present 9302; recount major-CN fraction present 9302; recount rescaled wGII present 8500; recount matched to Onca 8500

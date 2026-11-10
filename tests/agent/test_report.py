@@ -38,7 +38,7 @@ from onca.validation_status import (
     gene_cn_call_note,
 )
 from tests.agent.support import claim, draft_json, make_results
-from tests.helpers import busy_profile, make_profile
+from tests.helpers import busy_profile, make_profile, patch_unvalidated
 from tests.test_cin_signatures import FakeBackend
 
 GOOD = draft_json(
@@ -251,7 +251,10 @@ def test_qc_flags_become_fixed_caveats() -> None:
         assert f"{title}: {QC_CAVEATS[flag]}" in caveats, (tool, flag)
 
 
-def test_unvalidated_methods_use_the_not_validated_wording() -> None:
+def test_unvalidated_methods_use_the_not_validated_wording(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_unvalidated(monkeypatch, "wgii")
     results = make_results()
     caveats = deterministic_caveats(results)
     for tool in ("gene_cn", "wgii"):

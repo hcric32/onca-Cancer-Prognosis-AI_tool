@@ -128,3 +128,20 @@ def patch_erbb2_failure(monkeypatch: pytest.MonkeyPatch) -> None:
             ],
         },
     )
+
+
+# Keys that were not validated until the independent-reference checks passed on 2026-11-10.
+NOT_VALIDATED_BEFORE_2026_11_10 = (
+    "wgii",
+    "ploidy.fraction_genome_altered",
+    "wgd.fraction_major_cn_ge_2",
+)
+
+
+def patch_unvalidated(monkeypatch: pytest.MonkeyPatch, *keys: str) -> None:
+    """Mark the given status keys not validated, so tests that need an unvalidated method do
+    not depend on the shipped status."""
+    status = dict(vs.load_validation_status())
+    for key in keys:
+        status[key] = status[key].model_copy(update={"validated": False})
+    monkeypatch.setattr(vs, "load_validation_status", lambda: status)

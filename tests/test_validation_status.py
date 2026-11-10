@@ -5,6 +5,7 @@ import pytest
 
 from onca import validation_status as vs
 from onca.analysis import run_analysis
+from onca.independent_reference import active_ir_checks, load_ir_checks
 from onca.known_biology import CheckOutcome
 from onca.tools.base import ToolStatus
 from onca.tools.genome_state import PloidyTool, WgdTool
@@ -82,6 +83,10 @@ DOUBLING_CAVEAT = (
 )
 
 
+# Validated after their independent-reference checks passed (results log 2026-11-10).
+VALIDATED_2026_11_10 = {"wgii", "ploidy.fraction_genome_altered", "wgd.fraction_major_cn_ge_2"}
+
+
 def test_shipped_status_matches_owner_decision_2026_10_01() -> None:
     status = vs.load_validation_status()
     validated = {name for name, entry in status.items() if entry.validated}
@@ -92,6 +97,7 @@ def test_shipped_status_matches_owner_decision_2026_10_01() -> None:
         "loh",
         "cin_signatures",
         "gene_cn.amplification",
+        *VALIDATED_2026_11_10,
     }
     assert {"gene_cn", "wgii", "cin_signatures"} <= set(status)
     for name in ("ploidy", "wgd"):
@@ -131,11 +137,13 @@ def test_feature_key_is_checked_before_tool_key(monkeypatch: pytest.MonkeyPatch)
     assert vs.tool_validated("ploidy")  # the tool itself stays validated
 
 
-def test_shipped_uncovered_features_are_not_validated() -> None:
+def test_shipped_features_validated_by_independent_reference_2026_11_10() -> None:
     status = vs.load_validation_status()
     for feature in ("ploidy.fraction_genome_altered", "wgd.fraction_major_cn_ge_2"):
-        assert not vs.feature_validated(feature)
-        assert status[feature].evidence == "no pre-registered check covers this feature"
+        assert vs.feature_validated(feature)
+        assert status[feature].evidence.startswith("independent-reference checks 2026-11-10: ")
+        ir = [c for c in status[feature].checks if c.kind == "independent_reference"]
+        assert ir and all(c.status == "passed" for c in ir)
     assert vs.feature_validated("ploidy.ploidy") and vs.feature_validated("aneuploidy.score")
     tools = {k for k in status if "." not in k}
     assert all(k.split(".", 1)[0] in tools for k in status)  # feature keys name a known tool
@@ -308,7 +316,11 @@ def test_packaged_status_records_existing_caller_checks() -> None:
     assert abs_wgd.owner_exception
     cin = next(c for c in s["cin_signatures"].checks if c.id == "cin_whole_number")
     assert cin.status == "failed" and not cin.counts_toward_status
-    assert all(c.kind == "caller" for e in s.values() for c in e.checks)
+    # Everything else is a caller check, apart from the independent-reference records.
+    others = {c.kind for e in s.values() for c in e.checks if c.kind != "caller"}
+    assert others <= {"independent_reference"}
+    ir = {c.id for e in s.values() for c in e.checks if c.kind == "independent_reference"}
+    assert ir == {c.id for c in active_ir_checks(load_ir_checks())}
 
 
 def test_packaged_validated_set_unchanged_and_nothing_blocks() -> None:
@@ -320,6 +332,7 @@ def test_packaged_validated_set_unchanged_and_nothing_blocks() -> None:
         "aneuploidy",
         "loh",
         "gene_cn.amplification",
+        *VALIDATED_2026_11_10,
     }
     assert all(not vs.blocking_checks(e) for e in s.values() if e.validated)
     # deep deletion stays unvalidated: its GISTIC check still blocks

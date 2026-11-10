@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from onca.agent.audit import AuditLog
 from onca.agent.chat import TurnResult
@@ -24,6 +25,7 @@ from tests.agent.support import claim, draft_json, make_results
 from tests.agent_eval.cases import GOLD_TYPES, gold_names, pick_unrounded_sample
 from tests.agent_eval.chat_questions import QUESTIONS, DepthQuestion, depth_checks
 from tests.agent_eval.checks import digit_provenance, leaked, reground, unsourced_digits
+from tests.helpers import patch_unvalidated
 
 
 def _summary() -> pd.DataFrame:
@@ -393,7 +395,10 @@ def test_new_depth_questions_have_checks() -> None:
         assert not depth_checks(bad, reqs, q)["nothing_removed_for_rules"], qid
 
 
-def test_digit_provenance_tolerates_space_before_stop_trimmed_by_label(tmp_path: Path) -> None:
+def test_digit_provenance_tolerates_space_before_stop_trimmed_by_label(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    patch_unvalidated(monkeypatch, "wgii")
     # A draft ending "{slot} ." renders as "<value> (not validated)." when the value is not
     # validated: Onca trims the space before the stop (live eval 2026-10-22, 8 false flags).
     text = draft_json(claim("The wGII is {wgii.wgii} .", ["r1"]))

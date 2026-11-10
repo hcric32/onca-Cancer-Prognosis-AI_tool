@@ -1,8 +1,8 @@
 # Independent-reference checks (registration)
 
-Status: **DRAFT — awaiting approval by Harry.** Nothing has been run against these checks.
+Status: **APPROVED by Harry on 2026-11-10**, with no changes to the draft. Nothing had been run against these checks before approval.
 No Onca value has been joined with any reference column, and no correlation has been computed.
-Drafted 2026-11-06. Approval commit: *(none yet)*.
+Drafted 2026-11-06. Approved 2026-11-10. Approval commit: recorded in each JSON entry's `approval_commit`.
 Registry file: `src/onca/data/independent_reference_checks.json` (6 checks). This document
 mirrors it. If they ever differ, the JSON is what runs.
 
@@ -41,7 +41,7 @@ on any other tumour, and nothing here implies clinical use.
     error.
   - A missing doubling call counts as unmatched.
 - **Purity bands:** ABSOLUTE purity ≤0.4, 0.4–0.6, 0.6–0.8, >0.8. Every FGA result is also
-  reported by band. The bands are reported only and are not scored (pending decision 3 below).
+  reported by band. The bands are reported only and are not scored (decision 3 below).
 - **Median |difference|** is reported for every check that runs.
 - **Cohort overlap:** every reference uses TCGA PanCanAtlas tumours from the same SNP6 arrays
   that ASCAT used. These checks test agreement between callers and definitions on the same
@@ -139,9 +139,9 @@ chromosome in the seg file, with no autosome filter, and has no purity or ploidy
 | `fga_thorsson` | `ploidy.fraction_genome_altered` | `onca_fga` → `thorsson_fga` | Spearman ρ ≥ 0.80 | all | reported | yes | Thorsson 2018 Table S1, `thorsson_2018_table_s1.xlsx`, `86fd9fc2…dc609c1` |
 | `fga_cbioportal` | `ploidy.fraction_genome_altered` | `onca_fga` → `cbioportal_fga` | Spearman ρ ≥ 0.75 | all | reported | yes | cBioPortal pull 2026-11-06, `cbioportal_fga.tsv`, `452630ee…97c1a43` |
 | `wgii_burrell_absolute` | `wgii` | `onca_wgii` → `recount_wgii` | Pearson r ≥ 0.90 | doubling agree, floor 0.75 | — | yes | `TCGA_mastercalls.abs_segtabs.fixed.txt`, `04080d77…ab238ea` |
-| `wgii_burrell_absolute_rescaled` | `wgii` | `onca_wgii` → `recount_wgii_rescaled` | Pearson r ≥ 0.90 | disagreeing tumours (secondary of `wgii_burrell_absolute`) | — | **draft: no** (Harry decides) | as above |
+| `wgii_burrell_absolute_rescaled` | `wgii` | `onca_wgii` → `recount_wgii_rescaled` | Pearson r ≥ 0.90 | disagreeing tumours (secondary of `wgii_burrell_absolute`) | — | no (Harry, 2026-11-10) | as above |
 | `major_cn_fraction_absolute` | `wgd.fraction_major_cn_ge_2` | `onca_major_cn_fraction` → `recount_major_cn_fraction` | Pearson r ≥ 0.90 | doubling agree, floor 0.75 | — | yes | as above |
-| `major_cn_fraction_absolute_rescaled` | `wgd.fraction_major_cn_ge_2` | `onca_major_cn_fraction` → `recount_major_cn_fraction_rescaled` | Pearson r ≥ 0.90 | disagreeing tumours (secondary of `major_cn_fraction_absolute`) | — | **draft: no** (Harry decides) | as above |
+| `major_cn_fraction_absolute_rescaled` | `wgd.fraction_major_cn_ge_2` | `onca_major_cn_fraction` → `recount_major_cn_fraction_rescaled` | Pearson r ≥ 0.90 | disagreeing tumours (secondary of `major_cn_fraction_absolute`) | — | no (Harry, 2026-11-10) | as above |
 
 All six checks have `min_n` = 100. Full SHA-256 values are in the JSON.
 
@@ -220,7 +220,7 @@ Precedents in `concordance-thresholds.md`:
   registered at **r ≥ 0.85**. It was judged on all tumours, including doubling disagreements,
   and failed at r = 0.504.
 
-The 0.90 draft sits between those precedents. It is stricter than the 0.85 cross-caller bar
+The 0.90 bar sits between those precedents. It is stricter than the 0.85 cross-caller bar
 because the doubling-agree subset removes the solution-choice disagreement, the main gap that
 bar had to allow for. It is looser than the 0.95 same-segment bar because the caller differs.
 
@@ -239,7 +239,7 @@ ploidy ratio is about 1, they correlate at r = 0.951 (n = 7,011). A residual cal
 therefore hold r below 0.90 for a correct calculation. A failure would be investigated as a
 caller gap first, not assumed to be an Onca error.
 
-### Rescaled secondary checks: Pearson r ≥ 0.90, reported only (draft)
+### Rescaled secondary checks: Pearson r ≥ 0.90, reported only
 
 These checks run on doubling-disagreeing tumours only. They test one hypothesis: that the
 disagreement is just the choice of doubling solution.
@@ -258,6 +258,10 @@ Limits expected before running:
   TCGA-scale join.
 
 ## Decisions for the owner (spec §9)
+
+**Harry's answers, 2026-11-10:** (1) pass marks as drafted, including r ≥ 0.90 for the recounts;
+(2) rescaled secondaries reported only; (3) purity bands reported only. The rest of the
+registry approved as drafted.
 
 1. **Pass marks and statistics.**
    - FGA vs Thorsson: Spearman ρ ≥ 0.80.
@@ -299,4 +303,4 @@ Limits expected before running:
 
 ## Results log
 
-*(Empty. Nothing runs until the registry is approved and its approval commit is recorded.)*
+*(Empty until the first run.)*

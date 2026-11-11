@@ -411,8 +411,9 @@ values, and they serve as anchors, with the differences listed below.
 - **Closest evidence:**
   - Gene amplification vs GISTIC +2: κ 0.529 (bar 0.50, passed), which is about a gene-level
     F1 of 0.53. GISTIC +2 is a relative log-ratio call, a different definition from Onca's.
-  - Stage 1b: within doubling-agreeing tumours, ASCAT and ABSOLUTE ploidy correlate at r 0.892
-    (0.951 where the ploidy ratio is about 1).
+  - Within doubling-agreeing tumours, ASCAT and ABSOLUTE ploidy correlate at r 0.892
+    (n 7,025), and at 0.951 (n 7,011) where the ploidy ratio is about 1 (concordance log, entry
+    2026-10-01 "Investigation scripts committed", reproducing the 2026-09-25 join).
 - **Why higher than 0.53:** both sides now use the same definition. That removes the
   relative-vs-absolute gap that held the gene kappa down.
 - **Why not as high as 0.82** (clear canonical homozygous deletions): the callers still
@@ -439,9 +440,10 @@ values, and they serve as anchors, with the differences listed below.
   checks are judged on the same tumours.
 - **Closest evidence:**
   - Canonical focal homozygous deletions agree with GISTIC −2 at κ 0.817 (CDKN2A), 0.832
-    (CDKN2B) and 0.814 (MTAP). Where a deletion is clearly homozygous, two pipelines on the
+    (CDKN2B) and 0.810 (MTAP) (concordance log, entry 2026-10-01 "Investigation scripts
+    committed", corrected join on panel v1.1). Where a deletion is clearly homozygous, two pipelines on the
     same arrays agree at about F1 0.82.
-  - Onca's deep deletions were 81.4% precise against GISTIC −2.
+  - Onca's deep deletions were 81.4% precise against GISTIC −2 (same v1.1 run).
   - The overall κ 0.286 is **not** an anchor. GISTIC −2 is a relative call that also labels
     deep single-copy losses (the recorded cause of that failure).
 - **Why below 0.82:**

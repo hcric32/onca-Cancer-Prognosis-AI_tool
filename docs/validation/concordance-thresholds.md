@@ -595,3 +595,64 @@ holes. Any change to Onca's region definition or to the checks is a new, separat
 decision by the owner.
 
 **No threshold is changed.** The pass marks, matching rule and defaults are as approved.
+
+#### 2026-11-11 (later) — Cause analysis (analysis only; no check, threshold or default changed)
+
+Scripts: `scripts/validation/region_failure_causes.py` (every unmatched region on the scored,
+doubling-agreeing tumours put in one cause bucket, using the run's own join code) and
+`scripts/validation/region_failure_followups.py`. The bucket counts reproduce the recorded
+pooled precision and recall exactly (amplification 0.515 / 0.642, deep deletion 0.716 / 0.480).
+Buckets: the other caller has no segments over most of the region (hole); the regions overlap
+but miss the 0.5 reciprocal rule (partial overlap); the other caller's copy number does not reach
+its own cut, split into "just below" (at least 75% of the cut), "clearly below", and "would pass
+this caller's cut" (a ploidy difference).
+
+| Unmatched regions, share of that side's regions | Amp, Onca side | Amp, ABSOLUTE side | Del, Onca side | Del, ABSOLUTE side |
+|---|---|---|---|---|
+| Other caller's CN just below its cut / says 1 copy | 0.275 | 0.089 | 0.089 | 0.171 |
+| Other caller's CN clearly below cut / says ≥ 2 copies | 0.087 | 0.163 | 0.130 | 0.320 |
+| Partial overlap (fails 0.5 reciprocal) | 0.060 | 0.080 | 0.041 | 0.029 |
+| Hole in the other caller's segments | 0.034 | 0.000 | 0.023 | 0.000 |
+| Ploidy difference (other CN passes this caller's cut) | 0.029 | 0.026 | — | — |
+
+**Finding 1 — amplification disagreement is mostly at the cut-off.** 41% of Onca's amplified
+regions peak below 1.25 × Onca's cut (2 × ploidy). Only 31% of those within 10% of the cut
+match, against 60–64% for regions well above it. Where ABSOLUTE is "just below", the two callers
+nearly always differ by exactly one copy (Onca 4 vs ABSOLUTE 3, 5 vs 4, 7 vs 6, …). The ploidies
+agree closely (ASCAT minus ABSOLUTE: median −0.003, interquartile range −0.044 to 0.048), so
+this is two callers seeing the same gain and rounding it to neighbouring whole copy numbers on
+either side of a sharp cut, not a ploidy disagreement. This is the main cause of the low
+amplification precision.
+
+**Finding 2 — small regions rarely match.** Below 100 kb only 20% of ABSOLUTE's and 29–42% of
+Onca's regions match (amplification 87–90% of ABSOLUTE regions of 1–10 Mb and above match).
+ABSOLUTE has many more tiny regions, especially deep deletions: 42% of its deep-deleted regions
+are under 100 kb, and these make up 65% of the deep deletions Onca misses. For most of them
+ASCAT's segments show two or more copies, so the difference is in segmentation resolution:
+the two callers break the genome into segments differently, which is beyond Onca's control.
+
+**Finding 3 — five colorectal tumours with noisy ASCAT profiles.** Colorectal deep-deletion
+precision is very low (READ 0.087, COAD 0.211) because Onca calls far more deep deletions there
+than ABSOLUTE (READ 484 vs 78). Five tumours account for about 590 of the roughly 970 unmatched
+ones: TCGA-AG-A02G, TCGA-AA-A01K, TCGA-AG-A01J, TCGA-AG-A02X and TCGA-AA-A029. Each has 111–165
+homozygous-deletion segments in ASCAT's own summary (the median tumour has 0 and the 99th
+percentile has 11), yet all five pass ASCAT's QC. Onca reports what the input says. The most
+frequent loci (3p14 *FHIT*, 16q23 *WWOX*, 20p12 *MACROD2*) are known common fragile sites, so
+some of these deletions may be real and missed by ABSOLUTE's coarser segmentation. The study does
+not settle which.
+
+**Other observations.** Quiet tumour types (THCA, PCPG, THYM, KIRC) have very low F1 on few
+regions: a handful of borderline calls on either side decides them. Deep-deletion recall rises
+with purity, as recorded in the purity bands.
+
+**Implications (for owner decision; nothing here changes a check or a default):**
+1. A borderline flag for regions whose peak is close to the cut (for example within one copy, or
+   within 25%) would mark the calls least likely to be reproduced by another caller. Today the
+   gene borderline margin (`gene.borderline`, 0.1 copies) is too narrow to catch a one-copy
+   difference on whole-number input. The sensitivity check moves the amplification cut only
+   through its ploidy nudges (±0.1, ±0.2, so at most ±0.4 copies), and `gene.amp_ploidy_factor`
+   itself is not nudged. Such a flag would change what is shown, not the region definition.
+2. The planned QC verdict (roadmap: "TCGA frequency + QC verdict") could flag profiles with an
+   extreme number of homozygous-deletion segments, such as the five tumours above.
+3. A minimum region size, or a check scored only on regions ≥ 100 kb, would have to be a new
+   registered check approved before it is run. The current results stand as recorded.

@@ -1,0 +1,129 @@
+{
+  "version": "0.1-draft",
+  "approval_commit": null,
+  "checks": {
+    "impossible_fit": {
+      "title": "Impossible copy-number fit",
+      "source": "ASCAT TCGA release 'Wrong fit' and 'HD size' flags; PCAWG; the ploidy tolerance and arm fraction are Onca rules of thumb.",
+      "thresholds": {
+        "hd_largest_mb": 20,
+        "hd_total_mb": 40,
+        "arm_hd_fraction": 0.5,
+        "ploidy_tolerance": 0.5
+      }
+    },
+    "noisy_profile": {
+      "title": "Noisy profile",
+      "source": "Onca draft; hd_count is a placeholder until it is calibrated on the TCGA reference.",
+      "thresholds": {
+        "hd_count": 16,
+        "fail_multiple": 3,
+        "hd_total_mb": 25
+      }
+    },
+    "doubling_ambiguity": {
+      "title": "Genome-doubling ambiguity",
+      "source": "Onca draft; PURPLE's whole-genome-doubling rule (more than 10 autosomes with a typical major copy number above 1.5).",
+      "thresholds": {
+        "zero_allele_fraction": 0.02,
+        "odd_even_fraction": 0.05,
+        "purple_autosomes": 10,
+        "purple_major": 1.5
+      }
+    },
+    "low_purity": {
+      "title": "Low tumour purity",
+      "source": "Onca draft purity cut-offs.",
+      "thresholds": {
+        "warn_below": 0.2,
+        "deep_deletion_note_at_or_below": 0.4
+      }
+    },
+    "near_normal": {
+      "title": "Near-normal profile",
+      "source": "Onca draft.",
+      "thresholds": {
+        "diploid_fraction": 0.97
+      }
+    }
+  },
+  "fragile_sites": {
+    "GRCh37": [
+      {
+        "gene": "FHIT",
+        "chromosome": "3",
+        "start": 59747277,
+        "end": 61251459
+      },
+      {
+        "gene": "WWOX",
+        "chromosome": "16",
+        "start": 78099400,
+        "end": 79212667
+      },
+      {
+        "gene": "MACROD2",
+        "chromosome": "20",
+        "start": 13976015,
+        "end": 16033842
+      },
+      {
+        "gene": "PARK2",
+        "chromosome": "6",
+        "start": 161347417,
+        "end": 162727775
+      },
+      {
+        "gene": "PTPRD",
+        "chromosome": "9",
+        "start": 8314246,
+        "end": 10613002
+      },
+      {
+        "gene": "DMD",
+        "chromosome": "X",
+        "start": 31115794,
+        "end": 33357558
+      }
+    ],
+    "GRCh38": [
+      {
+        "gene": "FHIT",
+        "chromosome": "3",
+        "start": 59733003,
+        "end": 61237133
+      },
+      {
+        "gene": "WWOX",
+        "chromosome": "16",
+        "start": 78133297,
+        "end": 79246564
+      },
+      {
+        "gene": "MACROD2",
+        "chromosome": "20",
+        "start": 13995369,
+        "end": 16053197
+      },
+      {
+        "gene": "PARK2",
+        "chromosome": "6",
+        "start": 161768449,
+        "end": 163148807
+      },
+      {
+        "gene": "PTPRD",
+        "chromosome": "9",
+        "start": 8314246,
+        "end": 10613002
+      },
+      {
+        "gene": "DMD",
+        "chromosome": "X",
+        "start": 31097677,
+        "end": 33339609
+      }
+    ]
+  },
+  "fragile_sites_source": "FHIT, WWOX, PRKN (PARK2) and PTPRD: Onca gene panel v1.1 (GENCODE release 46 basic; GRCh37 via the lift37 mapping). MACROD2 and DMD: Ensembl gene spans fetched 2026-11-11 (GRCh38: Ensembl release 116 REST; GRCh37: grch37.rest.ensembl.org), which are GENCODE-equivalent gene models. PARK2 is the older name of PRKN."
+}

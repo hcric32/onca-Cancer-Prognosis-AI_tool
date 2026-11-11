@@ -28,19 +28,20 @@ Definition
   is not 1 or is missing breaks the run). Its value is the lowest total CN in the
   run (NaN-safe; NaN when every CN in the run is missing).
 
-Our own interpretation choices (not in the definition above)
-------------------------------------------------------------
-* A tumour whose ABSOLUTE ploidy is missing or <= 0 produces no amplification
-  regions; deep deletion and homdel_flag are still computed.
-* An empty gap (``gap <= 0``: abutting or overlapping segments) never crosses the
-  centromere, since nothing unmeasured lies between them.
+The centromere inequalities are applied literally to every consecutive pair,
+including abutting segments (gap == 0; gap_start = current.end + 1,
+gap_end = next.start - 1).
+
+Tumours with no usable ploidy
+-----------------------------
+A tumour whose ABSOLUTE ploidy is missing or <= 0 produces no amplification
+regions; deep deletion and homdel_flag are still computed.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
-import hashlib
 import json
 import os
 import sys
@@ -48,6 +49,16 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+REPO = Path(__file__).resolve().parents[2]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+from scripts.validation.independent_recount import (  # noqa: E402
+    _sha256,
+    choose_samples,
+    normalise_chrom,
+)
 
 AUTOSOMES = {str(i) for i in range(1, 23)}
 MAX_GAP = 100_000
@@ -64,51 +75,6 @@ ACROCENTRIC_ACEN = {
 
 REGION_COLUMNS = ["patient", "sample", "type", "chromosome", "start", "end", "value"]
 SAMPLE_COLUMNS = ["patient", "sample", "absolute_ploidy", "absolute_purity", "genome_doublings"]
-
-
-def normalise_chrom(value: object) -> str:
-    """Map '1.0', 'chr1', '23.0', 'X' ... to '1'..'22', 'X', 'Y' or the raw string."""
-    s = str(value).strip()
-    if s.lower().startswith("chr"):
-        s = s[3:]
-    try:
-        f = float(s)
-    except ValueError:
-        return s.upper()
-    if f != int(f):
-        return s
-    n = int(f)
-    if n == 23:
-        return "X"
-    if n == 24:
-        return "Y"
-    return str(n)
-
-
-def choose_samples(tables: pd.DataFrame) -> pd.DataFrame:
-    """One primary-tumour (-01) called sample per patient, first by sorted id."""
-    t = tables.loc[tables["call status"] == "called"].copy()
-    t["array"] = t["array"].astype(str)
-    t = t.loc[t["array"].str[13:15] == "01"].sort_values("array", kind="stable")
-    t["patient"] = t["array"].str[:12]
-    t = t.drop_duplicates("patient", keep="first")
-    return pd.DataFrame(
-        {
-            "patient": t["patient"].to_numpy(),
-            "sample": t["array"].to_numpy(),
-            "absolute_ploidy": pd.to_numeric(t["ploidy"], errors="coerce").to_numpy(),
-            "absolute_purity": pd.to_numeric(t["purity"], errors="coerce").to_numpy(),
-            "genome_doublings": pd.to_numeric(t["Genome doublings"], errors="coerce").to_numpy(),
-        }
-    ).reset_index(drop=True)
-
-
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for block in iter(lambda: fh.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
 
 
 def centromere_bounds(arms: pd.DataFrame) -> dict[str, tuple[int, int]]:
@@ -174,7 +140,7 @@ def _runs(
         if cur is not None:
             gap = s - cur["end"] - 1
             gap_start, gap_end = cur["end"] + 1, s - 1
-            crosses = gap > 0 and gap_start < q_start and gap_end > p_end
+            crosses = gap_start < q_start and gap_end > p_end
             if gap <= MAX_GAP and not crosses:
                 cur["end"] = max(cur["end"], e)
                 cur["vals"].append(v)

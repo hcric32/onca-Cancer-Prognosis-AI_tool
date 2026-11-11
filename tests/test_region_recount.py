@@ -101,6 +101,21 @@ def test_centromere_splits() -> None:
     assert len(kinds(rr.recount_regions(s, 2.0, ARMS), "amplification")) == 2
 
 
+def test_abutting_segments_across_centromere_split() -> None:
+    # junction at 125_000_000 lies inside (p_end, q_start) = (121_500_000, 128_900_001)
+    s = segs([("1.0", 124_000_000, 125_000_000, 10), ("1.0", 125_000_001, 126_000_000, 10)])
+    assert len(kinds(rr.recount_regions(s, 2.0, ARMS), "amplification")) == 2
+
+
+def test_centromere_exact_boundaries_do_not_split() -> None:
+    # gap_end == p_end: gap 121_499_001..121_500_000
+    s = segs([("1.0", 121_000_000, 121_499_000, 10), ("1.0", 121_500_001, 121_600_000, 10)])
+    assert len(kinds(rr.recount_regions(s, 2.0, ARMS), "amplification")) == 1
+    # gap_start == q_start: gap 128_900_001..128_950_000
+    s = segs([("1.0", 128_000_000, 128_900_000, 10), ("1.0", 128_950_001, 129_000_000, 10)])
+    assert len(kinds(rr.recount_regions(s, 2.0, ARMS), "amplification")) == 1
+
+
 def test_gap_not_reaching_centromere_merges() -> None:
     s = segs([("1.0", 121_000_000, 121_400_000, 10), ("1.0", 121_450_001, 121_480_000, 10)])
     assert len(kinds(rr.recount_regions(s, 2.0, ARMS), "amplification")) == 1

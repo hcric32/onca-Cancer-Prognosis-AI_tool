@@ -4,7 +4,7 @@ Status: stage 1b checks (the first six) **APPROVED by Harry on 2026-11-10**, wit
 Drafted 2026-11-06. Approved 2026-11-10. Approval commit: `f8618f9`.
 Stage 1c focal-region checks (the last three): **APPROVED by Harry 2026-11-11, no changes to
 pass marks.** Nothing had been run against them before approval. Registered 2026-11-11.
-Approval commit: recorded in each JSON entry's `approval_commit`. See
+Approval commit: `e168596`. See
 [Stage 1c: focal-region checks](#stage-1c-focal-region-checks).
 Registry file: `src/onca/data/independent_reference_checks.json` (9 checks). This document
 mirrors it. If they ever differ, the JSON is what runs.
@@ -316,7 +316,7 @@ registry approved as drafted.
 ## Stage 1c: focal-region checks
 
 Status: **APPROVED by Harry 2026-11-11, no changes to pass marks.** Registered 2026-11-11.
-Approval commit: recorded in each JSON entry's `approval_commit`. Nothing had been run against
+Approval commit: `e168596`. Nothing had been run against
 these checks before approval: no region result existed, the export and recount scripts had not
 been run on TCGA data, and no agreement had been computed.
 

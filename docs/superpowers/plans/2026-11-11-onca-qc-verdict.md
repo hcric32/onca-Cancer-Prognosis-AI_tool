@@ -135,9 +135,10 @@ Rules (from the spec, including Claude's calls after the builder check):
 
 ```python
 def test_noisy_count_warns_then_fails():
-    assert check(assess_quality(many_hds(16), None), "noisy_profile").status == "warning"
-    assert check(assess_quality(many_hds(48), None), "noisy_profile").status == "failed"
-    assert check(assess_quality(many_hds(5), None), "noisy_profile").status == "passed"
+    cut = int(load_qc_registry().checks["noisy_profile"].thresholds["hd_count"])
+    assert check(assess_quality(many_hds(cut), None), "noisy_profile").status == "warning"
+    assert check(assess_quality(many_hds(3 * cut), None), "noisy_profile").status == "failed"
+    assert check(assess_quality(many_hds(cut - 1), None), "noisy_profile").status == "passed"
 
 def test_fragile_site_hds_do_not_count():  # Review Focus 4
     v = assess_quality(fragile_hds(20), None)
@@ -148,7 +149,7 @@ def test_noisy_total_length_rule():
     assert check(assess_quality(many_hds(3, size=9_000_000), None), "noisy_profile").status == "warning"
 
 def test_count_rule_not_checked_for_possibly_targeted_input():
-    c = check(assess_quality(many_hds(48, source_format="cnvkit"), None), "noisy_profile")
+    c = check(assess_quality(many_hds(60, source_format="cnvkit"), None), "noisy_profile")
     assert c.status == "not_checked" and "targeted" in (c.reason or "")
 
 def test_quiet_undoubled_tumour_not_ambiguous():  # Review Focus 3
@@ -167,7 +168,7 @@ def test_allele_free_input_not_checked():  # Review Focus 1
     assert check(v, "near_normal").status in ("passed", "warning")
 ```
 
-`many_hds(n, size=50_000, source_format="ascat")` = 1+1 genome with `n` 0+0 segments of `size` bp spread across autosomes outside fragile sites; `fragile_hds(n)` puts `n` small HDs inside the GRCh38 *WWOX*, *FHIT* and *MACROD2* spans; `total_only_profile()` = `busy_profile()` with alleles removed.
+Tests that need a clearly failing count use 60 HDs (3 × any cut-off the Task 7 rule can give stays below the outliers' 111). `many_hds(n, size=50_000, source_format="ascat")` = 1+1 genome with `n` 0+0 segments of `size` bp spread across autosomes outside fragile sites; `fragile_hds(n)` puts `n` small HDs inside the GRCh38 *WWOX*, *FHIT* and *MACROD2* spans; `total_only_profile()` = `busy_profile()` with alleles removed.
 
 - [ ] **Step 2: Run** — expected: FAIL.
 - [ ] **Step 3: Implement** `hd_summary` and the two checks as specified.
@@ -193,7 +194,7 @@ def test_allele_free_input_not_checked():  # Review Focus 1
 
 ```python
 def test_analysis_carries_verdict_and_finding_warnings():
-    results, bundle = run_analysis_with_evidence(many_hds(48), default_tools(), sensitivity=False)
+    results, bundle = run_analysis_with_evidence(many_hds(60), default_tools(), sensitivity=False)
     assert results.qc is not None and results.qc.verdict == "fails"
     wgii = next(f for f in bundle.findings if f.tool == "wgii")
     assert any("noisy" in w for w in wgii.qc_warnings)
@@ -207,12 +208,9 @@ def test_old_results_without_qc_load():  # Review Focus 5
     data = json.loads(old_results_json())  # a committed pre-QC results.json fixture without "qc"
     r = AnalysisResults.model_validate(data)
     assert r.qc is None and finding_warnings(r.qc, any_finding()) == []
-
-def test_schema_committed():  # existing tests/test_results_contract.py must still pass after regeneration
-    ...
 ```
 
-(The last line is a reminder: run `tests/test_results_contract.py`; do not write a new test.)
+Also run the existing `tests/test_results_contract.py` after regenerating the schema.
 
 - [ ] **Step 2: Run** — expected: FAIL.
 - [ ] **Step 3: Implement**; regenerate the schema with `~/.pixi/bin/pixi run schema`.

@@ -412,8 +412,10 @@ values, and they serve as anchors, with the differences listed below.
   - Gene amplification vs GISTIC +2: κ 0.529 (bar 0.50, passed), which is about a gene-level
     F1 of 0.53. GISTIC +2 is a relative log-ratio call, a different definition from Onca's.
   - Within doubling-agreeing tumours, ASCAT and ABSOLUTE ploidy correlate at r 0.892
-    (n 7,025), and at 0.951 (n 7,011) where the ploidy ratio is about 1 (concordance log, entry
-    2026-10-01 "Investigation scripts committed", reproducing the 2026-09-25 join).
+    (n 7,025) (concordance log, entry 2026-10-01 "Investigation scripts committed",
+    reproducing the 2026-09-25 join). In tumours with 0.6 < Onca/ABSOLUTE ploidy ratio < 1.6
+    they correlate at r 0.951 (n 7,011) (same entry, correction 2). Excluding only the ±15%
+    ratio classes around 2 and 0.5 gives r 0.844 (n 7,140).
 - **Why higher than 0.53:** both sides now use the same definition. That removes the
   relative-vs-absolute gap that held the gene kappa down.
 - **Why not as high as 0.82** (clear canonical homozygous deletions): the callers still

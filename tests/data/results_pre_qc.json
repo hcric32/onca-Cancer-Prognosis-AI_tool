@@ -1,0 +1,4073 @@
+{
+  "build": "GRCh38",
+  "cancer_type": null,
+  "cancer_type_in_reference": null,
+  "capability": {
+    "items": [
+      {
+        "available": true,
+        "message": "Ploidy and genome alteration can run with the files provided.",
+        "missing": [],
+        "title": "Ploidy and genome alteration",
+        "tool_name": "ploidy"
+      },
+      {
+        "available": true,
+        "message": "Whole-genome doubling can run with the files provided.",
+        "missing": [],
+        "title": "Whole-genome doubling",
+        "tool_name": "wgd"
+      },
+      {
+        "available": true,
+        "message": "Arm-level aneuploidy can run with the files provided.",
+        "missing": [],
+        "title": "Arm-level aneuploidy",
+        "tool_name": "aneuploidy"
+      },
+      {
+        "available": true,
+        "message": "Gene-level copy number can run with the files provided.",
+        "missing": [],
+        "title": "Gene-level copy number",
+        "tool_name": "gene_cn"
+      },
+      {
+        "available": true,
+        "message": "Loss of heterozygosity and homozygous deletions can run with the files provided.",
+        "missing": [],
+        "title": "Loss of heterozygosity and homozygous deletions",
+        "tool_name": "loh"
+      },
+      {
+        "available": true,
+        "message": "Weighted genome instability index can run with the files provided.",
+        "missing": [],
+        "title": "Weighted genome instability index",
+        "tool_name": "wgii"
+      },
+      {
+        "available": true,
+        "message": "Chromosomal instability (CIN) signatures can run with the files provided.",
+        "missing": [],
+        "title": "Chromosomal instability (CIN) signatures",
+        "tool_name": "cin_signatures"
+      }
+    ]
+  },
+  "created_at": "2026-11-12T00:00:00+00:00",
+  "ingest_notes": [],
+  "input_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "onca_version": "0.1.0",
+  "reference": null,
+  "reference_comparisons": [],
+  "sample_label": "synthetic",
+  "schema_version": "1",
+  "source_format": "synthetic",
+  "tool_results": {
+    "aneuploidy": {
+      "data": {
+        "arms_called": 1,
+        "calls": {
+          "10p": "not_called",
+          "10q": "not_called",
+          "11p": "not_called",
+          "11q": "not_called",
+          "12p": "not_called",
+          "12q": "not_called",
+          "13q": "not_called",
+          "14q": "not_called",
+          "15q": "not_called",
+          "16p": "not_called",
+          "16q": "not_called",
+          "17p": "not_called",
+          "17q": "not_called",
+          "18p": "loss",
+          "18q": "not_called",
+          "19p": "not_called",
+          "19q": "not_called",
+          "1p": "not_called",
+          "1q": "not_called",
+          "20p": "not_called",
+          "20q": "not_called",
+          "21q": "not_called",
+          "22q": "not_called",
+          "2p": "not_called",
+          "2q": "not_called",
+          "3p": "not_called",
+          "3q": "not_called",
+          "4p": "not_called",
+          "4q": "not_called",
+          "5p": "not_called",
+          "5q": "not_called",
+          "6p": "not_called",
+          "6q": "not_called",
+          "7p": "not_called",
+          "7q": "not_called",
+          "8p": "not_called",
+          "8q": "not_called",
+          "9p": "not_called",
+          "9q": "not_called"
+        },
+        "gained_arms": [],
+        "lost_arms": [
+          "18p"
+        ],
+        "score": 1
+      },
+      "provenance": {
+        "backend": null,
+        "citation": "Taylor et al., Cancer Cell 2018: an arm is gained or lost when \u226580% of it is altered in one direction and neutral when <20% is altered; the aneuploidy score counts altered arms (0-39).",
+        "dependencies": {},
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "onca_version": "0.1.0",
+        "params": {},
+        "runtime_seconds": 0.003,
+        "tool_name": "aneuploidy",
+        "tool_version": "1.0.0"
+      },
+      "qc_flags": [
+        "few_arms_called"
+      ],
+      "reason": null,
+      "result_id": "aneuploidy:000000000000:1.0.0:44136fa355b3",
+      "status": "ok",
+      "summary": "1 of 1 callable chromosome arms are altered relative to a baseline of 3 copies (aneuploidy score 1), including losses of 18p.",
+      "title": "Arm-level aneuploidy",
+      "tool_name": "aneuploidy"
+    },
+    "cin_signatures": {
+      "data": {
+        "activities": {
+          "CX1": 0.188492732816364,
+          "CX10": 0.0,
+          "CX11": 0.0,
+          "CX12": 0.0,
+          "CX13": 0.0,
+          "CX15": 0.0,
+          "CX16": 0.012577931433666,
+          "CX17": 0.0,
+          "CX2": 0.0,
+          "CX3": 0.674765903295661,
+          "CX4": 0.0175735283397685,
+          "CX5": 0.0254733584567151,
+          "CX6": 0.0,
+          "CX8": 0.0,
+          "CX9": 0.0807668502735096
+        },
+        "backend": "drews2022",
+        "licence_notice": "CIN signatures computed with CINSignatureQuantification (academic, non-commercial licence; commercial use requires a licence from the copyright holders).",
+        "withheld": {
+          "CX14": "cannot be detected from whole-number copy number",
+          "CX7": "cannot be detected from whole-number copy number"
+        }
+      },
+      "provenance": {
+        "backend": "drews2022",
+        "citation": "Drews et al., A pan-cancer compendium of chromosomal instability, Nature 2022",
+        "dependencies": {
+          "CINSignatureQuantification": "1.2.0"
+        },
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "onca_version": "0.1.0",
+        "params": {},
+        "runtime_seconds": 0.467,
+        "tool_name": "cin_signatures",
+        "tool_version": "1.0.0"
+      },
+      "qc_flags": [
+        "method_not_validated",
+        "rounded_copy_number_input",
+        "input_outside_validation"
+      ],
+      "reason": null,
+      "result_id": "cin_signatures:000000000000:1.0.0:44136fa355b3",
+      "status": "ok",
+      "summary": "Strongest CIN signatures: CX3 (0.67), CX1 (0.19), CX9 (0.08). Copy number was supplied as whole numbers, which the method was not designed for: CX7 and CX14 depend on copy-number changes smaller than one copy, so they cannot be detected and are withheld, and the other signatures are approximate. This result is not validated: the input is outside what the method was validated on (see the caveat and docs/validation/concordance-thresholds.md). Caveat: Validated for unrounded absolute copy number only. On whole-number input CX7 and CX14 are withheld and the result is not validated; reference percentiles are built from whole-number ASCAT copy number and are not validated.",
+      "title": "Chromosomal instability (CIN) signatures",
+      "tool_name": "cin_signatures"
+    },
+    "gene_cn": {
+      "data": {
+        "amplified": [],
+        "deep_deleted": [],
+        "genes": {
+          "ABCB1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "ABCC3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "ABI1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "ABL1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ABL2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "ACACA": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ACKR3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "ACVR1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "ACVR2A": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "ADARB2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ADGRA2": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "ADHFE1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "AFDN": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "AFF4": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "AGGF1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "AGK": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "AGO1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "AIP": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "AKT1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "AKT1S1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "AKT2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "AKT3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ALDH1A3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ALK": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ALOX12B": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "ALOX15B": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "AMER1": {
+            "copy_number": null,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "not_covered"
+          },
+          "ANK1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "ANKRD11": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "ANKRD26": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "APC": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "APEX1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "APLNR": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "AR": {
+            "copy_number": null,
+            "partial": false,
+            "role": "oncogene",
+            "state": "not_covered"
+          },
+          "ARAF": {
+            "copy_number": null,
+            "partial": false,
+            "role": "oncogene",
+            "state": "not_covered"
+          },
+          "ARHGAP26": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "ARHGAP35": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "ARHGEF12": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "ARHGEF28": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ARID1A": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "ARID1B": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "ARID2": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "ARID3A": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "ARID3B": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "ARNT": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "ASCL1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "ASXL3": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ATF1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ATG5": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "ATM": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "ATMIN": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "ATP1A1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "ATP6V1B2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "ATRIP": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "ATRX": {
+            "copy_number": null,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "not_covered"
+          },
+          "AURKA": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "AURKB": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "AURKC": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "AVIL": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "AXIN1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "AXL": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "B2M": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "BAALC": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "BACH1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "BACH2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "BAP1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "BARD1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "BCL10": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "BCL11A": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "BCL2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "BCL2L2": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "BCL3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "BCL6": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "BCL9": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "BCL9L": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "BCOR": {
+            "copy_number": null,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "not_covered"
+          },
+          "BCR": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "BIRC3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "BIRC5": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "BMPR1A": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "BRAF": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "BRCA1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "BRCA2": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "BRD2": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "BRD3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "BRD4": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "BRD9": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "BRSK1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "CAD": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CALR": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "CAMTA1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "CANT1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CARD11": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CASP8": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "CASR": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "CAV1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "CBFA2T3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "CBFB": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "CBL": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "CCN6": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "CCNB3": {
+            "copy_number": null,
+            "partial": false,
+            "role": "oncogene",
+            "state": "not_covered"
+          },
+          "CCND1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "CCND2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CCND3": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "CCNE1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "CD19": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "CD274": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CD276": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "CD28": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CD58": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "CD70": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CD74": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "CD79A": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "CD79B": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "CDC42": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CDH1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "CDH2": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CDH4": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CDK12": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "CDK4": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CDK6": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "CDK8": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "CDKN1B": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "CDKN1C": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "CDKN2A": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "CDKN2B": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "CDKN2C": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "CDX2": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "CEP43": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CHD4": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CHEK1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "CHEK2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "CHTF8": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "CIC": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "CILK1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "CLIP1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CMTR2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "COL1A1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "COL5A1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "COP1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "CRBN": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "CREB1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CREBBP": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "CRKL": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CRLF2": {
+            "copy_number": null,
+            "partial": false,
+            "role": "oncogene",
+            "state": "not_covered"
+          },
+          "CRTC1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "CSF3R": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CTCF": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "CTDNEP1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "CTLA4": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CTR9": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "CUL3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "CUL4A": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "CYLD": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "CYP19A1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "CYSLTR2": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "D2HGDH": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "DCUN1D1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "DDR2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "DDX3X": {
+            "copy_number": null,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "not_covered"
+          },
+          "DDX4": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "DDX5": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "DEK": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "DHX15": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "DIS3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "DIS3L2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "DLL3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "DNM2": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "DNMT1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "DOT1L": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "DUSP22": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "DUSP4": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "DUSP9": {
+            "copy_number": null,
+            "partial": false,
+            "role": "oncogene",
+            "state": "not_covered"
+          },
+          "E2F3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ECSIT": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "ECT2L": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "EGFL7": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "EGFR": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "EIF4A2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ELF3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "ELF4": {
+            "copy_number": null,
+            "partial": false,
+            "role": "oncogene",
+            "state": "not_covered"
+          },
+          "ELK4": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "ELL": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "ELL2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "ELN": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "EML4": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "EMSY": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "EPCAM": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "EPHA3": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "EPHA7": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "EPHB1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "EPHB4": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "EPOR": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "ERBB2": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ERBB3": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ERBB4": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ERC1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ERCC3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "ERF": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "ERRFI1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "ESCO1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "ESCO2": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "ESR1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ETS1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "ETV1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ETV4": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "ETV5": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ETV6": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "ETV7": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "EWSR1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "EZH2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "FANCA": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "FANCD2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "FAS": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "FAT1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "FBXW7": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "FCGR2B": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "FES": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "FGF1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "FGF10": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "FGF19": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "FGF23": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "FGF3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "FGF4": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "FGF6": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "FGF7": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "FGF9": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "FGFR1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "FGFR2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "FGFR3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "FGFR4": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "FHIT": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "FLCN": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "FLI1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "FLT1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "FLT3": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "FLT4": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "FOLR1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "FOXA1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "FOXF1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "FOXL2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "FOXN4": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "FOXO1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "FOXP1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "FRS2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "FSTL1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "FUBP1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "FURIN": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "FUS": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "FYN": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "FZR1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "GAB1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "GAB2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "GABRA6": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "GATA2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "GATA3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "GATA4": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "GATA6": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "GLI1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "GNA11": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "GNA12": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "GNA13": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "GNAS": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "GNB1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "GPC3": {
+            "copy_number": null,
+            "partial": false,
+            "role": "oncogene",
+            "state": "not_covered"
+          },
+          "GPS2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "GRB7": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "GSK3B": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "GTF2I": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "H1-4": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "H2AC17": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "H3-3A": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "H3C2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "H3C3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "HDAC1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "HDAC2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "HDAC4": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "HDAC7": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "HFE": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "HGF": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "HIP1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "HIRA": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "HMGA1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "HMGA2": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "HOXA13": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "HOXB13": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "HSD17B2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "HSD3B1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "HSP90AA1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ICOSLG": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ID1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ID3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "IDH1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "IDH2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "IFNGR1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "IGF1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "IGF1R": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "IGF2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "IKBKE": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "IKZF3": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "IL3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "IL6ST": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "IL7R": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "INHA": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "INHBA": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "INSR": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "INTS6": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "IQGAP1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "IRF2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "IRF4": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "IRF8": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "IRS1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "IRS2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ITPKB": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "JAK1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "JAK2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "JAK3": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "JARID2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "JAZF1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "JUN": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "KAT7": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "KDM5A": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "KDM5C": {
+            "copy_number": null,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "not_covered"
+          },
+          "KDM6A": {
+            "copy_number": null,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "not_covered"
+          },
+          "KDR": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "KEL": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "KIAA1549": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "KIT": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "KLF4": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "KLF5": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "KMT2A": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "KMT2C": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "KRAS": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "KSR2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "LASP1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "LATS1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "LATS2": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "LCK": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "LGR5": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "LMNA": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "LMO2": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "LRP1B": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "LRP5": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "LRP6": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "LTB": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "LYN": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "LZTR1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "LZTS1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "MAD2L2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MAFB": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "MAP2K1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "MAP2K2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MAP2K4": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "MAP3K1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "MAP3K13": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MAP3K14": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "MAP3K21": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MAP3K7": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "MAPK1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MAPK3": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MASTL": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "MCL1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "MDM2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "MDM4": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "MECOM": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MEF2B": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "MEF2C": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MEF2D": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "MET": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "MGA": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "MGAM": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MITF": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MKI67": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MLF1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "MLH1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "MLLT10": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MLLT3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MOB3B": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "MPL": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "MRE11": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "MSH2": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "MSH3": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "MSH6": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "MSI1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MSI2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "MST1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "MTAP": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "MTOR": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MUTYH": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "MYB": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "MYBL1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MYC": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MYCL": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MYCN": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "MYO5A": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "NAB2": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "NADK": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "NCOA3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "NCOR1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "NCSTN": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "NF1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "NF2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "NFATC2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "NFE2": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "NFE2L2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "NHERF1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "NKX2-1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "NKX3-1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "NOTCH1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "NOTCH2": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "NOTCH3": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "NOTCH4": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "NPM1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "NQO1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "NR4A3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "NRG1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "NSD2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "NTRK1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "NTRK2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "NTRK3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "NUF2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "NUP214": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "OGT": {
+            "copy_number": null,
+            "partial": false,
+            "role": "oncogene",
+            "state": "not_covered"
+          },
+          "ONECUT2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "P2RY8": {
+            "copy_number": null,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "not_covered"
+          },
+          "PAK1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "PAK5": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "PAX3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "PAX5": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "PAX8": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "PBRM1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "PBX1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "PDCD1LG2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "PDGFRA": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "PDGFRB": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "PDK1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "PDS5B": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "PGBD5": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "PGR": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "PHF6": {
+            "copy_number": null,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "not_covered"
+          },
+          "PHLPP1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "PHLPP2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "PICALM": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "PIGA": {
+            "copy_number": null,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "not_covered"
+          },
+          "PIK3C2B": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "PIK3CA": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "PIK3CB": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "PIK3CD": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "PIK3CG": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "PIK3R1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "PIK3R3": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "PLCG1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "PMAIP1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "POU2F2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "PPARG": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "PPM1D": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "PPP2R1A": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "PPP2R2A": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "PRCC": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "PRDM1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "PRKACA": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "PRKAR1A": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "PRKCB": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "PRKCI": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "PRKDC": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "PRKN": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "PRMT5": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "PRPF8": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "PSMB2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "PTEN": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "PTK7": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "PTPN11": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "PTPN13": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "PTPRD": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "PTPRS": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "QKI": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "RAB35": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "RAC1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "RAC2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "RAD17": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "RAD51": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "RAD51B": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "RAD51D": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "RAF1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "RASA1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "RB1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "RBM10": {
+            "copy_number": null,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "not_covered"
+          },
+          "RBM15": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "REL": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "RELA": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "REV3L": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "RHEB": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "RICTOR": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "RIOK2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "RIT1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "RNASEH2A": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "RNASEH2B": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "ROBO1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "ROS1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "RPL5": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "RPS15": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "RPS6KA4": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "RPS6KB1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "RPS6KB2": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "RPTOR": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "RRAGC": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "RRAS": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "RRAS2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "RSPO2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "RSPO3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "RUNX1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "RUNX1T1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "RYBP": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "SDHB": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "SDHD": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "SESN1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "SESN2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "SET": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "SETBP1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "SETD1A": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "SETD2": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "SETDB1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "SETDB2": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "SF3B1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "SF3B2": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "SFRP1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "SFRP2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "SGK1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "SHQ1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "SLFN11": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "SLX4": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "SMAD2": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "SMAD3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "SMAD4": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "SMARCA1": {
+            "copy_number": null,
+            "partial": false,
+            "role": "oncogene",
+            "state": "not_covered"
+          },
+          "SMARCA2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "SMARCA4": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "SMARCB1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "SMC1A": {
+            "copy_number": null,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "not_covered"
+          },
+          "SMO": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "SMYD3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "SOX10": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "SOX2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "SP140": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "SPEN": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "SPRED1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "SQSTM1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "SRC": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "SRP72": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "SS18": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "STAT3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "STAT4": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "STAT5A": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "STAT5B": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "STAT6": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "STK11": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "STK19": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "SUFU": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "SYK": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "TACSTD2": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "TAF1": {
+            "copy_number": null,
+            "partial": false,
+            "role": "oncogene",
+            "state": "not_covered"
+          },
+          "TAL1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "TBL1XR1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "TCF3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "TCL1A": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "TCL1B": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "TENT5C": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "TERT": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "TFE3": {
+            "copy_number": null,
+            "partial": false,
+            "role": "oncogene",
+            "state": "not_covered"
+          },
+          "TGFBR1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "TGFBR2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "TIGAR": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "TLX3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "TNFAIP3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "TNFRSF14": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "TNFRSF17": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "TOP1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "TOP2A": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "TP53": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "TP53BP1": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "TP63": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "TPM3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "TRAF3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "TRIB3": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "TRIM27": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "TRIP13": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "TYK2": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "TYMS": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "UBE2A": {
+            "copy_number": null,
+            "partial": false,
+            "role": "oncogene",
+            "state": "not_covered"
+          },
+          "UBR5": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "UBTF": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "USP1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "USP6": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "USP8": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "VAV1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "VAV2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "VEGFA": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "VEGFB": {
+            "copy_number": 1.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "VHL": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "WEE1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "WRN": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "neutral"
+          },
+          "WT1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "WWOX": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "WWP1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "WWTR1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "XBP1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "XIAP": {
+            "copy_number": null,
+            "partial": false,
+            "role": "oncogene",
+            "state": "not_covered"
+          },
+          "XPC": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "XPO1": {
+            "copy_number": 3.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "neutral"
+          },
+          "XRCC2": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "YAP1": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "YES1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "YWHAE": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "YY1": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "loss"
+          },
+          "ZBTB20": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "ZBTB7A": {
+            "copy_number": 2.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "loss"
+          },
+          "ZFHX3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "ZNF217": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "oncogene",
+            "state": "gain"
+          },
+          "ZNF292": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          },
+          "ZNRF3": {
+            "copy_number": 4.0,
+            "partial": false,
+            "role": "tumour_suppressor",
+            "state": "gain"
+          }
+        },
+        "not_covered": [
+          "CRLF2",
+          "P2RY8",
+          "PIGA",
+          "BCOR",
+          "DDX3X",
+          "KDM6A",
+          "RBM10",
+          "ARAF",
+          "TFE3",
+          "CCNB3",
+          "KDM5C",
+          "SMC1A",
+          "AMER1",
+          "AR",
+          "TAF1",
+          "OGT",
+          "ATRX",
+          "UBE2A",
+          "XIAP",
+          "SMARCA1",
+          "ELF4",
+          "GPC3",
+          "PHF6",
+          "DUSP9"
+        ],
+        "panel_version": "v1.1"
+      },
+      "provenance": {
+        "backend": null,
+        "citation": "Onca gene panel v1.1 (OncoKB + TCGA PanCanAtlas GISTIC recurrence + CIViC; gene spans from one gene model, GENCODE release 46 basic, on both builds -- v1.1 replaced v1's GENCODE v19 GRCh37 spans, same genes); deep deletion when any overlapping segment is < 0.5 copies, amplification when the gene's MINIMUM copy number across all overlapping segments is >= 2 x ploidy, GISTIC-style five-level states. Panel genes on chrX/chrY are only ever called amplification or deep_deletion (sex-independent thresholds); otherwise they are reported as not_assessed because Onca does not know the patient's sex and cannot pick an autosomal-style baseline for them. Deep-deletion sensitivity is limited by the input segmentation: smoothed SNP-array segments (e.g. ASCAT's penalty-70 TCGA segments) can miss small focal homozygous deletions.",
+        "dependencies": {},
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "onca_version": "0.1.0",
+        "params": {},
+        "runtime_seconds": 0.021,
+        "tool_name": "gene_cn",
+        "tool_version": "1.0.0"
+      },
+      "qc_flags": [
+        "method_not_validated",
+        "genes_not_covered",
+        "gene_validation_by_call"
+      ],
+      "reason": null,
+      "result_id": "gene_cn:000000000000:1.0.0:44136fa355b3",
+      "status": "ok",
+      "summary": "No amplifications or deep deletions were found in the 620-gene panel. Amplification calls are validated: GISTIC +2 check passed narrowly (kappa 0.529, bar 0.50) on gene panel v1.1. Deep-deletion and gain/loss calls are not validated (see docs/validation/concordance-thresholds.md). Amplification and deep-deletion regions are not validated. Regions are judged against an independent recount from ABSOLUTE segments; gene calls against GISTIC.",
+      "title": "Gene-level copy number",
+      "tool_name": "gene_cn"
+    },
+    "loh": {
+      "data": {
+        "homdel_fraction": 0.0,
+        "homdel_regions": [],
+        "homdel_size_bp": 0,
+        "loh_fraction": 0.1667
+      },
+      "provenance": {
+        "backend": null,
+        "citation": "LOH: minor-allele copy number 0 with total \u2265 0.5, as a fraction of the autosomal genome with known alleles; homozygous deletion: total copy number < 0.5.",
+        "dependencies": {},
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "onca_version": "0.1.0",
+        "params": {},
+        "runtime_seconds": 0.0,
+        "tool_name": "loh",
+        "tool_version": "1.0.0"
+      },
+      "qc_flags": [],
+      "reason": null,
+      "result_id": "loh:000000000000:1.0.0:44136fa355b3",
+      "status": "ok",
+      "summary": "17% of the autosomal genome shows loss of heterozygosity; no homozygous deletions.",
+      "title": "Loss of heterozygosity and homozygous deletions",
+      "tool_name": "loh"
+    },
+    "ploidy": {
+      "data": {
+        "autosomal_coverage": 1.0,
+        "fraction_genome_altered": 0.8333,
+        "ploidy": 2.6667,
+        "ploidy_source": "segments",
+        "purity": null,
+        "segment_weighted_ploidy": 2.6667
+      },
+      "provenance": {
+        "backend": null,
+        "citation": "Length-weighted mean autosomal copy number; fraction of the autosomal genome whose rounded copy number differs from the rounded ploidy.",
+        "dependencies": {},
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "onca_version": "0.1.0",
+        "params": {},
+        "runtime_seconds": 0.0,
+        "tool_name": "ploidy",
+        "tool_version": "1.0.0"
+      },
+      "qc_flags": [],
+      "reason": null,
+      "result_id": "ploidy:000000000000:1.0.0:44136fa355b3",
+      "status": "ok",
+      "summary": "Estimated ploidy is 2.67 (from segments); 83% of the autosomal genome differs from the baseline copy number of 3. Caveat: ASCAT and ABSOLUTE disagree on genome-doubling solutions for a minority of TCGA tumours; Onca follows ASCAT-style solutions.",
+      "title": "Ploidy and genome alteration",
+      "tool_name": "ploidy"
+    },
+    "wgd": {
+      "data": {
+        "criterion": "bielski_2018",
+        "fraction_major_cn_ge_2": 0.5,
+        "wgd": false
+      },
+      "provenance": {
+        "backend": null,
+        "citation": "Bielski et al., Nature Genetics 2018: WGD when the major-allele copy number is \u22652 across more than 50% of the autosomal genome.",
+        "dependencies": {},
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "onca_version": "0.1.0",
+        "params": {},
+        "runtime_seconds": 0.0,
+        "tool_name": "wgd",
+        "tool_version": "1.0.0"
+      },
+      "qc_flags": [
+        "wgd_borderline"
+      ],
+      "reason": null,
+      "result_id": "wgd:000000000000:1.0.0:44136fa355b3",
+      "status": "ok",
+      "summary": "This tumour shows no evidence of whole-genome doubling: the major allele has two or more copies across 50% of the autosomal genome (threshold 50%). Caveat: ASCAT and ABSOLUTE disagree on genome-doubling solutions for a minority of TCGA tumours; Onca follows ASCAT-style solutions.",
+      "title": "Whole-genome doubling",
+      "tool_name": "wgd"
+    },
+    "wgii": {
+      "data": {
+        "chromosomes_used": 22,
+        "wgii": 0.8333
+      },
+      "provenance": {
+        "backend": null,
+        "citation": "Burrell et al., Nature 2013: per autosome, the fraction with copy number different from the rounded ploidy, averaged over autosomes with equal weight.",
+        "dependencies": {},
+        "input_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "onca_version": "0.1.0",
+        "params": {},
+        "runtime_seconds": 0.0,
+        "tool_name": "wgii",
+        "tool_version": "1.0.0"
+      },
+      "qc_flags": [],
+      "reason": null,
+      "result_id": "wgii:000000000000:1.0.0:44136fa355b3",
+      "status": "ok",
+      "summary": "Weighted genome instability index (wGII) is 0.83: on average 83% of each chromosome differs from the baseline of 3 copies. Caveat: ASCAT and ABSOLUTE disagree on genome-doubling solutions for a minority of TCGA tumours; Onca follows ASCAT-style solutions.",
+      "title": "Weighted genome instability index",
+      "tool_name": "wgii"
+    }
+  }
+}

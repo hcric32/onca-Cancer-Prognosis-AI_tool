@@ -82,6 +82,7 @@ class Finding(BaseModel):
     evidence: list[Pointer] = Field(default_factory=list)
     source: Source = Field(default_factory=lambda: Source(input_columns=[], citation=""))
     validation: Validation = Field(default_factory=lambda: Validation(validated=False))
+    qc_warnings: list[str] = Field(default_factory=list)
 
 
 class ToolEvidence(BaseModel):

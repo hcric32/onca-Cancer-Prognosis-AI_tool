@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from onca.capability import CapabilityReport
 from onca.genome import GenomeBuild
+from onca.qc import QCVerdict
 from onca.reference.manifest import ReferenceManifest
 from onca.tools.base import ToolResult
 
@@ -74,6 +75,10 @@ class AnalysisResults(BaseModel):
     reference_comparisons: list[ReferenceComparison] = Field(default_factory=list)
     ingest_notes: list[str] = Field(
         default_factory=list, description="Notices about rows ignored while reading the input."
+    )
+    qc: QCVerdict | None = Field(
+        default=None,
+        description="Input-quality verdict; None for analyses made before quality checks existed",
     )
 
 

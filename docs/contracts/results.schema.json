@@ -148,6 +148,140 @@
       "title": "Provenance",
       "type": "object"
     },
+    "QCCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "sentence": {
+          "title": "Sentence",
+          "type": "string"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "warning",
+            "failed",
+            "not_checked"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "threshold": {
+          "title": "Threshold",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "status",
+        "value",
+        "threshold",
+        "sentence",
+        "source"
+      ],
+      "title": "QCCheck",
+      "type": "object"
+    },
+    "QCVerdict": {
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/QCCheck"
+          },
+          "title": "Checks",
+          "type": "array"
+        },
+        "deep_deletion_purity_note": {
+          "title": "Deep Deletion Purity Note",
+          "type": "boolean"
+        },
+        "not_run": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Not Run",
+          "type": "array"
+        },
+        "purity": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Purity"
+        },
+        "registry_version": {
+          "title": "Registry Version",
+          "type": "string"
+        },
+        "thresholds_approved": {
+          "title": "Thresholds Approved",
+          "type": "boolean"
+        },
+        "verdict": {
+          "enum": [
+            "passes",
+            "passes_with_warnings",
+            "fails"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "verdict",
+        "checks",
+        "not_run",
+        "thresholds_approved",
+        "registry_version",
+        "purity",
+        "deep_deletion_purity_note"
+      ],
+      "title": "QCVerdict",
+      "type": "object"
+    },
     "ReferenceComparison": {
       "properties": {
         "cancer_type": {
@@ -431,6 +565,18 @@
     "onca_version": {
       "title": "Onca Version",
       "type": "string"
+    },
+    "qc": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/QCVerdict"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Input-quality verdict; None for analyses made before quality checks existed"
     },
     "reference": {
       "anyOf": [

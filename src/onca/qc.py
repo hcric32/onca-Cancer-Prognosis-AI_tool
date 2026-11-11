@@ -10,13 +10,16 @@ from collections import defaultdict
 from collections.abc import Sequence
 from functools import cache
 from importlib.resources import files
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict
 
 from onca.annotation import arms
 from onca.models import CopyNumberSegment, TumourProfile
 from onca.tools.genome_state import autosomal_segments, segment_weighted_ploidy
+
+if TYPE_CHECKING:
+    from onca.evidence.model import Finding
 
 QCStatus = Literal["passed", "warning", "failed", "not_checked"]
 QCVerdictLevel = Literal["passes", "passes_with_warnings", "fails"]
@@ -464,3 +467,59 @@ def assess_quality(profile: TumourProfile, wgd_call: bool | None) -> QCVerdict:
         purity=profile.purity,
         deep_deletion_purity_note=profile.purity is not None and profile.purity <= note_at,
     )
+
+
+QUALITY_NOT_RUN_TEXT = "quality checks not run"
+
+_NOISY_TOOLS = frozenset({"ploidy", "aneuploidy", "wgii", "cin_signatures"})
+_DOUBLING_TOOLS = frozenset({"ploidy", "aneuploidy"})
+
+
+def _is_deep_deletion(finding: Finding) -> bool:
+    return finding.call == "deep_deletion" and finding.id.partition(":")[0] in ("gene", "region")
+
+
+def finding_warnings(verdict: QCVerdict | None, finding: Finding) -> list[str]:
+    """Plain-English input-quality warnings for one finding: one sentence per check that did
+    not pass and bears on it, without duplicates. No verdict (an older analysis) gives none."""
+    if verdict is None:
+        return []
+    status = {c.id: c.status for c in verdict.checks}
+    sentences = {c.id: c.sentence for c in verdict.checks}
+    out: list[str] = []
+
+    def add(text: str) -> None:
+        if text not in out:
+            out.append(text)
+
+    if status.get("impossible_fit") == "failed":
+        add(
+            "The copy-number profile has an impossible fit, so this result may not be "
+            "reliable: " + sentences["impossible_fit"]
+        )
+    noisy = status.get("noisy_profile") in ("warning", "failed")
+    if noisy and (
+        finding.tool in _NOISY_TOOLS
+        or finding.id.startswith("region:")
+        or _is_deep_deletion(finding)
+    ):
+        add(
+            "The profile looks noisy (many small homozygous deletions), so this result may "
+            "be inflated by artefacts: " + sentences["noisy_profile"]
+        )
+    if status.get("doubling_ambiguity") == "warning" and (
+        finding.id == "wgd" or finding.tool in _DOUBLING_TOOLS
+    ):
+        add(
+            "The genome-doubling call is ambiguous, so ploidy-based results may shift with a "
+            "different call: " + sentences["doubling_ambiguity"]
+        )
+    low_purity = status.get("low_purity") == "warning" or verdict.deep_deletion_purity_note
+    if low_purity and _is_deep_deletion(finding):
+        add("Tumour purity is low, so deep deletions may be missed or under-called at this purity.")
+    if status.get("near_normal") == "warning":
+        add(
+            "The profile is near normal; the absence of changes is not informative for "
+            "this profile."
+        )
+    return out

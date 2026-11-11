@@ -323,12 +323,7 @@ def test_packaged_status_records_existing_caller_checks() -> None:
     ir = {c.id for e in s.values() for c in e.checks if c.kind == "independent_reference"}
     approved = {c.id for c in active_ir_checks(load_ir_checks()) if c.approval_commit}
     assert ir <= approved
-    # Approved stage 1c region checks have no recorded result until their first run.
-    assert approved - ir <= {
-        "regions_amp_absolute",
-        "regions_del_absolute",
-        "regions_del_homdel_flag",
-    }
+    assert ir == approved
 
 
 def test_packaged_validated_set_unchanged_and_nothing_blocks() -> None:

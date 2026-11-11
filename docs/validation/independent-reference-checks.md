@@ -1,6 +1,6 @@
 # Independent-reference checks (registration)
 
-Status: stage 1b checks (the first six) **APPROVED by Harry on 2026-11-10**, with no changes to the draft. Nothing had been run against these checks before approval.
+Status: stage 1b checks (the first six) **APPROVED by Harry on 2026-11-10**, with no changes to the draft; dated correction notes added 2026-11-11. Nothing had been run against these checks before approval.
 Drafted 2026-11-06. Approved 2026-11-10. Approval commit: `f8618f9`.
 Stage 1c focal-region checks (the last three): **APPROVED by Harry 2026-11-11, no changes to
 pass marks.** Nothing had been run against them before approval. Registered 2026-11-11.
@@ -508,9 +508,9 @@ The rest of the stage 1c registry approved as drafted.
    `disagree`. Amplification uses a ploidy-relative cut, so a different doubling solution
    changes the calls by design.
 5. **Statistic.** Pooled F1 weighs tumours by their number of regions. A per-tumour summary
-   (e.g. the median per-tumour F1) would weigh every tumour equally, but the engine does not
-   offer it. *Recommendation:* keep pooled F1 as the scored figure; the per-tumour listing
-   shows outliers.
+   (e.g. the median per-tumour F1) would weigh every tumour equally, but the engine did not offer it at drafting. *Recommendation:* keep pooled F1 as the scored figure; the per-tumour listing
+   shows outliers. *Decision (Harry, 2026-11-11):* pooled F1 is the pass/fail statistic and the
+   median per-tumour F1 is reported alongside it, reported only.
 
 ## Results log
 
@@ -537,3 +537,24 @@ Rows kept at each matching step:
 - thorsson: rows read 11080; after dropping missing (NA/blank/non-numeric) 10713; one per participant 10713; matched to Onca 9142
 - cbioportal: rows read 10767; after dropping missing 10767; primary -01 10199; one per participant 10199; matched to Onca 9185
 - absolute: table rows read 10786; called 9847; called, primary -01, one per participant 9302; matched to Onca 8500; recount rows (chosen sample has segments) 9302; recount wGII present 9302; recount major-CN fraction present 9302; recount rescaled wGII present 8500; recount matched to Onca 8500
+
+### 2026-11-11
+
+Onca 0.1.0. 1 passed, 2 failed, 0 not checked.
+
+| Id | Status | Statistic | Expected | n matched | n used | Median \|diff\| | Doubling agreement | Agreeing | Disagreeing | Purity bands | Counts | Reason | Note |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `regions_amp_absolute` | failed | f1=0.572 (precision=0.515, recall=0.642, one-sided precision=0.526); median per-tumour f1=0.500 | f1 >= 0.60 | 8500 | 5548 | — | 0.826 | f1=0.572 (n=5548) | f1=0.579 (n=1129) | <=0.4: f1=0.525 (n=944); 0.4-0.6: f1=0.564 (n=1581); 0.6-0.8: f1=0.589 (n=1838); >0.8: f1=0.591 (n=1185); no purity: n=0 | yes | — | no regions either side: n=1477 |
+| `regions_del_absolute` | failed | f1=0.575 (precision=0.716, recall=0.480, one-sided precision=0.725); median per-tumour f1=0.500 | f1 >= 0.60 | 8500 | 4289 | — | 0.826 | f1=0.575 (n=4289) | f1=0.494 (n=984) | <=0.4: f1=0.337 (n=827); 0.4-0.6: f1=0.522 (n=1318); 0.6-0.8: f1=0.661 (n=1329); >0.8: f1=0.724 (n=815); no purity: n=0 | yes | — | no regions either side: n=2736 |
+| `regions_del_homdel_flag` | passed | f1=0.607 (precision=0.714, recall=0.527, one-sided precision=0.724); median per-tumour f1=0.667 | f1 >= 0.60 | 8500 | 3932 | — | 0.826 | f1=0.607 (n=3932) | f1=0.530 (n=890) | — | no (reported only) | — | no regions either side: n=3093 |
+
+Genome-doubling disagreements: 1475 tumours (Onca's call on ASCAT input and ABSOLUTE's differ), listed one by one in `~/onca-data/validation/region_disagreement.tsv` as caller disagreement on doubling, not Onca errors.
+
+Rows kept at each matching step:
+
+- cohort: reference cases processed (store) 9966; primary -01, one per participant (Onca) 9497; ABSOLUTE chosen samples (recount) 9302; joined on patient (judged tumours) 8500; judged with Onca doubling call 8500; judged with ABSOLUTE doubling call 8500
+- onca regions: rows read (every chromosome) 67761; primary -01, one per participant 65019; autosomes 62236; in judged cohort 56277
+- absolute regions: rows read 75311; autosomes 75311; in judged cohort 71567
+- regions_amp_absolute: Onca regions of type 46587; reference regions of type 41772; judged tumours 8500; with both doubling calls 8500; with regions on either side 6677; with no regions on either side 1823
+- regions_del_absolute: Onca regions of type 9690; reference regions of type 15624; judged tumours 8500; with both doubling calls 8500; with regions on either side 5273; with no regions on either side 3227
+- regions_del_homdel_flag: Onca regions of type 9690; reference regions of type 14171; judged tumours 8500; with both doubling calls 8500; with regions on either side 4822; with no regions on either side 3678

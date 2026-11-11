@@ -169,6 +169,9 @@ def test_old_results_without_flag_unchanged(monkeypatch: pytest.MonkeyPatch) -> 
     patch_unvalidated(monkeypatch, *NOT_VALIDATED_BEFORE_2026_11_10)
     status = vs.load_validation_status()
     status["wgii"] = status["wgii"].model_copy(update={"caveat": None})
+    # The four `_r` region known-biology copies (recorded 2026-11-11) postdate it too.
+    for key in ("gene_cn.regions.amplification", "gene_cn.regions.deep_deletion"):
+        status[key] = status[key].model_copy(update={"known_biology": []})
     expected = json.loads(PRE_SPLIT.read_text(encoding="utf-8"))
     results = _strip_flag(_run()[0])
     assert deterministic_caveats(results) == expected["caveats"]

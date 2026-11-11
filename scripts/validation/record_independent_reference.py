@@ -45,6 +45,10 @@ STATUS = REPO / "src" / "onca" / "data" / "validation_status.json"
 DOC = REPO / "docs" / "validation" / "independent-reference-checks.md"
 DISAGREEMENT_FILE = "doubling_disagreement.tsv"
 MATCHING_FILE = "independent_reference_matching.json"
+# The focal-region run (tests/concordance/test_region_reference.py) writes its own sidecar files.
+REGION_RESULTS_FILE = "region_reference_results.json"
+REGION_DISAGREEMENT_FILE = "region_disagreement.tsv"
+REGION_MATCHING_FILE = "region_reference_matching.json"
 EMPTY_LOG = "*(Empty until the first run.)*"
 # Evidence text that only said no check existed yet; replaced, not appended to.
 NO_CHECK_EVIDENCE = "no pre-registered check covers this feature"
@@ -172,6 +176,7 @@ def _log_entry(
             _cell(bands),
             "yes" if o.counts_toward_status else "no (reported only)",
             _cell(o.reason),
+            _cell(o.note),
         ]
         rows.append("| " + " | ".join(cells) + " |")
     versions = sorted({o.onca_version for o in outcomes}) or [onca.__version__]
@@ -181,8 +186,8 @@ def _log_entry(
         f"Onca {', '.join(versions)}. {counts['passed']} passed, {counts['failed']} failed, "
         f"{counts['not checked']} not checked.\n\n"
         "| Id | Status | Statistic | Expected | n matched | n used | Median \\|diff\\| "
-        "| Doubling agreement | Agreeing | Disagreeing | Purity bands | Counts | Reason |\n"
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|\n" + "\n".join(rows) + "\n\n"
+        "| Doubling agreement | Agreeing | Disagreeing | Purity bands | Counts | Reason | Note |\n"
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n" + "\n".join(rows) + "\n\n"
         f"Genome-doubling disagreements: {n_dis} tumours (Onca's call on ASCAT input and "
         "ABSOLUTE's differ), "
         f"listed one by one in `{_display(disagreements)}` as caller disagreement on doubling, "
@@ -205,7 +210,10 @@ def record(
     unknown = sorted({o.output for o in outcomes} - set(status))
     if unknown:
         raise ValueError(f"outcomes for unknown status keys: {', '.join(unknown)}")
-    tsv = disagreements if disagreements is not None else results.with_name(DISAGREEMENT_FILE)
+    is_region = results.name == REGION_RESULTS_FILE
+    default_tsv = REGION_DISAGREEMENT_FILE if is_region else DISAGREEMENT_FILE
+    matching = REGION_MATCHING_FILE if is_region else MATCHING_FILE
+    tsv = disagreements if disagreements is not None else results.with_name(default_tsv)
     if not tsv.exists():
         raise FileNotFoundError(f"doubling disagreement listing missing: {tsv}")
 
@@ -243,7 +251,7 @@ def record(
     doc.write_text(
         text.rstrip("\n")
         + "\n"
-        + _log_entry(outcomes, run_label, tsv, results.with_name(MATCHING_FILE)),
+        + _log_entry(outcomes, run_label, tsv, results.with_name(matching)),
         encoding="utf-8",
         newline="\n",
     )

@@ -539,3 +539,42 @@ and CX14 are no longer written for whole-number reference cases):
 **Follow-on:** an unrounded CIN reference cohort, so that percentiles are validated. Option 3 of
 the investigation, building it from the authors' segments, was not chosen because the source
 licence is NOASSERTION.
+
+### 2026-11-11 — Focal-region checks `regions_amp_absolute` and `regions_del_absolute` failed (investigation; no threshold changed)
+
+Pre-registered in `docs/validation/independent-reference-checks.md` (stage 1c, approved 2026-11-11,
+approval commit e168596), run by `tests/concordance/test_region_reference.py`, recorded by
+`scripts/validation/record_independent_reference.py`. Pass mark: pooled region F1 ≥ 0.60.
+
+| Check | Pooled F1 | Precision | Recall | Median per-tumour F1 (reported only) | n |
+|---|---|---|---|---|---|
+| `regions_amp_absolute` | 0.572 | 0.515 | 0.642 | 0.500 | 5,548 |
+| `regions_del_absolute` | 0.575 | 0.716 | 0.480 | 0.500 | 4,289 |
+| `regions_del_homdel_flag` (reported only) | 0.607 | 0.714 | 0.527 | 0.667 | 3,932 |
+
+Both counting checks **failed** (0.572 and 0.575 against 0.60). Both region keys therefore stay
+`validated: false`; the failure is recorded on each key and is not reworded.
+
+**Observations (from the results log, no new analysis run):**
+- *Amplification:* precision (0.515) is below recall (0.642), so Onca reports more amplified
+  regions than the ABSOLUTE recount matches (46,587 vs 41,772 regions). The subset where the two
+  callers disagree on genome doubling scores about the same (0.579 vs 0.572), so the doubling
+  call does not explain the shortfall. F1 rises gently with purity (0.525 at ≤ 0.4 to 0.591 at
+  > 0.8).
+- *Deep deletion:* recall (0.480) is below precision (0.716); the ABSOLUTE recount has more
+  deleted regions (15,624 vs 9,690). F1 depends strongly on purity (0.337 at ≤ 0.4, 0.522, 0.661,
+  0.724 at > 0.8), and the doubling-disagreeing subset is lower (0.494 vs 0.575). The
+  `homdel_flag` comparison, which uses ABSOLUTE's own homozygous-deletion calls, scores 0.607.
+- The 1,475 doubling-disagreeing tumours are listed in `~/onca-data/validation/region_disagreement.tsv`.
+
+**Possible causes (hypotheses, not established):** a purity effect on the deletion calls (ASCAT
+and ABSOLUTE estimate purity differently, and low-purity tumours show shallower deletions); the
+two segmentations breaking regions differently around the 0.5-overlap matching rule; the ploidy-
+relative amplification cut-off using different ploidy estimates in the two callers.
+
+**Next action:** examine the per-tumour listing for the lowest-F1 tumours by cancer type and
+purity band, and check whether the shortfall is a matching-rule artefact (split or nested
+regions, counted as one-sided precision) or a calling difference. Any change to Onca's region
+definition or to the checks is a new, separately registered decision by the owner.
+
+**No threshold is changed.** The pass marks, matching rule and defaults are as approved.

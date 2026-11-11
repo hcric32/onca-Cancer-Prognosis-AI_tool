@@ -207,7 +207,8 @@ def build_joined_table(
 
 
 def test_independent_reference_checks() -> None:
-    checks = active_ir_checks(load_ir_checks())
+    # Stage 1c region checks are run by tests/concordance/test_region_reference.py.
+    checks = [c for c in active_ir_checks(load_ir_checks()) if c.statistic != "region_f1"]
     unapproved = [c.id for c in checks if not c.approval_commit]
     if unapproved:
         pytest.skip(f"checks not yet approved by the owner: {', '.join(unapproved)}")

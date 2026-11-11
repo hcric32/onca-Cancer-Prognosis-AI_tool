@@ -11,6 +11,7 @@ from onca.qc import (
     QCStatus,
     QCVerdict,
     assess_quality,
+    hd_summary,
     load_qc_registry,
     roll_up,
 )
@@ -161,3 +162,153 @@ def test_near_normal_allele_free_uses_total_cn():
     ]
     c = check(assess_quality(make_profile(specs), None), "near_normal")
     assert c.status == "warning" and "total copy number" in c.sentence
+
+
+def noisy_cut() -> int:
+    return int(load_qc_registry().checks["noisy_profile"].thresholds["hd_count"])
+
+
+def _profile_with_hds(
+    hds: list[tuple[str, int, int]], source_format: str = "ascat"
+) -> TumourProfile:
+    """A 1+1 genome with the given 0+0 segments (chromosome, start, end), no overlaps."""
+    build = uniform_profile(1, 1).build
+    specs: list[SegmentSpec] = []
+    for c in AUTOSOMES:
+        cursor = 1
+        for _, s, e in sorted((h for h in hds if h[0] == c), key=lambda h: h[1]):
+            if s > cursor:
+                specs.append((c, cursor, s - 1, 2, 1, 1))
+            specs.append((c, s, e, 0, 0, 0))
+            cursor = e + 1
+        length = chromosome_length(build, c)
+        if cursor <= length:
+            specs.append((c, cursor, length, 2, 1, 1))
+    return make_profile(specs).model_copy(update={"source_format": source_format})
+
+
+def many_hds(n: int, size: int = 50_000, source_format: str = "ascat") -> TumourProfile:
+    """1+1 genome with n 0+0 segments of `size` bp spread over the autosomes, away from fragile
+    sites."""
+    hds = []
+    for i in range(n):
+        c = AUTOSOMES[i % len(AUTOSOMES)]
+        start = 1_000_000 + (i // len(AUTOSOMES)) * (size + 1_000_000)
+        hds.append((c, start, start + size - 1))
+    return _profile_with_hds(hds, source_format)
+
+
+def fragile_hds(n: int) -> TumourProfile:
+    """n small HDs inside the GRCh38 WWOX, FHIT and MACROD2 spans."""
+    sites = [
+        s
+        for s in load_qc_registry().fragile_sites["GRCh38"]
+        if s.gene in ("WWOX", "FHIT", "MACROD2")
+    ]
+    hds = []
+    for i in range(n):
+        site = sites[i % len(sites)]
+        start = site.start + 10_000 + (i // len(sites)) * 60_000
+        hds.append((site.chromosome, start, start + 49_999))
+    return _profile_with_hds(hds)
+
+
+def total_only_profile() -> TumourProfile:
+    p = busy_profile()
+    segs = tuple(s.model_copy(update={"major_cn": None, "minor_cn": None}) for s in p.segments)
+    return p.model_copy(update={"segments": segs})
+
+
+def test_noisy_count_warns_then_fails():
+    cut = noisy_cut()
+    assert check(assess_quality(many_hds(cut), None), "noisy_profile").status == "warning"
+    assert check(assess_quality(many_hds(3 * cut), None), "noisy_profile").status == "failed"
+    assert check(assess_quality(many_hds(cut - 1), None), "noisy_profile").status == "passed"
+
+
+def test_fragile_site_hds_do_not_count():
+    v = assess_quality(fragile_hds(20), None)
+    assert check(v, "noisy_profile").status == "passed"
+    summary = hd_summary(fragile_hds(20))
+    assert summary.count == 20
+    assert summary.count_non_fragile == 0
+
+
+def test_noisy_total_length_rule():
+    v = assess_quality(many_hds(3, size=9_000_000), None)
+    assert check(v, "noisy_profile").status == "warning"
+
+
+def test_count_rule_not_checked_for_possibly_targeted_input():
+    c = check(assess_quality(many_hds(60, source_format="cnvkit"), None), "noisy_profile")
+    assert c.status == "not_checked" and "targeted" in (c.reason or "")
+
+
+def test_targeted_input_still_gets_total_length_rule():
+    v = assess_quality(many_hds(3, size=9_000_000, source_format="facets"), None)
+    assert check(v, "noisy_profile").status == "warning"
+
+
+def test_non_snp6_formats_note_calibration():
+    c = check(assess_quality(many_hds(noisy_cut(), source_format="purple"), None), "noisy_profile")
+    assert c.status == "warning"
+    assert "calibrated on SNP6 arrays" in c.sentence
+
+
+def test_hd_summary_totals():
+    s = hd_summary(many_hds(4, size=100_000))
+    assert (s.count, s.total_bp, s.largest_bp) == (4, 400_000, 100_000)
+
+
+def test_quiet_undoubled_tumour_not_ambiguous():
+    v = assess_quality(uniform_profile(1, 1), False)
+    assert check(v, "doubling_ambiguity").status == "passed"
+
+
+def test_all_even_doubled_profile_is_ambiguous():
+    v = assess_quality(uniform_profile(2, 2), True)
+    assert check(v, "doubling_ambiguity").status == "warning"
+
+
+def test_rules_disagree_is_ambiguous():
+    # Onca says yes but the modal and PURPLE rules say no
+    v = assess_quality(uniform_profile(1, 1), True)
+    assert check(v, "doubling_ambiguity").status == "warning"
+
+
+def test_modal_and_purple_disagree_without_wgd_call():
+    # 55% of each chromosome has major 2 (modal rule: doubled), 45% has major 0, so the mean
+    # major is 1.1, below the PURPLE cut-off (PURPLE rule: not doubled).
+    build = uniform_profile(1, 1).build
+    specs: list[SegmentSpec] = []
+    for c in AUTOSOMES:
+        length = chromosome_length(build, c)
+        cut = int(length * 0.55)
+        specs.append((c, 1, cut, 4, 2, 2))
+        specs.append((c, cut + 1, length, 0, 0, 0))
+    v = assess_quality(make_profile(specs), None)
+    assert check(v, "doubling_ambiguity").status == "warning"
+
+
+def test_allele_free_input_not_checked():
+    v = assess_quality(total_only_profile(), None)
+    c = check(v, "doubling_ambiguity")
+    assert c.status == "not_checked"
+    assert c.reason == "input has no allele-specific copy number"
+    assert check(v, "near_normal").status in ("passed", "warning")
+
+
+def test_doubling_sentence_states_limit():
+    c = check(assess_quality(uniform_profile(1, 1), False), "doubling_ambiguity")
+    assert "Onca cannot detect an undoubled call that should be doubled." in c.sentence
+
+
+def test_check_order():
+    ids = [c.id for c in assess_quality(uniform_profile(1, 1), None).checks]
+    assert ids == [
+        "impossible_fit",
+        "noisy_profile",
+        "doubling_ambiguity",
+        "low_purity",
+        "near_normal",
+    ]

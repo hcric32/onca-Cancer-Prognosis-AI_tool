@@ -278,11 +278,179 @@ def _near_normal(profile: TumourProfile, spec: QCCheckSpec) -> QCCheck:
     )
 
 
+class HDSummary(BaseModel):
+    """Homozygous deletions (autosomal, rounded total copy number 0) in a profile."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    count: int  # all HD segments
+    count_non_fragile: int  # those not overlapping a common fragile site
+    total_bp: int
+    largest_bp: int
+
+
+def _at_fragile_site(s: CopyNumberSegment, sites: Sequence[FragileSite]) -> bool:
+    return any(
+        s.chromosome == f.chromosome and s.start <= f.end and s.end >= f.start for f in sites
+    )
+
+
+def hd_summary(profile: TumourProfile) -> HDSummary:
+    """Count and size the homozygous deletions, and how many are away from fragile sites."""
+    sites = load_qc_registry().fragile_sites.get(profile.build.value, [])
+    hds = _hd_segments(autosomal_segments(profile))
+    return HDSummary(
+        count=len(hds),
+        count_non_fragile=sum(1 for s in hds if not _at_fragile_site(s, sites)),
+        total_bp=sum(s.length for s in hds),
+        largest_bp=max((s.length for s in hds), default=0),
+    )
+
+
+COUNT_CALIBRATION_NOTE = "(count cut-off calibrated on SNP6 arrays)"
+TARGETED_REASON = "input may be targeted; the count cut-off needs genome-wide segments"
+
+
+def _noisy_profile(profile: TumourProfile, spec: QCCheckSpec) -> QCCheck:
+    t = spec.thresholds
+    cut = int(t["hd_count"])
+    fail_at = int(t["fail_multiple"] * cut)
+    total_cut = t["hd_total_mb"]
+    hd = hd_summary(profile)
+    total_mb = hd.total_bp / MB
+    targeted = profile.source_format in ("facets", "cnvkit")
+    calibrated = profile.source_format not in ("ascat", "gdc_ascat") and not targeted
+    threshold = (
+        f"{cut} or more homozygous deletions away from fragile sites ({fail_at} or more fails), "
+        f"or more than {total_cut:g} Mb deleted in total"
+    )
+    count_fired = not targeted and hd.count_non_fragile >= cut
+    total_fired = total_mb > total_cut
+    if not targeted and hd.count_non_fragile >= fail_at:
+        status: QCStatus = "failed"
+    elif count_fired or total_fired:
+        status = "warning"
+    elif targeted:
+        status = "not_checked"
+    else:
+        status = "passed"
+
+    parts: list[str] = []
+    if targeted:
+        parts.append(
+            "The count of homozygous deletions was not checked because the input may be targeted."
+        )
+    else:
+        note = f" {COUNT_CALIBRATION_NOTE}" if calibrated else ""
+        parts.append(
+            f"The profile has {hd.count_non_fragile} homozygous deletions away from common "
+            f"fragile sites ({hd.count} in all){note}."
+        )
+    parts.append(f"{total_mb:.1f} Mb is homozygously deleted in total.")
+    if status == "failed":
+        parts.append("That many separate deletions points to a noisy profile.")
+    elif status == "warning":
+        parts.append("This may mean the profile is noisy.")
+    elif status == "passed":
+        parts.append("This is within what a clean profile shows.")
+    return QCCheck(
+        id="noisy_profile",
+        title=spec.title,
+        status=status,
+        value=hd.count_non_fragile,
+        threshold=threshold,
+        sentence=" ".join(parts),
+        source=spec.source,
+        reason=TARGETED_REASON if status == "not_checked" else None,
+    )
+
+
+def _purple_says_doubled(segs: Sequence[CopyNumberSegment], t: dict[str, float]) -> bool:
+    """PURPLE rule: more than `purple_autosomes` autosomes with a length-weighted mean major
+    copy number above `purple_major`."""
+    weighted: dict[str, list[int]] = defaultdict(lambda: [0, 0])  # chromosome -> [sum, length]
+    for s in segs:
+        if s.major_cn is not None:
+            weighted[s.chromosome][0] += round(s.major_cn * s.length)
+            weighted[s.chromosome][1] += s.length
+    high = sum(1 for tot, n in weighted.values() if n and tot / n > t["purple_major"])
+    return high > t["purple_autosomes"]
+
+
+def _doubling_ambiguity(
+    profile: TumourProfile, spec: QCCheckSpec, wgd_call: bool | None
+) -> QCCheck:
+    t = spec.thresholds
+    limit = "Onca cannot detect an undoubled call that should be doubled."
+    threshold = (
+        f"on a doubled call: {t['zero_allele_fraction']:.0%} or less of the genome with an "
+        f"allele at 0, or {t['odd_even_fraction']:.0%} or less with one odd and one even "
+        "allele; on any call: the doubling rules disagree"
+    )
+    segs = autosomal_segments(profile)
+    known = [s for s in segs if s.major_cn is not None and s.minor_cn is not None]
+    if not _allele_known(profile, segs) or not known:
+        return QCCheck(
+            id="doubling_ambiguity",
+            title=spec.title,
+            status="not_checked",
+            value=None,
+            threshold=threshold,
+            sentence="The genome-doubling call could not be cross-checked. " + limit,
+            source=spec.source,
+            reason="input has no allele-specific copy number",
+        )
+    total = sum(s.length for s in known)
+    zero = sum(
+        s.length for s in known if round(s.major_cn or 0) == 0 or round(s.minor_cn or 0) == 0
+    )
+    odd_even = sum(
+        s.length for s in known if round(s.major_cn or 0) % 2 != round(s.minor_cn or 0) % 2
+    )
+    zero_share = zero / total
+    odd_even_share = odd_even / total
+    purple = _purple_says_doubled(known, t)
+    modal = _modal_major_cn(known) >= 2
+
+    problems: list[str] = []
+    if wgd_call is True:
+        if zero_share <= t["zero_allele_fraction"]:
+            problems.append(
+                f"only {zero_share:.1%} of the genome has an allele at 0, so the doubling may "
+                "be a quiet profile read as doubled"
+            )
+        if odd_even_share <= t["odd_even_fraction"]:
+            problems.append(
+                f"only {odd_even_share:.1%} of the genome has one odd and one even allele, so "
+                "an even-only profile may have been called doubled"
+            )
+    votes = {"Onca": wgd_call, "the PURPLE rule": purple, "the most-common-major rule": modal}
+    cast = {k: v for k, v in votes.items() if v is not None}
+    if len(set(cast.values())) > 1:
+        said = ", ".join(f"{k} says {'doubled' if v else 'not doubled'}" for k, v in cast.items())
+        problems.append(f"the doubling rules disagree: {said}")
+    if problems:
+        sentence = "The doubling call is ambiguous: " + "; ".join(problems) + ". " + limit
+    else:
+        sentence = "The doubling call is consistent across the rules checked. " + limit
+    return QCCheck(
+        id="doubling_ambiguity",
+        title=spec.title,
+        status="warning" if problems else "passed",
+        value=round(zero_share, 4),
+        threshold=threshold,
+        sentence=sentence,
+        source=spec.source,
+    )
+
+
 def assess_quality(profile: TumourProfile, wgd_call: bool | None) -> QCVerdict:
     """Run the input-quality checks on a profile and roll them up into a verdict."""
     reg = load_qc_registry()
     checks = [
         _impossible_fit(profile, reg.checks["impossible_fit"]),
+        _noisy_profile(profile, reg.checks["noisy_profile"]),
+        _doubling_ambiguity(profile, reg.checks["doubling_ambiguity"], wgd_call),
         _low_purity(profile, reg.checks["low_purity"]),
         _near_normal(profile, reg.checks["near_normal"]),
     ]

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from onca.genome import AUTOSOMES, chromosome_length
+from onca.annotation import gene_panel
+from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.models import TumourProfile
 from onca.qc import (
     NOT_RUN,
@@ -76,14 +77,45 @@ def test_near_normal_flags_flat_profile():
     assert check(assess_quality(busy_profile(), None), "near_normal").status == "passed"
 
 
-def test_impossible_fit_rules():
-    # modal autosomal major copy number 0
-    assert check(assess_quality(uniform_profile(0, 0), None), "impossible_fit").status == "failed"
-    # one 21 Mb homozygous deletion on an otherwise 1+1 genome
-    assert check(assess_quality(with_hd(21_000_000), None), "impossible_fit").status == "failed"
-    # supplied ploidy 3.0 vs segment ploidy ~2.0
-    assert check(assess_quality(profile(ploidy=3.0), None), "impossible_fit").status == "failed"
-    assert check(assess_quality(busy_profile(), None), "impossible_fit").status == "passed"
+def fit(p: TumourProfile) -> QCCheck:
+    return check(assess_quality(p, None), "impossible_fit")
+
+
+def test_impossible_fit_modal_major_zero_rule_alone():
+    # major 0.4 rounds to 0 but total 0.8 rounds to 1, so no segment counts as a deletion
+    c = fit(uniform_profile(0.4, 0.4))
+    assert c.status == "failed" and "no copy of either parental allele" in c.sentence
+    assert c.value == 0
+
+
+def test_impossible_fit_largest_deletion_rule_alone():
+    c = fit(with_hd(21_000_000))
+    assert c.status == "failed" and "largest homozygous deletion" in c.sentence
+
+
+def test_impossible_fit_ploidy_rule_alone():
+    # supplied ploidy 3.0 vs segment ploidy 2.0; nothing else is wrong with the profile
+    c = fit(profile(ploidy=3.0))
+    assert c.status == "failed" and "supplied ploidy" in c.sentence
+    assert fit(profile(ploidy=2.3)).status == "passed"
+
+
+def test_impossible_fit_clean_profile_passes():
+    assert fit(busy_profile()).status == "passed"
+
+
+def test_fragile_sites_match_gene_panel_for_both_builds():
+    reg = load_qc_registry()
+    for build in GenomeBuild:
+        panel = {g.gene: g for g in gene_panel(build)}
+        checked = 0
+        for site in reg.fragile_sites[build.value]:
+            g = panel.get("PRKN" if site.gene == "PARK2" else site.gene)
+            if g is None:
+                continue  # not in the panel (MACROD2, DMD)
+            assert (site.chromosome, site.start, site.end) == (g.chromosome, g.start, g.end)
+            checked += 1
+        assert checked == 4
 
 
 def test_verdict_lists_not_run_and_draft_flag():

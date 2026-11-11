@@ -52,14 +52,14 @@
       {
         "gene": "FHIT",
         "chromosome": "3",
-        "start": 59747277,
-        "end": 61251459
+        "start": 59733003,
+        "end": 61237133
       },
       {
         "gene": "WWOX",
         "chromosome": "16",
-        "start": 78099400,
-        "end": 79212667
+        "start": 78133297,
+        "end": 79246564
       },
       {
         "gene": "MACROD2",
@@ -70,8 +70,8 @@
       {
         "gene": "PARK2",
         "chromosome": "6",
-        "start": 161347417,
-        "end": 162727775
+        "start": 161768449,
+        "end": 163148807
       },
       {
         "gene": "PTPRD",
@@ -90,14 +90,14 @@
       {
         "gene": "FHIT",
         "chromosome": "3",
-        "start": 59733003,
-        "end": 61237133
+        "start": 59747277,
+        "end": 61251459
       },
       {
         "gene": "WWOX",
         "chromosome": "16",
-        "start": 78133297,
-        "end": 79246564
+        "start": 78099400,
+        "end": 79212667
       },
       {
         "gene": "MACROD2",
@@ -108,8 +108,8 @@
       {
         "gene": "PARK2",
         "chromosome": "6",
-        "start": 161768449,
-        "end": 163148807
+        "start": 161347417,
+        "end": 162727775
       },
       {
         "gene": "PTPRD",

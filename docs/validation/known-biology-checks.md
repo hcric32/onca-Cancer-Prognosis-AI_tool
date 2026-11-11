@@ -2,8 +2,17 @@
 
 Status: **REGISTERED — approved by Harry 2026-11-05 (as drafted, no changes).** Pass marks are frozen.
 Drafted 2026-11-03; registered 2026-11-05. Approval commit: `af8d267`.
-Registry file: `src/onca/data/known_biology_checks.json` (22 checks). This document
+Registry file: `src/onca/data/known_biology_checks.json` (26 checks). This document
 mirrors it; if they ever differ, the JSON is what runs.
+
+Stage 1c (registered 2026-11-11, **draft, awaiting Harry's approval** with the focal-region
+package in `independent-reference-checks.md`): four copies of the Zack 2013 region checks on
+the region keys `gene_cn.regions.amplification` and `gene_cn.regions.deep_deletion`, ids
+ending `_r`. Each is identical to its frozen original (same feature, test, pass mark and
+source) except id, output, registration date and a first derivation sentence "Copy of <id>
+on the region key (stage 1c)". The originals stay on the gene keys, so
+`gene_cn.amplification` keeps the evidence it was approved on. Their 2026-11-05 results are
+not copied; the copies will be re-run.
 
 Each check asks whether Onca, run over the TCGA tumours in its reference (ASCAT v3, SNP6,
 hg19), reproduces a published TCGA copy-number finding. A pass means "Onca reproduces published
@@ -76,6 +85,10 @@ so each counts towards the status of its own call type (spec 2026-11-06 §5.2). 
 | `wgii_by_type` | `wgii` | Cancer types with more of the genome altered by copy number have a higher weighted genome instability index | `wgii.wgii` (value) | Spearman ρ ≥ 0.70 over 33 types (n ≥ 30 each) | Thorsson V et al. 2018, Immunity, doi 10.1016/j.immuni.2018.03.023 — Table S1, column 'Fraction Altered' by 'TCGA Study'; per-type medians computed by the Onca builder: per-type median fraction altered, 33 types (see expected_per_type) |
 | `kich_loh_enriched` | `loh` | Chromophobe renal carcinoma (KICH) shows more loss of heterozygosity than other cancer types | `loh.loh_fraction` (value) | KICH > all other types, one-sided Mann-Whitney p < 0.001 | Davis CF et al. 2014, Cancer Cell, doi 10.1016/j.ccr.2014.07.014 — Results text, copy-number section, and Fig. 1A: loss of one copy of the entire chromosome, for most or all of chromosomes 1, 2, 6, 10, 13 and 17, in the majority of cases (86%) |
 | `cin_cx3_by_type` | `cin_signatures` | Cancer types rank by how often the impaired homologous recombination signature CX3 is active, as published, with ovarian and lung squamous cancers among the highest | `cin_signatures.CX3` (≥ 1e-09) | Spearman ρ ≥ 0.80 over 33 types (n ≥ 30 each) | Drews RM et al. 2022, Nature, doi 10.1038/s41586-022-04789-9 — Fig. 2 heatmap, Source Data Fig. 2 (MOESM6, columns N and Prop); detectable-CIN counts per type from Source Data Extended Data Fig. 1 (MOESM9, 'Panel d', dCIN): per-type share of detectable-CIN tumours with CX3 activity above zero = N / dCIN count, e.g. OV 529/545 = 0.971, LUSC 295/302 = 0.977, KIRC 42/167 = 0.251 (see expected_per_type) |
+| `region_egfr_amp_gbm_r` | `gene_cn.regions.amplification` | A focal amplified region containing EGFR is more common in glioblastoma (GBM) than in other cancer types | `regions.amplification.EGFR` (region present) | GBM > all other types, one-sided Fisher p < 0.001 | Copy of `region_egfr_amp_gbm` on the region key (stage 1c, draft); source as the original |
+| `region_erbb2_amp_brca_r` | `gene_cn.regions.amplification` | A focal amplified region containing ERBB2 is more common in breast cancer (BRCA) than in other cancer types | `regions.amplification.ERBB2` (region present) | BRCA > all other types, one-sided Fisher p < 0.001 | Copy of `region_erbb2_amp_brca` on the region key (stage 1c, draft); source as the original |
+| `region_ccne1_amp_ov_r` | `gene_cn.regions.amplification` | A focal amplified region containing CCNE1 is more common in ovarian cancer (OV) than in other cancer types | `regions.amplification.CCNE1` (region present) | OV > all other types, one-sided Fisher p < 0.001 | Copy of `region_ccne1_amp_ov` on the region key (stage 1c, draft); source as the original |
+| `region_cdkn2a_del_gbm_r` | `gene_cn.regions.deep_deletion` | A focal deep-deleted region containing CDKN2A is more common in glioblastoma (GBM) than in other cancer types | `regions.deep_deletion.CDKN2A` (region present) | GBM > all other types, one-sided Fisher p < 0.001 | Copy of `region_cdkn2a_del_gbm` on the region key (stage 1c, draft); source as the original |
 
 ## Status keys without a check
 
@@ -84,7 +97,8 @@ Every tool and feature key has at least one check (`gene_cn.amplification`,
 `ploidy.fraction_genome_altered`, `wgd.fraction_major_cn_ge_2`), except: since the re-filing
 by call type (2026-11-06) the `gene_cn` tool key carries none (its checks are under the call
 keys), and `gene_cn.gain_loss` has none (no pre-registered check covers gain/loss/neutral gene
-calls). The per-signature reference keys `cin_signatures.CX1`…`CX17`
+calls). The region keys `gene_cn.regions.amplification` and `gene_cn.regions.deep_deletion`
+(added 2026-11-11) have only the stage 1c draft copies above until they are approved. The per-signature reference keys `cin_signatures.CX1`…`CX17`
 (percentiles built from whole-number input) have no check; no published reference covers them.
 
 ## Results log

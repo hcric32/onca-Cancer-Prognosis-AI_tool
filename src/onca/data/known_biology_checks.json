@@ -779,5 +779,117 @@
       "UVM": 0.2
     },
     "min_rho": 0.8
+  },
+  {
+    "id": "region_egfr_amp_gbm_r",
+    "output": "gene_cn.regions.amplification",
+    "statement": "A focal amplified region containing EGFR is more common in glioblastoma (GBM) than in other cancer types",
+    "dataset": "reference",
+    "kind": "enrichment",
+    "feature": "regions.amplification.EGFR",
+    "citation": {
+      "authors": "Zack TI et al.",
+      "year": 2013,
+      "journal": "Nature Genetics",
+      "doi": "10.1038/ng.2760",
+      "location": "Supplementary Table 3 (MOESM72), sheet amp_genes.annotated.GBM: peak 1",
+      "published_value": "GBM amplification peak 1 at 7p11.2 containing EGFR, q = 0",
+      "cohort": "TCGA Pan-Cancer, 4,934 tumours of 11 types (SNP6), GISTIC2 and ABSOLUTE"
+    },
+    "derivation": "Copy of region_egfr_amp_gbm on the region key (stage 1c). Published: GBM amplification peak 1 at 7p11.2 containing EGFR, q = 0 (GISTIC2 significant focal peak in this lineage). Rule for enrichment checks: one-sided test (Fisher for an event, Mann-Whitney for a continuous value), pass if p < 0.001. The paper reports the event as a top recurrent, highly significant feature of this cancer type; the check asks only that Onca finds it more often (or higher) in this type than in all other types pooled. Event: a row for regions.amplification.EGFR is present, i.e. the gene lies inside an Onca focal amplification region. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
+    "registered": "2026-11-11",
+    "gene": "EGFR",
+    "cancer_type": "GBM",
+    "event": {
+      "op": "present"
+    },
+    "compare_to": [
+      "REST"
+    ],
+    "alpha": 0.001
+  },
+  {
+    "id": "region_erbb2_amp_brca_r",
+    "output": "gene_cn.regions.amplification",
+    "statement": "A focal amplified region containing ERBB2 is more common in breast cancer (BRCA) than in other cancer types",
+    "dataset": "reference",
+    "kind": "enrichment",
+    "feature": "regions.amplification.ERBB2",
+    "citation": {
+      "authors": "Zack TI et al.",
+      "year": 2013,
+      "journal": "Nature Genetics",
+      "doi": "10.1038/ng.2760",
+      "location": "Supplementary Table 3 (MOESM72), sheet amp_genes.annotated.BRCA: peak 2",
+      "published_value": "BRCA amplification peak 2 at 17q12 containing ERBB2, q = 3.98e-106",
+      "cohort": "TCGA Pan-Cancer, 4,934 tumours of 11 types (SNP6), GISTIC2 and ABSOLUTE"
+    },
+    "derivation": "Copy of region_erbb2_amp_brca on the region key (stage 1c). Published: BRCA amplification peak 2 at 17q12 containing ERBB2, q = 3.98e-106 (GISTIC2 significant focal peak in this lineage). Rule for enrichment checks: one-sided test (Fisher for an event, Mann-Whitney for a continuous value), pass if p < 0.001. The paper reports the event as a top recurrent, highly significant feature of this cancer type; the check asks only that Onca finds it more often (or higher) in this type than in all other types pooled. Event: a row for regions.amplification.ERBB2 is present, i.e. the gene lies inside an Onca focal amplification region. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
+    "registered": "2026-11-11",
+    "gene": "ERBB2",
+    "cancer_type": "BRCA",
+    "event": {
+      "op": "present"
+    },
+    "compare_to": [
+      "REST"
+    ],
+    "alpha": 0.001
+  },
+  {
+    "id": "region_ccne1_amp_ov_r",
+    "output": "gene_cn.regions.amplification",
+    "statement": "A focal amplified region containing CCNE1 is more common in ovarian cancer (OV) than in other cancer types",
+    "dataset": "reference",
+    "kind": "enrichment",
+    "feature": "regions.amplification.CCNE1",
+    "citation": {
+      "authors": "Zack TI et al.",
+      "year": 2013,
+      "journal": "Nature Genetics",
+      "doi": "10.1038/ng.2760",
+      "location": "Supplementary Table 3 (MOESM72), sheet amp_genes.annotated.OV: peak 3",
+      "published_value": "OV amplification peak 3 at 19q12 containing CCNE1, q = 2.49e-84",
+      "cohort": "TCGA Pan-Cancer, 4,934 tumours of 11 types (SNP6), GISTIC2 and ABSOLUTE"
+    },
+    "derivation": "Copy of region_ccne1_amp_ov on the region key (stage 1c). Published: OV amplification peak 3 at 19q12 containing CCNE1, q = 2.49e-84 (GISTIC2 significant focal peak in this lineage). Rule for enrichment checks: one-sided test (Fisher for an event, Mann-Whitney for a continuous value), pass if p < 0.001. The paper reports the event as a top recurrent, highly significant feature of this cancer type; the check asks only that Onca finds it more often (or higher) in this type than in all other types pooled. Event: a row for regions.amplification.CCNE1 is present, i.e. the gene lies inside an Onca focal amplification region. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
+    "registered": "2026-11-11",
+    "gene": "CCNE1",
+    "cancer_type": "OV",
+    "event": {
+      "op": "present"
+    },
+    "compare_to": [
+      "REST"
+    ],
+    "alpha": 0.001
+  },
+  {
+    "id": "region_cdkn2a_del_gbm_r",
+    "output": "gene_cn.regions.deep_deletion",
+    "statement": "A focal deep-deleted region containing CDKN2A is more common in glioblastoma (GBM) than in other cancer types",
+    "dataset": "reference",
+    "kind": "enrichment",
+    "feature": "regions.deep_deletion.CDKN2A",
+    "citation": {
+      "authors": "Zack TI et al.",
+      "year": 2013,
+      "journal": "Nature Genetics",
+      "doi": "10.1038/ng.2760",
+      "location": "Supplementary Table 3 (MOESM72), sheet del_genes.annotated.GBM: peak 1",
+      "published_value": "GBM deletion peak 1 at 9p21.3 containing CDKN2A, q = 0",
+      "cohort": "TCGA Pan-Cancer, 4,934 tumours of 11 types (SNP6), GISTIC2 and ABSOLUTE"
+    },
+    "derivation": "Copy of region_cdkn2a_del_gbm on the region key (stage 1c). Published: GBM deletion peak 1 at 9p21.3 containing CDKN2A, q = 0 (GISTIC2 significant focal peak in this lineage). Rule for enrichment checks: one-sided test (Fisher for an event, Mann-Whitney for a continuous value), pass if p < 0.001. The paper reports the event as a top recurrent, highly significant feature of this cancer type; the check asks only that Onca finds it more often (or higher) in this type than in all other types pooled. Event: a row for regions.deep_deletion.CDKN2A is present, i.e. the gene lies inside an Onca focal deep deletion region. Cohort overlap: the paper analysed TCGA tumours, many of which are also in Onca's ASCAT TCGA reference, so this checks that Onca reproduces published TCGA biology on largely the same tumours, not on independent ones.",
+    "registered": "2026-11-11",
+    "gene": "CDKN2A",
+    "cancer_type": "GBM",
+    "event": {
+      "op": "present"
+    },
+    "compare_to": [
+      "REST"
+    ],
+    "alpha": 0.001
   }
 ]

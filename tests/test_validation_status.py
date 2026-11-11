@@ -321,7 +321,8 @@ def test_packaged_status_records_existing_caller_checks() -> None:
     others = {c.kind for e in s.values() for c in e.checks if c.kind != "caller"}
     assert others <= {"independent_reference"}
     ir = {c.id for e in s.values() for c in e.checks if c.kind == "independent_reference"}
-    assert ir == {c.id for c in active_ir_checks(load_ir_checks())}
+    # Checks drafted but not yet approved have no recorded result yet.
+    assert ir == {c.id for c in active_ir_checks(load_ir_checks()) if c.approval_commit}
 
 
 def test_packaged_validated_set_unchanged_and_nothing_blocks() -> None:

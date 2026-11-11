@@ -1,9 +1,11 @@
 # Independent-reference checks (registration)
 
-Status: **APPROVED by Harry on 2026-11-10**, with no changes to the draft. Nothing had been run against these checks before approval.
-No Onca value has been joined with any reference column, and no correlation has been computed.
+Status: stage 1b checks (the first six) **APPROVED by Harry on 2026-11-10**, with no changes to the draft. Nothing had been run against these checks before approval.
 Drafted 2026-11-06. Approved 2026-11-10. Approval commit: `f8618f9`.
-Registry file: `src/onca/data/independent_reference_checks.json` (6 checks). This document
+Stage 1c focal-region checks (the last three): **DRAFT, awaiting Harry's approval**
+(registered 2026-11-11, `approval_commit` null). No region result exists yet; see
+[Stage 1c: focal-region checks](#stage-1c-focal-region-checks-draft).
+Registry file: `src/onca/data/independent_reference_checks.json` (9 checks). This document
 mirrors it. If they ever differ, the JSON is what runs.
 
 Spec: `docs/superpowers/specs/2026-11-06-onca-independent-reference-validation-design.md`.
@@ -300,6 +302,185 @@ registry approved as drafted.
    - Scoring them would add four extra pass marks per FGA check. Their n would be small at
      the extremes, the ≤0.4 band especially, and none of the sources gives a basis for a
      per-band bar.
+
+## Stage 1c: focal-region checks (DRAFT)
+
+Status: **DRAFT, awaiting Harry's approval.** Registered 2026-11-11; `approval_commit` is
+null, so the reference test skips them. No region result exists: the export and recount
+scripts have not been run on TCGA data and no agreement has been computed.
+
+Spec: `docs/superpowers/specs/2026-11-11-onca-focal-region-validation-design.md` (§4.3, §4.4).
+
+Each check compares Onca's focal regions in one TCGA tumour (Onca on ASCAT input) with
+regions recounted from the published ABSOLUTE allele-specific segments, using Onca's region
+definition. `scripts/validation/region_recount.py` does the recount. It was written from the
+definition text only and imports nothing from Onca. The comparison is per tumour: the same
+tumour, two callers, one definition.
+
+### Definitions
+
+- **Onca** (`src/onca/evidence/regions.py`, `regions`): "Runs of neighbouring amplified (or
+  deep-deleted) segments on one chromosome … Two same-type segments are merged when nothing
+  lies between them but an unmeasured gap of at most `max_gap` bp that does not cross the
+  centromere; any other segment in between, a longer gap, the centromere, or a change of type
+  starts a new region."
+  - `region_type`: deep deletion when `cn < cuts.deep_cn`, otherwise amplification when
+    `cn >= cuts.amp_factor * ploidy`.
+  - Defaults: `gene.deep_deletion_cn` 0.5 copies, `gene.amp_ploidy_factor` 2.0 × ploidy,
+    `region.max_gap` 100,000 bp.
+  - Input: ASCAT v3 integer total copy number and ASCAT ploidy. Autosomes only; regions on X
+    and Y stay not validated.
+- **Independent recount** (`scripts/validation/region_recount.py`, module docstring):
+  - "using ABSOLUTE clonal `Modal_Total_CN` (subclonal columns unused), autosomes 1-22 only".
+  - "A segment is *amplified* when total CN >= 2.0 x the tumour's ABSOLUTE ploidy;
+    *deep-deleted* when total CN < 0.5."
+  - Same run rule: an unmeasured gap of at most 100,000 bp, never across the centromere.
+    "Any other segment in between (including one with a missing total CN), a longer gap, the
+    centromere or a change of kind starts a new run."
+  - Ploidy is ABSOLUTE's own. One called primary sample per patient, as in stage 1b.
+- **`homdel_flag`** (same script): "the same run rule applied to segments with ABSOLUTE
+  `Homozygous_deletion == 1` (CN is irrelevant to membership…)". This is ABSOLUTE's own
+  published homozygous-deletion flag. Its exact rule is not given in the file header and has
+  not been checked against Carter et al. 2012. It is assumed to mean that both homologues
+  were called at 0 copies.
+
+### Matching rule and statistic
+
+- **Same region:** `onca.compare.regions.match_regions` at overlap 0.5, the comparison tool's
+  reciprocal grouped rule:
+  - overlapping regions of the same type on both sides form a group;
+  - the group is shared only if the overlap covers ≥ 0.5 of each side's total length;
+  - `shared` and `shared_split` count as matched; `partly_overlapping` does not.
+- **Statistic (`region_f1`):** pooled over tumours with at least one region on either side.
+  - Precision P = Σ Onca regions matched ÷ Σ Onca regions.
+  - Recall R = Σ ABSOLUTE regions matched ÷ Σ ABSOLUTE regions.
+  - F1 = 2PR ÷ (P + R).
+  - Tumours with no region on either side are counted and reported. They carry no match
+    information.
+- **Reported alongside, not scored:** a one-sided precision (an Onca region at least 50%
+  covered by ABSOLUTE regions of the same type), so that a small Onca amplicon inside a large
+  ABSOLUTE region shows up as such.
+- **Subset:** tumours where Onca's WGD call and ABSOLUTE's genome doublings ≥ 1 agree, with
+  the stage 1b floor of 75% (below it the check fails as "not representative"). Agreement was
+  0.826 (7,025 of 8,500) at stage 1b. Doubling-disagreeing tumours are reported in the
+  outcome's `disagree` text and are not scored.
+
+### Checks
+
+All three have `min_n` = 100 (tumours with a region on either side), and Onca → reference
+columns `onca_regions` → `absolute_regions`. The reference is `TCGA_mastercalls.abs_segtabs.fixed.txt`,
+`04080d77…ab238ea`.
+
+| Id | Output | Onca type → reference type | Statistic, pass mark | Subset | Purity bands | Counts |
+|---|---|---|---|---|---|---|
+| `regions_amp_absolute` | `gene_cn.regions.amplification` | amplification → amplification | region F1 ≥ 0.60 | doubling agree, floor 0.75 | reported | yes |
+| `regions_del_absolute` | `gene_cn.regions.deep_deletion` | deep_deletion → deep_deletion | region F1 ≥ 0.60 | doubling agree, floor 0.75 | reported | yes |
+| `regions_del_homdel_flag` | `gene_cn.regions.deep_deletion` | deep_deletion → homdel_flag | region F1 ≥ 0.60 | doubling agree, floor 0.75 | — | no (reported only, draft) |
+
+The four Zack 2013 region checks are copied onto the region keys as known-biology checks
+`region_egfr_amp_gbm_r`, `region_erbb2_amp_brca_r`, `region_ccne1_amp_ov_r` and
+`region_cdkn2a_del_gbm_r` (see `known-biology-checks.md`).
+
+### How the pass marks were set (before any result)
+
+**Literature searched 2026-11-11.** Web search only: abstracts, search snippets and open
+full text where it could be reached. PMC full text was not downloaded by script.
+
+| Searched for | Found |
+|---|---|
+| ASCAT vs ABSOLUTE focal amplification / homozygous deletion agreement on TCGA SNP6 | Nothing published |
+| PCAWG consensus copy number (Dentro SC et al. 2021, *Cell*, doi 10.1016/j.cell.2021.03.009) | Six callers reached "high consensus confidence on a median 95% of the genome", but only after a shared segmentation was forced on every caller. The figure is genome-wide, not for focal events, so it does not transfer |
+| SEQC-II somatic CNV benchmark (Chen YC et al. 2021, bioRxiv, doi 10.1101/2021.02.18.431906) | ASCAT, CNVkit, FACETS, Control-FREEC, Segmentum and Sequenza, run on WGS/WES of one cell line. Callers disagree mostly in highly amplified regions. Precision/recall appear only in figures |
+| SNP-array caller benchmarks (Mosén-Ansorena D et al. 2012, *BMC Bioinformatics*, doi 10.1186/1471-2105-13-192; Pitea A et al. 2018, *Brief Bioinform*, doi 10.1093/bib/bby096) | Synthetic data: recall falls for shorter alterations and lower purity. No figure for per-tumour agreement between callers |
+| Zack 2013 (doi 10.1038/ng.2760), Taylor 2018 (doi 10.1016/j.ccell.2018.03.007) | Recurrent peaks and arm calls, not per-tumour caller agreement |
+
+No published per-tumour agreement figure for focal amplified or homozygously deleted
+regions was found, either between ASCAT and ABSOLUTE or between any two SNP-array
+allele-specific callers. **The pass marks are therefore a judgement** drawn from the closest
+evidence below. They were frozen before any region result existed.
+
+**From kappa to F1.** Region F1 is not a kappa. However, for a rare event, where true
+negatives far outnumber everything else, Cohen's κ = 2(TP·TN − FP·FN) ÷
+((TP+FP)(FP+TN) + (TP+FN)(FN+TN)) tends to 2TP ÷ (2TP + FP + FN), which is F1. Gene
+amplification and deep deletion are rare among (case, gene) pairs: Onca calls 75,202 and
+5,993 of 5,448,524. The recorded gene-level kappas are therefore close to gene-level F1
+values, and they serve as anchors, with the differences listed below.
+
+#### `regions_amp_absolute`: F1 ≥ 0.60
+
+- **Closest evidence:**
+  - Gene amplification vs GISTIC +2: κ 0.529 (bar 0.50, passed), which is about a gene-level
+    F1 of 0.53. GISTIC +2 is a relative log-ratio call, a different definition from Onca's.
+  - Stage 1b: within doubling-agreeing tumours, ASCAT and ABSOLUTE ploidy correlate at r 0.892
+    (0.951 where the ploidy ratio is about 1).
+- **Why higher than 0.53:** both sides now use the same definition. That removes the
+  relative-vs-absolute gap that held the gene kappa down.
+- **Why not as high as 0.82** (clear canonical homozygous deletions): the callers still
+  differ in ways that a correct Onca cannot remove.
+  - The cut is 2 × ploidy, so a difference in ploidy moves the cut itself. At ploidy 2.9 vs
+    3.1 the cut is 5.8 vs 6.2 copies, so a 6-copy segment is amplified for one caller only.
+  - ASCAT (ASPCF) and ABSOLUTE (hapseg) segment the same arrays differently. Amplicon edges
+    and internal dips below the cut differ, and the reciprocal rule needs ≥ 50% overlap of
+    length on both sides.
+  - High-level amplicons are where copy-number callers disagree most (SEQC-II).
+  - Small amplicons may be segmented by one caller only.
+- On the Landis and Koch 1977 κ scale (doi 10.2307/2529310), 0.60 is the top of "moderate",
+  just below "substantial" (0.61–0.80). It is used only as a convention, through the κ ≈ F1
+  link.
+- **Known risk, stated before running:** pooled F1 weighs tumours by their number of
+  regions, so a few heavily rearranged tumours can dominate it. A fail would be investigated
+  as a caller gap first, using the one-sided precision, the purity bands and the per-tumour
+  listing.
+
+#### `regions_del_absolute`: F1 ≥ 0.60
+
+- The cut (total CN < 0.5, no copies left) is absolute and does not use ploidy, so the
+  doubling solution matters less here. The doubling-agree subset is kept so that both region
+  checks are judged on the same tumours.
+- **Closest evidence:**
+  - Canonical focal homozygous deletions agree with GISTIC −2 at κ 0.817 (CDKN2A), 0.832
+    (CDKN2B) and 0.814 (MTAP). Where a deletion is clearly homozygous, two pipelines on the
+    same arrays agree at about F1 0.82.
+  - Onca's deep deletions were 81.4% precise against GISTIC −2.
+  - The overall κ 0.286 is **not** an anchor. GISTIC −2 is a relative call that also labels
+    deep single-copy losses (the recorded cause of that failure).
+- **Why below 0.82:**
+  - The genome-wide set includes many small deletions spanning few probes. For a short
+    region, an edge shift of a few probes can halve the overlap.
+  - The two callers segment short deletions differently.
+  - In impure tumours a 0-copy segment gives a weak signal, and a purity mis-fit can give 0
+    copies in one caller and 1 in the other.
+  - Germline polymorphic deletions may be handled differently (assumed, not verified).
+- **Bar:** between the gene deep-deletion bar of 0.40 (set for a relative comparator) and
+  0.82. It is the same as the amplification bar.
+- **Known risk:** deep-deletion regions are few per tumour. If fewer than 100 tumours have one
+  on either side, the check reads *not checked*, never passed.
+
+#### `regions_del_homdel_flag`: F1 ≥ 0.60, reported only
+
+- This check compares Onca's deep-deletion regions with runs of ABSOLUTE's own homozygous-
+  deletion flag, the absolute ground truth suggested in the 2026-10-01 log.
+- **Draft: it does not count.** The flag follows a different rule from Onca's CN < 0.5, and
+  that rule is unverified, so a gap could come from the flag rather than from Onca. The
+  counting comparison is `regions_del_absolute`, which uses Onca's own definition on the same
+  segments.
+- The bar is the same as the main check, so the reported figure reads on the same scale. No
+  purity bands.
+
+### Decisions for the owner (spec §8)
+
+1. **Pass marks:** region F1 ≥ 0.60 for both counting checks.
+   - *Alternatives:* 0.50 (the gene amplification bar) or 0.70.
+   - *Recommendation:* 0.60, for the reasons above.
+2. **Whether the `homdel_flag` comparison counts.** *Recommendation:* reported only.
+3. **Whether the purity bands count.** *Recommendation:* reported only, as for FGA.
+4. **Whether doubling-disagreeing tumours count.** *Recommendation:* reported only, through
+   `disagree`. Amplification uses a ploidy-relative cut, so a different doubling solution
+   changes the calls by design.
+5. **Statistic.** Pooled F1 weighs tumours by their number of regions. A per-tumour summary
+   (e.g. the median per-tumour F1) would weigh every tumour equally, but the engine does not
+   offer it. *Recommendation:* keep pooled F1 as the scored figure; the per-tumour listing
+   shows outliers.
 
 ## Results log
 

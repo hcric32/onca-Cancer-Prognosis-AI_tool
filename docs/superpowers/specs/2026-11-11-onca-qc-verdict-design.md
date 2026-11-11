@@ -1,6 +1,6 @@
 # Onca input-quality (QC) verdict — design
 
-Date: 2026-11-11. Status: draft for Harry's approval (builder check done; Harry's answers folded in).
+Date: 2026-11-11. Status: **APPROVED by Harry 2026-11-11** ("ok sounds good"), after the builder check; Harry's answers folded in.
 Research: `reports/Copy number profile QC methods.md` (notes in
 `research_notes/Copy number profile QC methods/`). Investigation that motivated the noisy-profile
 flag: `docs/validation/concordance-thresholds.md`, entry 2026-11-11 and its cause analysis.

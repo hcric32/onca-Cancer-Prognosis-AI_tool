@@ -168,7 +168,7 @@ def test_allele_free_input_not_checked():  # Review Focus 1
     assert check(v, "near_normal").status in ("passed", "warning")
 ```
 
-Tests that need a clearly failing count use 60 HDs (3 × any cut-off the Task 7 rule can give stays below the outliers' 111). `many_hds(n, size=50_000, source_format="ascat")` = 1+1 genome with `n` 0+0 segments of `size` bp spread across autosomes outside fragile sites; `fragile_hds(n)` puts `n` small HDs inside the GRCh38 *WWOX*, *FHIT* and *MACROD2* spans; `total_only_profile()` = `busy_profile()` with alleles removed.
+Tests that need a failing count use `3 * noisy_cut()`, where `noisy_cut()` reads `hd_count` from the registry, so they survive the Task 8 freeze. `many_hds(n, size=50_000, source_format="ascat")` = 1+1 genome with `n` 0+0 segments of `size` bp spread across autosomes outside fragile sites; `fragile_hds(n)` puts `n` small HDs inside the GRCh38 *WWOX*, *FHIT* and *MACROD2* spans; `total_only_profile()` = `busy_profile()` with alleles removed.
 
 - [ ] **Step 2: Run** — expected: FAIL.
 - [ ] **Step 3: Implement** `hd_summary` and the two checks as specified.
@@ -194,7 +194,7 @@ Tests that need a clearly failing count use 60 HDs (3 × any cut-off the Task 7 
 
 ```python
 def test_analysis_carries_verdict_and_finding_warnings():
-    results, bundle = run_analysis_with_evidence(many_hds(60), default_tools(), sensitivity=False)
+    results, bundle = run_analysis_with_evidence(many_hds(3 * noisy_cut()), default_tools(), sensitivity=False)
     assert results.qc is not None and results.qc.verdict == "fails"
     wgii = next(f for f in bundle.findings if f.tool == "wgii")
     assert any("noisy" in w for w in wgii.qc_warnings)

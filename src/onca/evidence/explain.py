@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from onca import validation_status
 from onca.evidence.build import live_failed_checks
 from onca.evidence.model import EvidenceBundle, Finding, Pointer, param_text
 from onca.params import PARAMS
@@ -86,6 +87,8 @@ def readable_point(label: str) -> str:
 
 def validation_word(f: Finding) -> str:
     v = f.validation
+    if v.note == validation_status.SEX_CHROMOSOME_REGION_NOTE:
+        return f"not validated ({v.note})"
     if v.note:
         return "custom parameters, outside validated settings"
     if not v.validated:

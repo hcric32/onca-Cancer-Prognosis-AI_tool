@@ -170,6 +170,20 @@ def _finding_validated(
     return "method_not_validated" not in r.qc_flags and method_validated
 
 
+def _validation_note(f: Finding, custom: bool) -> str | None:
+    if custom:
+        return validation_status.CUSTOM_PARAMS_NOTE.strip()
+    kind, _, key = f.id.partition(":")
+    chromosome = key.partition("-")[2].partition("-")[0]
+    if (
+        f.tool == "gene_cn"
+        and kind == "region"
+        and chromosome not in validation_status.AUTOSOME_NAMES
+    ):
+        return validation_status.SEX_CHROMOSOME_REGION_NOTE
+    return None
+
+
 def _region_genes(regions: Sequence[Mapping[str, Any]]) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for r in regions:
@@ -210,7 +224,7 @@ def finalise_findings(
                 "validated": _finding_validated(f, r, failed, region_genes or {}),
                 "failed_checks": failed,
                 "caveat": validation_status.tool_caveat(f.tool),
-                "note": validation_status.CUSTOM_PARAMS_NOTE.strip() if custom else None,
+                "note": _validation_note(f, custom),
             }
         )
         out.append(

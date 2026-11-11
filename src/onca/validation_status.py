@@ -296,7 +296,7 @@ _REGION_KEY_NAMES = {
     "gene_cn.regions.deep_deletion": "deep-deletion",
 }
 SEX_CHROMOSOME_REGION_NOTE = "no check covers sex-chromosome regions"
-_AUTOSOMES = frozenset(str(i) for i in range(1, 23))
+AUTOSOME_NAMES = frozenset(str(i) for i in range(1, 23))
 _CONCORDANCE_DOC = "docs/validation/concordance-thresholds.md"
 
 
@@ -332,7 +332,7 @@ def region_result_validated(
     key = REGION_CALL_KEYS.get(call)
     return (
         key is not None
-        and chromosome in _AUTOSOMES
+        and chromosome in AUTOSOME_NAMES
         and CUSTOM_PARAMS_FLAG not in qc_flags
         and INPUT_OUTSIDE_VALIDATION not in qc_flags
         and feature_validated(key)

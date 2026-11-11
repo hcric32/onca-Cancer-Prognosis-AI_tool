@@ -210,7 +210,8 @@ def test_call_note_wording() -> None:
     assert note.startswith(" Amplification calls are validated")
     assert "kappa 0.529" in note
     assert "Deep-deletion and gain/loss calls are not validated" in note
-    assert note.endswith("(see docs/validation/concordance-thresholds.md).")
+    assert "(see docs/validation/concordance-thresholds.md)." in note
+    assert note.endswith("gene calls against GISTIC.")
 
 
 def test_status_gene_keys() -> None:

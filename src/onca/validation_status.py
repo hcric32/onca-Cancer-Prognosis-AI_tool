@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 from functools import cache
 from importlib.resources import files
 from pathlib import Path
@@ -285,6 +285,18 @@ _CALL_KEY_NAMES = {
     "gene_cn.deep_deletion": "deep-deletion",
     "gene_cn.gain_loss": "gain/loss",
 }
+# Region findings (focal amplification / deep-deletion regions) have their own keys, judged
+# against an independent recount from ABSOLUTE segments rather than GISTIC.
+REGION_CALL_KEYS: dict[str, str] = {
+    "amplification": "gene_cn.regions.amplification",
+    "deep_deletion": "gene_cn.regions.deep_deletion",
+}
+_REGION_KEY_NAMES = {
+    "gene_cn.regions.amplification": "amplification",
+    "gene_cn.regions.deep_deletion": "deep-deletion",
+}
+SEX_CHROMOSOME_REGION_NOTE = "no check covers sex-chromosome regions"
+_AUTOSOMES = frozenset(str(i) for i in range(1, 23))
 _CONCORDANCE_DOC = "docs/validation/concordance-thresholds.md"
 
 
@@ -306,6 +318,25 @@ def gene_call_result_validated(qc_flags: Collection[str], call: str, gene: str) 
         and INPUT_OUTSIDE_VALIDATION not in qc_flags
         and gene_call_validated(call)
         and not finding_failed_checks("gene_cn", feature=GENE_CALL_KEYS[call], genes=[gene])
+    )
+
+
+def region_result_validated(
+    qc_flags: Collection[str], call: str, chromosome: str, genes: Sequence[str]
+) -> bool:
+    """Whether one region finding of a gene_cn result is validated: an autosomal region, standard
+    settings on validated input, its call type's region key is validated, and no failed
+    known-biology check on that key concerns any of its genes."""
+    from onca.analysis import CUSTOM_PARAMS_FLAG  # local: onca.analysis imports this module
+
+    key = REGION_CALL_KEYS.get(call)
+    return (
+        key is not None
+        and chromosome in _AUTOSOMES
+        and CUSTOM_PARAMS_FLAG not in qc_flags
+        and INPUT_OUTSIDE_VALIDATION not in qc_flags
+        and feature_validated(key)
+        and not finding_failed_checks("gene_cn", feature=key, genes=genes)
     )
 
 
@@ -331,7 +362,25 @@ def gene_cn_call_note() -> str:
         parts.append(f"{names} calls are not validated (see {_CONCORDANCE_DOC}).")
     else:
         parts[-1] = parts[-1][:-1] + f" (see {_CONCORDANCE_DOC})."
+    parts.append(_region_note(status))
     return " " + " ".join(parts)
+
+
+def _region_note(status: dict[str, FeatureStatus]) -> str:
+    yes = [
+        n for k, n in _REGION_KEY_NAMES.items() if (e := status.get(k)) is not None and e.validated
+    ]
+    no = [n for n in _REGION_KEY_NAMES.values() if n not in yes]
+    bits = []
+    if yes:
+        bits.append(f"{_join(yes)} regions are validated")
+    if no:
+        bits.append(f"{_join(no)} regions are not validated")
+    text = "; ".join(bits)
+    return (
+        text[0].upper() + text[1:] + ". Regions are judged against an independent recount from "
+        "ABSOLUTE segments; gene calls against GISTIC."
+    )
 
 
 def tool_caveat(tool_name: str) -> str | None:

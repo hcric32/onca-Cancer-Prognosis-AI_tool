@@ -145,3 +145,12 @@ def patch_unvalidated(monkeypatch: pytest.MonkeyPatch, *keys: str) -> None:
     for key in keys:
         status[key] = status[key].model_copy(update={"validated": False})
     monkeypatch.setattr(vs, "load_validation_status", lambda: status)
+
+
+def patch_validated(monkeypatch: pytest.MonkeyPatch, *keys: str) -> None:
+    """Mark the given status keys validated (mirror of ``patch_unvalidated``), so tests that
+    need a validated method do not depend on the shipped status."""
+    status = dict(vs.load_validation_status())
+    for key in keys:
+        status[key] = status[key].model_copy(update={"validated": True})
+    monkeypatch.setattr(vs, "load_validation_status", lambda: status)

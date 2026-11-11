@@ -112,8 +112,11 @@ def _check_key(f: Finding) -> str | None:
     """The status key a finding's failed checks are looked up under (besides its tool's): its
     feature's, or for a gene or region call of gene_cn, its call type's."""
     kind = f.id.partition(":")[0]
-    if f.tool == "gene_cn" and kind in ("gene", "region") and f.call is not None:
-        return validation_status.GENE_CALL_KEYS.get(f.call)
+    if f.tool == "gene_cn" and f.call is not None:
+        if kind == "region":
+            return validation_status.REGION_CALL_KEYS.get(f.call)
+        if kind == "gene":
+            return validation_status.GENE_CALL_KEYS.get(f.call)
     return finding_feature(f.id)
 
 
@@ -127,12 +130,23 @@ def _failed_checks(f: Finding, region_genes: Mapping[str, Sequence[str]]) -> lis
     elif kind == "region":
         genes = region_genes.get(key, ())
     arm = key if kind == "arm" else None
-    return validation_status.finding_failed_checks(
+    names = validation_status.finding_failed_checks(
         f.tool, feature=_check_key(f), genes=genes, arm=arm
     )
+    if kind == "region" and f.tool == "gene_cn" and f.call in validation_status.GENE_CALL_KEYS:
+        # Known-biology region checks are still filed under the gene call keys.
+        names += validation_status.finding_failed_checks(
+            f.tool, feature=validation_status.GENE_CALL_KEYS[f.call], genes=genes
+        )
+    return list(dict.fromkeys(names))
 
 
-def _finding_validated(f: Finding, r: ToolResult, failed: Sequence[str]) -> bool:
+def _finding_validated(
+    f: Finding,
+    r: ToolResult,
+    failed: Sequence[str],
+    region_genes: Mapping[str, Sequence[str]],
+) -> bool:
     """A gene finding of gene_cn takes its call type's status (spec §5.2); a finding whose
     value is a feature with its own entry takes that entry's; any other its tool's."""
     if failed:
@@ -141,6 +155,11 @@ def _finding_validated(f: Finding, r: ToolResult, failed: Sequence[str]) -> bool
     if f.tool == "gene_cn" and kind == "gene":
         return f.call is not None and validation_status.gene_call_result_validated(
             r.qc_flags, f.call, gene
+        )
+    if f.tool == "gene_cn" and kind == "region":
+        chromosome = gene.partition("-")[2].partition("-")[0]
+        return f.call is not None and validation_status.region_result_validated(
+            r.qc_flags, f.call, chromosome, region_genes.get(gene, ())
         )
     feature = finding_feature(f.id)
     method_validated = (
@@ -188,7 +207,7 @@ def finalise_findings(
         failed = _failed_checks(f, region_genes or {})
         validation = f.validation.model_copy(
             update={
-                "validated": _finding_validated(f, r, failed),
+                "validated": _finding_validated(f, r, failed, region_genes or {}),
                 "failed_checks": failed,
                 "caveat": validation_status.tool_caveat(f.tool),
                 "note": validation_status.CUSTOM_PARAMS_NOTE.strip() if custom else None,

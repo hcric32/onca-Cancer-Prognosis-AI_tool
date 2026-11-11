@@ -2,9 +2,10 @@
 
 Status: stage 1b checks (the first six) **APPROVED by Harry on 2026-11-10**, with no changes to the draft. Nothing had been run against these checks before approval.
 Drafted 2026-11-06. Approved 2026-11-10. Approval commit: `f8618f9`.
-Stage 1c focal-region checks (the last three): **DRAFT, awaiting Harry's approval**
-(registered 2026-11-11, `approval_commit` null). No region result exists yet; see
-[Stage 1c: focal-region checks](#stage-1c-focal-region-checks-draft).
+Stage 1c focal-region checks (the last three): **APPROVED by Harry 2026-11-11, no changes to
+pass marks.** Nothing had been run against them before approval. Registered 2026-11-11.
+Approval commit: recorded in each JSON entry's `approval_commit`. See
+[Stage 1c: focal-region checks](#stage-1c-focal-region-checks).
 Registry file: `src/onca/data/independent_reference_checks.json` (9 checks). This document
 mirrors it. If they ever differ, the JSON is what runs.
 
@@ -241,6 +242,8 @@ ploidy ratio is about 1, they correlate at r = 0.951 (n = 7,011). A residual cal
 therefore hold r below 0.90 for a correct calculation. A failure would be investigated as a
 caller gap first, not assumed to be an Onca error.
 
+*Correction note (2026-11-11, approved by Harry):* the r = 0.951 (n = 7,011) subset is 0.6 < Onca/ABSOLUTE ploidy ratio < 1.6 (concordance log entry 2026-10-01, correction 2), not "ratio about 1". No result or verdict changes.
+
 ### Rescaled secondary checks: Pearson r ≥ 0.90, reported only
 
 These checks run on doubling-disagreeing tumours only. They test one hypothesis: that the
@@ -282,10 +285,17 @@ registry approved as drafted.
    | Known data | Below the 0.892 ploidy r within doubling-agreeing tumours, so a residual caller gap alone is unlikely to fail it | Between 0.892 (agreeing tumours) and 0.951 (ratio about 1), so a residual caller gap could fail it |
    | Weakness | Earlier ploidy figures are known, so choosing it now could look like tuning; it may pass a small real Onca error hidden in the caller noise | A fail may reflect the callers, not Onca; it would be investigated as such |
 
+   *Correction note (2026-11-11, approved by Harry):* in the table above, "0.951 (ratio about 1)"
+   is the 0.6 < Onca/ABSOLUTE ploidy ratio < 1.6 subset (concordance log entry 2026-10-01,
+   correction 2). No result or verdict changes.
+
    I recommend keeping **0.90**:
    - the doubling-agree subset removes the main gap the 0.85 cross-caller bar allowed for, so
      a stricter bar is justified;
    - the ratio-about-1 figure (0.951) shows that callers agreeing on the solution can reach it;
+     *(correction note, 2026-11-11, approved by Harry: this subset is 0.6 < Onca/ABSOLUTE
+     ploidy ratio < 1.6, concordance log entry 2026-10-01, correction 2; no result or verdict
+     changes)*
    - a fail at 0.90 would be shown with the side-by-side and per-tumour detail, so a caller gap
      stays distinguishable from an Onca error.
 
@@ -303,11 +313,12 @@ registry approved as drafted.
      the extremes, the ≤0.4 band especially, and none of the sources gives a basis for a
      per-band bar.
 
-## Stage 1c: focal-region checks (DRAFT)
+## Stage 1c: focal-region checks
 
-Status: **DRAFT, awaiting Harry's approval.** Registered 2026-11-11; `approval_commit` is
-null, so the reference test skips them. No region result exists: the export and recount
-scripts have not been run on TCGA data and no agreement has been computed.
+Status: **APPROVED by Harry 2026-11-11, no changes to pass marks.** Registered 2026-11-11.
+Approval commit: recorded in each JSON entry's `approval_commit`. Nothing had been run against
+these checks before approval: no region result existed, the export and recount scripts had not
+been run on TCGA data, and no agreement had been computed.
 
 Spec: `docs/superpowers/specs/2026-11-11-onca-focal-region-validation-design.md` (§4.3, §4.4).
 
@@ -375,7 +386,7 @@ columns `onca_regions` → `absolute_regions`. The reference is `TCGA_mastercall
 |---|---|---|---|---|---|---|
 | `regions_amp_absolute` | `gene_cn.regions.amplification` | amplification → amplification | region F1 ≥ 0.60 | doubling agree, floor 0.75 | reported | yes |
 | `regions_del_absolute` | `gene_cn.regions.deep_deletion` | deep_deletion → deep_deletion | region F1 ≥ 0.60 | doubling agree, floor 0.75 | reported | yes |
-| `regions_del_homdel_flag` | `gene_cn.regions.deep_deletion` | deep_deletion → homdel_flag | region F1 ≥ 0.60 | doubling agree, floor 0.75 | — | no (reported only, draft) |
+| `regions_del_homdel_flag` | `gene_cn.regions.deep_deletion` | deep_deletion → homdel_flag | region F1 ≥ 0.60 | doubling agree, floor 0.75 | — | no (Harry, 2026-11-11) |
 
 The four Zack 2013 region checks are copied onto the region keys as known-biology checks
 `region_egfr_amp_gbm_r`, `region_erbb2_amp_brca_r`, `region_ccne1_amp_ov_r` and
@@ -464,7 +475,7 @@ values, and they serve as anchors, with the differences listed below.
 
 - This check compares Onca's deep-deletion regions with runs of ABSOLUTE's own homozygous-
   deletion flag, the absolute ground truth suggested in the 2026-10-01 log.
-- **Draft: it does not count.** The flag follows a different rule from Onca's CN < 0.5, and
+- **It does not count** (Harry, 2026-11-11). The flag follows a different rule from Onca's CN < 0.5, and
   that rule is unverified, so a gap could come from the flag rather than from Onca. The
   counting comparison is `regions_del_absolute`, which uses Onca's own definition on the same
   segments.
@@ -472,6 +483,21 @@ values, and they serve as anchors, with the differences listed below.
   purity bands.
 
 ### Decisions for the owner (spec §8)
+
+**Harry's answers, 2026-11-11** ("i approve of pass marks drafted"; "add the extras if you
+recommend them"):
+
+1. Pass marks as drafted: region F1 ≥ 0.60 for `regions_amp_absolute` and
+   `regions_del_absolute` (both count towards status).
+2. `regions_del_homdel_flag` reported only.
+3. Purity bands reported only.
+4. Doubling-disagreeing tumours reported only, through `disagree`.
+5. Statistic: pooled F1 stays the pass/fail statistic. The **median per-tumour F1 is added as
+   a reported-only figure**, not a pass mark.
+6. The four `_r` known-biology copies on the region keys approved (see
+   `known-biology-checks.md`).
+
+The rest of the stage 1c registry approved as drafted.
 
 1. **Pass marks:** region F1 ≥ 0.60 for both counting checks.
    - *Alternatives:* 0.50 (the gene amplification bar) or 0.70.

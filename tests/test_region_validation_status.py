@@ -72,7 +72,7 @@ def test_sex_chromosome_region_not_validated(monkeypatch: pytest.MonkeyPatch) ->
     for f in regions:
         assert f.validation.validated is False
         assert f.validation.note == vs.SEX_CHROMOSOME_REGION_NOTE
-        assert validation_word(f) == "not validated (no check covers sex-chromosome regions)"
+        assert validation_word(f) == "not validated: no check covers sex-chromosome regions"
     assert not vs.region_result_validated([], "amplification", "X", ["AR"])
     md = render_markdown(
         Report(

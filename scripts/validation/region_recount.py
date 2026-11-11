@@ -36,6 +36,14 @@ Tumours with no usable ploidy
 -----------------------------
 A tumour whose ABSOLUTE ploidy is missing or <= 0 produces no amplification
 regions; deep deletion and homdel_flag are still computed.
+
+Unmeasured territory
+--------------------
+ABSOLUTE segment tables have holes (no segment at all), sometimes over
+high-level amplicons: e.g. TCGA-02-0003-01 has no segment over EGFR
+(chr7 54 734 221-55 403 858). A hole longer than 100 000 bp breaks a run and
+anything inside it is invisible to this recount, so an Onca region there has no
+reference partner. Noted at final review, 2026-11-11.
 """
 
 from __future__ import annotations

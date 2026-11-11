@@ -322,7 +322,6 @@ def test_packaged_status_records_existing_caller_checks() -> None:
     assert others <= {"independent_reference"}
     ir = {c.id for e in s.values() for c in e.checks if c.kind == "independent_reference"}
     approved = {c.id for c in active_ir_checks(load_ir_checks()) if c.approval_commit}
-    assert ir <= approved
     assert ir == approved
 
 

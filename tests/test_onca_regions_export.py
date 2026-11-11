@@ -33,7 +33,7 @@ def test_exports_regions_from_segments(tmp_path: Path) -> None:
     assert row["peak_cn"] == 10
 
 
-def test_limit_and_missing_segments_skipped(tmp_path: Path) -> None:
+def test_missing_segments_skipped(tmp_path: Path) -> None:
     raw = _raw_dir(tmp_path)
     (raw / "segments" / "good.segments.txt").unlink()
     assert onca_regions.onca_regions(raw).empty

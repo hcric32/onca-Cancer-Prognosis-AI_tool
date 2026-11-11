@@ -88,7 +88,7 @@ def readable_point(label: str) -> str:
 def validation_word(f: Finding) -> str:
     v = f.validation
     if v.note == validation_status.SEX_CHROMOSOME_REGION_NOTE:
-        return f"not validated ({v.note})"
+        return f"not validated: {v.note}"
     if v.note:
         return "custom parameters, outside validated settings"
     if not v.validated:

@@ -96,11 +96,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     meta = {
         "git_commit": _git_commit(),
         "date": datetime.now(UTC).date().isoformat(),
-        "n_cases": int(df["case"].nunique()),
+        "n_cases_with_regions": int(df["case"].nunique()),
         "n_regions": len(df),
     }
     args.out.with_suffix(".meta.json").write_text(json.dumps(meta, indent=2) + "\n")
-    print(f"wrote {len(df)} regions for {meta['n_cases']} cases to {args.out}")
+    n = meta["n_cases_with_regions"]
+    print(f"wrote {len(df)} regions for {n} cases with at least one region to {args.out}")
     return 0
 
 

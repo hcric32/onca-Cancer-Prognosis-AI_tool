@@ -125,3 +125,20 @@ def test_region_check_needs_types() -> None:
         make_check(region_type=None)
     with pytest.raises(ValidationError):
         make_check(reference_region_type=None)
+
+
+def test_median_tumour_f1_reported_not_a_pass_mark() -> None:
+    # Per-tumour f1: 1.0 (x50), 0.0 one-sided (x30, Onca only), 0.0 one-sided (x30, ref only).
+    rows = [row(1, 1, 1, 1)] * 50 + [row(1, 0, 0, 0)] * 30 + [row(0, 0, 1, 0)] * 30
+    out = evaluate_region_ir(make_check(min_value=0.1), pd.DataFrame(rows), "d")
+    assert out.median_tumour_f1 == 0.0
+    assert "median per-tumour f1=0.000" in out.statistic
+    assert out.status == "passed"  # pooled f1 decides, not the median
+
+
+def test_median_tumour_f1_ignores_empty_tumours_and_uses_pair_formula() -> None:
+    # Two regions each side, one matched each: p=r=0.5, f1=0.5. Empty tumours are excluded.
+    rows = [row(2, 1, 2, 1)] * 120 + [row(0, 0, 0, 0)] * 40
+    out = evaluate_region_ir(make_check(), pd.DataFrame(rows), "d")
+    assert out.median_tumour_f1 == 0.5
+    assert out.status == "passed"

@@ -107,6 +107,7 @@ class IROutcome(BaseModel):
     disagree: str | None = None
     purity_bands: dict[str, str] = {}
     median_abs_diff: float | None = None
+    median_tumour_f1: float | None = None
     reason: str | None = None
     note: str | None = None
     counts_toward_status: bool = True
@@ -206,6 +207,7 @@ def _build_outcome(
     disagree: str | None = None,
     bands: dict[str, str] | None = None,
     median_abs_diff: float | None = None,
+    median_tumour_f1: float | None = None,
     note: str | None = None,
 ) -> IROutcome:
     return IROutcome(
@@ -222,6 +224,7 @@ def _build_outcome(
         disagree=disagree,
         purity_bands=bands or {},
         median_abs_diff=median_abs_diff,
+        median_tumour_f1=median_tumour_f1,
         reason=reason,
         note=note,
         counts_toward_status=check.counts_toward_status,
@@ -371,6 +374,12 @@ def _prf(rows: pd.DataFrame) -> tuple[float | None, float | None, float | None, 
     return p, r, f1, one
 
 
+def _median_tumour_f1(rows: pd.DataFrame) -> float:
+    """Median over tumours of the per-tumour f1 (0 when one side has no regions)."""
+    f1s = [_prf(rows.iloc[[i]])[2] or 0.0 for i in range(len(rows))]
+    return float(np.median(f1s))
+
+
 def _fmt(x: float | None) -> str:
     return "n/a" if x is None else f"{x:.3f}"
 
@@ -433,12 +442,16 @@ def evaluate_region_ir(
             note=note,
         )
     bands = _purity_bands(sel.rows, _describe_regions) if check.purity_bands else {}
+    median_f1 = _median_tumour_f1(used)  # reported only; the pass mark is the pooled f1
     return outcome(
         "passed" if f1 >= check.min_value else "failed",
         n,
         statistic=(
-            f"f1={f1:.3f} (precision={_fmt(p)}, recall={_fmt(r)}, one-sided precision={_fmt(one)})"
+            f"f1={f1:.3f} (precision={_fmt(p)}, recall={_fmt(r)}, "
+            f"one-sided precision={_fmt(one)}); "
+            f"median per-tumour f1={median_f1:.3f}"
         ),
+        median_tumour_f1=median_f1,
         coverage=coverage,
         agree=sel.agree,
         disagree=sel.disagree,

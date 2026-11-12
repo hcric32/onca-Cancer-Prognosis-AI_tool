@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "approval_commit": null,
+  "approval_commit": "b7736cb",
   "checks": {
     "impossible_fit": {
       "title": "Impossible copy-number fit",

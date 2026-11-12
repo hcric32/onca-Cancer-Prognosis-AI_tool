@@ -3,7 +3,7 @@
 Status: **APPROVED by Harry on 2026-11-12** ("yes i approve"), as recommended: `hd_count` 12,
 `arm_hd_fraction` 0.5, `ploidy_tolerance` 0.5, every other threshold as drafted. The registry
 file `src/onca/data/qc_checks.json` now holds these values and is what runs. The approval
-commit is recorded below. Calibrated 2026-11-12 on 9,966 QC-pass TCGA tumours (ASCAT v3, SNP6,
+commit is `b7736cb`. Calibrated 2026-11-12 on 9,966 QC-pass TCGA tumours (ASCAT v3, SNP6,
 hg19), using `scripts/validation/qc_calibration.py`. Per-tumour results are in
 `~/onca-data/validation/qc_calibration.tsv`, the summary in `qc_calibration_summary.json`.
 

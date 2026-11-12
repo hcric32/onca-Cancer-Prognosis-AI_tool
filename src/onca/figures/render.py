@@ -22,6 +22,7 @@ from onca.figures import compare_data as CD
 from onca.figures import data as D
 from onca.figures.options import Options
 from onca.precision import display
+from onca.qc import not_run_line, verdict_line
 
 FORMATS: tuple[str, ...] = ("svg", "png", "pdf")
 EMBED_ACTIONS: dict[str, bool] = {
@@ -130,7 +131,10 @@ def _capped_lines(rows: list[dict[str, Any]], cap_text: str) -> list[str]:
 
 def _notes(t: D.FigureTables, opts: Options) -> str:
     cap_text = display("copy_number", opts["fig.cn_cap"])
-    lines = [f"Figures for {t.header['sample']}", ""]
+    lines = [f"Figures for {t.header['sample']}", t.header["quality"]]
+    if t.header["quality"] != verdict_line(None):
+        lines.append(not_run_line())
+    lines.append("")
     lines.append("Figure 1 - genome-wide copy number")
     lines += _capped_lines(t.segments, cap_text) or ["  no value above the copy-number cap"]
     lines.append(f"  {t.colour_rule}")

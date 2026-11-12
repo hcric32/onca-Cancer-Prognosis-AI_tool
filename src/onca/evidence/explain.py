@@ -251,6 +251,7 @@ def format_finding(f: Finding, bundle: EvidenceBundle) -> str:
         lines.append(f"Validation: {' '.join(notes)}")
     if failed := live_failed_checks(f, bundle):
         lines.append(f"Failed known-biology checks: {'; '.join(failed)}")
+    lines += [f"Input quality warning: {w}" for w in f.qc_warnings]
     return NL.join(lines)
 
 

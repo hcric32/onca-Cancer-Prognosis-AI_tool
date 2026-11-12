@@ -30,6 +30,7 @@ from onca.agent.summaries import AnalysisSummary, build_summary, ref_statuses
 from onca.evidence.explain import format_compact
 from onca.evidence.model import EvidenceBundle, Finding, param_text
 from onca.params import PARAMS
+from onca.qc import check_table_markdown, not_run_line, verdict_line
 from onca.results import AnalysisResults
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
 
@@ -184,6 +185,10 @@ def deterministic_caveats(results: AnalysisResults) -> list[str]:
         out += [f"{r.title}: {line}" for line in lines]
     if any(not c.validated for c in results.reference_comparisons):
         out.append("Some reference percentiles are not validated (see results.json).")
+    if results.qc is not None:
+        out.append(verdict_line(results.qc))
+        out += [c.sentence for c in results.qc.checks if c.status in ("warning", "failed")]
+        out.append(not_run_line())
     return list(dict.fromkeys(out))
 
 
@@ -350,6 +355,9 @@ def render_markdown(
         f"{results.build} · Onca {results.onca_version} · Research use only",
         "",
     ]
+    lines += ["## Input quality", "", verdict_line(results.qc), ""]
+    if results.qc is not None:
+        lines += [*check_table_markdown(results.qc), "", not_run_line(), ""]
     for key, title in SECTION_TITLES.items():
         lines += [f"## {title}", ""]
         items = [c.text for c in report.claims if c.section == key]

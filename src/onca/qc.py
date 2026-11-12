@@ -523,3 +523,63 @@ def finding_warnings(verdict: QCVerdict | None, finding: Finding) -> list[str]:
             "this profile."
         )
     return out
+
+
+DRAFT_NOTE = "draft thresholds, awaiting approval"
+FAILS_NOTE = "Results are shown but are not reliable for instability or evolution conclusions."
+_LEVEL_WORDS = {
+    "passes": "passes",
+    "passes_with_warnings": "passes with warnings",
+    "fails": "fails",
+}
+_STATUS_WORDS = {
+    "passed": "passed",
+    "warning": "warning",
+    "failed": "failed",
+    "not_checked": "not checked",
+}
+
+
+def _first_sentence(text: str) -> str:
+    return text.split(". ")[0].rstrip(".")
+
+
+def verdict_line(verdict: QCVerdict | None) -> str:
+    """One plain-English line for the input-quality verdict, for every surface that shows it."""
+    if verdict is None:
+        return f"Input quality: {QUALITY_NOT_RUN_TEXT}"
+    line = f"Input quality: {_LEVEL_WORDS[verdict.verdict]}"
+    reasons = [
+        f"{c.title[:1].lower()}{c.title[1:]} ({_first_sentence(c.sentence)})"
+        for c in verdict.checks
+        if c.status in ("warning", "failed")
+    ]
+    if reasons:
+        line += " — " + "; ".join(reasons)
+    line += "."
+    if verdict.verdict == "fails":
+        line += " " + FAILS_NOTE
+    if not verdict.thresholds_approved:
+        line += f" ({DRAFT_NOTE})"
+    return line
+
+
+def _cell(text: object) -> str:
+    return str(text).replace("|", "/").replace("\n", " ")
+
+
+def check_table_markdown(verdict: QCVerdict) -> list[str]:
+    """A markdown table with one row per check."""
+    rows = ["| Check | Status | Value | Threshold | What it means |", "|---|---|---|---|---|"]
+    for c in verdict.checks:
+        value = "n/a" if c.value is None else c.value
+        sentence = c.sentence if c.status != "not_checked" or not c.reason else c.reason
+        rows.append(
+            f"| {_cell(c.title)} | {_STATUS_WORDS[c.status]} | {_cell(value)} | "
+            f"{_cell(c.threshold)} | {_cell(sentence)} |"
+        )
+    return rows
+
+
+def not_run_line() -> str:
+    return "Checks Onca cannot run: " + ", ".join(NOT_RUN) + "."

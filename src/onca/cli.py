@@ -33,6 +33,7 @@ from onca.formatting import (
 from onca.genome import parse_build
 from onca.ingest.formats import load_profile
 from onca.params import ParamError, load_params_file, parse_set, resolve_user_params
+from onca.qc import not_run_line, verdict_line
 from onca.reference.build import build_reference
 from onca.reference.fetch import fetch_ascat, fetch_pancanatlas
 from onca.reference.store import (
@@ -115,6 +116,12 @@ def _load_reference() -> ReferenceStore | None:
 def _report(results: AnalysisResults, show_capability: bool) -> None:
     for note in results.ingest_notes:
         typer.echo(f"Note: {note}")
+    typer.echo(verdict_line(results.qc))
+    if results.qc is not None:
+        for check in results.qc.checks:
+            if check.status in ("warning", "failed"):
+                typer.echo(f"  {check.sentence}")
+        typer.echo(not_run_line())
     if show_capability:
         for item in results.capability.items:
             typer.echo(("✓ " if item.available else "✗ ") + item.message)

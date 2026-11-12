@@ -173,7 +173,8 @@ def test_old_results_without_flag_unchanged(monkeypatch: pytest.MonkeyPatch) -> 
     for key in ("gene_cn.regions.amplification", "gene_cn.regions.deep_deletion"):
         status[key] = status[key].model_copy(update={"known_biology": []})
     expected = json.loads(PRE_SPLIT.read_text(encoding="utf-8"))
-    results = _strip_flag(_run()[0])
+    # The capture also predates the input-quality verdict (2026-11-12).
+    results = _strip_flag(_run()[0]).model_copy(update={"qc": None})
     assert deterministic_caveats(results) == expected["caveats"]
     summary, values = build_summary(results, Pseudonyms())
     assert summary.model_dump(mode="json") == expected["summary"]

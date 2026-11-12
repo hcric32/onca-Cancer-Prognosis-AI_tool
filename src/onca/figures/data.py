@@ -18,6 +18,7 @@ from onca.figures.options import Options
 from onca.genome import GenomeBuild, chromosome_length, to_ucsc
 from onca.params import PARAMS, value
 from onca.precision import display
+from onca.qc import verdict_line
 from onca.results import AnalysisResults, read_results
 from onca.tools.base import ToolStatus
 
@@ -287,6 +288,7 @@ def header_facts(inp: FigureInput) -> dict[str, str]:
         "build": to_ucsc(r.build),
         "onca_version": r.onca_version,
         "custom": "custom parameters" if params_from_results(r) else "",
+        "quality": verdict_line(r.qc),
     }
     for fid in ("ploidy", "wgd", "fga", "aneuploidy_score"):
         f = found.get(fid)

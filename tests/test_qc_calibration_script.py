@@ -43,6 +43,10 @@ def test_one_row_per_pass_tumour_and_noisy_fails(tmp_path: Path) -> None:
     assert summary["flag_rate_overall"]["noisy_profile"] == 0.5
     assert summary["flag_rate_by_cancer_type"]["COAD"]["noisy_profile"] == 1.0
     assert set(summary["noisy_flag_rate_at_cutoff"]) == {str(c) for c in range(10, 31)}
+    # the combined rate is the count rule OR total HD over 25 Mb; the noisy case has 60 HDs
+    assert set(summary["noisy_combined_flag_rate_at_cutoff"]) == {str(c) for c in range(10, 31)}
+    assert summary["noisy_combined_flag_rate_at_cutoff"]["12"] == 0.5
+    assert summary["noisy_flag_rate_at_cutoff"]["12"] == 0.5
     assert summary["outliers"]["TCGA-AG-A02G"] == "not_in_cohort"
 
 

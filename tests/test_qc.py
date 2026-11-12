@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from onca.annotation import gene_panel
 from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.models import TumourProfile
@@ -56,9 +58,17 @@ def test_roll_up_worst_wins():
     assert roll_up([chk("warning"), chk("failed"), chk("not_checked")]) == "fails"
 
 
-def test_registry_loads_with_draft_values():
+def test_registry_approved():
+    from onca.qc import DRAFT_NOTE, verdict_line
+
     r = load_qc_registry()
-    assert r.approval_commit is None
+    assert r.approval_commit is not None
+    assert re.fullmatch(r"[0-9a-f]{7,40}", r.approval_commit)
+    assert r.checks["noisy_profile"].thresholds["hd_count"] == 12
+    v = assess_quality(busy_profile(), None)
+    assert v.thresholds_approved is True
+    assert DRAFT_NOTE not in verdict_line(v)
+    assert "draft thresholds" not in verdict_line(v)
     assert r.checks["noisy_profile"].thresholds["hd_total_mb"] == 25
     assert {f.gene for f in r.fragile_sites["GRCh38"]} >= {"FHIT", "WWOX", "MACROD2"}
 
@@ -119,9 +129,9 @@ def test_fragile_sites_match_gene_panel_for_both_builds():
         assert checked == 4
 
 
-def test_verdict_lists_not_run_and_draft_flag():
+def test_verdict_lists_not_run_and_approved_flag():
     v = assess_quality(busy_profile(), None)
-    assert v.not_run == list(NOT_RUN) and v.thresholds_approved is False
+    assert v.not_run == list(NOT_RUN) and v.thresholds_approved is True
 
 
 def test_impossible_fit_total_and_arm_rules():

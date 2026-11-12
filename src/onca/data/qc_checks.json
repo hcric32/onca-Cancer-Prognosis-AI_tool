@@ -1,5 +1,5 @@
 {
-  "version": "0.1-draft",
+  "version": "0.1",
   "approval_commit": null,
   "checks": {
     "impossible_fit": {
@@ -14,9 +14,9 @@
     },
     "noisy_profile": {
       "title": "Noisy profile",
-      "source": "Onca draft; hd_count is a placeholder until it is calibrated on the TCGA reference.",
+      "source": "Onca rule of thumb; hd_count calibrated on the TCGA reference (docs/validation/qc-checks.md), total HD from Steele 2022.",
       "thresholds": {
-        "hd_count": 16,
+        "hd_count": 12,
         "fail_multiple": 3,
         "hd_total_mb": 25
       }

@@ -1,10 +1,10 @@
 # Input-quality (QC) checks: thresholds and TCGA calibration (for approval)
 
-Status: **DRAFT, awaiting Harry's approval.** Nothing here is frozen. The registry file
-`src/onca/data/qc_checks.json` is what runs; it still holds the draft values (`approval_commit`
-is `null`, `hd_count` is still the placeholder 16). It is changed only after you approve, in
-Task 8. Calibrated 2026-11-12 on 9,966 QC-pass TCGA tumours (ASCAT v3, SNP6, hg19), using
-`scripts/validation/qc_calibration.py`. Per-tumour results are in
+Status: **APPROVED by Harry on 2026-11-12** ("yes i approve"), as recommended: `hd_count` 12,
+`arm_hd_fraction` 0.5, `ploidy_tolerance` 0.5, every other threshold as drafted. The registry
+file `src/onca/data/qc_checks.json` now holds these values and is what runs. The approval
+commit is recorded below. Calibrated 2026-11-12 on 9,966 QC-pass TCGA tumours (ASCAT v3, SNP6,
+hg19), using `scripts/validation/qc_calibration.py`. Per-tumour results are in
 `~/onca-data/validation/qc_calibration.tsv`, the summary in `qc_calibration_summary.json`.
 
 ## In plain English
@@ -35,7 +35,7 @@ pass or pass with warnings; the other three checks' rates do not depend on the c
 **Two things that look surprising, with numbers.**
 1. *Near-normal* flags 7.0% overall, but it is concentrated in cancers that really are flat:
    thyroid 74%, thymoma 57%, acute myeloid leukaemia 57% (leukaemia samples are mostly
-   near-diploid), then prostate 16%, endometrial 17%. Everywhere else it is 0.4-10%.
+   near-diploid), then prostate 16%, endometrial 17%. Everywhere else it is up to 10.4%.
    Hypothesis: a real quiet genome, not an error. The warning wording ("may be mostly normal
    cells or the call may have missed it") is the right level; it is a warning, not a fail.
 2. *Doubling ambiguity* flags 7.3% overall, but 28% in adrenocortical (ACC) and 28% in
@@ -150,7 +150,8 @@ at the draft value of 16 (fail at 48), so the choice of 12 does not change their
 No check returned "not checked" on this cohort (all inputs have allele-specific copy numbers and
 purity). The two ambiguity checks never flagged the same tumour. In the draft-16 run
 the verdicts were 8,495 pass, 1,455 pass with warnings and 16 fail; at 12 the fail count is 19
-(16 noisy plus the 3 impossible fits) and a few tumours move from pass to warning.
+(16 noisy plus the 3 impossible fits); noisy flags rise from 53 at 16 to 73 at 12 (20 more
+tumours, mostly pass to warning).
 
 ### By cancer type
 

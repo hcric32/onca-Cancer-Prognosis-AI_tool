@@ -62,7 +62,10 @@ def test_verdict_line_for_failing_and_missing():
     line = verdict_line(results.qc)
     assert line.startswith("Input quality: fails")
     assert "noisy profile" in line and "homozygous deletions" in line
-    assert UNRELIABLE in line and DRAFT in line
+    assert UNRELIABLE in line and DRAFT not in line
+    assert results.qc is not None
+    unapproved = results.qc.model_copy(update={"thresholds_approved": False})
+    assert DRAFT in verdict_line(unapproved)
     assert verdict_line(None) == "Input quality: quality checks not run"
 
 
@@ -126,7 +129,7 @@ def test_cli_prints_verdict_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     )
     assert res.exit_code == 0, res.output
     assert "Input quality:" in res.output
-    assert DRAFT in res.output
+    assert DRAFT not in res.output
     assert not_run_line() in res.output
 
 

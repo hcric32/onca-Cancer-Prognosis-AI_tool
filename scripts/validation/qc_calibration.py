@@ -34,6 +34,8 @@ CHECK_IDS = ["impossible_fit", "noisy_profile", "doubling_ambiguity", "low_purit
 QUANTILES = [0.5, 0.9, 0.95, 0.98, 0.99, 0.995, 0.999]
 CUTOFFS = list(range(10, 31))
 FAIL_MULTIPLE = 3
+NOISY_TOTAL_MB = 25  # the noisy check's size rule (registry noisy_profile.hd_total_mb), "more than"
+MB = 1_000_000
 OUTLIERS = ["TCGA-AG-A02G", "TCGA-AA-A01K", "TCGA-AG-A01J", "TCGA-AG-A02X", "TCGA-AA-A029"]
 FLAGGED = ("warning", "failed")
 
@@ -80,6 +82,7 @@ def _rates(df: pd.DataFrame) -> dict[str, dict[str, float]]:
 def summarise(df: pd.DataFrame) -> dict[str, Any]:
     n = len(df)
     counts = df["hd_count_non_fragile"]
+    total_hd_mb = df["hd_total_bp"] / MB
     flat = {
         cid: {"flagged": r["flagged"], "failed": r.get("failed", 0.0)}
         for cid, r in _rates(df).items()
@@ -110,7 +113,13 @@ def summarise(df: pd.DataFrame) -> dict[str, Any]:
         },
         "hd_count_non_fragile_quantiles": {str(q): float(counts.quantile(q)) for q in QUANTILES},
         "hd_count_non_fragile_max": int(counts.max()) if n else 0,
+        # count rule only
         "noisy_flag_rate_at_cutoff": {str(c): float((counts >= c).mean()) for c in CUTOFFS},
+        # the noisy check as a whole: count rule OR total HD over the size rule (25 Mb)
+        "noisy_combined_flag_rate_at_cutoff": {
+            str(c): float(((counts >= c) | (total_hd_mb > NOISY_TOTAL_MB)).mean())
+            for c in CUTOFFS
+        },
         "noisy_fail_rate_at_cutoff": {
             str(c): float((counts >= FAIL_MULTIPLE * c).mean()) for c in CUTOFFS
         },

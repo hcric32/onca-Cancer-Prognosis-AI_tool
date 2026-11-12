@@ -148,10 +148,11 @@ at the draft value of 16 (fail at 48), so the choice of 12 does not change their
 | Near-normal | 695 (7.0%) | 0 (warning only) |
 
 No check returned "not checked" on this cohort (all inputs have allele-specific copy numbers and
-purity). The two ambiguity checks never flagged the same tumour. In the draft-16 run
-the verdicts were 8,495 pass, 1,455 pass with warnings and 16 fail; at 12 the fail count is 19
-(16 noisy plus the 3 impossible fits); noisy flags rise from 53 at 16 to 73 at 12 (20 more
-tumours, mostly pass to warning).
+purity). The two ambiguity checks never flagged the same tumour. **Frozen run (registry value 12,
+re-run 2026-11-12 after approval): 8,477 pass, 1,470 pass with warnings, 19 fail** (16 by the
+noisy check, 3 by the impossible-fit check). The earlier draft-16 run gave 8,495 / 1,455 / 16;
+noisy flags rose from 53 at 16 to 73 at 12 (20 more tumours, mostly pass to warning). The noisy
+check's statuses in the frozen run are 9,893 pass, 57 warning, 16 fail.
 
 ### By cancer type
 
@@ -207,7 +208,12 @@ include several of the very high-count tumours. Not investigated; reported only.
 ## How to reproduce
 
 `pixi run python -m scripts.validation.qc_calibration` (run as a module; it took tens of
-minutes). One tumour at a time; the run used the draft registry (`hd_count` 16), so the
-per-tumour tsv holds statuses for 16, and the cut-off-12 rates above are computed from the
-stored counts and total HD (the check's own rule). After approval, re-run with the approved
-value in the registry to confirm.
+minutes). One tumour at a time. The figures above were first computed from the draft-16 run's
+stored counts and total HD; the script was then **re-run on 2026-11-12 with the approved registry
+(`hd_count` 12)** and every figure in this document matches that frozen run: 73 noisy flags
+(0.73%), 16 noisy fails, 19 fails overall, and all five colorectal outliers fail.
+
+The summary JSON has two flag-rate tables by cut-off. `noisy_flag_rate_at_cutoff` is the count
+rule only (65 at 12, 0.65%). `noisy_combined_flag_rate_at_cutoff` is the whole noisy check, the
+count rule or total HD over 25 Mb (73 at 12, 0.73%); it is the figure quoted in the text and in
+the "Count or 25 Mb rule" column of the calibration table.

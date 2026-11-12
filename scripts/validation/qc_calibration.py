@@ -117,8 +117,7 @@ def summarise(df: pd.DataFrame) -> dict[str, Any]:
         "noisy_flag_rate_at_cutoff": {str(c): float((counts >= c).mean()) for c in CUTOFFS},
         # the noisy check as a whole: count rule OR total HD over the size rule (25 Mb)
         "noisy_combined_flag_rate_at_cutoff": {
-            str(c): float(((counts >= c) | (total_hd_mb > NOISY_TOTAL_MB)).mean())
-            for c in CUTOFFS
+            str(c): float(((counts >= c) | (total_hd_mb > NOISY_TOTAL_MB)).mean()) for c in CUTOFFS
         },
         "noisy_fail_rate_at_cutoff": {
             str(c): float((counts >= FAIL_MULTIPLE * c).mean()) for c in CUTOFFS

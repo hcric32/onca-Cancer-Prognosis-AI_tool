@@ -263,6 +263,7 @@ def _comparison_notes(t: CD.ComparisonTables, opts: Options) -> str:
     cap_text = display("copy_number", opts["fig.cn_cap"])
     lines = [f"Comparison figures for {', '.join(t.labels)}", t.relationship, ""]
     lines += [f"Note: {c}" for c in t.caveats]
+    lines += t.quality
     lines += ["", "Figure 1 - copy number of each tumour"]
     for label in t.labels:
         capped = _capped_lines(t.per_tumour[label].segments, cap_text)

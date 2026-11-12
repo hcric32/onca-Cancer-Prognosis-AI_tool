@@ -22,7 +22,9 @@ from onca.qc import (
     QUALITY_NOT_RUN_TEXT,
     check_table_markdown,
     not_run_line,
+    purity_note_lines,
     verdict_line,
+    verdict_line_with_limits,
 )
 from onca.results import AnalysisResults, write_results
 from onca.tools.registry import default_tools
@@ -157,3 +159,36 @@ def test_figure_notes_pre_qc(tmp_path: Path):
     results = results.model_copy(update={"qc": None})
     notes = _render_notes(tmp_path, results, bundle)
     assert "Input quality: " + QUALITY_NOT_RUN_TEXT in notes
+
+
+def _passing_low_purity_note() -> AnalysisResults:
+    """Purity 30%: the low-purity check passes but the deep-deletion note is set."""
+    results, _ = run_analysis_with_evidence(
+        busy_profile().model_copy(update={"purity": 0.3}), default_tools(), sensitivity=False
+    )
+    assert results.qc is not None and results.qc.deep_deletion_purity_note
+    assert next(c for c in results.qc.checks if c.id == "low_purity").status == "passed"
+    return results
+
+
+def test_verdict_with_limits_always_ends_with_not_run_line():
+    results, _ = _failing()
+    assert verdict_line_with_limits(results.qc).endswith(not_run_line())
+    assert verdict_line_with_limits(results.qc).startswith(verdict_line(results.qc))
+    assert verdict_line_with_limits(None) == verdict_line(None)
+
+
+def test_purity_note_shown_in_cli_and_report_caveats(capsys: pytest.CaptureFixture[str]):
+    results = _passing_low_purity_note()
+    note = purity_note_lines(results.qc)
+    assert note and note[0].startswith("Deep deletions may be missed")
+    cli._report(results, False)
+    assert note[0] in capsys.readouterr().out
+    assert note[0] in deterministic_caveats(results)
+
+
+def test_purity_note_not_repeated_when_low_purity_warns():
+    results, _ = run_analysis_with_evidence(
+        busy_profile().model_copy(update={"purity": 0.1}), default_tools(), sensitivity=False
+    )
+    assert purity_note_lines(results.qc) == []  # the warning sentence already carries it

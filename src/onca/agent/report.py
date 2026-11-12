@@ -30,7 +30,7 @@ from onca.agent.summaries import AnalysisSummary, build_summary, ref_statuses
 from onca.evidence.explain import format_compact
 from onca.evidence.model import EvidenceBundle, Finding, param_text
 from onca.params import PARAMS
-from onca.qc import check_table_markdown, not_run_line, verdict_line
+from onca.qc import check_table_markdown, not_run_line, purity_note_lines, verdict_line
 from onca.results import AnalysisResults
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
 
@@ -188,6 +188,7 @@ def deterministic_caveats(results: AnalysisResults) -> list[str]:
     if results.qc is not None:
         out.append(verdict_line(results.qc))
         out += [c.sentence for c in results.qc.checks if c.status in ("warning", "failed")]
+        out += purity_note_lines(results.qc)
         out.append(not_run_line())
     return list(dict.fromkeys(out))
 

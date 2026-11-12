@@ -9,12 +9,17 @@ from onca.compare.model import ComparisonFile
 from onca.compare.output import (
     build_comparison,
     comparison_tables,
+    pair_quality_text,
     read_comparison,
     summary_text,
     write_comparison,
 )
 from onca.compare.tumourset import Tumour, TumourSet, load_tumour_set
-from onca.qc import QUALITY_NOT_RUN_TEXT, QCVerdict, worse_verdict
+from onca.figures.compare_data import comparison_tables as figure_comparison_tables
+from onca.figures.compare_data import load_comparison_input
+from onca.figures.options import resolve_options
+from onca.figures.render import _comparison_notes
+from onca.qc import QUALITY_NOT_RUN_TEXT, QCVerdict, not_run_line, worse_verdict
 from tests.compare.helpers import analysed
 
 PARAMS = {"compare.region_overlap": 0.5}
@@ -54,7 +59,9 @@ def test_worse_verdict_order() -> None:
 def test_pass_and_fail_pair_says_fails_with_both_shown(tmp_path: Path) -> None:
     a, b = _tumours(tmp_path, "passes", "fails")
     pair = compare_pair(a, b, 0.5)
-    assert pair.quality == "Input quality for this pair: fails (A: passes; B: fails)"
+    assert pair.quality == (
+        f"Input quality for this pair: fails (A: passes; B: fails). {not_run_line()}"
+    )
     ts = TumourSet((a, b), "A", True)
     assert pair.quality in summary_text(build_comparison(ts, PARAMS))
 
@@ -62,14 +69,18 @@ def test_pass_and_fail_pair_says_fails_with_both_shown(tmp_path: Path) -> None:
 def test_two_passes_pass(tmp_path: Path) -> None:
     a, b = _tumours(tmp_path, "passes", "passes")
     assert compare_pair(a, b, 0.5).quality == (
-        "Input quality for this pair: passes (A: passes; B: passes)"
+        f"Input quality for this pair: passes (A: passes; B: passes). {not_run_line()}"
     )
 
 
 def test_pre_qc_tumour_is_named_and_does_not_crash(tmp_path: Path) -> None:
     a, b = _tumours(tmp_path, "passes", None)
     pair = compare_pair(a, b, 0.5)
-    assert QUALITY_NOT_RUN_TEXT in pair.quality and pair.quality.endswith("for B")
+    assert pair.quality == (
+        f"Input quality for this pair: {QUALITY_NOT_RUN_TEXT} for B (A: passes). {not_run_line()}"
+    )
+    reverse = compare_pair(*_tumours(tmp_path, None, "fails"), 0.5)
+    assert "for A (B: fails)" in reverse.quality
     both = compare_pair(*_tumours(tmp_path, None, None), 0.5)
     assert both.quality.endswith("for A and B")
 
@@ -85,4 +96,9 @@ def test_old_comparison_without_quality_still_loads(tmp_path: Path) -> None:
     path.write_text(json.dumps(data), encoding="utf-8")
     old = read_comparison(path)
     assert isinstance(old, ComparisonFile) and old.pairs[0].quality == ""
-    assert "Input quality" not in summary_text(old)
+    assert f"Input quality for this pair: {QUALITY_NOT_RUN_TEXT}" in summary_text(old)
+    assert pair_quality_text(old.pairs[0]) == f"Input quality for this pair: {QUALITY_NOT_RUN_TEXT}"
+    opts = resolve_options({}, {})
+    t = figure_comparison_tables(load_comparison_input(path, opts), opts)
+    assert t.quality == [pair_quality_text(old.pairs[0])]
+    assert pair_quality_text(old.pairs[0]) in _comparison_notes(t, opts)

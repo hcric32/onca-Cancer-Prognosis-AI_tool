@@ -14,7 +14,7 @@ from onca.evidence.model import Finding
 from onca.genome import CHROMOSOMES
 from onca.params import PARAMS
 from onca.precision import display
-from onca.qc import QUALITY_NOT_RUN_TEXT, worse_verdict
+from onca.qc import QUALITY_NOT_RUN_TEXT, not_run_line, worse_verdict
 from onca.tools.base import ToolStatus
 
 SEGMENTED_CAVEAT = (
@@ -418,12 +418,20 @@ def _quality(a: Tumour, b: Tumour) -> str:
     tumour has no quality checks."""
     qa, qb = a.results.qc, b.results.qc
     worse = worse_verdict(qa, qb)
+    if qa is None and qb is None:
+        return f"Input quality for this pair: {QUALITY_NOT_RUN_TEXT} for {a.label} and {b.label}"
     if worse is None:
-        missing = " and ".join(t.label for t, q in ((a, qa), (b, qb)) if q is None)
-        return f"Input quality for this pair: {QUALITY_NOT_RUN_TEXT} for {missing}"
+        known, known_q = (a, qa) if qa is not None else (b, qb)
+        missing = b if qa is not None else a
+        assert known_q is not None
+        line = (
+            f"Input quality for this pair: {QUALITY_NOT_RUN_TEXT} for {missing.label} "
+            f"({known.label}: {_WORDS[known_q.verdict]})"
+        )
+        return f"{line}. {not_run_line()}"
     assert qa is not None and qb is not None
     each = f"{a.label}: {_WORDS[qa.verdict]}; {b.label}: {_WORDS[qb.verdict]}"
-    return f"Input quality for this pair: {_WORDS[worse]} ({each})"
+    return f"Input quality for this pair: {_WORDS[worse]} ({each}). {not_run_line()}"
 
 
 _WORDS = {"passes": "passes", "passes_with_warnings": "passes with warnings", "fails": "fails"}

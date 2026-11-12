@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import BaseModel, ConfigDict
 
 from onca.annotation import arms
+from onca.genome import AUTOSOMES
 from onca.models import CopyNumberSegment, TumourProfile
 from onca.tools.genome_state import autosomal_segments, segment_weighted_ploidy
 
@@ -33,6 +34,7 @@ NOT_RUN: tuple[str, ...] = (
 )
 
 DEEP_DELETION_NOTE = "Deep deletions may be missed at this purity."
+NO_AUTOSOMES_REASON = "no autosomal segments"
 MB = 1_000_000
 
 
@@ -202,7 +204,7 @@ def _impossible_fit(profile: TumourProfile, spec: QCCheckSpec) -> QCCheck:
         id="impossible_fit",
         title=spec.title,
         status="failed" if fired else "passed",
-        value=(fired or rules[0])[1],
+        value=fired[1] if fired else None,
         value_kind=(fired or rules[0])[3],
         threshold=(
             f"homozygous deletion of {t['hd_largest_mb']:g} Mb or more in one segment, "
@@ -267,11 +269,11 @@ def _near_normal(profile: TumourProfile, spec: QCCheckSpec) -> QCCheck:
             and round(s.minor_cn) == 1
         )
         known = sum(s.length for s in segs if s.major_cn is not None)
-        fraction = diploid / known
+        fraction = diploid / known if known else 0.0
         basis = "1+1 (one copy of each parental allele)"
     else:
         total = sum(s.length for s in segs)
-        fraction = sum(s.length for s in segs if round(s.total_cn) == 2) / total
+        fraction = sum(s.length for s in segs if round(s.total_cn) == 2) / total if total else 0.0
         basis = "a total copy number of 2 (this input has no allele-specific copy numbers)"
     flat = fraction >= t["diploid_fraction"]
     return QCCheck(
@@ -437,7 +439,11 @@ def _doubling_ambiguity(
                 f"only {odd_even_share:.1%} of the genome has one odd and one even allele, so "
                 "an even-only profile may have been called doubled"
             )
-    votes = {"Onca": wgd_call, "the PURPLE rule": purple, "the most-common-major rule": modal}
+    votes = {
+        "Onca": wgd_call,
+        "a count of chromosomes with extra copies": purple,
+        "the most common copy state": modal,
+    }
     cast = {k: v for k, v in votes.items() if v is not None}
     if len(set(cast.values())) > 1:
         said = ", ".join(f"{k} says {'doubled' if v else 'not doubled'}" for k, v in cast.items())
@@ -458,16 +464,39 @@ def _doubling_ambiguity(
     )
 
 
+def _no_autosomes(spec: QCCheckSpec, check_id: str) -> QCCheck:
+    return QCCheck(
+        id=check_id,
+        title=spec.title,
+        status="not_checked",
+        value=None,
+        threshold="needs autosomal segments",
+        sentence="This check was not run because the profile has no autosomal segments.",
+        source=spec.source,
+        reason=NO_AUTOSOMES_REASON,
+    )
+
+
 def assess_quality(profile: TumourProfile, wgd_call: bool | None) -> QCVerdict:
     """Run the input-quality checks on a profile and roll them up into a verdict."""
     reg = load_qc_registry()
-    checks = [
-        _impossible_fit(profile, reg.checks["impossible_fit"]),
-        _noisy_profile(profile, reg.checks["noisy_profile"]),
-        _doubling_ambiguity(profile, reg.checks["doubling_ambiguity"], wgd_call),
-        _low_purity(profile, reg.checks["low_purity"]),
-        _near_normal(profile, reg.checks["near_normal"]),
-    ]
+    if any(s.chromosome in AUTOSOMES for s in profile.segments):
+        checks = [
+            _impossible_fit(profile, reg.checks["impossible_fit"]),
+            _noisy_profile(profile, reg.checks["noisy_profile"]),
+            _doubling_ambiguity(profile, reg.checks["doubling_ambiguity"], wgd_call),
+            _low_purity(profile, reg.checks["low_purity"]),
+            _near_normal(profile, reg.checks["near_normal"]),
+        ]
+    else:
+        checks = [
+            _no_autosomes(reg.checks[i], i)
+            for i in ("impossible_fit", "noisy_profile", "doubling_ambiguity")
+        ]
+        checks += [
+            _low_purity(profile, reg.checks["low_purity"]),
+            _no_autosomes(reg.checks["near_normal"], "near_normal"),
+        ]
     note_at = reg.checks["low_purity"].thresholds["deep_deletion_note_at_or_below"]
     return QCVerdict(
         verdict=roll_up(checks),
@@ -488,6 +517,24 @@ _DOUBLING_TOOLS = frozenset({"ploidy", "aneuploidy"})
 
 def _is_deep_deletion(finding: Finding) -> bool:
     return finding.call == "deep_deletion" and finding.id.partition(":")[0] in ("gene", "region")
+
+
+def _is_gene_not_deleted(finding: Finding) -> bool:
+    """A measured gene finding that is not a deep deletion: a "nothing found" statement."""
+    return (
+        finding.id.partition(":")[0] == "gene"
+        and finding.status == "ok"
+        and finding.call in ("neutral", "gain", "loss", "amplification")
+    )
+
+
+def purity_note_lines(verdict: QCVerdict | None) -> list[str]:
+    """The purity note as its own line, when it is set but no warning already carries it."""
+    if verdict is None or not verdict.deep_deletion_purity_note:
+        return []
+    if any(c.id == "low_purity" and c.status in ("warning", "failed") for c in verdict.checks):
+        return []
+    return [DEEP_DELETION_NOTE]
 
 
 def finding_warnings(verdict: QCVerdict | None, finding: Finding) -> list[str]:
@@ -528,6 +575,8 @@ def finding_warnings(verdict: QCVerdict | None, finding: Finding) -> list[str]:
     low_purity = status.get("low_purity") == "warning" or verdict.deep_deletion_purity_note
     if low_purity and _is_deep_deletion(finding):
         add("Tumour purity is low, so deep deletions may be missed or under-called at this purity.")
+    elif low_purity and _is_gene_not_deleted(finding):
+        add("A deep deletion here could be missed at this purity.")
     if status.get("near_normal") == "warning":
         add(
             "The profile is near normal; the absence of changes is not informative for "
@@ -584,6 +633,13 @@ def verdict_line(verdict: QCVerdict | None) -> str:
     if not verdict.thresholds_approved:
         line += f" ({DRAFT_NOTE})"
     return line
+
+
+def verdict_line_with_limits(verdict: QCVerdict | None) -> str:
+    """The verdict line followed by the checks Onca cannot run, so a pass is never read as full
+    clearance. For surfaces that do not already append ``not_run_line()``."""
+    line = verdict_line(verdict)
+    return line if verdict is None else f"{line} {not_run_line()}"
 
 
 def _cell(text: object) -> str:

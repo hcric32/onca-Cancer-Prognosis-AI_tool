@@ -322,3 +322,31 @@ def test_check_order():
         "low_purity",
         "near_normal",
     ]
+
+
+def x_only_profile() -> TumourProfile:
+    n = chromosome_length(GenomeBuild.GRCH38, "X")
+    return make_profile([("X", 1, n, 2, 1, 1)], purity=0.5)
+
+
+def test_no_autosome_profile_does_not_raise():
+    v = assess_quality(x_only_profile(), None)
+    assert v.verdict == "passes"
+    for cid in ("impossible_fit", "noisy_profile", "doubling_ambiguity", "near_normal"):
+        c = check(v, cid)
+        assert c.status == "not_checked" and c.reason == "no autosomal segments", cid
+    assert check(v, "low_purity").status == "passed"
+
+
+def test_passing_impossible_fit_has_no_score_value():
+    c = check(assess_quality(busy_profile(), None), "impossible_fit")
+    assert c.status == "passed" and c.value is None
+
+
+def test_doubling_sentence_is_plain_english():
+    v = assess_quality(uniform_profile(1, 1), True)
+    sentence = check(v, "doubling_ambiguity").sentence
+    assert "the doubling rules disagree" in sentence
+    assert "PURPLE" not in sentence and "major rule" not in sentence
+    assert "a count of chromosomes with extra copies" in sentence
+    assert "the most common copy state" in sentence

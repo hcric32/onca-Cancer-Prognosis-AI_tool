@@ -9,7 +9,7 @@ from onca.agent.chat import CHAT_SYSTEM
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import build_summary
 from onca.evidence.build import run_analysis_with_evidence
-from onca.qc import verdict_line
+from onca.qc import not_run_line, verdict_line_with_limits
 from onca.results import AnalysisResults
 from onca.tools.registry import default_tools
 from tests.agent.support import make_results
@@ -32,7 +32,7 @@ def test_summary_carries_qc_values_and_quality_lines() -> None:
     v = values["qc.noisy_profile"]
     assert v.validated is False and v.descriptive is True
     assert "qc.noisy_profile" in summary.values
-    assert summary.quality[0] == verdict_line(results.qc)
+    assert summary.quality[0] == verdict_line_with_limits(results.qc)
     assert len(summary.quality) > 1
     assert "CANARY-LBL-9" not in summary.model_dump_json()
 
@@ -40,7 +40,8 @@ def test_summary_carries_qc_values_and_quality_lines() -> None:
 def test_clean_summary_has_verdict_line_only() -> None:
     results = make_results()
     summary, _ = build_summary(results, Pseudonyms())
-    assert summary.quality[0] == verdict_line(results.qc)
+    assert summary.quality[0] == verdict_line_with_limits(results.qc)
+    assert summary.quality[0].endswith(not_run_line())
 
 
 def test_pre_qc_summary_says_not_run() -> None:

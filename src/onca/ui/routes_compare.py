@@ -21,6 +21,7 @@ from onca.compare.output import (
     check_out,
     comparison_tables,
     difference_text,
+    pair_quality_text,
     read_comparison,
     summary_text,
     write_comparison,
@@ -160,6 +161,7 @@ def _pair_views(cf: ComparisonFile) -> list[dict[str, Any]]:
                 "b": p.b,
                 "baseline": cf.baseline == p.a,
                 "caveats": p.caveats,
+                "quality": pair_quality_text(p),
                 "rows": rows,
                 "hidden": hidden,
                 "measured": [

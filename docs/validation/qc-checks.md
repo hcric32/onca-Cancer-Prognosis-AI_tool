@@ -21,7 +21,7 @@ supplied). None needs the raw array data.
 | Low purity | Is tumour purity below 0.2? (A note, not a warning, at 0.4 or below for deep deletions.) | warning |
 | Near-normal | Is 97% or more of the autosomes at 1+1 (flat)? | warning |
 
-**Proposed count cut-off: 12 homozygous deletions** (fragile sites excluded), so a warning at 12
+**Approved count cut-off: 12 homozygous deletions** (fragile sites excluded), so a warning at 12
 or more and a fail at 36 or more. Why 12: the rule from the design is the smallest whole number
 that sits above Cheng 2017's highest per-tumour count (11, in liver; colon's highest is 9) and
 at or above the TCGA 99th percentile (9 here). That is 12. I did not tune it towards a flag rate.
@@ -69,14 +69,14 @@ own floor). That is expected for this cohort, so it is untested here, not shown 
 "Published" means borrowed from the named source. "Rule of thumb" means no published value
 exists and the number is Onca's own reasoned draft.
 
-| Check | Threshold | Draft value | Origin |
+| Check | Threshold | Approved value | Origin |
 |---|---|---|---|
 | Impossible fit | single HD size (`hd_largest_mb`) | 20 Mb | Published: ASCAT TCGA release "HD size" flag |
 | Impossible fit | total HD (`hd_total_mb`) | 40 Mb | Published: ASCAT TCGA release "HD size" flag |
 | Impossible fit | arm fraction deleted (`arm_hd_fraction`) | 0.5 | Rule of thumb. Concept published (PCAWG: whole-arm HDs "should not occur"); 0.5 is Onca's |
 | Impossible fit | most common major copy number | 0 | Published: ASCAT TCGA release "Wrong fit" |
 | Impossible fit | ploidy disagreement (`ploidy_tolerance`) | 0.5 | Rule of thumb |
-| Noisy profile | HD count, fragile sites excluded (`hd_count`) | **12 (proposed; draft file says 16)** | Rule of thumb, calibrated on TCGA here. No published count rule exists |
+| Noisy profile | HD count, fragile sites excluded (`hd_count`) | **12 (approved; the earlier draft said 16)** | Rule of thumb, calibrated on TCGA here. No published count rule exists |
 | Noisy profile | fail multiple (`fail_multiple`) | 3 (fail at 36) | Rule of thumb (your decision of 2026-11-11) |
 | Noisy profile | total HD (`hd_total_mb`) | 25 Mb | Published: Steele 2022 |
 | Doubling ambiguity | genome share with an allele at 0 (`zero_allele_fraction`) | 0.02 | Rule of thumb, modelled on ASCAT's acceptance filters |
@@ -137,7 +137,7 @@ at the draft value of 16 (fail at 48), so the choice of 12 does not change their
 
 ## Flag rates by check (9,966 tumours)
 
-"Flagged" is a warning or a fail. Noisy figures use the proposed cut-off of 12.
+"Flagged" is a warning or a fail. Noisy figures use the approved cut-off of 12.
 
 | Check | Flagged | Of which failed |
 |---|---|---|

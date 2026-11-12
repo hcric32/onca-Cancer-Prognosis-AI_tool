@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from onca.compare.model import Comparison, ComparisonFile
-from onca.compare.output import VERDICT_WORDS, read_comparison
+from onca.compare.output import VERDICT_WORDS, pair_quality_text, read_comparison
 from onca.compare.tumourset import CompareError
 from onca.figures.data import (
     REBUILD_HINT,
@@ -124,6 +124,7 @@ class ComparisonTables:
     relationship: str
     onca_version: str
     caveats: list[str]
+    quality: list[str]
     per_tumour: dict[str, FigureTables]
     arms: list[dict[str, Any]]
     regions: list[dict[str, Any]]
@@ -363,6 +364,11 @@ def comparison_tables(inp: ComparisonInput, opts: Options) -> ComparisonTables:
         for c in p.caveats:
             if c not in caveats:
                 caveats.append(c)
+    several = len(inp.file.pairs) > 1
+    quality = [
+        f"{p.a} and {p.b}: {pair_quality_text(p)}" if several else pair_quality_text(p)
+        for p in inp.file.pairs
+    ]
     return ComparisonTables(
         build=build,
         chromosomes=chroms,
@@ -371,6 +377,7 @@ def comparison_tables(inp: ComparisonInput, opts: Options) -> ComparisonTables:
         relationship=inp.file.relationship,
         onca_version=inp.file.onca_version,
         caveats=caveats,
+        quality=quality,
         per_tumour=per,
         arms=_arm_rows(inp.file, per),
         regions=_region_rows(inp.file, per),

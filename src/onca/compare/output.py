@@ -21,6 +21,7 @@ from onca.compare.match import TOOL_KEY, compare_pair
 from onca.compare.model import Comparison, ComparisonFile, Pair, TumourRef, ValuePair
 from onca.compare.tumourset import CompareError, TumourSet
 from onca.genome import to_ucsc
+from onca.qc import QUALITY_NOT_RUN_TEXT
 
 RELATED_TEXT = "Declared related by the user; Onca has not tested this."
 UNRELATED_TEXT = "Not declared related."
@@ -208,12 +209,16 @@ def difference_text(v: ValuePair) -> str:
     return "not available" if v.difference is None else f"{v.difference:+.4g}"
 
 
+def pair_quality_text(p: Pair) -> str:
+    """The pair's input-quality line; an older comparison file (no line) reads as not run."""
+    return p.quality or f"Input quality for this pair: {QUALITY_NOT_RUN_TEXT}"
+
+
 def _pair_text(p: Pair, baseline: str | None) -> list[str]:
     mark = " (baseline)" if baseline == p.a else ""
     lines = [f"Comparison of {p.a}{mark} and {p.b}"]
     lines += [f"  Note: {c}" for c in p.caveats]
-    if p.quality:
-        lines.append(f"  {p.quality}")
+    lines.append(f"  {pair_quality_text(p)}")
     for kind, heading in KIND_WORDS.items():
         items = [c for c in p.comparisons if c.kind == kind]
         if kind == "wgd":

@@ -13,7 +13,7 @@ from onca import validation_status
 from onca.agent.pseudonyms import Pseudonyms
 from onca.formatting import percentile_ordinal
 from onca.precision import display
-from onca.qc import verdict_line
+from onca.qc import purity_note_lines, verdict_line_with_limits
 from onca.reference.store import PANCAN
 from onca.results import AnalysisResults, ReferenceComparison
 from onca.tools.base import ToolResult, ToolStatus
@@ -346,7 +346,7 @@ def build_summary(
     for c in results.reference_comparisons:
         v = percentile_value(c, id_prefix, exploratory=exploratory)
         values[v.id] = v
-    quality = [verdict_line(results.qc)]
+    quality = [verdict_line_with_limits(results.qc), *purity_note_lines(results.qc)]
     if results.qc is not None:
         for check in results.qc.checks:
             if check.value is not None:

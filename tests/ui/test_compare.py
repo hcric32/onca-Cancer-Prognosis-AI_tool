@@ -3,6 +3,7 @@ Synthetic tumours, fake model."""
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import shutil
@@ -179,6 +180,7 @@ def test_comparison_page_shows_keys_and_verdicts(ui_client: TestClient, tmp_path
         assert row in page.replace("&#39;", "'").replace("&amp;", "&"), row
     assert any(c.verdict == "only_in" for c in shown)  # the planted 8q gain
     assert 'id="chat-form"' in page and 'data-base="/comparison/' in page
+    assert f'<p class="pair-quality">{html.escape(pair.quality)}</p>' in page
     assert ui_client.get(f"/comparison/{name}/charts").status_code == 200
     assert ui_client.get("/comparison/nope").status_code == 404
 

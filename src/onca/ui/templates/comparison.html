@@ -24,6 +24,7 @@
 <h2>Verdicts</h2>
 {% for p in pairs %}
 <h3>{{ p.a }}{% if p.baseline %} (baseline){% endif %} and {{ p.b }}</h3>
+<p class="pair-quality">{{ p.quality }}</p>
 {% if p.caveats %}<ul class="reference-lines">{% for c in p.caveats %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
 <table class="verdict-table">
 <thead><tr><th scope="col">Finding</th><th scope="col">Verdict</th><th scope="col">Clear or borderline</th><th scope="col">{{ p.a }}</th><th scope="col">{{ p.b }}</th><th scope="col">Note</th></tr></thead>

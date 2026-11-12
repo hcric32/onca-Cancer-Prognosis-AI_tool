@@ -19,7 +19,7 @@ from onca.evidence.build import live_failed_checks
 from onca.evidence.bundle import EvidenceError, read_bundle
 from onca.evidence.model import EvidenceBundle
 from onca.formatting import custom_params_note, licence_line, reference_line, tool_status_line
-from onca.qc import QCVerdictLevel, verdict_line
+from onca.qc import QCVerdictLevel, purity_note_lines, verdict_line_with_limits
 from onca.results import AnalysisResults, read_results
 from onca.tools.base import ToolStatus
 from onca.ui.library import AnalysisEntry
@@ -205,6 +205,6 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
         evidence_error=error,
         reference_lines=_reference_lines(results),
         notes=_notes(results),
-        quality=verdict_line(results.qc),
+        quality=" ".join([verdict_line_with_limits(results.qc), *purity_note_lines(results.qc)]),
         quality_level=results.qc.verdict if results.qc is not None else None,
     )

@@ -23,7 +23,7 @@
     },
     "doubling_ambiguity": {
       "title": "Genome-doubling ambiguity",
-      "source": "Onca draft; PURPLE's whole-genome-doubling rule (more than 10 autosomes with a typical major copy number above 1.5).",
+      "source": "ASCAT acceptance filters; PURPLE whole-genome-doubling rule (more than 10 autosomes with a typical major copy number above 1.5); ASCAT metrics modal major copy number.",
       "thresholds": {
         "zero_allele_fraction": 0.02,
         "odd_even_fraction": 0.05,
@@ -33,7 +33,7 @@
     },
     "low_purity": {
       "title": "Low tumour purity",
-      "source": "Onca draft purity cut-offs.",
+      "source": "PURPLE WARN_LOW_PURITY; ASCAT MINRHO; FoundationOne CDx 20% purity (35% for PTEN); Onca focal-region validation.",
       "thresholds": {
         "warn_below": 0.2,
         "deep_deletion_note_at_or_below": 0.4
@@ -41,7 +41,7 @@
     },
     "near_normal": {
       "title": "Near-normal profile",
-      "source": "Onca draft.",
+      "source": "ASCAT TCGA 'likely normal' call; PURPLE HIGHLY_DIPLOID; ABSOLUTE 'non-aberrant' call.",
       "thresholds": {
         "diploid_fraction": 0.97
       }

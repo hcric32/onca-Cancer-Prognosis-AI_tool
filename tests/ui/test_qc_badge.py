@@ -10,12 +10,13 @@ from fastapi.testclient import TestClient
 
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import write_bundle
-from onca.qc import verdict_line
+from onca.qc import not_run_line, verdict_line, verdict_line_with_limits
 from onca.results import read_results, write_results
 from onca.tools.registry import default_tools
 from onca.ui.app import UiSettings
 from onca.ui.library import analysis_by_name
 from onca.ui.views import analysis_view
+from tests.helpers import busy_profile
 from tests.test_qc import many_hds, noisy_cut
 
 OLD_RESULTS = Path(__file__).parent.parent / "data" / "results_pre_qc.json"
@@ -50,7 +51,8 @@ def test_failing_analysis_page_shows_badge_and_line(ui_client: TestClient, tmp_p
     assert ">fails<" in body
     assert html.escape(verdict_line(results.qc)) in body
     view = analysis_view(analysis_by_name(settings(tmp_path), "bad"))
-    assert view.quality == verdict_line(results.qc)
+    assert view.quality == verdict_line_with_limits(results.qc)
+    assert not_run_line() in body
     assert view.quality_level == "fails"
     assert any("quality warning" in r.badges for r in view.findings)
     assert "quality warning" in body
@@ -72,3 +74,22 @@ def test_library_row_badges(ui_client: TestClient, tmp_path: Path) -> None:
     body = ui_client.get("/").text
     assert ">fails<" in body
     assert ">not checked<" in body
+
+
+def test_passing_analysis_page_still_names_the_checks_it_cannot_run(
+    ui_client: TestClient, tmp_path: Path
+) -> None:
+    results, bundle = run_analysis_with_evidence(
+        busy_profile().model_copy(update={"purity": 0.7}), default_tools(), sensitivity=False
+    )
+    assert results.qc is not None
+    clean = [c.model_copy(update={"status": "passed"}) for c in results.qc.checks]
+    results = results.model_copy(
+        update={"qc": results.qc.model_copy(update={"verdict": "passes", "checks": clean})}
+    )
+    out = tmp_path / "analyses" / "good"
+    out.mkdir(parents=True)
+    write_results(results, out / "results.json")
+    write_bundle(bundle, out, out / "results.json")
+    body = ui_client.get("/analysis/good").text
+    assert "Input quality: passes." in body and html.escape(not_run_line()) in body

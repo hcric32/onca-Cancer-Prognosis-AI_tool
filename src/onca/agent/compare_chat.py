@@ -74,6 +74,7 @@ from onca.compare.model import Comparison, ComparisonFile, Pair, Side, ValuePair
 from onca.compare.output import (
     build_comparison,
     comparison_tables,
+    pair_quality_text,
     read_comparison,
     write_comparison,
 )
@@ -453,7 +454,7 @@ class ComparisonSession(ChatSession):
                     caveats=[self._neutral(x) for x in p.caveats],
                     verdicts=lines,
                     quiet_shared=quiet,
-                    quality=self._neutral(p.quality),
+                    quality=self._neutral(pair_quality_text(p)),
                 )
             )
         baseline = self._key_of.get(self.cf.baseline) if self.cf.baseline else None

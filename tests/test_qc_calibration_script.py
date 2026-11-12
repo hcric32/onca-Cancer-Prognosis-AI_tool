@@ -20,7 +20,7 @@ def _raw_dir(tmp_path: Path) -> Path:
         "noisy\tCOAD\t0.8\t2.0\t0\tPass\n"
         "rejected\tCOAD\t0.8\t2.0\t0\tFail\n"
     )
-    clean = [f"clean\t1\t1\t100000000\t1\t1", "clean\t2\t1\t100000000\t2\t1"]
+    clean = ["clean\t1\t1\t100000000\t1\t1", "clean\t2\t1\t100000000\t2\t1"]
     noisy = [f"noisy\t1\t{i * 200_000 + 1}\t{i * 200_000 + 100_000}\t0\t0" for i in range(60)]
     noisy.append("noisy\t1\t20000001\t100000000\t1\t1")
     for name, rows in (("clean", clean), ("noisy", noisy), ("rejected", clean)):

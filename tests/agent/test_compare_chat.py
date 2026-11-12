@@ -526,3 +526,18 @@ def test_compare_finding_and_evidence_citations_close_with_failed_checks(
     turn = s2.ask("Evidence for 8q in the met?")
     assert turn.claims, turn.removed
     assert any("Failed known-biology checks" in c for c in turn.closing)
+
+
+def test_index_carries_pair_quality_with_labels_neutral(tmp_path: Path) -> None:
+    path = _comparison(tmp_path, a="P017x", b="TCGA-AB-1234-met")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["pairs"][0]["quality"] = (
+        "Input quality for this pair: fails (P017x: passes; TCGA-AB-1234-met: fails)"
+    )
+    path.write_text(json.dumps(data), encoding="utf-8")
+    s, _ = _session(path, [])
+    assert (
+        '"quality":"Input quality for this pair: fails (tumour A: passes; tumour B: fails)"'
+        in s.system
+    )
+    assert "P017x" not in s.system and "TCGA-AB" not in s.system

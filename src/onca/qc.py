@@ -555,6 +555,17 @@ def _first_sentence(text: str) -> str:
     return text.split(". ")[0].rstrip(".")
 
 
+_LEVEL_ORDER: dict[QCVerdictLevel, int] = {"passes": 0, "passes_with_warnings": 1, "fails": 2}
+
+
+def worse_verdict(a: QCVerdict | None, b: QCVerdict | None) -> QCVerdictLevel | None:
+    """The worse of two input-quality verdicts (fails > passes_with_warnings > passes), or None
+    when either tumour has no verdict (its quality checks were not run)."""
+    if a is None or b is None:
+        return None
+    return max(a.verdict, b.verdict, key=_LEVEL_ORDER.__getitem__)
+
+
 def verdict_line(verdict: QCVerdict | None) -> str:
     """One plain-English line for the input-quality verdict, for every surface that shows it."""
     if verdict is None:

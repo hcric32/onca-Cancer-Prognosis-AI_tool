@@ -75,6 +75,7 @@ class Pair(BaseModel):
     caveats: list[str]
     comparisons: list[Comparison]
     values: list[ValuePair]
+    quality: str = ""  # the worse input-quality verdict of the two tumours; "" in older files
 
 
 class TumourRef(BaseModel):

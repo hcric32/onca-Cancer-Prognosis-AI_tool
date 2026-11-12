@@ -113,6 +113,7 @@ class PairIndex(BaseModel):
     caveats: list[str]  # labels replaced by "tumour A"
     verdicts: list[VerdictLine]  # events and every non-"shared" verdict
     quiet_shared: int  # shared with no event in either tumour
+    quality: str = ""  # worse input-quality verdict of the pair; labels replaced like caveats
 
 
 class ComparisonIndex(BaseModel):

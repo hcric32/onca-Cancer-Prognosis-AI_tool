@@ -453,6 +453,7 @@ class ComparisonSession(ChatSession):
                     caveats=[self._neutral(x) for x in p.caveats],
                     verdicts=lines,
                     quiet_shared=quiet,
+                    quality=self._neutral(p.quality),
                 )
             )
         baseline = self._key_of.get(self.cf.baseline) if self.cf.baseline else None

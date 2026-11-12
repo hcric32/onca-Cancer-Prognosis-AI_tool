@@ -212,6 +212,8 @@ def _pair_text(p: Pair, baseline: str | None) -> list[str]:
     mark = " (baseline)" if baseline == p.a else ""
     lines = [f"Comparison of {p.a}{mark} and {p.b}"]
     lines += [f"  Note: {c}" for c in p.caveats]
+    if p.quality:
+        lines.append(f"  {p.quality}")
     for kind, heading in KIND_WORDS.items():
         items = [c for c in p.comparisons if c.kind == kind]
         if kind == "wgd":

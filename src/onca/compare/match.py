@@ -14,6 +14,7 @@ from onca.evidence.model import Finding
 from onca.genome import CHROMOSOMES
 from onca.params import PARAMS
 from onca.precision import display
+from onca.qc import QUALITY_NOT_RUN_TEXT, worse_verdict
 from onca.tools.base import ToolStatus
 
 SEGMENTED_CAVEAT = (
@@ -412,6 +413,22 @@ def _caveats(a: Tumour, b: Tumour) -> list[str]:
     return [*out, SEGMENTED_CAVEAT, PURITY_CAVEAT, ARM_BASELINE_CAVEAT]
 
 
+def _quality(a: Tumour, b: Tumour) -> str:
+    """The pair's input-quality line: the worse verdict with each tumour's own, or which
+    tumour has no quality checks."""
+    qa, qb = a.results.qc, b.results.qc
+    worse = worse_verdict(qa, qb)
+    if worse is None:
+        missing = " and ".join(t.label for t, q in ((a, qa), (b, qb)) if q is None)
+        return f"Input quality for this pair: {QUALITY_NOT_RUN_TEXT} for {missing}"
+    assert qa is not None and qb is not None
+    each = f"{a.label}: {_WORDS[qa.verdict]}; {b.label}: {_WORDS[qb.verdict]}"
+    return f"Input quality for this pair: {_WORDS[worse]} ({each})"
+
+
+_WORDS = {"passes": "passes", "passes_with_warnings": "passes with warnings", "fails": "fails"}
+
+
 def compare_pair(a: Tumour, b: Tumour, region_overlap: float) -> Pair:
     fa, fb = a.findings(), b.findings()
     va, vb = a.results.onca_version, b.results.onca_version
@@ -472,5 +489,10 @@ def compare_pair(a: Tumour, b: Tumour, region_overlap: float) -> Pair:
     values = [v for key in (*VALUE_IDS, *cin) if (v := _value_pair(key, a, b)) is not None]
     values += _unmeasured_tools(a, b, values)
     return Pair(
-        a=a.label, b=b.label, caveats=_caveats(a, b), comparisons=comparisons, values=values
+        a=a.label,
+        b=b.label,
+        caveats=_caveats(a, b),
+        comparisons=comparisons,
+        values=values,
+        quality=_quality(a, b),
     )

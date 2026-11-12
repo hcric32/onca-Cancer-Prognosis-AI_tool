@@ -13,6 +13,7 @@ from onca import validation_status
 from onca.agent.pseudonyms import Pseudonyms
 from onca.formatting import percentile_ordinal
 from onca.precision import display
+from onca.qc import verdict_line
 from onca.reference.store import PANCAN
 from onca.results import AnalysisResults, ReferenceComparison
 from onca.tools.base import ToolResult, ToolStatus
@@ -157,6 +158,8 @@ class AnalysisSummary(BaseModel):
     tools: list[ToolSummary]
     values: dict[str, str]
     not_validated: list[str]
+    # The input-quality verdict line, then the sentence of each check that did not pass.
+    quality: list[str] = Field(default_factory=list)
 
 
 def format_scalar(key: str, value: object) -> str:
@@ -180,6 +183,12 @@ def format_scalar(key: str, value: object) -> str:
         if key in TWO_DP_KEYS:
             return display("ploidy", value)
     return str(value)
+
+
+def _qc_display(value: float | int) -> str:
+    if isinstance(value, int):
+        return display("count", value)
+    return str(round(value, 4))
 
 
 def _signature_order(sig: str) -> int:
@@ -335,6 +344,22 @@ def build_summary(
     for c in results.reference_comparisons:
         v = percentile_value(c, id_prefix, exploratory=exploratory)
         values[v.id] = v
+    quality = [verdict_line(results.qc)]
+    if results.qc is not None:
+        for check in results.qc.checks:
+            if check.value is not None:
+                full = f"{id_prefix}qc.{check.id}"
+                values[full] = Value(
+                    id=full,
+                    display=_qc_display(check.value),
+                    validated=False,
+                    result_id="",
+                    exploratory=exploratory,
+                    descriptive=True,
+                    name=f"Input quality: {check.title[:1].lower()}{check.title[1:]}",
+                )
+            if check.status in ("warning", "failed"):
+                quality.append(check.sentence)
     cancer = results.cancer_type
     summary = AnalysisSummary(
         sample=Pseudonyms.SAMPLE,
@@ -346,5 +371,6 @@ def build_summary(
         tools=tools,
         values={k: v.display for k, v in values.items()},
         not_validated=sorted(k for k, v in values.items() if not v.validated),
+        quality=quality,
     )
     return summary, values

@@ -19,12 +19,14 @@ from onca.evidence.build import live_failed_checks
 from onca.evidence.bundle import EvidenceError, read_bundle
 from onca.evidence.model import EvidenceBundle
 from onca.formatting import custom_params_note, licence_line, reference_line, tool_status_line
+from onca.qc import QCVerdictLevel, verdict_line
 from onca.results import AnalysisResults, read_results
 from onca.tools.base import ToolStatus
 from onca.ui.library import AnalysisEntry
 
 KINDS = ("arm", "gene", "region", "cin", "value")
 FAILED_CHECK_BADGE = "failed known-biology check"
+QUALITY_WARNING_BADGE = "quality warning"
 # The key numbers, in order (value ids from build_summary); the top CIN signatures follow.
 KEY_VALUE_IDS = (
     "ploidy.ploidy",
@@ -64,6 +66,8 @@ class AnalysisView:
     evidence_error: str | None
     reference_lines: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    quality: str = ""
+    quality_level: QCVerdictLevel | None = None
 
 
 def finding_kind(finding_id: str) -> str:
@@ -132,7 +136,11 @@ def _key_number_failed(value_id: str) -> bool:
     return any(o.gene is None and o.arm is None for o in validation_status.failed_checks(value_id))
 
 
-def _row(line: IndexLine, failed: bool = False) -> FindingRow:
+def _badges(failed: bool, warned: bool) -> list[str]:
+    return ([FAILED_CHECK_BADGE] if failed else []) + ([QUALITY_WARNING_BADGE] if warned else [])
+
+
+def _row(line: IndexLine, failed: bool = False, warned: bool = False) -> FindingRow:
     return FindingRow(
         id=line.id,
         kind=finding_kind(line.id),
@@ -140,7 +148,7 @@ def _row(line: IndexLine, failed: bool = False) -> FindingRow:
         borderline=bool(line.borderline),
         sensitivity=line.sensitivity.replace("_", " "),
         quiet=False,
-        badges=[FAILED_CHECK_BADGE] if failed else [],
+        badges=_badges(failed, warned),
     )
 
 
@@ -158,7 +166,8 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
     if bundle is not None:
         index = build_index(bundle)
         failed_ids = {f.id for f in bundle.findings if live_failed_checks(f, bundle)}
-        rows = [_row(line, line.id in failed_ids) for line in index.findings]
+        warned_ids = {f.id for f in bundle.findings if f.qc_warnings}
+        rows = [_row(line, line.id in failed_ids, line.id in warned_ids) for line in index.findings]
         borderline_ids = {r.id for r in rows if r.borderline}
         listed = {r.id for r in rows}
         # The quiet findings are the bundle findings the chat index only counts.
@@ -170,7 +179,7 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
                 borderline=False,
                 sensitivity=f.sensitivity.status.replace("_", " "),
                 quiet=True,
-                badges=[FAILED_CHECK_BADGE] if f.id in failed_ids else [],
+                badges=_badges(f.id in failed_ids, bool(f.qc_warnings)),
             )
             for f in bundle.findings
             if f.id not in listed
@@ -196,4 +205,6 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
         evidence_error=error,
         reference_lines=_reference_lines(results),
         notes=_notes(results),
+        quality=verdict_line(results.qc),
+        quality_level=results.qc.verdict if results.qc is not None else None,
     )

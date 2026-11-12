@@ -177,7 +177,10 @@ def test_old_results_without_flag_unchanged(monkeypatch: pytest.MonkeyPatch) -> 
     results = _strip_flag(_run()[0]).model_copy(update={"qc": None})
     assert deterministic_caveats(results) == expected["caveats"]
     summary, values = build_summary(results, Pseudonyms())
-    assert summary.model_dump(mode="json") == expected["summary"]
+    dumped = summary.model_dump(mode="json")
+    # The capture also predates the summary's `quality` lines; only that entry is added.
+    assert dumped.pop("quality") == ["Input quality: quality checks not run"]
+    assert dumped == expected["summary"]
     assert {k: v.validated for k, v in values.items()} == expected["validated"]
 
 

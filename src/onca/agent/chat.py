@@ -104,6 +104,12 @@ comparison, a re-run of one tumour with new settings can make a verdict not comp
 so when the result says it. evidence and chromosome take a `run` (for example x1) to look a
 finding up in that re-run instead of the original.
 
+The <analysis> JSON has a `quality` list: the input-quality verdict line, then a sentence for
+each quality check that did not pass. When an answer relies on a finding or number the
+quality sentences affect, or the verdict is not "passes", mention the input-quality verdict
+in that answer, citing the measured value {qc.<check id>} where it helps. If quality checks
+were not run, say so rather than implying the input is good.
+
 The draw tool, when offered, writes figures to disk and opens them; you never see the images.
 Say what was drawn only from the draw result's `figures`, `zoom` and `options`. Never claim
 a style change that is not in `options`. If the tool refused a request, say in words which

@@ -15,12 +15,17 @@ from onca.evidence.explain import format_finding
 from onca.results import read_results, write_results
 from onca.ui.app import UiSettings
 from onca.ui.library import analysis_by_name
-from onca.ui.views import KEY_VALUE_IDS, analysis_view
+from onca.ui.views import KEY_VALUE_IDS, FindingRow, analysis_view
 from tests.compare.helpers import analysed
 
 
 def settings(tmp_path: Path) -> UiSettings:
     return UiSettings(data_dir=tmp_path, token="t" * 43, port=8765)
+
+
+def known_biology_badges(row: FindingRow) -> list[str]:
+    """A row's badges other than the input-quality one, which these tests do not cover."""
+    return [b for b in row.badges if b != "quality warning"]
 
 
 def make(tmp_path: Path, name: str = "t1", params: dict[str, object] | None = None) -> Path:
@@ -233,9 +238,9 @@ def test_failed_known_biology_badge(
     analysed(tmp_path / "analyses", "t1", specs=base_specs())
     view = analysis_view(analysis_by_name(settings(tmp_path), "t1"))
     rows = {r.id: r for r in view.findings}
-    assert rows["gene:CDKN2A"].badges == ["failed known-biology check"]
-    assert rows["gene:CCND1"].badges == []
-    assert rows["ploidy"].badges == []  # only passed outcomes: no badge
+    assert "failed known-biology check" in rows["gene:CDKN2A"].badges
+    assert known_biology_badges(rows["gene:CCND1"]) == []
+    assert known_biology_badges(rows["ploidy"]) == []  # only passed outcomes: no badge
     numbers = {k.id: k for k in view.key_numbers}
     assert "failed known-biology check" in numbers["aneuploidy.score"].badges
     assert "failed known-biology check" not in numbers["ploidy.ploidy"].badges
@@ -286,8 +291,8 @@ def test_failure_recorded_after_the_analysis_was_saved_is_badged_and_saved_one_s
         },
     )
     rows = {r.id: r for r in analysis_view(analysis_by_name(settings(tmp_path), "t1")).findings}
-    assert rows["gene:CDKN2A"].badges == ["failed known-biology check"]
-    assert rows["gene:CCND1"].badges == []
+    assert "failed known-biology check" in rows["gene:CDKN2A"].badges
+    assert known_biology_badges(rows["gene:CCND1"]) == []
     # Saved with a failure, since passed: the saved failure is still shown.
     patch_known_biology(
         monkeypatch,
@@ -305,4 +310,4 @@ def test_failure_recorded_after_the_analysis_was_saved_is_badged_and_saved_one_s
     analysed(tmp_path / "analyses", "t2", specs=base_specs())
     patch_known_biology(monkeypatch, {})
     rows = {r.id: r for r in analysis_view(analysis_by_name(settings(tmp_path), "t2")).findings}
-    assert rows["gene:CDKN2A"].badges == ["failed known-biology check"]
+    assert "failed known-biology check" in rows["gene:CDKN2A"].badges

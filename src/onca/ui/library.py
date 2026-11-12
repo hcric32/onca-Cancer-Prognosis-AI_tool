@@ -27,6 +27,13 @@ def safe_name(name: str) -> str:
     return name
 
 
+BADGE_TEXT = {"passes": "passes", "passes_with_warnings": "passes with warnings", "fails": "fails"}
+
+
+def quality_badge(level: str | None) -> str:
+    return BADGE_TEXT.get(level or "", "not checked")
+
+
 @dataclass(frozen=True)
 class AnalysisEntry:
     name: str
@@ -37,6 +44,7 @@ class AnalysisEntry:
     onca_version: str
     created: str
     has_evidence: bool
+    quality: str = "not checked"  # the verdict badge text
 
 
 @dataclass(frozen=True)
@@ -88,6 +96,7 @@ def _analysis(folder: Path) -> tuple[str, AnalysisEntry]:
         onca_version=results.onca_version,
         created=stamp[:10],
         has_evidence=(folder / "evidence" / "manifest.json").is_file(),
+        quality=quality_badge(results.qc.verdict if results.qc else None),
     )
     return stamp, entry
 

@@ -39,7 +39,9 @@ def test_summary_contains_no_real_identifiers() -> None:
     assert summary.sample == "sample_1"
     assert [t.ref for t in summary.tools] == [f"r{i}" for i in range(1, len(summary.tools) + 1)]
     assert all(
-        v.result_id in {r.result_id for r in results.tool_results.values()} for v in values.values()
+        v.result_id in {r.result_id for r in results.tool_results.values()}
+        for k, v in values.items()
+        if not k.startswith("qc.")  # input-quality values come from no tool result
     )
 
 
@@ -194,7 +196,7 @@ def test_ref_statuses_follow_tool_validation_and_exploratory(
 
 def test_descriptive_values_are_marked() -> None:
     _, values = build_summary(make_results(), Pseudonyms())
-    descriptive = {k for k, v in values.items() if v.descriptive}
+    descriptive = {k for k, v in values.items() if v.descriptive and not k.startswith("qc.")}
     assert descriptive == DESCRIPTIVE_KEYS & set(values)
     assert {"wgii.chromosomes_used", "aneuploidy.arms_called"} <= descriptive
     assert values["wgii.wgii"].descriptive is False

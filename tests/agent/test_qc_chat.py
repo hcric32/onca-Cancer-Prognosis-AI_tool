@@ -1,0 +1,55 @@
+"""The input-quality verdict in the chat summary and system prompt."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from onca.agent.chat import CHAT_SYSTEM
+from onca.agent.pseudonyms import Pseudonyms
+from onca.agent.summaries import build_summary
+from onca.evidence.build import run_analysis_with_evidence
+from onca.qc import verdict_line
+from onca.results import AnalysisResults
+from onca.tools.registry import default_tools
+from tests.agent.support import make_results
+from tests.test_qc import many_hds, noisy_cut
+
+OLD_RESULTS = Path(__file__).parent.parent / "data" / "results_pre_qc.json"
+
+
+def failing() -> AnalysisResults:
+    results, _ = run_analysis_with_evidence(
+        many_hds(3 * noisy_cut()), default_tools(), sensitivity=False
+    )
+    results.sample_label = "CANARY-LBL-9"
+    return results
+
+
+def test_summary_carries_qc_values_and_quality_lines() -> None:
+    results = failing()
+    summary, values = build_summary(results, Pseudonyms())
+    v = values["qc.noisy_profile"]
+    assert v.validated is False and v.descriptive is True
+    assert "qc.noisy_profile" in summary.values
+    assert summary.quality[0] == verdict_line(results.qc)
+    assert len(summary.quality) > 1
+    assert "CANARY-LBL-9" not in summary.model_dump_json()
+
+
+def test_clean_summary_has_verdict_line_only() -> None:
+    results = make_results()
+    summary, _ = build_summary(results, Pseudonyms())
+    assert summary.quality[0] == verdict_line(results.qc)
+
+
+def test_pre_qc_summary_says_not_run() -> None:
+    results = AnalysisResults.model_validate(json.loads(OLD_RESULTS.read_text(encoding="utf-8")))
+    summary, values = build_summary(results, Pseudonyms())
+    assert summary.quality == ["Input quality: quality checks not run"]
+    assert not any(k.startswith("qc.") for k in values)
+
+
+def test_system_prompt_mentions_quality_instruction() -> None:
+    assert "`quality`" in CHAT_SYSTEM
+    assert "input-quality verdict" in CHAT_SYSTEM

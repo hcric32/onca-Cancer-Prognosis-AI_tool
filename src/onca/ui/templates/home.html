@@ -12,7 +12,7 @@
 <h2>Analyses</h2>
 {% if library.analyses %}
 <table>
-  <thead><tr><th>Sample</th><th>Cancer type</th><th>Build</th><th>Onca</th><th>Made</th><th>Evidence</th></tr></thead>
+  <thead><tr><th>Sample</th><th>Cancer type</th><th>Build</th><th>Onca</th><th>Made</th><th>Evidence</th><th>Input quality</th></tr></thead>
   <tbody>
   {% for a in library.analyses %}
   <tr>
@@ -22,6 +22,7 @@
     <td>{{ a.onca_version }}</td>
     <td>{{ a.created }}</td>
     <td>{{ "yes" if a.has_evidence else "no" }}</td>
+    <td><span class="badge quality quality-{{ a.quality | replace(' ', '-') }}">{{ a.quality }}</span></td>
   </tr>
   {% endfor %}
   </tbody>

@@ -206,6 +206,11 @@
             }
           ],
           "title": "Value"
+        },
+        "value_kind": {
+          "default": "count",
+          "title": "Value Kind",
+          "type": "string"
         }
       },
       "required": [

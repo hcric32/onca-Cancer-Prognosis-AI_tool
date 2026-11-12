@@ -53,3 +53,16 @@ def test_pre_qc_summary_says_not_run() -> None:
 def test_system_prompt_mentions_quality_instruction() -> None:
     assert "`quality`" in CHAT_SYSTEM
     assert "input-quality verdict" in CHAT_SYSTEM
+
+
+def test_qc_values_use_precision_kinds() -> None:
+    from onca.agent.summaries import _tool_values
+
+    profile = many_hds(3 * noisy_cut()).model_copy(update={"purity": 0.3})
+    results, _ = run_analysis_with_evidence(profile, default_tools(), sensitivity=False)
+    _, values = build_summary(results, Pseudonyms())
+    shown = dict(_tool_values("ploidy", results.tool_results["ploidy"].data))
+    assert values["qc.low_purity"].display == shown["ploidy.purity"]
+    assert values["qc.near_normal"].display.endswith("%")
+    assert values["qc.doubling_ambiguity"].display.endswith("%")
+    assert values["qc.noisy_profile"].display.isdigit()

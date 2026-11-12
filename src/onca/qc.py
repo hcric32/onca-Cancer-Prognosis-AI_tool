@@ -43,6 +43,8 @@ class QCCheck(BaseModel):
     title: str
     status: QCStatus
     value: float | int | None
+    # The onca.precision kind that formats `value` (the one place a number's form is set).
+    value_kind: str = "count"
     threshold: str
     sentence: str
     source: str
@@ -145,7 +147,7 @@ def _impossible_fit(profile: TumourProfile, spec: QCCheckSpec) -> QCCheck:
     arm_name, arm_frac = _worst_arm_hd(segs, profile)
 
     # (fired, measured value, plain-English sentence) per rule, in reporting order
-    rules: list[tuple[bool, float | int, str]] = []
+    rules: list[tuple[bool, float | int, str, str]] = []
     if _allele_known(profile, segs):
         modal = _modal_major_cn(segs)
         rules.append(
@@ -154,6 +156,7 @@ def _impossible_fit(profile: TumourProfile, spec: QCCheckSpec) -> QCCheck:
                 modal,
                 "Most of the genome has no copy of either parental allele, which cannot be "
                 "a real tumour fit.",
+                "count",
             )
         )
     rules.append(
@@ -162,6 +165,7 @@ def _impossible_fit(profile: TumourProfile, spec: QCCheckSpec) -> QCCheck:
             round(largest_mb, 1),
             f"The largest homozygous deletion is {largest_mb:.1f} Mb, bigger than a real "
             "deletion is expected to be.",
+            "megabases",
         )
     )
     rules.append(
@@ -170,6 +174,7 @@ def _impossible_fit(profile: TumourProfile, spec: QCCheckSpec) -> QCCheck:
             round(total_mb, 1),
             f"{total_mb:.1f} Mb of the genome is homozygously deleted in total, more than "
             "a real tumour usually shows.",
+            "megabases",
         )
     )
     rules.append(
@@ -177,6 +182,7 @@ def _impossible_fit(profile: TumourProfile, spec: QCCheckSpec) -> QCCheck:
             arm_frac >= t["arm_hd_fraction"],
             round(arm_frac, 3),
             f"Arm {arm_name} is {arm_frac:.0%} homozygously deleted, which is implausible.",
+            "fraction",
         )
     )
     if profile.ploidy is not None:
@@ -188,6 +194,7 @@ def _impossible_fit(profile: TumourProfile, spec: QCCheckSpec) -> QCCheck:
                 round(diff, 2),
                 f"The supplied ploidy ({profile.ploidy:.2f}) differs from the ploidy of the "
                 f"segments ({seg_ploidy:.2f}) by more than {t['ploidy_tolerance']:g}.",
+                "ploidy",
             )
         )
     fired = next((r for r in rules if r[0]), None)
@@ -196,6 +203,7 @@ def _impossible_fit(profile: TumourProfile, spec: QCCheckSpec) -> QCCheck:
         title=spec.title,
         status="failed" if fired else "passed",
         value=(fired or rules[0])[1],
+        value_kind=(fired or rules[0])[3],
         threshold=(
             f"homozygous deletion of {t['hd_largest_mb']:g} Mb or more in one segment, "
             f"{t['hd_total_mb']:g} Mb or more in total, or {t['arm_hd_fraction']:.0%} of an "
@@ -239,6 +247,7 @@ def _low_purity(profile: TumourProfile, spec: QCCheckSpec) -> QCCheck:
         title=spec.title,
         status="warning" if low else "passed",
         value=profile.purity,
+        value_kind="purity",
         threshold=threshold,
         sentence=sentence,
         source=spec.source,
@@ -270,6 +279,7 @@ def _near_normal(profile: TumourProfile, spec: QCCheckSpec) -> QCCheck:
         title=spec.title,
         status="warning" if flat else "passed",
         value=round(fraction, 4),
+        value_kind="fraction",
         threshold=f"{t['diploid_fraction']:.0%} or more of the autosomes at {basis}",
         sentence=(
             f"{fraction:.1%} of the autosomes are at {basis}, so this profile looks close to "
@@ -441,6 +451,7 @@ def _doubling_ambiguity(
         title=spec.title,
         status="warning" if problems else "passed",
         value=round(zero_share, 4),
+        value_kind="fraction",
         threshold=threshold,
         sentence=sentence,
         source=spec.source,

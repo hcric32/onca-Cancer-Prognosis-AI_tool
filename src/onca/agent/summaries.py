@@ -185,10 +185,12 @@ def format_scalar(key: str, value: object) -> str:
     return str(value)
 
 
-def _qc_display(value: float | int) -> str:
-    if isinstance(value, int):
-        return display("count", value)
-    return str(round(value, 4))
+def _qc_display(value: float | int, kind: str) -> str:
+    """A check's measured value in the form its kind sets (the same as the rest of the summary).
+    a "megabases" check value is already in Mb; precision takes base pairs."""
+    if kind == "megabases":
+        return display("megabases", value * 1e6)
+    return display(kind, value)  # type: ignore[arg-type]
 
 
 def _signature_order(sig: str) -> int:
@@ -351,7 +353,7 @@ def build_summary(
                 full = f"{id_prefix}qc.{check.id}"
                 values[full] = Value(
                     id=full,
-                    display=_qc_display(check.value),
+                    display=_qc_display(check.value, check.value_kind),
                     validated=False,
                     result_id="",
                     exploratory=exploratory,

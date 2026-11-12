@@ -7,7 +7,7 @@ from pathlib import Path
 
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.model import Finding
-from onca.qc import QUALITY_NOT_RUN_TEXT, finding_warnings
+from onca.qc import QUALITY_NOT_RUN_TEXT, QCCheck, QCStatus, QCVerdict, finding_warnings
 from onca.results import AnalysisResults
 from onca.tools.registry import default_tools
 from tests.helpers import busy_profile
@@ -40,3 +40,86 @@ def test_old_results_without_qc_load():
     assert r.qc is None
     assert finding_warnings(r.qc, Finding(id="wgd", title="t", tool="wgd")) == []
     assert QUALITY_NOT_RUN_TEXT == "quality checks not run"
+
+
+def _verdict(statuses: dict[str, QCStatus] | None = None, purity_note: bool = False) -> QCVerdict:
+    ids = ["impossible_fit", "noisy_profile", "doubling_ambiguity", "low_purity", "near_normal"]
+    statuses = statuses or {}
+    checks = [
+        QCCheck(
+            id=i,
+            title=i,
+            status=statuses.get(i, "passed"),
+            value=None,
+            threshold="t",
+            sentence=f"sentence for {i}",
+            source="src",
+        )
+        for i in ids
+    ]
+    return QCVerdict(
+        verdict="passes_with_warnings",
+        checks=checks,
+        not_run=[],
+        thresholds_approved=False,
+        registry_version="x",
+        purity=0.5,
+        deep_deletion_purity_note=purity_note,
+    )
+
+
+def _f(fid: str, tool: str, call: str | None = None) -> Finding:
+    return Finding(id=fid, title=fid, tool=tool, call=call)
+
+
+FINDINGS = {
+    "wgd": _f("wgd", "wgd"),
+    "ploidy": _f("ploidy", "ploidy"),
+    "aneuploidy": _f("aneuploidy", "aneuploidy"),
+    "wgii": _f("wgii", "wgii"),
+    "cin": _f("cin:CX1", "cin_signatures"),
+    "gene_dd": _f("gene:RB1", "gene_cn", "deep_deletion"),
+    "gene_loss": _f("gene:PTEN", "gene_cn", "loss"),
+    "gene_amp": _f("gene:MYC", "gene_cn", "amplification"),
+    "gene_gain": _f("gene:EGFR", "gene_cn", "gain"),
+    "region_dd": _f("region:r-1-1", "gene_cn", "deep_deletion"),
+    "region_amp": _f("region:r-2-1", "gene_cn", "amplification"),
+}
+ALL = set(FINDINGS)
+
+
+def _hit(verdict: QCVerdict) -> set[str]:
+    return {k for k, f in FINDINGS.items() if finding_warnings(verdict, f)}
+
+
+def test_finding_warning_mapping():
+    cases = [
+        ({"impossible_fit": "failed"}, False, ALL),
+        (
+            {"noisy_profile": "warning"},
+            False,
+            {"ploidy", "aneuploidy", "wgii", "cin", "gene_dd", "region_dd", "region_amp"},
+        ),
+        (
+            {"noisy_profile": "failed"},
+            False,
+            {"ploidy", "aneuploidy", "wgii", "cin", "gene_dd", "region_dd", "region_amp"},
+        ),
+        ({"doubling_ambiguity": "warning"}, False, {"wgd", "ploidy", "aneuploidy"}),
+        ({"low_purity": "warning"}, False, {"gene_dd", "region_dd"}),
+        ({"low_purity": "passed"}, True, {"gene_dd", "region_dd"}),
+        ({"near_normal": "warning"}, False, ALL),
+        ({"low_purity": "not_checked", "near_normal": "not_checked"}, False, set()),
+        ({}, False, set()),
+    ]
+    for statuses, note, expected in cases:
+        assert _hit(_verdict(statuses, note)) == expected, (statuses, note)  # type: ignore[arg-type]
+
+
+def test_finding_warnings_deduplicated_and_none_verdict():
+    both = _verdict({"low_purity": "warning"}, purity_note=True)
+    assert len(finding_warnings(both, FINDINGS["gene_dd"])) == 1
+    two = _verdict({"low_purity": "warning", "near_normal": "warning"})
+    out = finding_warnings(two, FINDINGS["gene_dd"])
+    assert len(out) == 2 and len(set(out)) == 2
+    assert finding_warnings(None, FINDINGS["wgd"]) == []

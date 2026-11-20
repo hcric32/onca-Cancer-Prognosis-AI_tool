@@ -34,6 +34,9 @@ r-jsonlite = "*"
 r-stringr = "*"
 r-limsolve = "*"
 bioconductor-biobase = "*"
+bioconductor-variantannotation = "*"
+r-vgam = "*"
+bioconductor-genomeinfodbdata = "*"
 
 [pypi-dependencies]
 onca = { path = ".", editable = true }
@@ -53,3 +56,5 @@ typecheck = "mypy src"
 check-files = "python scripts/check_forbidden_files.py"
 schema = "python scripts/write_results_schema.py"
 install-drews = "Rscript scripts/install_drews.R"
+install-genomeinfodbdata = "PREFIX=$CONDA_PREFIX bash $CONDA_PREFIX/bin/.bioconductor-genomeinfodbdata-post-link.sh"
+install-mutationtimer = { cmd = "Rscript scripts/install_mutationtimer.R", depends-on = ["install-genomeinfodbdata"] }

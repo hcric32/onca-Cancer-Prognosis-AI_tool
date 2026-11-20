@@ -147,7 +147,8 @@ def test_shipped_features_validated_by_independent_reference_2026_11_10() -> Non
         assert ir and all(c.status == "passed" for c in ir)
     assert vs.feature_validated("ploidy.ploidy") and vs.feature_validated("aneuploidy.score")
     tools = {k for k in status if "." not in k}
-    assert all(k.split(".", 1)[0] in tools for k in status)  # feature keys name a known tool
+    # feature keys name a known tool (the evolution.* stage keys are not tool names)
+    assert all(k.split(".", 1)[0] in tools for k in status if not k.startswith("evolution."))
 
 
 def _outcome(**kw: object) -> CheckOutcome:

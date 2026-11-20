@@ -1,0 +1,17 @@
+{
+  "version": "0",
+  "approval_commit": null,
+  "arm_state_dominant_fraction": 0.8,
+  "loh_altered": 0.8,
+  "loh_neutral": 0.2,
+  "high_ploidy": 5.5,
+  "min_doubled_per_cancer_type": 30,
+  "driver_amplifications": {},
+  "checks": [
+    {"id": "arm_loh_vs_absolute", "statement": "Arm-level LOH calls agree with ABSOLUTE arm-level LOH calls.", "statistic": "agreement", "min_value": null, "source": "TCGA ABSOLUTE arm calls", "counts_toward_status": true},
+    {"id": "timing_vs_pcawg", "statement": "Gain and copy-neutral LOH timing labels agree with PCAWG timing.", "statistic": "agreement", "min_value": null, "source": "PCAWG copy-number timing", "counts_toward_status": true},
+    {"id": "tiers_vs_pcawg", "statement": "Before/after-doubling tiers agree with PCAWG.", "statistic": "agreement", "min_value": null, "source": "PCAWG", "counts_toward_status": true},
+    {"id": "next_events_vs_relapse", "statement": "Suggested next events are enriched in relapse or progression cohorts.", "statistic": "enrichment", "min_value": null, "source": "relapse cohort", "counts_toward_status": false}
+  ],
+  "outcome_statements": []
+}

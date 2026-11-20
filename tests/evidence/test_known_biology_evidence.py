@@ -138,7 +138,10 @@ def test_every_feature_status_key_has_a_finding() -> None:
     mapped = {finding_feature(i) for i in ids}
     # Gene and region findings read their call type's key (spec §5.2), whatever calls occur.
     mapped |= set(vs.GENE_CALL_KEYS.values()) | set(vs.REGION_CALL_KEYS.values())
-    features = {k for k in vs.load_validation_status() if "." in k}
+    # evolution.* keys belong to the evolution stage, whose findings are added with its tool
+    features = {
+        k for k in vs.load_validation_status() if "." in k and not k.startswith("evolution.")
+    }
     assert features <= mapped
 
 

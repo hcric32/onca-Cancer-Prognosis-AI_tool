@@ -3,11 +3,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from onca.annotation import arms
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evolution import reading as reading_mod
 from onca.evolution.paths import CancerTypePath, EvolutionPaths, TierEvent
 from onca.evolution.reading import assess_evolution
+from onca.evolution.registry import OutcomeStatement
 from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.models import TumourProfile
 from onca.qc import QCVerdict
@@ -158,3 +161,170 @@ def test_analysis_carries_reading():
     )
     assert results.evolution is not None
     assert results.evolution.cancer_type == "LUAD"
+    direct = assess_evolution(doubled(), results.tool_results, "LUAD", results.qc)
+    assert results.evolution == direct
+
+
+# --- binding constraints ---------------------------------------------------------------------
+
+
+def test_total_cn_only_two_copies_is_no_allele_data_not_no_doubling():
+    specs = [(c, 1, chromosome_length(GenomeBuild.GRCH38, c), 2.0, None, None) for c in AUTOSOMES]
+    r = reading(make_profile(specs))
+    assert r.status == "no_allele_data"
+    assert r.message == (
+        "Evolution path not available: needs allele-specific (major/minor) copy number."
+    )
+
+
+def _arm_profile(states: dict[str, tuple[int, int]]) -> TumourProfile:
+    """Doubled (2,2) genome with the named arms set to (major, minor)."""
+    by_arm = {a.name: a for a in arms(GenomeBuild.GRCH38)}
+    specs = []
+    for c in AUTOSOMES:
+        end = chromosome_length(GenomeBuild.GRCH38, c)
+        special = sorted(
+            (by_arm[n] for n in states if by_arm[n].chromosome == c), key=lambda a: a.start
+        )
+        pos = 1
+        for a in special:
+            if a.start > pos:
+                specs.append((c, pos, a.start - 1, 4.0, 2, 2))
+            ma, mi = states[a.name]
+            specs.append((c, a.start, a.end, float(ma + mi), ma, mi))
+            pos = a.end + 1
+        if pos <= end:
+            specs.append((c, pos, end, 4.0, 2, 2))
+    return make_profile(specs)
+
+
+def _assess(
+    profile: TumourProfile,
+    calls: dict[str, str],
+    monkeypatch,
+    validated=(),
+    cancer_type="LUAD",
+    amplified=None,
+    registry_update=None,
+    paths_update=None,
+):
+    results = _run(profile, cancer_type)
+    tr = dict(results.tool_results)
+    an = tr["aneuploidy"]
+    tr["aneuploidy"] = an.model_copy(update={"data": {**an.data, "calls": calls}})
+    if amplified is not None:
+        g = tr["gene_cn"]
+        tr["gene_cn"] = g.model_copy(update={"data": {**g.data, "amplified": amplified}})
+    monkeypatch.setattr(reading_mod, "feature_validated", lambda key: key in validated)
+    if registry_update:
+        reg = reading_mod.load_evolution_registry().model_copy(update=registry_update)
+        monkeypatch.setattr(reading_mod, "load_evolution_registry", lambda: reg)
+    if paths_update:
+        pth = reading_mod.load_evolution_paths().model_copy(update=paths_update)
+        monkeypatch.setattr(reading_mod, "load_evolution_paths", lambda: pth)
+    return assess_evolution(profile, tr, cancer_type, None)
+
+
+def test_validated_gain_counts(monkeypatch):
+    r = _assess(
+        _arm_profile({"8q": (4, 2)}),
+        {"8q": "gain"},
+        monkeypatch,
+        validated={"evolution.timing.gain"},
+    )
+    e = event(r, "8q_gain")
+    assert e.label == "before" and e.validated is True and e.counts is True
+
+
+def test_validated_but_ambiguous_does_not_count(monkeypatch):
+    r = _assess(
+        _arm_profile({"8q": (4, 3)}),
+        {"8q": "gain"},
+        monkeypatch,
+        validated={"evolution.timing.gain"},
+    )
+    e = event(r, "8q_gain")
+    assert e.label == "ambiguous" and e.validated is True and e.counts is False
+
+
+def test_loh_validation_copy_neutral_vs_from_loss(monkeypatch):
+    keys = {"evolution.arm_loh", "evolution.timing.cnloh", "evolution.timing.loss"}
+    r = _assess(
+        _arm_profile({"1p": (4, 0), "17p": (2, 0)}),
+        {"1p": "neutral", "17p": "loss"},
+        monkeypatch,
+        validated=keys,
+    )
+    assert event(r, "1p_loh").validated is True and event(r, "1p_loh").counts is True
+    assert event(r, "17p_loh").validated is False and event(r, "17p_loh").counts is False
+    assert event(r, "17p_loss").validated is True
+
+
+def test_amplification_events_only_for_driver_genes(monkeypatch):
+    for ok in (True, False):
+        r = _assess(
+            doubled(),
+            {},
+            monkeypatch,
+            validated={"gene_cn.amplification"} if ok else (),
+            amplified=["EGFR", "MYC"],
+            registry_update={"driver_amplifications": {"LUAD": ["EGFR", "KRAS"]}},
+        )
+        amps = [e for e in r.events if e.kind == "amplification"]
+        assert [e.event_id for e in amps] == ["EGFR_amp"]
+        assert amps[0].label == "present"
+        assert amps[0].validated is ok and amps[0].counts is ok
+
+
+@pytest.mark.parametrize(
+    "reg_commit,path_commit,draft",
+    [(None, "abc", True), ("abc", None, True), (None, None, True), ("abc", "def", False)],
+)
+def test_draft_flag(monkeypatch, reg_commit, path_commit, draft):
+    r = _assess(
+        undoubled(),
+        {},
+        monkeypatch,
+        registry_update={"approval_commit": reg_commit},
+        paths_update={"approval_commit": path_commit},
+    )
+    assert r.draft is draft
+
+
+def _statement(sid, event_id, cancer_types, verified=True):
+    return OutcomeStatement(
+        id=sid,
+        event_id=event_id,
+        cancer_types=cancer_types,
+        text=f"text {sid}",
+        effect="e",
+        cohort="c",
+        doi="d",
+        location="l",
+        verified=verified,
+    )
+
+
+def test_context_filters_statements(monkeypatch):
+    statements = [
+        _statement("wgd_luad", "wgd", ["LUAD"]),
+        _statement("wgd_any", "wgd", ["*"]),
+        _statement("wgd_brca", "wgd", ["BRCA"]),
+        _statement("wgd_unverified", "wgd", ["LUAD"], verified=False),
+        _statement("present", "17p_loss", ["LUAD"]),
+        _statement("absent", "8q_gain", ["LUAD"]),
+    ]
+    r = _assess(
+        _arm_profile({"17p": (2, 0)}),
+        {"17p": "loss"},
+        monkeypatch,
+        registry_update={"outcome_statements": statements},
+    )
+    assert r.context == ["text wgd_luad", "text wgd_any", "text present"]
+
+
+def test_next_events_exploratory_flips_when_validated(monkeypatch):
+    on = _assess(undoubled(), {}, monkeypatch)
+    assert on.next_events_exploratory is True
+    off = _assess(undoubled(), {}, monkeypatch, validated={"evolution.next_events"})
+    assert off.next_events_exploratory is False

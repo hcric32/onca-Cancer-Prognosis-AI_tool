@@ -107,6 +107,8 @@ def assess_evolution(
         )
 
     wgd = _data(tool_results, "wgd")
+    # Checked before the doubling call: WgdTool requires allele-specific copy number, so without
+    # alleles doubling cannot be called and "no doubling detected" would be untrue.
     if not profile.has_allele_specific:
         return finish("no_allele_data", NO_ALLELES)
     if wgd is None:
@@ -127,7 +129,8 @@ def assess_evolution(
     events = _validated_events(arm_events(states, ploidy, high_ploidy=registry.high_ploidy), states)
     amp_ok = feature_validated("gene_cn.amplification")
     amplified = (_data(tool_results, "gene_cn") or {}).get("amplified", [])
-    for gene in registry.driver_amplifications.get(cancer_type or "", []):
+    drivers = registry.driver_amplifications.get(cancer_type, []) if cancer_type else []
+    for gene in drivers:
         if gene in amplified:
             events.append(
                 PathEvent(

@@ -1,6 +1,6 @@
 # Onca evolution path (cancer-type path) — design
 
-Date: 2026-11-20. Status: **DRAFT — awaiting Harry's approval.** Builder check done; Harry's
+Date: 2026-11-20. Status: **APPROVED by Harry 2026-11-20** ("ok sound lets proceed"). Builder check done; Harry's
 answers folded in (§9).
 Research: `reports/Tumour evolution inference from copy number.md` (notes in
 `research_notes/Tumour evolution inference from copy number/`). Its "must verify before use" list

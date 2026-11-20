@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from onca.evolution.model import PathEvent
+from onca.evolution.paths import load_evolution_paths
 from onca.evolution.reading import EvolutionReading
 
 NOT_RUN_TEXT = "evolution path not run"
@@ -98,10 +99,24 @@ def evolution_notes(r: EvolutionReading) -> list[str]:
     return out
 
 
+def _cell(text: str) -> str:
+    return text.replace("|", "\\|")
+
+
+def cohort_text(r: EvolutionReading) -> str:
+    """Cohort and number of doubled tumours behind the path; the message when not placed."""
+    if r.status != "placed" or not r.cancer_type:
+        return r.message
+    path = load_evolution_paths().paths.get(r.cancer_type)
+    n = f", n = {path.n_doubled}" if path is not None else ""
+    return f"TCGA {r.cancer_type}{n}"
+
+
 def _table_markdown(rows: list[dict[str, str]]) -> list[str]:
     out = ["| Event | Versus doubling | Status | Note |", "| --- | --- | --- | --- |"]
     out += [
-        f"| {x['event']} | {x['vs_doubling']} | {x['badge']} | {x['note'] or '-'} |" for x in rows
+        f"| {_cell(x['event'])} | {x['vs_doubling']} | {x['badge']} | {_cell(x['note']) or '-'} |"
+        for x in rows
     ]
     return out
 

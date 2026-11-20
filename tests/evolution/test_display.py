@@ -149,10 +149,8 @@ def test_report_section_after_input_quality(monkeypatch: pytest.MonkeyPatch):
     assert evolution_line(results.evolution) in section
     assert "17p loss" in section and "| Event |" in section
     assert section.count(RESEARCH_LINE) == 1
-    if results.evolution.draft:
-        assert DRAFT_NOTE in section
-    if results.evolution.next_events:
-        assert "exploratory" in section
+    assert results.evolution.draft and DRAFT_NOTE in section
+    assert results.evolution.next_events and "exploratory" in section
 
 
 def test_report_for_undoubled_and_pre_stage():
@@ -172,7 +170,21 @@ def test_caveats_carry_the_evolution_sentences(monkeypatch: pytest.MonkeyPatch):
     assert f"Evolution path: {NOT_RUN_TEXT}" in deterministic_caveats(_old())
 
 
-def test_cli_prints_evolution_line(capsys: pytest.CaptureFixture[str]):
+def test_cli_prints_evolution_line_and_notes(capsys: pytest.CaptureFixture[str]):
     results = _results(doubled_with_17p_loss())
+    assert results.evolution is not None and results.evolution.draft
     cli._report(results, False)
-    assert evolution_line(results.evolution) in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert evolution_line(results.evolution) in out and DRAFT_NOTE in out
+    assert QC_NOTE not in out
+    flagged = results.model_copy(
+        update={"evolution": results.evolution.model_copy(update={"qc_unreliable": True})}
+    )
+    cli._report(flagged, False)
+    assert QC_NOTE in capsys.readouterr().out
+
+
+def test_markdown_escapes_pipes():
+    ev = placed(events=[_ev("1q_gain", "gain", "ambiguous", True, "either | or")], next_events=[])
+    md = "\n".join(evolution_markdown(ev))
+    assert "either \\| or" in md

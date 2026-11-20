@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from onca.evolution import display as display_mod
 from onca.evolution import reading as reading_mod
 from onca.evolution.paths import CancerTypePath, EvolutionPaths, TierEvent
 
@@ -38,3 +39,4 @@ def patch_luad_path(monkeypatch: pytest.MonkeyPatch) -> None:
         paths={"LUAD": path},
     )
     monkeypatch.setattr(reading_mod, "load_evolution_paths", lambda: patched)
+    monkeypatch.setattr(display_mod, "load_evolution_paths", lambda: patched)

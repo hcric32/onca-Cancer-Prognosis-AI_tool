@@ -8,7 +8,7 @@ from typing import Any
 
 import altair as alt
 
-from onca.evolution.display import evidence_table_rows, next_event_rows
+from onca.evolution.display import cohort_text, evidence_table_rows, next_event_rows
 from onca.figures import data as D
 from onca.figures import theme as T
 from onca.figures.options import Options
@@ -572,19 +572,20 @@ def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
     ev = t.evolution
     if isinstance(ev, D.Gap):
         return gap_chart(ev, opts).properties(title=title_block(t, opts, "Evolution path", []))
-    cohort = f"TCGA {ev.cancer_type} path" if ev.status == "placed" else ev.message
-    title = title_block(t, opts, "Evolution path", [cohort])
+    title = title_block(t, opts, "Evolution path", [cohort_text(ev)])
     size = _f(opts, "fig.font_size")
-    rows = evidence_table_rows(ev)
-    if not rows:
+    body = evidence_table_rows(ev)
+    if not body:
         return gap_chart(D.Gap(ev.message), opts).properties(title=title)
+    header = {"event": "Event", "vs_doubling": "Versus doubling", "badge": "Status", "note": "Note"}
+    rows = [header, *body]
     order = [r["event"] for r in rows]
     y = alt.Y("event:N", sort=order, axis=None)
     tbase = alt.Chart(_inline(rows))
     layers = [
         tbase.mark_text(align="left", font=T.FONT, fontSize=size, x=x).encode(y=y, text=col)
         for col, x in zip(
-            ("event:N", "vs_doubling:N", "badge:N"), T.EVOLUTION_COLUMN_X, strict=True
+            ("event:N", "vs_doubling:N", "badge:N", "note:N"), T.EVOLUTION_COLUMN_X, strict=True
         )
     ]
     height = T.EVOLUTION_ROW_HEIGHT * len(rows)

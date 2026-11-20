@@ -26,6 +26,8 @@ def test_fig5_written_for_placed_tumour(tmp_path: Path, monkeypatch: pytest.Monk
     assert "fig5.vl.json" in rep.written
     spec = (rep.folder / "fig5.vl.json").read_text(encoding="utf-8")
     assert "17p loss" in spec and "next" in spec.lower()
+    assert "Versus doubling" in spec  # header row
+    assert "TCGA LUAD, n = 50" in spec  # cohort and n in the title block
     notes = (rep.folder / "notes.txt").read_text(encoding="utf-8")
     block = notes.split("Figure 5 - evolution path")[1]
     assert evolution_line(t.evolution) in block
@@ -43,3 +45,26 @@ def test_fig5_gap_when_not_run(tmp_path: Path):
     assert "fig5.vl.json" in rep.written
     notes = (rep.folder / "notes.txt").read_text(encoding="utf-8")
     assert "evolution path not run" in notes
+
+
+def test_fig5_shows_ambiguous_reason_and_cohort_without_n():
+    from onca.evolution.display import cohort_text
+    from tests.evolution.test_display import _ev, placed
+
+    reason = "gain size fits either side"
+    r = placed(events=[_ev("1q_gain", "gain", "ambiguous", True, reason)])
+    t = D.FigureTables.__new__(D.FigureTables)  # only the evolution chart is drawn
+    object.__setattr__(t, "evolution", r)
+    object.__setattr__(
+        t,
+        "header",
+        {"sample": "s", "build": "hg38", "onca_version": "0", "custom": ""},
+    )
+    from onca.figures import charts as C
+
+    spec = C.evolution_chart(t, resolve_options({}, {})).to_dict()
+    assert reason in str(spec)
+    labels = placed(
+        status="labels_only", message="Cancer-type path not available: no cancer type given."
+    )
+    assert cohort_text(labels) == labels.message

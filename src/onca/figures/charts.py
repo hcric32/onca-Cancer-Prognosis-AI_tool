@@ -3,6 +3,7 @@ comes from onca.figures.data, every visual constant from theme.py or the user's 
 
 from __future__ import annotations
 
+import textwrap
 from collections.abc import Collection
 from typing import Any
 
@@ -578,17 +579,23 @@ def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
     if not body:
         return gap_chart(D.Gap(ev.message), opts).properties(title=title)
     header = {"event": "Event", "vs_doubling": "Versus doubling", "badge": "Status", "note": "Note"}
-    rows = [header, *body]
+    rows = [
+        header,
+        *({**r, "note": "\n".join(textwrap.wrap(r["note"], T.EVOLUTION_NOTE_WIDTH))} for r in body),
+    ]
+    lines = max(r["note"].count("\n") + 1 for r in rows)
     order = [r["event"] for r in rows]
     y = alt.Y("event:N", sort=order, axis=None)
     tbase = alt.Chart(_inline(rows))
     layers = [
-        tbase.mark_text(align="left", font=T.FONT, fontSize=size, x=x).encode(y=y, text=col)
+        tbase.mark_text(align="left", font=T.FONT, fontSize=size, x=x, lineBreak="\n").encode(
+            y=y, text=col
+        )
         for col, x in zip(
             ("event:N", "vs_doubling:N", "badge:N", "note:N"), T.EVOLUTION_COLUMN_X, strict=True
         )
     ]
-    height = T.EVOLUTION_ROW_HEIGHT * len(rows)
+    height = T.EVOLUTION_ROW_HEIGHT * len(rows) * lines
     table = alt.layer(*layers).properties(width=T.EVOLUTION_TABLE_WIDTH, height=height)
     nxt = next_event_rows(ev)
     if not nxt:

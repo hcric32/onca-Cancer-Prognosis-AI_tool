@@ -72,6 +72,7 @@ EVOLUTION_BAR_WIDTH = 360.0
 EVOLUTION_BAR_COLOUR = "#999999"
 EVOLUTION_COLUMN_X = (0.0, 120.0, 250.0, 350.0)  # event, versus doubling, status, note
 EVOLUTION_BAR_TEXT_DX = 4.0
+EVOLUTION_NOTE_WIDTH = 45  # characters per line in the note column
 
 COMPARE_ROW_RATIO = 0.6  # height of each stacked tumour row as a share of fig.height
 DIFFERS_MARKER_SHAPE = "circle"

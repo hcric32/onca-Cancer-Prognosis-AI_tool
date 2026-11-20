@@ -107,9 +107,15 @@ def cohort_text(r: EvolutionReading) -> str:
     """Cohort and number of doubled tumours behind the path; the message when not placed."""
     if r.status != "placed" or not r.cancer_type:
         return r.message
-    path = load_evolution_paths().paths.get(r.cancer_type)
-    n = f", n = {path.n_doubled}" if path is not None else ""
-    return f"TCGA {r.cancer_type}{n}"
+    n: int | None = None
+    if r.next_events:
+        n = r.next_events[0].n  # the path's doubled-tumour count, stored with this reading
+    else:
+        paths = load_evolution_paths()
+        path = paths.paths.get(r.cancer_type)
+        if path is not None and paths.version == r.paths_version:
+            n = path.n_doubled
+    return f"TCGA {r.cancer_type}" + (f", n = {n}" if n is not None else "")
 
 
 def _table_markdown(rows: list[dict[str, str]]) -> list[str]:

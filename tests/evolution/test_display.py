@@ -188,3 +188,15 @@ def test_markdown_escapes_pipes():
     ev = placed(events=[_ev("1q_gain", "gain", "ambiguous", True, "either | or")], next_events=[])
     md = "\n".join(evolution_markdown(ev))
     assert "either \\| or" in md
+
+
+def test_cohort_n_comes_from_the_reading(monkeypatch: pytest.MonkeyPatch):
+    from onca.evolution import display as display_mod
+    from onca.evolution.display import cohort_text
+    from onca.evolution.paths import EvolutionPaths
+
+    base = display_mod.load_evolution_paths()
+    other = EvolutionPaths.model_validate({**base.model_dump(), "version": "other", "paths": {}})
+    monkeypatch.setattr(display_mod, "load_evolution_paths", lambda: other)
+    assert cohort_text(placed()) == "TCGA LUAD, n = 17"
+    assert cohort_text(placed(next_events=[], paths_version="old")) == "TCGA LUAD"

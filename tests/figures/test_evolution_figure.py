@@ -68,3 +68,24 @@ def test_fig5_shows_ambiguous_reason_and_cohort_without_n():
         status="labels_only", message="Cancer-type path not available: no cancer type given."
     )
     assert cohort_text(labels) == labels.message
+
+
+def test_fig5_wraps_long_reason():
+    from onca.figures import charts as C
+    from tests.evolution.test_display import _ev, placed
+
+    reason = "the gain size is compatible with an event on either side of the doubling " * 2
+    r = placed(events=[_ev("1q_gain", "gain", "ambiguous", True, reason.strip())])
+    t = D.FigureTables.__new__(D.FigureTables)
+    object.__setattr__(t, "evolution", r)
+    object.__setattr__(
+        t, "header", {"sample": "s", "build": "hg38", "onca_version": "0", "custom": ""}
+    )
+    spec = C.evolution_chart(t, resolve_options({}, {})).to_dict()
+    notes = [
+        row["note"]
+        for ds in spec["datasets"].values()
+        for row in ds
+        if "note" in row and row["note"] and row["note"] != "Note"
+    ]
+    assert notes and "\n" in notes[0] and all(len(x) <= 45 for x in notes[0].split("\n"))

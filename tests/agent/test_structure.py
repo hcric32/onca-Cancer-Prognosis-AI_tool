@@ -30,6 +30,7 @@ ALLOWED_NETWORK_IMPORTS: dict[str, set[str]] = {
     "scripts/build_arms.py": {"httpx"},  # downloads public cytoband data
     "scripts/build_gene_panel.py": {"httpx"},  # downloads public gene lists
     "scripts/validation/fetch_cbioportal_fga.py": {"httpx"},  # downloads public cBioPortal FGA
+    "scripts/validation/pcawg_gate.py": {"httpx"},  # downloads public PCAWG open-bucket files
     "src/onca/ui/launch.py": {"socket"},  # probes 127.0.0.1 for a free port; no outbound traffic
 }
 

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** For each doubled tumour, label arm gains, losses and LOH as before / after doubling / ambiguous, place the tumour on its cancer type's three-tier TCGA path, show what typically comes next, and validate every piece against independent truth (per-arm LOH vs ABSOLUTE, timing vs PCAWG, "what comes next" vs TCGA relapses) with pass marks Harry approves before any run.
+**Goal:** For each doubled tumour, label arm gains, losses and LOH as before / after doubling / ambiguous, place the tumour on its cancer type's three-tier TCGA path, show what typically comes next, and validate every piece against independent truth (per-arm LOH vs ABSOLUTE, timing vs mutation-based timing on open TCGA mutations, "what comes next" vs TCGA relapses) with pass marks Harry approves before any run.
 
 **Architecture:** A new package `src/onca/evolution/` computes a deterministic `EvolutionReading` after the tools run (like the QC verdict): it reads Onca's own doubling call, arm calls and gene amplification calls from `tool_results`, derives per-arm allele states and LOH from the profile, applies the label rule table, and places the tumour using a packaged, versioned `src/onca/data/evolution_paths.json` built from the TCGA ASCAT cohort. The reading is stored on `AnalysisResults.evolution`; report, CLI, figures, browser, chat and comparisons read it. Trust per piece comes from new keys in `validation_status.json`; validation scripts under `scripts/validation/` produce the evidence.
 
@@ -253,18 +253,39 @@ def test_analysis_carries_reading():
 - [ ] **Step 1: Write the failing test** on synthetic Onca/ABSOLUTE tables: κ = 1 for identical calls; arms `not_called` on either side are excluded and counted.
 - [ ] **Step 2: Run** — expected: FAIL. **Step 3: Implement.** **Step 4: Run** — expected: PASS. **Commit** `feat(validation): per-arm LOH vs ABSOLUTE script`.
 
-### Task 10: Checks 1–2 — labels and tiers vs PCAWG timing
+> **Amendment 2026-11-20 (Harry chose option 1 after the Task 1 gate):** PCAWG per-segment timing is controlled access, so checks 1–2 use mutation-based timing (MutationTimeR) run on open TCGA MC3 mutations. Tasks 10 and 10b replace the original PCAWG Task 10. Spec §4.6 amended accordingly.
+
+### Task 10: Mutation-timing truth on TCGA (MC3 + MutationTimeR)
 
 **Files:**
-- Create: `scripts/validation/pcawg_timing_check.py`
-- Test: `tests/test_pcawg_timing_check_script.py`
+- Modify: `pixi.toml` (R feature: `bioconductor-variantannotation` and what MutationTimeR needs; MutationTimeR itself installed from GitHub `gerstung-lab/MutationTimeR` at a pinned commit by a pixi task `install-mutationtimer`)
+- Create: `scripts/validation/fetch_mc3.py`, `scripts/validation/mutation_timing.R`, `scripts/validation/mutation_timing.py`
+- Test: `tests/test_mutation_timing_script.py` (small synthetic tumour; R test marked like the existing R-backed tests and skipped when R/MutationTimeR is unavailable)
 
 **Interfaces:**
-- Consumes: Task 1's PCAWG files (consensus allele-specific CN, WGD status, per-segment timing); Onca's label rule (`arm_states`, `label_gain`, `label_loh`) applied to PCAWG consensus CN — **not** TCGA results (spec §4.6, Claude's call); arm calls computed with `AneuploidyTool` on the PCAWG profile.
-- Produces: per-event table (tumour, arm, kind, Onca label, PCAWG class mapped to before/after per the gate's recorded meanings) and summary JSON: check 1 = agreement and κ on events where both are non-ambiguous, separately for gains and copy-neutral LOH, plus the share Onca left ambiguous; check 2 = per overlapping cancer type, share of Onca's TCGA before-tier events whose PCAWG majority timing is also before doubling.
+- `fetch_mc3.py`: downloads the open MC3 public MAF (`mc3.v0.2.8.PUBLIC.maf.gz`, GDC PanCanAtlas publication page; record GDC file id and sha256 in `evolution-checks.md`) to `~/onca-data/validation/mc3/`. Refuses to proceed and reports if the file is not open.
+- `mutation_timing.py`: `select_tumours(summary: pd.DataFrame, maf: pd.DataFrame, wgd_calls: pd.Series) -> pd.DataFrame` — ASCAT QC-pass TCGA tumours Onca calls doubled, matched to MC3 by tumour sample barcode (first 16 characters), with SNVs only (`Variant_Type == "SNP"`, `t_alt_count`, `t_ref_count` present); then runs `mutation_timing.R` per tumour with ASCAT allele-specific segments and purity, writing `~/onca-data/validation/mutation_timing/<case>.tsv` (per segment: chromosome, start, end, major, minor, n clonal SNVs, MutationTimeR timing estimate and 95% interval, MutationTimeR timing class). Resumable (skips tumours already written); logs and counts failures.
+- Produces `mutation_timing_summary.json`: tumours selected, run, failed, with timing.
 
-- [ ] **Step 1: Write the failing test** on a synthetic PCAWG-like table (classes from the gate notes, e.g. early/late clonal relative to WGD): known agreement 0.75 reproduced; ambiguous Onca labels excluded and counted; plain losses never enter check 1.
-- [ ] **Step 2: Run** — expected: FAIL. **Step 3: Implement.** **Step 4: Run** — expected: PASS. **Commit** `feat(validation): labels and tiers vs PCAWG timing script`.
+- [ ] **Step 1: Write the failing tests:** `select_tumours` keeps only doubled QC-pass tumours with matching barcodes and SNVs; barcode matching uses the first 16 characters; the R wrapper on one synthetic tumour (simulated reads on a 4:2 gained segment duplicated early) returns a per-segment table with the expected columns (skip if MutationTimeR unavailable).
+- [ ] **Step 2: Run** — expected: FAIL. **Step 3: Implement**; run `pixi run install-mutationtimer`. **Step 4: Run** — expected: PASS (R test not skipped once installed).
+- [ ] **Step 5: Commit** `feat(validation): MC3 fetch and MutationTimeR runner`.
+- [ ] **Step 6: Run on real data** (background, resumable); record counts and runtime in `evolution-checks.md`. Do not compare against Onca labels yet — the pass mark is registered first (Task 12).
+
+### Task 10b: Checks 1–2 — labels and tiers vs mutation timing
+
+**Files:**
+- Create: `scripts/validation/timing_check.py`
+- Test: `tests/test_timing_check_script.py`
+
+**Interfaces:**
+- Consumes: Task 10's per-segment timing; Onca labels per arm from Task 8's `evolution_labels.tsv` (same ASCAT input).
+- Mapping (registered in Task 12 before running; draft here): per arm, the clonal SNV-weighted MutationTimeR timing of the arm's dominant state segments vs the tumour's WGD time (median timing of 2:2 segments, Gerstung 2020 definition, to be verified from the paper in Task 12): interval entirely below → `before`; entirely above → `after`; overlapping → `ambiguous`. Arms with fewer than the registered minimum clonal SNVs are excluded and counted.
+- Produces: per-event table (case, arm, kind, Onca label, mutation-timing label, n SNVs) and summary JSON: check 1 = agreement and κ on events where both are non-ambiguous, separately for gains and copy-neutral LOH, plus the share each side left ambiguous and the number of qualifying tumours/arms; check 2 = per cancer type with ≥ 10 qualifying tumours, share of Onca's TCGA before-tier events whose mutation-timing majority is also before doubling.
+
+- [ ] **Step 1: Write the failing test** on synthetic tables: known agreement 0.75 reproduced; ambiguous labels excluded and counted; arms under the SNV minimum excluded and counted; plain losses never enter check 1.
+- [ ] **Step 2: Run** — expected: FAIL. **Step 3: Implement.** **Step 4: Run** — expected: PASS. **Commit** `feat(validation): labels and tiers vs mutation timing script`.
+- [ ] **Step 5 (reported only):** Onca's doubling call on PCAWG open consensus CN vs PCAWG open per-tumour WGD status (Task 1 files); agreement recorded in `evolution-checks.md`; does not change any status.
 
 ### Task 11: Check 3 — "what comes next" vs TCGA relapses
 
@@ -288,6 +309,7 @@ def test_analysis_carries_reading():
 - [ ] **Step 2: Pass marks**, written before any check is run on real data:
   - check 0: the bar used for the existing arm-call check vs Taylor 2018 — agreement ≥ 0.85 **and** Cohen's κ ≥ 0.70 (`docs/validation/concordance-thresholds.md`, arm-call row), with that entry cited.
   - check 1: no published figure exists (research report). Draft a reasoned mark (e.g. agreement on non-ambiguous labels at or above the WGD-call agreement Onca already achieves vs ABSOLUTE, and κ ≥ 0.6) and state the reasoning; label it an Onca rule of thumb.
+  - check 1 inputs: the minimum clonal SNVs per arm (draft from GRITIC/Baker 2024's ≥ 20 per segment if verified in the paper; else a reasoned rule of thumb) and the timing mapping in Task 10b, with the WGD-time definition verified from Gerstung 2020.
   - check 2: draft from Gerstung 2020 if a usable figure is verified, else a rule of thumb with reasoning.
   - check 3: draft: hit rate above the random baseline at one-sided p < 0.05 and ≥ 20 usable pairs; otherwise "not enough pairs" → stays exploratory.
   - `min_doubled_per_cancer_type`: reasoned draft (Wilson interval width ≤ 0.3 on a 50% fraction ⇒ about 40; record the arithmetic).
@@ -304,5 +326,5 @@ def test_analysis_carries_reading():
 - [ ] **Step 1: Write the failing test** `test_registry_and_paths_approved`: both `approval_commit` values are 7+ character hex strings; a fresh reading has `draft is False`; displays no longer contain "draft, awaiting approval".
 - [ ] **Step 2: Run** — expected: FAIL. **Step 3:** record the approval commit (approval commit first, then the commit that writes its hash, as in earlier stages); rebuild paths with the approved registry. **Step 4: Run** — expected: PASS.
 - [ ] **Step 5:** Run checks 0–3 on real data. Record each result (statistic, pass mark, n, pass/fail) in `evolution-checks.md` and as `checks` entries on the evolution keys in `validation_status.json`; set `validated: true` only for keys whose checks passed. `evolution.timing.loss` stays false. Failures are shown, never hidden.
-- [ ] **Step 6:** Methods-log entry for the day (including the "comparable position" definition and the bonus figure: Onca copy-number-only vs PCAWG mutation-based timing agreement); full suite `pixi run test`, `pixi run ruff check .`, `pixi run ruff format --check src tests scripts`, `pixi run typecheck` — all green.
+- [ ] **Step 6:** Methods-log entry for the day (including the "comparable position" definition and the bonus figure: Onca copy-number-only vs mutation-based (MutationTimeR, TCGA MC3) timing agreement); full suite `pixi run test`, `pixi run ruff check .`, `pixi run ruff format --check src tests scripts`, `pixi run typecheck` — all green.
 - [ ] **Step 7: Commit** `feat(evolution): checks run, registry approved and frozen`.

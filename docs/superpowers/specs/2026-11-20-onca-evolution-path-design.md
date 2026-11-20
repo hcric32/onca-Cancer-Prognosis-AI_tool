@@ -25,8 +25,9 @@ each statement against independent truth. Onca already has (1) and (4) — the Q
 registries and validated/not-validated labels. This stage adds (2) and (3).
 
 **The bonus result.** No published figure exists for how often copy-number-only timing (before or
-after genome doubling) agrees with mutation-based timing. Validating this stage against PCAWG
-produces that figure — a genuine scientific contribution as well as Onca's validation.
+after genome doubling) agrees with mutation-based timing. Validating this stage against
+mutation-based timing (run on open TCGA mutations, §4.6 — amended 2026-11-20) produces that
+figure — a genuine scientific contribution as well as Onca's validation.
 
 **Trust standard.** Harry: researchers "would need to see truth — true results that if checked would
 relay the same information"; "it's all about validation and certainty". Anything not shown to agree
@@ -168,13 +169,28 @@ they contain (which events are timed), and record it. If they are missing or con
    the independent-reference stage). Added at Harry's request (2026-11-20), also because per-arm LOH
    underpins later heterogeneity and subclone work. Pass → LOH joins the path; fail → shown "not
    validated".
-1. **Labels vs PCAWG mutation-based timing.** *Claude's call:* Onca runs its own labelling rule on
-   PCAWG's consensus copy number and compares against PCAWG's timing for the same tumours. This
-   tests the labelling rule; caller differences are covered by the existing doubling and arm-call
-   validation. Covers only events mutation timing can time (gains, copy-neutral LOH). This is the
-   bonus result. If it fails, those labels are shown "not validated" and the failure is visible.
-2. **Tier assignments vs PCAWG** for overlapping cancer types: do events Onca places mostly before
-   doubling also fall before doubling in PCAWG's timing?
+**Data gate result (2026-11-20, Task 1):** PCAWG per-segment timing (allSegmentsTime, driversTiming)
+is **controlled access** (DACO/dbGaP). Open: per-tumour WGD status and WGD timing (2,778 tumours,
+818 doubled) and allele-specific consensus copy number. **Amendment approved by Harry (2026-11-20,
+"lets do option 1"):** checks 1–2 use mutation-based timing run by Onca's validation scripts on
+**open TCGA mutations** instead of PCAWG's controlled timing. Controlled PCAWG access may be
+applied for in parallel and added later as a further check.
+
+1. **Labels vs mutation-based timing on TCGA.** Run the published mutation-timing method
+   (MutationTimeR, Gerstung et al. 2020) on TCGA tumours using the open MC3 public mutation file
+   (variant read counts) with the same ASCAT allele-specific copy number and purity Onca uses.
+   Compare its before/after-doubling timing of each gained arm and copy-neutral LOH arm against
+   Onca's copy-number-only label for the same arm. Independent because the truth comes from
+   mutation allele fractions, which Onca's labels never use. Covers only events mutation timing can
+   time (gains, copy-neutral LOH). Exome data has fewer mutations than whole genomes, so only arms
+   with enough clonal mutations qualify; the minimum count is registered before the run (with its
+   source), and the number of qualifying tumours and arms is always reported. This is the bonus
+   result. If it fails, those labels are shown "not validated" and the failure is visible.
+2. **Tier assignments vs mutation-based timing** for cancer types with enough qualifying tumours:
+   do events Onca's TCGA path places mostly before doubling also fall mostly before doubling by
+   mutation timing?
+- *Reported only:* Onca's doubling call on PCAWG's open consensus copy number vs PCAWG's open
+  per-tumour WGD status (an extra independent look at the doubling call; does not change status).
 3. **"What comes next" vs TCGA primary–relapse pairs** (58 open pairs; plus metastasis samples where
    usable). Did the relapse gain the events Onca expected? Few pairs per cancer type → may stay
    exploratory; Onca says so.
@@ -224,5 +240,6 @@ strive to validate them; three-tier path; per-arm LOH validation added (useful f
 later).
 Claude's calls (for Harry to check): arm events = existing validated arm calls, allele states only
 time them; minimum cohort size per cancer type; builder verifies outcome figures from full text,
-list approved in the registry; PCAWG check runs Onca's rule on PCAWG consensus copy number; data
-gate pauses the stage if PCAWG timing isn't openly available.
+list approved in the registry; data gate pauses the stage if PCAWG timing isn't openly available.
+Amendment (2026-11-20): gate found PCAWG per-segment timing controlled; Harry chose option 1 —
+mutation-based timing (MutationTimeR) run on open TCGA MC3 mutations replaces PCAWG for checks 1–2.

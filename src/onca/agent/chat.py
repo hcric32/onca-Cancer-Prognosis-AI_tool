@@ -110,6 +110,11 @@ quality sentences affect, or the verdict is not "passes", mention the input-qual
 in that answer, citing the measured value {qc.<check id>} where it helps. If quality checks
 were not run, say so rather than implying the input is good.
 
+When you discuss the evolution path, say which labels are not validated and that 'what comes next' is exploratory; never give treatment advice.
+The <analysis> JSON has an `evolution` list;
+evolution_path() gives each event's label, badge and reason and the exploratory next-event
+shares, with numbers as {slots}.
+
 The draw tool, when offered, writes figures to disk and opens them; you never see the images.
 Say what was drawn only from the draw result's `figures`, `zoom` and `options`. Never claim
 a style change that is not in `options`. If the tool refused a request, say in words which
@@ -137,7 +142,7 @@ Formatting rules that Onca checks mechanically (a claim that breaks them is remo
 - Never write digits except in chromosome numbers, arm names, CX signature names, gene
   symbols and genome builds.
 - Avoid treatment, sensitivity, response or resistance wording.
-"""
+"""  # noqa: E501
 
 
 class AnswerClaim(BaseModel):
@@ -374,6 +379,18 @@ def chromosome_tool_spec(tumours: list[str] | None, runs: list[str]) -> ToolSpec
     )
 
 
+def evolution_tool_spec() -> ToolSpec:
+    return ToolSpec(
+        name="evolution_path",
+        description=(
+            "The evolution-path reading: each event's timing label against genome doubling, "
+            "whether it is validated, the reason when ambiguous, and the exploratory share of "
+            "comparable tumours that gain each event next."
+        ),
+        input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+    )
+
+
 def derive_profile(
     profile: TumourProfile, chromosomes: list[str], ploidy: float | None
 ) -> TumourProfile:
@@ -460,6 +477,8 @@ class ChatSession:
         if self.bundle is not None or self.runs:
             specs.append(evidence_tool_spec(None, list(self.runs)))
             specs.append(chromosome_tool_spec(None, list(self.runs)))
+        if self.results.evolution is not None:
+            specs.append(evolution_tool_spec())
         if self.results_path is not None or self.runs:
             specs.append(draw_tool_spec(None, list(self.runs)))
         return specs
@@ -501,7 +520,16 @@ class ChatSession:
         return load_run_bundle(self.runs, run, tumour)
 
     def _lookup(self, call: ToolCall) -> str | None:
-        """The JSON content of an evidence or chromosome lookup, or None for another tool."""
+        """The JSON content of an evidence, chromosome or evolution lookup, or None for another
+        tool."""
+        if call.name == "evolution_path":
+            try:
+                evo = self.lookups.evolution(self.results.evolution)
+            except ValidationError as exc:  # built from data: never "Invalid arguments"
+                raise RuntimeError("evolution output") from exc
+            self.values.update(self.lookups.values)
+            self.ref_status.update(self.lookups.ref_status)
+            return evo.model_dump_json()
         if call.name not in ("evidence", "chromosome"):
             return None
         # Arguments are validated on their own: a ValidationError from them is the model's

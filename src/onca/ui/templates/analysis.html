@@ -76,6 +76,32 @@
 {% endif %}
 </section>
 
+<section id="evolution-path">
+<h2>Evolution path</h2>
+<p>{{ view.evolution_message }}</p>
+{% if view.evolution_notes %}<ul class="evolution-notes">{% for n in view.evolution_notes %}<li>{{ n }}</li>
+{% endfor %}</ul>{% endif %}
+{% if view.evolution_rows %}
+<table class="evolution-table">
+<thead><tr><th scope="col">Event</th><th scope="col">Versus doubling</th><th scope="col">Status</th><th scope="col">Note</th></tr></thead>
+<tbody>
+{% for e in view.evolution_rows %}<tr><td>{{ e.event }}</td><td>{{ e.vs_doubling }}</td><td><span class="badge">{{ e.badge }}</span></td><td>{{ e.note }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+{% if view.next_rows %}
+<h3>Likely next events among comparable tumours</h3>
+<ul class="evolution-next">{% for n in view.next_rows %}<li>{{ n.event }}: {{ n.percent }}% (n = {{ n.n }}){% if n.badge %} <span class="badge">{{ n.badge }}</span>{% endif %}</li>
+{% endfor %}</ul>
+{% endif %}
+{% if view.evolution_context %}
+<ul class="evolution-context">{% for c in view.evolution_context %}<li>{{ c }}</li>
+{% endfor %}</ul>
+{% endif %}
+<p class="muted">{{ view.research_line }}</p>
+</section>
+
 <section id="figures" data-kind="analysis" data-base="/analysis/{{ name }}" data-embed-actions='{{ embed_actions|tojson }}'>
 <h2>Figures</h2>
 <div class="figure-controls">

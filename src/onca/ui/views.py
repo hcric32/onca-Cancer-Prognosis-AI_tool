@@ -8,6 +8,7 @@ the same functions the chat and report use (``build_summary``, ``build_index``,
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from onca import validation_status
 from onca.agent.index import IndexLine, build_index
@@ -18,6 +19,14 @@ from onca.analysis import params_from_results
 from onca.evidence.build import live_failed_checks
 from onca.evidence.bundle import EvidenceError, read_bundle
 from onca.evidence.model import EvidenceBundle
+from onca.evolution.display import (
+    NOT_RUN_TEXT,
+    RESEARCH_LINE,
+    evidence_table_rows,
+    evolution_line,
+    evolution_notes,
+    next_event_rows,
+)
 from onca.formatting import custom_params_note, licence_line, reference_line, tool_status_line
 from onca.qc import QCVerdictLevel, purity_note_lines, verdict_line_with_limits
 from onca.results import AnalysisResults, read_results
@@ -68,6 +77,12 @@ class AnalysisView:
     notes: list[str] = field(default_factory=list)
     quality: str = ""
     quality_level: QCVerdictLevel | None = None
+    evolution_message: str = ""
+    evolution_rows: list[dict[str, str]] = field(default_factory=list)
+    next_rows: list[dict[str, Any]] = field(default_factory=list)
+    evolution_notes: list[str] = field(default_factory=list)
+    evolution_context: list[str] = field(default_factory=list)
+    research_line: str = RESEARCH_LINE
 
 
 def finding_kind(finding_id: str) -> str:
@@ -152,6 +167,13 @@ def _row(line: IndexLine, failed: bool = False, warned: bool = False) -> Finding
     )
 
 
+def _evolution_message(results: AnalysisResults) -> str:
+    r = results.evolution
+    if r is None:
+        return NOT_RUN_TEXT
+    return evolution_line(r) if r.status == "placed" else r.message
+
+
 def analysis_view(entry: AnalysisEntry) -> AnalysisView:
     results = read_results(entry.path)
     _, values = build_summary(results, Pseudonyms())
@@ -207,4 +229,9 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
         notes=_notes(results),
         quality=" ".join([verdict_line_with_limits(results.qc), *purity_note_lines(results.qc)]),
         quality_level=results.qc.verdict if results.qc is not None else None,
+        evolution_message=_evolution_message(results),
+        evolution_rows=evidence_table_rows(results.evolution),
+        next_rows=next_event_rows(results.evolution),
+        evolution_notes=evolution_notes(results.evolution) if results.evolution else [],
+        evolution_context=list(results.evolution.context) if results.evolution else [],
     )

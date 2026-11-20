@@ -90,6 +90,11 @@ def next_event_sentence(row: dict[str, Any]) -> str:
     return f"{text} ({row['badge']})" if row["badge"] else text
 
 
+def next_event_display(r: EvolutionReading, row: dict[str, Any]) -> str:
+    """ "46% of 50 doubled TCGA LUAD tumours": one next-event row as a citable value."""
+    return f"{row['percent']:g}% of {row['n']} doubled TCGA {r.cancer_type} tumours"
+
+
 def evolution_notes(r: EvolutionReading) -> list[str]:
     out = []
     if r.draft:

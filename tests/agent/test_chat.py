@@ -61,7 +61,11 @@ def test_answer_is_grounded_and_rendered(tmp_path: Path) -> None:
     assert [c.text for c in turn.claims] == ["Ploidy is 2.67."]
     request = fake.requests[0]
     assert request.effort == "medium"
-    assert {t.name for t in request.tools} == {"rerun_analysis", "compare_reference"}
+    assert {t.name for t in request.tools} == {
+        "rerun_analysis",
+        "compare_reference",
+        "evolution_path",
+    }
     assert "CANARY-CHAT-1" not in json.dumps(request.model_dump(mode="json"))
 
 
@@ -106,7 +110,7 @@ def test_invalid_rerun_args_are_rejected_before_running(tmp_path: Path) -> None:
 def test_without_input_rerun_tool_is_not_offered(tmp_path: Path) -> None:
     s, fake = session(tmp_path, [text_response(answer_json())], profile=False)
     s.ask("hi")
-    assert {t.name for t in fake.requests[0].tools} == {"compare_reference"}
+    assert {t.name for t in fake.requests[0].tools} == {"compare_reference", "evolution_path"}
     assert s.can_rerun is False
 
 

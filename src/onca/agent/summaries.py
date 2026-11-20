@@ -11,6 +11,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from onca import validation_status
 from onca.agent.pseudonyms import Pseudonyms
+from onca.evolution.display import (
+    VS_DOUBLING,
+    event_name,
+    evolution_line,
+    evolution_notes,
+    next_event_display,
+    next_event_rows,
+)
 from onca.formatting import percentile_ordinal
 from onca.precision import display
 from onca.qc import purity_note_lines, verdict_line_with_limits
@@ -160,6 +168,8 @@ class AnalysisSummary(BaseModel):
     not_validated: list[str]
     # The input-quality verdict line, then the sentence of each check that did not pass.
     quality: list[str] = Field(default_factory=list)
+    # The evolution-path line, then its notes (draft, QC) and message.
+    evolution: list[str] = Field(default_factory=list)
 
 
 def format_scalar(key: str, value: object) -> str:
@@ -302,6 +312,42 @@ def ref_statuses(
     }
 
 
+def _evolution_values(
+    results: AnalysisResults, values: dict[str, Value], id_prefix: str, exploratory: bool
+) -> list[str]:
+    """Citable values for the evolution path and its summary lines. Labels carry their event's
+    validation; "what comes next" is always exploratory. Only fixed Onca text and event ids."""
+    r = results.evolution
+    lines = [evolution_line(r)]
+    if r is None:
+        return lines
+    lines += evolution_notes(r)
+    if r.status == "placed" and r.message:
+        lines.append(r.message)
+    for e in r.events:
+        vid = f"{id_prefix}evolution.label.{e.event_id}"
+        values[vid] = Value(
+            id=vid,
+            display=VS_DOUBLING[e.label],
+            validated=e.validated,
+            result_id="",
+            exploratory=exploratory,
+            descriptive=False,
+            name=f"Evolution path: {event_name(e.event_id)}",
+        )
+    for row, n in zip(next_event_rows(r), r.next_events, strict=True):
+        vid = f"{id_prefix}evolution.next.{n.event_id}"
+        values[vid] = Value(
+            id=vid,
+            display=next_event_display(r, row),
+            validated=False,
+            result_id="",
+            exploratory=True,
+            name=f"Evolution path: next event {row['event']}",
+        )
+    return lines
+
+
 def build_summary(
     results: AnalysisResults,
     pseudonyms: Pseudonyms,
@@ -362,6 +408,7 @@ def build_summary(
                 )
             if check.status in ("warning", "failed"):
                 quality.append(check.sentence)
+    evolution = _evolution_values(results, values, id_prefix, exploratory)
     cancer = results.cancer_type
     summary = AnalysisSummary(
         sample=Pseudonyms.SAMPLE,
@@ -374,5 +421,6 @@ def build_summary(
         values={k: v.display for k, v in values.items()},
         not_validated=sorted(k for k, v in values.items() if not v.validated),
         quality=quality,
+        evolution=evolution,
     )
     return summary, values

@@ -20,6 +20,16 @@ from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import FAILED_REASON, SKIPPED_REASON, RefStatus, Value
 from onca.evidence.explain import finding_row, margin_kind, readable_point
 from onca.evidence.model import EvidenceBundle, Sensitivity, param_text
+from onca.evolution.display import (
+    NOT_RUN_TEXT,
+    VS_DOUBLING,
+    cohort_text,
+    event_name,
+    evolution_notes,
+    next_event_rows,
+)
+from onca.evolution.display import evidence_table_rows as _evidence_rows
+from onca.evolution.reading import EvolutionReading
 from onca.genome import AUTOSOMES
 from onca.precision import Kind, display
 
@@ -88,6 +98,30 @@ class ChromosomeOut(_Closed):
     arms: list[ArmOut]
     regions: list[RegionOut]
     genes: list[GeneOut]
+    values: dict[str, str]
+
+
+class EvolutionEventOut(_Closed):
+    event: str
+    vs_doubling: str
+    badge: str
+    reason: str | None
+
+
+class NextEventOut(_Closed):
+    event: str
+    percent: str  # a {slot}: the number is filled locally
+    n: str  # a {slot}
+    exploratory: bool
+
+
+class EvolutionOut(_Closed):
+    ref: str
+    message: str
+    cohort: str
+    events: list[EvolutionEventOut]
+    next_events: list[NextEventOut]
+    notes: list[str]
     values: dict[str, str]
 
 
@@ -506,5 +540,77 @@ class Lookups:
             arms=arms,
             regions=regions,
             genes=genes,
+            values=values,
+        )
+
+    def evolution(self, reading: EvolutionReading | None) -> EvolutionOut:
+        """The evolution-path reading: each event's label, badge and reason, and the exploratory
+        next-event shares. Onca-written text only; numbers travel as slots, no sample label."""
+        prefix, ref = self._open("Evolution path", False)
+        values: dict[str, str] = {}
+        if reading is None:
+            return EvolutionOut(
+                ref=ref,
+                message=NOT_RUN_TEXT,
+                cohort="",
+                events=[],
+                next_events=[],
+                notes=[],
+                values=values,
+            )
+        p = f"{prefix}evolution."
+        name = "Evolution path"
+        by_id = {event_name(e.event_id): e for e in reading.events}
+        events = []
+        for row in _evidence_rows(reading):
+            e = by_id[row["event"]]
+            reason = (
+                self.slot_text(values, f"{p}{e.event_id}.reason.", row["note"], name=name)
+                if row["note"]
+                else None
+            )
+            events.append(
+                EvolutionEventOut(
+                    event=row["event"],
+                    vs_doubling=VS_DOUBLING[e.label],
+                    badge=row["badge"],
+                    reason=reason,
+                )
+            )
+        nexts = []
+        for row, n in zip(next_event_rows(reading), reading.next_events, strict=True):
+            base = f"{p}next.{n.event_id}."
+            self.put(
+                values,
+                base + "percent",
+                f"{row['percent']:g}%",
+                name=f"Evolution path: next event {row['event']}",
+                validated=False,
+                exploratory=True,
+            )
+            self.put(
+                values,
+                base + "n",
+                str(row["n"]),
+                name=f"Evolution path: doubled tumours behind {row['event']}",
+                validated=False,
+                exploratory=True,
+                descriptive=True,
+            )
+            nexts.append(
+                NextEventOut(
+                    event=row["event"],
+                    percent=f"{{{base}percent}}",
+                    n=f"{{{base}n}}",
+                    exploratory=bool(row["badge"]),
+                )
+            )
+        return EvolutionOut(
+            ref=ref,
+            message=self.slot_text(values, f"{p}message.", reading.message, name=name),
+            cohort=self.slot_text(values, f"{p}cohort.", cohort_text(reading), name=name),
+            events=events,
+            next_events=nexts,
+            notes=evolution_notes(reading),
             values=values,
         )

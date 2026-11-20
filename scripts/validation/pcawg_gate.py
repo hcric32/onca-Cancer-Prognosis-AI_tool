@@ -92,14 +92,33 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def download(client: httpx.Client, key: str, dest: Path) -> None:
+def download(client: httpx.Client, key: str, dest: Path, attempts: int = 30) -> None:
+    """Stream one object to `dest` via a .part file, resuming (HTTP Range) after a dropped link.
+
+    The open bucket often closes long transfers early, so a partial file is continued, not redone.
+    """
     dest.parent.mkdir(parents=True, exist_ok=True)
-    with client.stream("GET", f"{BUCKET_URL}/{key}") as resp:
-        if resp.status_code != 200:
-            raise GateError(f"download of {key} failed (HTTP {resp.status_code})")
-        with dest.open("wb") as fh:
-            for chunk in resp.iter_bytes(1 << 20):
-                fh.write(chunk)
+    part = dest.with_name(dest.name + ".part")
+    part.unlink(missing_ok=True)
+    for attempt in range(1, attempts + 1):
+        have = part.stat().st_size if part.exists() else 0
+        headers = {"Range": f"bytes={have}-"} if have else {}
+        try:
+            with client.stream("GET", f"{BUCKET_URL}/{key}", headers=headers) as resp:
+                if resp.status_code == 416:  # nothing left to fetch
+                    part.replace(dest)
+                    return
+                if resp.status_code not in (200, 206):
+                    raise GateError(f"download of {key} failed (HTTP {resp.status_code})")
+                mode = "ab" if resp.status_code == 206 else "wb"
+                with part.open(mode) as fh:
+                    for chunk in resp.iter_bytes(1 << 20):
+                        fh.write(chunk)
+            part.replace(dest)
+            return
+        except httpx.TransportError as exc:
+            if attempt == attempts:
+                raise GateError(f"download of {key} failed: {exc}") from exc
 
 
 def main(argv: Sequence[str] | None = None) -> int:

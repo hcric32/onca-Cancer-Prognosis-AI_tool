@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from onca.capability import CapabilityReport
+from onca.evolution.reading import EvolutionReading
 from onca.genome import GenomeBuild
 from onca.qc import QCVerdict
 from onca.reference.manifest import ReferenceManifest
@@ -79,6 +80,10 @@ class AnalysisResults(BaseModel):
     qc: QCVerdict | None = Field(
         default=None,
         description="Input-quality verdict; None for analyses made before quality checks existed",
+    )
+    evolution: EvolutionReading | None = Field(
+        default=None,
+        description="Evolution path reading; None for analyses made before the evolution stage",
     )
 
 

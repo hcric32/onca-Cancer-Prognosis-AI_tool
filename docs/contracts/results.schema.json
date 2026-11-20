@@ -52,6 +52,109 @@
       "title": "CapabilityReport",
       "type": "object"
     },
+    "EvolutionReading": {
+      "additionalProperties": false,
+      "properties": {
+        "after_tier": {
+          "items": {
+            "type": "string"
+          },
+          "title": "After Tier",
+          "type": "array"
+        },
+        "before_tier": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Before Tier",
+          "type": "array"
+        },
+        "cancer_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cancer Type"
+        },
+        "context": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Context",
+          "type": "array"
+        },
+        "draft": {
+          "title": "Draft",
+          "type": "boolean"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/PathEvent"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "next_events": {
+          "items": {
+            "$ref": "#/$defs/NextEvent"
+          },
+          "title": "Next Events",
+          "type": "array"
+        },
+        "next_events_exploratory": {
+          "title": "Next Events Exploratory",
+          "type": "boolean"
+        },
+        "paths_version": {
+          "title": "Paths Version",
+          "type": "string"
+        },
+        "qc_unreliable": {
+          "title": "Qc Unreliable",
+          "type": "boolean"
+        },
+        "registry_version": {
+          "title": "Registry Version",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "placed",
+            "labels_only",
+            "no_doubling",
+            "no_allele_data",
+            "not_run"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "message",
+        "cancer_type",
+        "events",
+        "before_tier",
+        "after_tier",
+        "next_events",
+        "next_events_exploratory",
+        "context",
+        "qc_unreliable",
+        "draft",
+        "paths_version",
+        "registry_version"
+      ],
+      "title": "EvolutionReading",
+      "type": "object"
+    },
     "GenomeBuild": {
       "enum": [
         "GRCh37",
@@ -68,6 +171,95 @@
       ],
       "title": "InputField",
       "type": "string"
+    },
+    "NextEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "title": "Event Id",
+          "type": "string"
+        },
+        "fraction": {
+          "title": "Fraction",
+          "type": "number"
+        },
+        "n": {
+          "title": "N",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event_id",
+        "fraction",
+        "n"
+      ],
+      "title": "NextEvent",
+      "type": "object"
+    },
+    "PathEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "counts": {
+          "title": "Counts",
+          "type": "boolean"
+        },
+        "event_id": {
+          "title": "Event Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "gain",
+            "loss",
+            "loh",
+            "amplification"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "enum": [
+                "before",
+                "after",
+                "ambiguous"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "present",
+              "type": "string"
+            }
+          ],
+          "title": "Label"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "validated": {
+          "title": "Validated",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "event_id",
+        "kind",
+        "label",
+        "reason",
+        "validated",
+        "counts"
+      ],
+      "title": "PathEvent",
+      "type": "object"
     },
     "Provenance": {
       "properties": {
@@ -554,6 +746,18 @@
     "created_at": {
       "title": "Created At",
       "type": "string"
+    },
+    "evolution": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EvolutionReading"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Evolution path reading; None for analyses made before the evolution stage"
     },
     "ingest_notes": {
       "description": "Notices about rows ignored while reading the input.",

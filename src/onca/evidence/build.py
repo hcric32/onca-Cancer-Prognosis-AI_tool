@@ -25,6 +25,7 @@ from onca.evidence.model import (
 )
 from onca.evidence.segments import segments_table
 from onca.evidence.sensitivity import add_sensitivity
+from onca.evolution.reading import assess_evolution
 from onca.models import TumourProfile
 from onca.qc import assess_quality, finding_warnings
 from onca.reference.store import ReferenceStore, compare_results
@@ -330,18 +331,21 @@ def run_analysis_with_evidence(
         if wgd is not None and wgd.status is ToolStatus.OK and wgd.data is not None
         else None
     )
+    normalised_type = cancer_type.strip().upper() if cancer_type else None
+    qc = assess_quality(profile, wgd_call if isinstance(wgd_call, bool) else None)
     results = AnalysisResults(
         onca_version=__version__,
         created_at=created_at or datetime.now(UTC).isoformat(timespec="seconds"),
         sample_label=profile.sample_label,
-        cancer_type=cancer_type.strip().upper() if cancer_type else None,
+        cancer_type=normalised_type,
         build=profile.build,
         source_format=profile.source_format,
         input_sha256=profile.input_sha256,
         ingest_notes=list(profile.ingest_notes),
         capability=assess_capabilities(profile, tools),
         tool_results=tool_results,
-        qc=assess_quality(profile, wgd_call if isinstance(wgd_call, bool) else None),
+        qc=qc,
+        evolution=assess_evolution(profile, tool_results, normalised_type, qc),
     )
     if reference is not None:
         results = results.model_copy(

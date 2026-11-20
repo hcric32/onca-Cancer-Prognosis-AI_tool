@@ -66,6 +66,13 @@ REGION_MIN_MARK = 3.0  # least visible width, in pixels, of a region mark at gen
 REGION_LABEL_DY = 14.0  # region id sits below its mark
 REGION_LABEL_LIMIT = 8  # region ids shown beside a labelled gene, before thinning
 
+EVOLUTION_ROW_HEIGHT = 26.0
+EVOLUTION_TABLE_WIDTH = 460.0
+EVOLUTION_BAR_WIDTH = 360.0
+EVOLUTION_BAR_COLOUR = "#999999"
+EVOLUTION_COLUMN_X = (0.0, 120.0, 250.0)  # event, versus doubling, status
+EVOLUTION_BAR_TEXT_DX = 4.0
+
 COMPARE_ROW_RATIO = 0.6  # height of each stacked tumour row as a share of fig.height
 DIFFERS_MARKER_SHAPE = "circle"
 DIFFERS_MARKER_SIZE = 18.0

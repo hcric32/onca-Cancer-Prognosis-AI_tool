@@ -43,9 +43,11 @@ def focal_profile(label: str = "synthetic", alleles: bool = True) -> TumourProfi
     return make_profile(specs, build=b, label=label)
 
 
-def written(tmp_path: Path, profile: TumourProfile | None = None) -> Path:
+def written(
+    tmp_path: Path, profile: TumourProfile | None = None, cancer_type: str | None = None
+) -> Path:
     results, bundle = run_analysis_with_evidence(
-        profile or busy_profile(), default_tools(FakeBackend())
+        profile or busy_profile(), default_tools(FakeBackend()), cancer_type=cancer_type
     )
     out = tmp_path / "o"
     out.mkdir(parents=True, exist_ok=True)

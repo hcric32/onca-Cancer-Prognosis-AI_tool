@@ -1,0 +1,123 @@
+"""How an evolution reading is shown: one line, an evidence table, next-event rows and the
+report section. Shared by the report, the CLI and the figure so the wording never drifts."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from onca.evolution.model import PathEvent
+from onca.evolution.reading import EvolutionReading
+
+NOT_RUN_TEXT = "evolution path not run"
+RESEARCH_LINE = "Research inference, not treatment advice."
+DRAFT_NOTE = "draft, awaiting approval"
+QC_NOTE = "Not reliable for evolution conclusions (input quality fails)."
+EXPLORATORY = "exploratory"
+SECTION_TITLE = "Evolution path"
+VS_DOUBLING = {
+    "before": "before doubling",
+    "after": "after doubling",
+    "ambiguous": "ambiguous",
+    "present": "present",
+}
+_KIND_WORDS = {"loss": "loss", "gain": "gain", "loh": "LOH", "amplification": "amplification"}
+
+
+def event_name(event_id: str) -> str:
+    """ "17p_loss" -> "17p loss", "MYC_amp" -> "MYC amplification", "9p_loh" -> "9p LOH"."""
+    head, _, tail = event_id.rpartition("_")
+    if not head:
+        return event_id
+    word = "amplification" if tail == "amp" else _KIND_WORDS.get(tail, tail)
+    return f"{head} {word}"
+
+
+def evolution_line(r: EvolutionReading | None) -> str:
+    if r is None:
+        return f"Evolution path: {NOT_RUN_TEXT}"
+    if r.status != "placed":
+        return f"Evolution path: {r.message}"
+    n_before = sum(1 for e in r.events if e.counts and e.label == "before")
+    n_after = sum(1 for e in r.events if e.counts and e.label == "after")
+    return (
+        f"Evolution path: placed on the TCGA {r.cancer_type} path "
+        f"({n_before} before-doubling, {n_after} after-doubling events)"
+    )
+
+
+def _badge(e: PathEvent) -> str:
+    if e.label == "ambiguous":
+        return "ambiguous"
+    return "validated" if e.validated else "not validated"
+
+
+def evidence_table_rows(r: EvolutionReading | None) -> list[dict[str, str]]:
+    if r is None:
+        return []
+    return [
+        {
+            "event": event_name(e.event_id),
+            "vs_doubling": VS_DOUBLING[e.label],
+            "badge": _badge(e),
+            "note": e.reason or "",
+        }
+        for e in r.events
+    ]
+
+
+def evidence_sentence(row: dict[str, str]) -> str:
+    text = f"{row['event']}: {row['vs_doubling']} ({row['badge']})"
+    return f"{text}; {row['note']}" if row["note"] else text
+
+
+def next_event_rows(r: EvolutionReading | None) -> list[dict[str, Any]]:
+    if r is None:
+        return []
+    return [
+        {
+            "event": event_name(n.event_id),
+            "percent": round(n.fraction * 100, 1),
+            "n": n.n,
+            "badge": EXPLORATORY if r.next_events_exploratory else "",
+        }
+        for n in r.next_events
+    ]
+
+
+def next_event_sentence(row: dict[str, Any]) -> str:
+    text = f"{row['event']}: {row['percent']:g}% of comparable tumours (n = {row['n']})"
+    return f"{text} ({row['badge']})" if row["badge"] else text
+
+
+def evolution_notes(r: EvolutionReading) -> list[str]:
+    out = []
+    if r.draft:
+        out.append(DRAFT_NOTE)
+    if r.qc_unreliable:
+        out.append(QC_NOTE)
+    return out
+
+
+def _table_markdown(rows: list[dict[str, str]]) -> list[str]:
+    out = ["| Event | Versus doubling | Status | Note |", "| --- | --- | --- | --- |"]
+    out += [
+        f"| {x['event']} | {x['vs_doubling']} | {x['badge']} | {x['note'] or '-'} |" for x in rows
+    ]
+    return out
+
+
+def evolution_markdown(r: EvolutionReading | None) -> list[str]:
+    """The report section, heading included. RESEARCH_LINE appears exactly once."""
+    lines = [f"## {SECTION_TITLE}", "", evolution_line(r), ""]
+    if r is not None:
+        if extra := evolution_notes(r):
+            lines += [f"Note: {n}" for n in extra] + [""]
+        if rows := evidence_table_rows(r):
+            lines += [*_table_markdown(rows), ""]
+        if nxt := next_event_rows(r):
+            lines += ["Likely next events among comparable tumours:", ""]
+            lines += [f"- {next_event_sentence(x)}" for x in nxt] + [""]
+        if r.context:
+            lines += ["Published context:", ""] + [f"- {c}" for c in r.context] + [""]
+    lines += [RESEARCH_LINE, ""]
+    return lines

@@ -29,6 +29,16 @@ from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import AnalysisSummary, build_summary, ref_statuses
 from onca.evidence.explain import format_compact
 from onca.evidence.model import EvidenceBundle, Finding, param_text
+from onca.evolution.display import (
+    RESEARCH_LINE,
+    evidence_sentence,
+    evidence_table_rows,
+    evolution_line,
+    evolution_markdown,
+    evolution_notes,
+    next_event_rows,
+    next_event_sentence,
+)
 from onca.params import PARAMS
 from onca.qc import check_table_markdown, not_run_line, purity_note_lines, verdict_line
 from onca.results import AnalysisResults
@@ -190,6 +200,13 @@ def deterministic_caveats(results: AnalysisResults) -> list[str]:
         out += [c.sentence for c in results.qc.checks if c.status in ("warning", "failed")]
         out += purity_note_lines(results.qc)
         out.append(not_run_line())
+    out.append(evolution_line(results.evolution))
+    if results.evolution is not None:
+        out += evolution_notes(results.evolution)
+        out += [evidence_sentence(x) for x in evidence_table_rows(results.evolution)]
+        out += [next_event_sentence(x) for x in next_event_rows(results.evolution)]
+        out += results.evolution.context
+    out.append(RESEARCH_LINE)
     return list(dict.fromkeys(out))
 
 
@@ -359,6 +376,7 @@ def render_markdown(
     lines += ["## Input quality", "", verdict_line(results.qc), ""]
     if results.qc is not None:
         lines += [*check_table_markdown(results.qc), "", not_run_line(), ""]
+    lines += evolution_markdown(results.evolution)
     for key, title in SECTION_TITLES.items():
         lines += [f"## {title}", ""]
         items = [c.text for c in report.claims if c.section == key]

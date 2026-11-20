@@ -1,0 +1,178 @@
+"""The evolution reading shows in the report, caveats, CLI output and display helpers."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from onca import cli
+from onca.agent.grounding import RULESET_VERSION
+from onca.agent.report import Report, deterministic_caveats, render_markdown
+from onca.evidence.build import run_analysis_with_evidence
+from onca.evolution.display import (
+    DRAFT_NOTE,
+    NOT_RUN_TEXT,
+    QC_NOTE,
+    RESEARCH_LINE,
+    event_name,
+    evidence_table_rows,
+    evolution_line,
+    evolution_markdown,
+    next_event_rows,
+)
+from onca.evolution.model import PathEvent
+from onca.evolution.paths import NextEvent
+from onca.evolution.reading import EvolutionReading
+from onca.results import AnalysisResults
+from onca.tools.registry import default_tools
+from tests.evolution.helpers import patch_luad_path
+from tests.evolution.test_reading import doubled_with_17p_loss, undoubled
+
+OLD_RESULTS = Path(__file__).parents[1] / "data" / "results_pre_qc.json"
+
+
+def _report() -> Report:
+    return Report(
+        claims=[],
+        removed=[],
+        caveats=[],
+        methods="Methods text.",
+        model="fake",
+        audit_ids=[],
+        ruleset_version=RULESET_VERSION,
+        generated_at="2026-01-01T00:00:00+00:00",
+    )
+
+
+def _ev(i: str, kind: str, label: str, validated: bool, reason: str | None = None) -> PathEvent:
+    return PathEvent.model_validate(
+        {
+            "event_id": i,
+            "kind": kind,
+            "label": label,
+            "reason": reason,
+            "validated": validated,
+            "counts": validated and label != "ambiguous",
+        }
+    )
+
+
+def placed(**kw: object) -> EvolutionReading:
+    base: dict[str, object] = {
+        "status": "placed",
+        "message": "",
+        "cancer_type": "LUAD",
+        "events": [
+            _ev("17p_loss", "loss", "before", False),
+            _ev("9p_loh", "loh", "after", True),
+            _ev("1q_gain", "gain", "ambiguous", True, "gain size fits either side"),
+            _ev("MYC_amp", "amplification", "present", True),
+        ],
+        "before_tier": [],
+        "after_tier": [],
+        "next_events": [NextEvent(event_id="9p_loh", fraction=0.42, n=17)],
+        "next_events_exploratory": True,
+        "context": ["TP53 loss is common before doubling in LUAD."],
+        "qc_unreliable": False,
+        "draft": True,
+        "paths_version": "1",
+        "registry_version": "1",
+    }
+    return EvolutionReading.model_validate({**base, **kw})
+
+
+def _results(profile, cancer_type="LUAD") -> AnalysisResults:
+    results, _ = run_analysis_with_evidence(
+        profile, default_tools(), cancer_type=cancer_type, sensitivity=False, bundle=False
+    )
+    return results
+
+
+def _old() -> AnalysisResults:
+    return AnalysisResults.model_validate(json.loads(OLD_RESULTS.read_text(encoding="utf-8")))
+
+
+def test_event_names():
+    assert event_name("17p_loss") == "17p loss"
+    assert event_name("MYC_amp") == "MYC amplification"
+    assert event_name("9p_loh") == "9p LOH"
+
+
+def test_evolution_lines():
+    assert evolution_line(None) == f"Evolution path: {NOT_RUN_TEXT}"
+    # only validated events that count are tallied: 9p LOH (after) here
+    assert evolution_line(placed()) == (
+        "Evolution path: placed on the TCGA LUAD path (0 before-doubling, 1 after-doubling events)"
+    )
+    msg = "Evolution path not available: no doubling detected."
+    r = placed(status="no_doubling", message=msg)
+    assert evolution_line(r) == f"Evolution path: {msg}"
+
+
+def test_table_rows_badges_and_note():
+    rows = evidence_table_rows(placed())
+    assert [r["badge"] for r in rows] == ["not validated", "validated", "ambiguous", "validated"]
+    assert [r["vs_doubling"] for r in rows] == [
+        "before doubling",
+        "after doubling",
+        "ambiguous",
+        "present",
+    ]
+    assert rows[2]["note"] == "gain size fits either side"
+    assert evidence_table_rows(None) == []
+
+
+def test_next_event_rows_exploratory_badge():
+    rows = next_event_rows(placed())
+    assert rows == [{"event": "9p LOH", "percent": 42.0, "n": 17, "badge": "exploratory"}]
+    assert next_event_rows(placed(next_events_exploratory=False))[0]["badge"] == ""
+
+
+def test_markdown_notes_and_single_research_line():
+    md = "\n".join(evolution_markdown(placed(qc_unreliable=True)))
+    assert DRAFT_NOTE in md and QC_NOTE in md
+    assert md.count(RESEARCH_LINE) == 1
+    assert "TP53 loss is common" in md
+    clean = "\n".join(evolution_markdown(placed(draft=False)))
+    assert DRAFT_NOTE not in clean and QC_NOTE not in clean
+
+
+def test_report_section_after_input_quality(monkeypatch: pytest.MonkeyPatch):
+    patch_luad_path(monkeypatch)
+    results = _results(doubled_with_17p_loss())
+    assert results.evolution is not None and results.evolution.status == "placed"
+    md = render_markdown(_report(), results)
+    assert md.index("## Input quality") < md.index("## Evolution path") < md.index("## Summary")
+    section = md.split("## Evolution path\n")[1].split("\n## ")[0]
+    assert evolution_line(results.evolution) in section
+    assert "17p loss" in section and "| Event |" in section
+    assert section.count(RESEARCH_LINE) == 1
+    if results.evolution.draft:
+        assert DRAFT_NOTE in section
+    if results.evolution.next_events:
+        assert "exploratory" in section
+
+
+def test_report_for_undoubled_and_pre_stage():
+    md = render_markdown(_report(), _results(undoubled()))
+    section = md.split("## Evolution path\n")[1].split("\n## ")[0]
+    assert "no doubling detected" in section and "| Event |" not in section
+    assert NOT_RUN_TEXT in render_markdown(_report(), _old())
+
+
+def test_caveats_carry_the_evolution_sentences(monkeypatch: pytest.MonkeyPatch):
+    patch_luad_path(monkeypatch)
+    results = _results(doubled_with_17p_loss())
+    caveats = deterministic_caveats(results)
+    assert evolution_line(results.evolution) in caveats
+    assert RESEARCH_LINE in caveats
+    assert any(c.startswith("17p loss: before doubling") for c in caveats)
+    assert f"Evolution path: {NOT_RUN_TEXT}" in deterministic_caveats(_old())
+
+
+def test_cli_prints_evolution_line(capsys: pytest.CaptureFixture[str]):
+    results = _results(doubled_with_17p_loss())
+    cli._report(results, False)
+    assert evolution_line(results.evolution) in capsys.readouterr().out

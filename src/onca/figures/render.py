@@ -16,6 +16,7 @@ from typing import Any
 import vl_convert as vlc
 
 from onca.atomic import write_directory
+from onca.evolution.display import RESEARCH_LINE, evolution_line, evolution_notes
 from onca.figures import charts as C
 from onca.figures import compare_charts as CC
 from onca.figures import compare_data as CD
@@ -45,6 +46,7 @@ def build_charts(t: D.FigureTables, opts: Options) -> dict[str, C.Chart]:
         "fig1": C.copy_number_chart(t, opts),
         "fig2": C.arm_map_chart(t, opts),
         "fig3": C.regions_chart(t, opts),
+        "fig5": C.evolution_chart(t, opts),
     }
     if t.window is not None:
         out["fig4"] = C.zoom_chart(t, opts)
@@ -164,6 +166,13 @@ def _notes(t: D.FigureTables, opts: Options) -> str:
         lines += _capped_lines(t.zoom["segments"], cap_text)
         lines += [f"  {r['region_id']}: {r['title']}" for r in t.zoom["regions"]]
         lines += [f"  {g['tooltip']}" for g in t.zoom["genes"]]
+    lines += ["", "Figure 5 - evolution path"]
+    if isinstance(t.evolution, D.Gap):
+        lines.append(f"  {t.evolution.message}")
+    else:
+        lines += [f"  {evolution_line(t.evolution)}"]
+        lines += [f"  {n}" for n in evolution_notes(t.evolution)]
+        lines.append(f"  {RESEARCH_LINE}")
     return "\n".join(lines) + "\n"
 
 

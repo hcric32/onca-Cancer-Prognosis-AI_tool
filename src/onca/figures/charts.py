@@ -8,6 +8,7 @@ from typing import Any
 
 import altair as alt
 
+from onca.evolution.display import evidence_table_rows, next_event_rows
 from onca.figures import data as D
 from onca.figures import theme as T
 from onca.figures.options import Options
@@ -563,4 +564,52 @@ def zoom_chart(t: D.FigureTables, opts: Options) -> Chart:
         .resolve_scale(color="independent")
         .properties(width=width, height=height, title=title)
     )
+    return chart
+
+
+def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
+    """The evidence table (text marks) beside a bar chart of the likely next events."""
+    ev = t.evolution
+    if isinstance(ev, D.Gap):
+        return gap_chart(ev, opts).properties(title=title_block(t, opts, "Evolution path", []))
+    cohort = f"TCGA {ev.cancer_type} path" if ev.status == "placed" else ev.message
+    title = title_block(t, opts, "Evolution path", [cohort])
+    size = _f(opts, "fig.font_size")
+    rows = evidence_table_rows(ev)
+    if not rows:
+        return gap_chart(D.Gap(ev.message), opts).properties(title=title)
+    order = [r["event"] for r in rows]
+    y = alt.Y("event:N", sort=order, axis=None)
+    tbase = alt.Chart(_inline(rows))
+    layers = [
+        tbase.mark_text(align="left", font=T.FONT, fontSize=size, x=x).encode(y=y, text=col)
+        for col, x in zip(
+            ("event:N", "vs_doubling:N", "badge:N"), T.EVOLUTION_COLUMN_X, strict=True
+        )
+    ]
+    height = T.EVOLUTION_ROW_HEIGHT * len(rows)
+    table = alt.layer(*layers).properties(width=T.EVOLUTION_TABLE_WIDTH, height=height)
+    nxt = next_event_rows(ev)
+    if not nxt:
+        return table.properties(title=title)
+    bars = [
+        r
+        | {"label": f"{r['percent']:g}% (n={r['n']}" + (f", {r['badge']})" if r["badge"] else ")")}
+        for r in nxt
+    ]
+    by = alt.Y("event:N", sort=[r["event"] for r in nxt], title=None)
+    bbase = alt.Chart(_inline(bars))
+    bar = bbase.mark_bar(color=T.EVOLUTION_BAR_COLOUR).encode(
+        x=alt.X(
+            "percent:Q", title="Tumours with the event next (%)", scale=alt.Scale(domain=[0, 100])
+        ),
+        y=by,
+    )
+    text = bbase.mark_text(
+        align="left", dx=T.EVOLUTION_BAR_TEXT_DX, font=T.FONT, fontSize=size
+    ).encode(x="percent:Q", y=by, text="label:N")
+    right = alt.layer(bar, text).properties(
+        width=T.EVOLUTION_BAR_WIDTH, height=T.EVOLUTION_ROW_HEIGHT * len(nxt)
+    )
+    chart: alt.HConcatChart = alt.hconcat(table, right).properties(title=title)
     return chart

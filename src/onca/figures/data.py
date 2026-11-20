@@ -14,6 +14,7 @@ from onca.analysis import params_from_results
 from onca.evidence.bundle import EvidenceError, read_bundle
 from onca.evidence.explain import validation_word
 from onca.evidence.model import EvidenceBundle, Finding
+from onca.evolution.reading import EvolutionReading
 from onca.figures.options import Options
 from onca.genome import GenomeBuild, chromosome_length, to_ucsc
 from onca.params import PARAMS, value
@@ -316,6 +317,9 @@ STATE_WORDS = {
 @dataclass(frozen=True)
 class Gap:
     message: str
+
+
+EVOLUTION_GAP = "Evolution path not available: evolution path not run"
 
 
 def _gap(inp: FigureInput, tool: str, what: str) -> Gap | None:
@@ -653,6 +657,7 @@ class FigureTables:
     regions: list[dict[str, Any]] | Gap
     genes: list[dict[str, Any]] | Gap
     regions_validation: str
+    evolution: EvolutionReading | Gap
     window: Window | None = None
     zoom: dict[str, list[dict[str, Any]]] | None = None
 
@@ -675,6 +680,7 @@ def figure_tables(inp: FigureInput, opts: Options, window: Window | None = None)
             regions=region_rows(inp, opts),
             genes=gene_rows(inp, opts),
             regions_validation=regions_validation(inp),
+            evolution=inp.results.evolution or Gap(EVOLUTION_GAP),
             window=window,
             zoom=None if window is None else zoom_rows(inp, window, opts),
         )

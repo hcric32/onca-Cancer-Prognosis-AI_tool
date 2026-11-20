@@ -1,0 +1,45 @@
+"""Figure 5, the evolution path."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from onca.evolution.display import RESEARCH_LINE, evolution_line
+from onca.figures import data as D
+from onca.figures import render
+from onca.figures.options import resolve_options
+from tests.evolution.helpers import patch_luad_path
+from tests.evolution.test_reading import doubled_with_17p_loss
+from tests.figures.helpers import written
+
+
+def test_fig5_written_for_placed_tumour(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    patch_luad_path(monkeypatch)
+    results_path = written(tmp_path, doubled_with_17p_loss(), "LUAD")
+    inp = D.load_figure_input(results_path)
+    opts = resolve_options({}, {})
+    t = D.figure_tables(inp, opts)
+    assert not isinstance(t.evolution, D.Gap) and t.evolution.status == "placed"
+    rep = render.write_figures(t, opts, results_path, ())
+    assert "fig5.vl.json" in rep.written
+    spec = (rep.folder / "fig5.vl.json").read_text(encoding="utf-8")
+    assert "17p loss" in spec and "next" in spec.lower()
+    notes = (rep.folder / "notes.txt").read_text(encoding="utf-8")
+    block = notes.split("Figure 5 - evolution path")[1]
+    assert evolution_line(t.evolution) in block
+    assert block.count(RESEARCH_LINE) == 1
+
+
+def test_fig5_gap_when_not_run(tmp_path: Path):
+    results_path = written(tmp_path)
+    inp = D.load_figure_input(results_path)
+    inp = D.FigureInput(inp.results.model_copy(update={"evolution": None}), inp.bundle)
+    opts = resolve_options({}, {})
+    t = D.figure_tables(inp, opts)
+    assert isinstance(t.evolution, D.Gap) and "evolution path not run" in t.evolution.message
+    rep = render.write_figures(t, opts, results_path, ())
+    assert "fig5.vl.json" in rep.written
+    notes = (rep.folder / "notes.txt").read_text(encoding="utf-8")
+    assert "evolution path not run" in notes

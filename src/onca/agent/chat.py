@@ -56,6 +56,7 @@ from onca.agent.workspace import ChatWorkspace, open_in_browser
 from onca.analysis import params_from_results
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.model import EvidenceBundle, param_text
+from onca.evolution.display import RESEARCH_LINE, evolution_notes
 from onca.genome import AUTOSOMES
 from onca.models import TumourProfile
 from onca.reference.store import PANCAN, ReferenceStore, comparable_features
@@ -68,7 +69,8 @@ MAX_TOOL_CALLS_PER_TURN = 6
 RERUN_TIMEOUT_S = 300.0
 DEFAULT_TOKEN_BUDGET = 400_000
 CHROMOSOMES: tuple[str, ...] = (*AUTOSOMES, "X")
-CHAT_SYSTEM = """\
+CHAT_SYSTEM = (
+    """\
 You are Onca's analysis assistant. Onca is research software that analyses a tumour's
 copy-number profile. You answer questions from a wet-lab cancer biologist about one
 analysis, given as JSON inside <analysis> tags (tool summaries, a `values` map of value IDs
@@ -110,8 +112,10 @@ quality sentences affect, or the verdict is not "passes", mention the input-qual
 in that answer, citing the measured value {qc.<check id>} where it helps. If quality checks
 were not run, say so rather than implying the input is good.
 
-When you discuss the evolution path, say which labels are not validated and that 'what comes next' is exploratory; never give treatment advice.
-The <analysis> JSON has an `evolution` list;
+"""
+    "When you discuss the evolution path, say which labels are not validated and that "
+    "'what comes next' is exploratory; never give treatment advice.\n"
+    """The <analysis> JSON has an `evolution` list;
 evolution_path() gives each event's label, badge and reason and the exploratory next-event
 shares, with numbers as {slots}.
 
@@ -142,7 +146,8 @@ Formatting rules that Onca checks mechanically (a claim that breaks them is remo
 - Never write digits except in chromosome numbers, arm names, CX signature names, gene
   symbols and genome builds.
 - Avoid treatment, sensitivity, response or resistance wording.
-"""  # noqa: E501
+"""
+)
 
 
 class AnswerClaim(BaseModel):
@@ -462,6 +467,7 @@ class ChatSession:
         self.messages: list[dict[str, Any]] = []
         self.tokens_used = 0
         self._reruns = 0
+        self._evolution_used = False
         self._tool_names = [t.name for t in tools_factory()]
 
     @property
@@ -509,6 +515,20 @@ class ChatSession:
         tools = dict.fromkeys(t for i in ids for t in self._tools_of(i))
         return validation_status.failed_checks_line(tools)
 
+    def _evolution_lines(self, rendered: list[RenderedClaim], claims: list[Claim]) -> list[str]:
+        """Onca's own lines for an answer that cites an evolution value or used the evolution
+        tool this turn: the research line, the draft note and the QC note, once each."""
+        ids = [i for r in rendered for i in r.citations]
+        ids += [slot for c in claims for slot in SLOT.findall(c.text)]
+        used, self._evolution_used = self._evolution_used, False
+        if not (used or any("evolution." in i for i in ids)):
+            return []
+        reading = self.results.evolution
+        lines = [RESEARCH_LINE]
+        if reading is not None:
+            lines += evolution_notes(reading)
+        return lines
+
     def _frame(
         self, rendered: list[RenderedClaim], claims: list[Claim]
     ) -> tuple[list[str], list[str]]:
@@ -523,6 +543,7 @@ class ChatSession:
         """The JSON content of an evidence, chromosome or evolution lookup, or None for another
         tool."""
         if call.name == "evolution_path":
+            self._evolution_used = True
             try:
                 evo = self.lookups.evolution(self.results.evolution)
             except ValidationError as exc:  # built from data: never "Invalid arguments"
@@ -580,6 +601,7 @@ class ChatSession:
 
     def _ask(self, text: str) -> TurnResult:
         self.gate.screen_user_text("chat", text)
+        self._evolution_used = False
         notes: list[str] = []
         local = TurnLocal()  # this turn's files and cards only
         audit_ids: list[str] = []
@@ -649,6 +671,7 @@ class ChatSession:
             closing = [
                 c for c in (closing_line(rendered), self._failed_checks_line(rendered, kept)) if c
             ] + extra
+            closing += self._evolution_lines(rendered, kept)
             return TurnResult(
                 claims=rendered,
                 removed=removed,

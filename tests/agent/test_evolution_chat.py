@@ -12,7 +12,7 @@ from onca.agent.lookups import Lookups
 from onca.agent.model import FakeModel, ToolCall, text_response, tool_response
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import build_summary
-from onca.evolution.display import NOT_RUN_TEXT
+from onca.evolution.display import DRAFT_NOTE, NOT_RUN_TEXT, QC_NOTE, RESEARCH_LINE
 from onca.results import AnalysisResults
 from tests.agent.support import answer_json, claim, make_results
 from tests.evolution.test_display import placed
@@ -102,7 +102,7 @@ def test_session_offers_and_runs_the_tool(tmp_path: Path) -> None:
     payload = json.loads(fake.requests[1].messages[-1]["content"][0]["content"])
     assert payload["events"] and LABEL not in json.dumps(fake.requests[1].model_dump(mode="json"))
     assert "42% of 17 doubled TCGA LUAD tumours" in turn.claims[0].text
-    assert "exploratory" in turn.claims[0].text or any("exploratory" in n for n in turn.notes)
+    assert turn.closing.count(RESEARCH_LINE) == 1
 
 
 def test_tool_not_offered_before_the_stage(tmp_path: Path) -> None:
@@ -110,3 +110,30 @@ def test_tool_not_offered_before_the_stage(tmp_path: Path) -> None:
     old = AnalysisResults.model_validate(json.loads(OLD_RESULTS.read_text(encoding="utf-8")))
     ChatSession(old, EgressGate(fake, AuditLog(tmp_path / "audit"))).ask("hi")
     assert "evolution_path" not in {t.name for t in fake.requests[0].tools}
+
+
+def _ask_citing(tmp_path: Path, citation: str | None, **kw: object):
+    claim_ = claim("Label {evolution.label.17p_loss}.", [citation] if citation else [])
+    if citation is None:
+        claim_ = claim("Ploidy is {ploidy.ploidy}.", ["r1"])
+    fake = FakeModel([text_response(answer_json(claim_))])
+    s = ChatSession(with_reading(**kw), EgressGate(fake, AuditLog(tmp_path / "audit")))
+    return s.ask("question")
+
+
+def test_citing_evolution_value_appends_local_lines(tmp_path: Path) -> None:
+    turn = _ask_citing(tmp_path, "evolution.label.17p_loss")
+    assert turn.closing.count(RESEARCH_LINE) == 1
+    assert turn.closing.count(DRAFT_NOTE) == 1
+    assert QC_NOTE not in turn.closing
+
+
+def test_qc_unreliable_adds_qc_note(tmp_path: Path) -> None:
+    turn = _ask_citing(tmp_path, "evolution.label.17p_loss", qc_unreliable=True, draft=False)
+    assert turn.closing.count(QC_NOTE) == 1 and DRAFT_NOTE not in turn.closing
+    assert turn.closing.count(RESEARCH_LINE) == 1
+
+
+def test_answer_without_evolution_value_has_none(tmp_path: Path) -> None:
+    turn = _ask_citing(tmp_path, None)
+    assert not any(x in turn.closing for x in (RESEARCH_LINE, DRAFT_NOTE, QC_NOTE))

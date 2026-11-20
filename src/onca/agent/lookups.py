@@ -24,11 +24,10 @@ from onca.evolution.display import (
     NOT_RUN_TEXT,
     VS_DOUBLING,
     cohort_text,
-    event_name,
+    evidence_table_rows,
     evolution_notes,
     next_event_rows,
 )
-from onca.evolution.display import evidence_table_rows as _evidence_rows
 from onca.evolution.reading import EvolutionReading
 from onca.genome import AUTOSOMES
 from onca.precision import Kind, display
@@ -560,10 +559,8 @@ class Lookups:
             )
         p = f"{prefix}evolution."
         name = "Evolution path"
-        by_id = {event_name(e.event_id): e for e in reading.events}
         events = []
-        for row in _evidence_rows(reading):
-            e = by_id[row["event"]]
+        for e, row in zip(reading.events, evidence_table_rows(reading), strict=True):
             reason = (
                 self.slot_text(values, f"{p}{e.event_id}.reason.", row["note"], name=name)
                 if row["note"]
@@ -602,7 +599,7 @@ class Lookups:
                     event=row["event"],
                     percent=f"{{{base}percent}}",
                     n=f"{{{base}n}}",
-                    exploratory=bool(row["badge"]),
+                    exploratory=reading.next_events_exploratory,
                 )
             )
         return EvolutionOut(

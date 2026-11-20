@@ -76,3 +76,47 @@ PCAWG evolution paper (Gerstung et al. 2020). Not verified against paper text he
 Gate fails for the planned validation: per-segment timing is controlled access. Open alternatives
 (for the controller and Harry to choose; not decided here): validate only the WGD call and WGD
 timing per tumour from the open files, or apply to DACO for the controlled `allSegmentsTime` files.
+
+## TCGA cancer-type paths (draft)
+
+Built by `scripts/validation/build_evolution_paths.py` (version 2026-11-20.1, `approval_commit: null`) from the QC-pass ASCAT TCGA hg19 tumours. Only the ploidy, WGD, aneuploidy and gene copy-number tools were run per tumour. Every event's timing label is taken whether or not its kind is validated; ambiguous labels are excluded from the before/after vote. Doubled tumours are excluded if the QC verdict is `fails` or ploidy is above 5.5. A path is built when a type has at least 30 doubled tumours remaining. Driver-amplification events carry no before/after label, so none appear in the paths (they are counted under 'events without a timed label' per type, with any other event that never had a before/after label).
+
+**Comparable position definition:** the "what comes next" fraction for an event is the share of all doubled TCGA tumours of that cancer type (after exclusions) that have the event at all; n is the number of doubled tumours of that type.
+
+| Cancer type | n_total | doubled (all) | excluded QC fails | excluded ploidy > 5.5 | n_doubled used | events without a timed label | path built |
+|---|---|---|---|---|---|---|---|
+| ACC | 89 | 75 | 0 | 0 | 75 | 2 | yes |
+| BLCA | 380 | 251 | 0 | 0 | 251 | 0 | yes |
+| BRCA | 1026 | 552 | 3 | 0 | 549 | 0 | yes |
+| CESC | 292 | 136 | 0 | 1 | 135 | 0 | yes |
+| CHOL | 35 | 12 | 0 | 0 | 12 | 5 | no |
+| COAD | 418 | 206 | 0 | 0 | 206 | 1 | yes |
+| DLBC | 44 | 15 | 0 | 0 | 15 | 10 | no |
+| ESCA | 178 | 124 | 0 | 0 | 124 | 0 | yes |
+| GBM | 501 | 168 | 0 | 1 | 167 | 0 | yes |
+| HNSC | 493 | 251 | 0 | 1 | 250 | 0 | yes |
+| KICH | 65 | 36 | 0 | 1 | 35 | 0 | yes |
+| KIRC | 506 | 143 | 0 | 0 | 143 | 0 | yes |
+| KIRP | 262 | 45 | 0 | 1 | 44 | 2 | yes |
+| LAML | 123 | 13 | 0 | 0 | 13 | 0 | no |
+| LGG | 484 | 138 | 0 | 1 | 137 | 3 | yes |
+| LIHC | 355 | 151 | 0 | 0 | 151 | 1 | yes |
+| LUAD | 487 | 308 | 0 | 0 | 308 | 0 | yes |
+| LUSC | 477 | 283 | 0 | 2 | 281 | 0 | yes |
+| MESO | 84 | 27 | 0 | 0 | 27 | 1 | no |
+| OV | 556 | 370 | 0 | 0 | 370 | 0 | yes |
+| PAAD | 131 | 42 | 0 | 0 | 42 | 2 | yes |
+| PCPG | 167 | 31 | 0 | 0 | 31 | 1 | yes |
+| PRAD | 434 | 105 | 0 | 0 | 105 | 3 | yes |
+| READ | 153 | 90 | 2 | 1 | 87 | 1 | yes |
+| SARC | 243 | 155 | 0 | 0 | 155 | 1 | yes |
+| SKCM | 446 | 226 | 0 | 0 | 226 | 1 | yes |
+| STAD | 438 | 219 | 0 | 0 | 219 | 0 | yes |
+| TGCT | 146 | 135 | 0 | 0 | 135 | 1 | yes |
+| THCA | 264 | 13 | 0 | 0 | 13 | 4 | no |
+| THYM | 77 | 15 | 0 | 0 | 15 | 0 | no |
+| UCEC | 480 | 144 | 0 | 0 | 144 | 2 | yes |
+| UCS | 55 | 42 | 0 | 0 | 42 | 5 | yes |
+| UVM | 77 | 10 | 0 | 0 | 10 | 1 | no |
+
+Overall: 9966 QC-pass tumours in 33 cancer types; 4531 doubled; 5 excluded for QC fails; 9 excluded for ploidy above 5.5; 4517 doubled tumours used; 26 cancer types with a path, 7 without (fewer than 30 doubled tumours).

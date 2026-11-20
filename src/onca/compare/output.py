@@ -19,7 +19,8 @@ from onca.atomic import write_directory
 from onca.compare.difference import DIFFERENCE_COLUMNS, difference_rows
 from onca.compare.match import TOOL_KEY, compare_pair
 from onca.compare.model import Comparison, ComparisonFile, Pair, TumourRef, ValuePair
-from onca.compare.tumourset import CompareError, TumourSet
+from onca.compare.tumourset import CompareError, Tumour, TumourSet
+from onca.evolution.display import RESEARCH_LINE, event_name, evolution_line
 from onca.genome import to_ucsc
 from onca.qc import QUALITY_NOT_RUN_TEXT
 
@@ -84,6 +85,31 @@ TABLE_COLUMNS: dict[str, dict[str, str]] = {
 }
 
 
+def _counted(t: Tumour) -> list[str]:
+    r = t.results.evolution
+    return [e.event_id for e in r.events if e.counts] if r is not None else []
+
+
+def evolution_lines(ts: TumourSet) -> list[str]:
+    """Each tumour's evolution-path line, what each later tumour gained since the baseline
+    (counted events only; display, never a verdict) and the research line."""
+    lines = [f"{t.label}: {evolution_line(t.results.evolution)}" for t in ts.tumours]
+    base = next((t for t in ts.tumours if t.label == ts.baseline), None)
+    others = [t for t in ts.tumours if t is not base]
+    if base is not None and base.results.evolution is not None:
+        have = set(_counted(base))
+        for t in others:
+            if t.results.evolution is None:
+                continue
+            new = [e for e in _counted(t) if e not in have]
+            where = f" in {t.label}" if len(others) > 1 else ""
+            names = ", ".join(event_name(e) for e in new) or "none"
+            lines.append(f"Gained since {base.label}{where}: {names}")
+    if any(t.results.evolution is not None for t in ts.tumours):
+        lines.append(RESEARCH_LINE)
+    return lines
+
+
 def build_comparison(
     ts: TumourSet, params: Mapping[str, float], created_at: str | None = None
 ) -> ComparisonFile:
@@ -106,6 +132,7 @@ def build_comparison(
             for t in ts.tumours
         ],
         pairs=[compare_pair(a, b, overlap) for a, b in ts.pairs()],
+        evolution=evolution_lines(ts),
     )
 
 
@@ -251,6 +278,8 @@ def summary_text(cf: ComparisonFile) -> str:
         if i == 0:
             block.insert(1, f"  {cf.relationship}")
         lines += [*block, ""]
+    if cf.evolution:
+        lines += [*cf.evolution, ""]
     return "\n".join(lines).rstrip() + "\n"
 
 

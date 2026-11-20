@@ -123,3 +123,4 @@ class ComparisonIndex(BaseModel):
     baseline: str | None  # tumour key
     tumours: dict[str, str | None]  # key -> role
     pairs: list[PairIndex]
+    evolution: list[str] = []  # evolution-path lines; labels replaced like caveats

@@ -541,3 +541,18 @@ def test_index_carries_pair_quality_with_labels_neutral(tmp_path: Path) -> None:
         in s.system
     )
     assert "P017x" not in s.system and "TCGA-AB" not in s.system
+
+
+def test_index_carries_evolution_lines_with_labels_neutral(tmp_path: Path) -> None:
+    path = _comparison(tmp_path, a="P017x", b="TCGA-AB-1234-met")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["evolution"] = [
+        "P017x: Evolution path: evolution path not run",
+        "TCGA-AB-1234-met: Evolution path: evolution path not run",
+        "Research inference, not treatment advice.",
+    ]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    s, _ = _session(path, [])
+    assert '"evolution":["tumour A: Evolution path: evolution path not run"' in s.system
+    assert "tumour B: Evolution path" in s.system
+    assert "P017x" not in s.system and "TCGA-AB" not in s.system

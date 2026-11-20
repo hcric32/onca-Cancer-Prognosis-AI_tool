@@ -101,3 +101,4 @@ class ComparisonFile(BaseModel):
     params: dict[str, float]
     tumours: list[TumourRef]
     pairs: list[Pair]
+    evolution: list[str] = Field(default_factory=list)  # [] in older files

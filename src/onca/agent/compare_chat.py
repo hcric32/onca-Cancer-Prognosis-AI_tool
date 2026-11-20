@@ -463,6 +463,7 @@ class ComparisonSession(ChatSession):
             baseline=baseline,
             tumours={t.key: t.role for t in self.tumours},
             pairs=pairs,
+            evolution=[self._neutral(x) for x in self.cf.evolution],
         )
 
     # --- hooks ---------------------------------------------------------------------------

@@ -38,3 +38,6 @@ __pycache__/
 .venv/
 node_modules/
 dist/
+
+# brainstorm mockups and subagent build ledgers
+.superpowers/

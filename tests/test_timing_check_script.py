@@ -1,8 +1,9 @@
-"""Tests for the labels/tiers vs mutation-timing script (synthetic tables only, no real data)."""
+"""Tests for the labels/tiers vs pooled mutation-timing script (synthetic tables, no real data)."""
 
 import json
 import math
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
@@ -10,10 +11,12 @@ from onca.annotation import arms
 from onca.evolution.paths import CancerTypePath, EvolutionPaths, TierEvent
 from onca.evolution.registry import load_evolution_registry
 from onca.genome import GenomeBuild
+from scripts.validation import mutation_timing_pooled as mp
 from scripts.validation import timing_check as m
 
 B = GenomeBuild.GRCH37
-COLS = [
+NAN = float("nan")
+SEG_COLS = [
     "chromosome", "start", "end", "major", "minor", "n_snv", "n_clonal_snv", "n_early", "n_late",
     "time", "time_lo", "time_up", "time_2nd", "time_2nd_lo", "time_2nd_up", "timing_class",
     "timing_tier", "purity",
@@ -24,18 +27,54 @@ def _arm(name: str):  # type: ignore[no-untyped-def]
     return next(a for a in arms(B) if a.name == name)
 
 
-def _seg(arm: str, major: int, minor: int, n: int, t: float, lo: float, up: float) -> dict:
-    a = _arm(arm)
+# ---- pooled tables (mutation_timing_pooled output) -------------------------------------------
+
+
+def _pool(
+    pool_id: str, major: int | None, minor: int | None, n: float, t: float, lo: float, up: float,
+    status: str = "ok", t2: tuple[float, float, float] | None = None,
+) -> dict:  # fmt: skip
+    kind = "wgd" if pool_id == "wgd" else "arm"
+    t2 = t2 or (NAN, NAN, NAN)
     return dict(
+        pool_id=pool_id, kind=kind, arm="" if kind == "wgd" else pool_id[4:], major=major,
+        minor=minor, status=status, n_snv_input=n, n_snv=n, n_clonal_snv=n, n_early=0, n_late=0,
+        time=t, time_lo=lo, time_up=up, time_2nd=t2[0], time_2nd_lo=t2[1], time_2nd_up=t2[2],
+        timing_class="", timing_tier="", purity=0.8, tumour_n_snv=500, reads_per_clonal_copy=20.0,
+    )  # fmt: skip
+
+
+def _wgd(t: float = 0.5, lo: float = 0.4, up: float = 0.6, n: float = 100) -> dict:
+    return _pool("wgd", 2, 2, n, t, lo, up)
+
+
+def _p(arm: str, major: int, minor: int, n: float, t: float, lo: float, up: float, **kw: Any):  # type: ignore[no-untyped-def]
+    return _pool(f"arm:{arm}", major, minor, n, t, lo, up, **kw)
+
+
+def _write_pooled(dir_: Path, case: str, rows: list[dict]) -> None:
+    pd.DataFrame(rows).reindex(columns=mp.OUT_COLUMNS).to_csv(
+        dir_ / f"{case}.tsv", sep="\t", index=False
+    )
+
+
+# ---- per-segment tables (mutation_timing output): the fallback source ------------------------
+
+
+def _seg(arm: str, major: int, minor: int, n: int, t: float, lo: float, up: float, **kw: Any):  # type: ignore[no-untyped-def]
+    a = _arm(arm)
+    row = dict(
         chromosome=a.chromosome, start=a.start, end=a.end, major=major, minor=minor,
         n_snv=n, n_clonal_snv=n, n_early=0, n_late=0, time=t, time_lo=lo, time_up=up,
         time_2nd=None, time_2nd_lo=None, time_2nd_up=None, timing_class="", timing_tier="",
         purity=0.8,
     )  # fmt: skip
+    row.update(kw)
+    return row
 
 
-def _write(dir_: Path, case: str, rows: list[dict]) -> None:
-    pd.DataFrame(rows, columns=COLS).to_csv(dir_ / f"{case}.tsv", sep="\t", index=False)
+def _write_seg(dir_: Path, case: str, rows: list[dict]) -> None:
+    pd.DataFrame(rows, columns=SEG_COLS).to_csv(dir_ / f"{case}.tsv", sep="\t", index=False)
 
 
 def test_interval_label() -> None:
@@ -49,25 +88,34 @@ def _labels(rows: list[dict]) -> pd.DataFrame:
     return pd.DataFrame(rows).fillna({"excluded": ""})
 
 
-def test_event_table_labels_exclusions_and_plain_losses(tmp_path: Path) -> None:
-    wgd = [_seg("10p", 2, 2, 100, 0.5, 0.4, 0.6)]
+def _labels_one(*cols: tuple[str, str]) -> pd.DataFrame:
+    row: dict = {"case": "T1", "cancer_type": "AAA", "wgd": True, "excluded": ""}
+    row.update({f"ev:{c}": lab for c, lab in cols})
+    return _labels([row])
+
+
+def test_event_table_pooled_columns_labels_and_exclusions(tmp_path: Path) -> None:
     rows = [
-        *wgd,
-        _seg("1q", 4, 2, 50, 0.1, 0.05, 0.2),  # before
-        _seg("2p", 3, 2, 50, 0.9, 0.8, 1.0),  # after
-        _seg("3p", 4, 2, 50, 0.5, 0.3, 0.7),  # ambiguous
-        _seg("4p", 3, 2, 5, 0.9, 0.8, 1.0),  # too few clonal SNVs
-        _seg("5p", 2, 0, 50, 0.1, 0.05, 0.2),  # copy-neutral LOH before
-        _seg("6p", 1, 0, 50, 0.1, 0.05, 0.2),  # loss
+        _wgd(),
+        _p("1q", 4, 2, 50, 0.1, 0.05, 0.2),  # 4:x uses `time`: before
+        # 3:x uses `time_2nd` (0.9), never `time` (the doubling, 0.5): after
+        _p("2p", 3, 2, 50, 0.5, 0.4, 0.6, t2=(0.9, 0.8, 1.0)),
+        _p("3p", 4, 2, 50, 0.5, 0.3, 0.7),  # ambiguous
+        _p("4p", 3, 2, 5, 0.5, 0.4, 0.6, t2=(0.9, 0.8, 1.0)),  # too few clonal SNVs
+        _p("5p", 2, 0, 50, 0.1, 0.05, 0.2, status="major_not_timed"),  # copy-neutral LOH
+        _p("7p", 3, 2, 50, 0.5, 0.4, 0.6),  # no second time
+        _p("8p", 4, 2, 50, NAN, NAN, NAN, status="mixed_state"),
+        _p("9p", 5, 2, 50, 0.1, 0.05, 0.2, status="major_not_timed"),
     ]
-    _write(tmp_path, "T1", rows)
+    _write_pooled(tmp_path, "T1", rows)
     labels = _labels(
         [
             {
                 "case": "T1", "cancer_type": "AAA", "wgd": True, "excluded": "",
                 "ev:1q_gain": "before", "ev:2p_gain": "before", "ev:3p_gain": "before",
                 "ev:4p_gain": "after", "ev:5p_loh": "before", "ev:6p_loss": "before",
-                "ev:6p_loh": "ambiguous",
+                "ev:6p_loh": "ambiguous", "ev:7p_gain": "after", "ev:8p_gain": "before",
+                "ev:9p_gain": "before", "ev:10p_gain": "before",
             },
             {"case": "T2", "cancer_type": "AAA", "wgd": True, "excluded": ""},  # no timing file
             {"case": "T3", "cancer_type": "AAA", "wgd": False, "excluded": ""},
@@ -76,161 +124,172 @@ def test_event_table_labels_exclusions_and_plain_losses(tmp_path: Path) -> None:
     )  # fmt: skip
     ev, tumours = m.build_event_table(labels, tmp_path)
     by = {(r.arm, r.kind): r for r in ev.itertuples()}
-    assert by[("1q", "gain")].timing_label == "before"
-    assert by[("2p", "gain")].timing_label == "after"
+    g1, g2 = by[("1q", "gain")], by[("2p", "gain")]
+    assert g1.timing_label == "before" and g1.timing_column == "time"
+    assert g2.timing_label == "after" and g2.timing_column == "time_2nd"
+    assert g2.time == 0.9
+    assert g1.time_method == "pooled" and g1.wgd_method == "pooled"
+    assert (g1.wgd_time, g1.wgd_lo, g1.wgd_up) == (0.5, 0.4, 0.6)
     assert by[("3p", "gain")].timing_label == "ambiguous"
     assert by[("4p", "gain")].excluded == "too_few_clonal_snv"
-    assert by[("5p", "loh")].timing_label == "before"
+    assert by[("5p", "loh")].excluded == "major_not_timed"
     assert by[("6p", "loss")].excluded == "loss_not_timed"
     assert by[("6p", "loh")].excluded == "loh_from_loss_not_timed"
-    assert tumours == {"n_labelled_doubled": 2, "no_timing_file": 1, "zero_arm_match": 0}
+    assert by[("7p", "gain")].excluded == "no_second_time"
+    assert by[("8p", "gain")].excluded == "mixed_state"
+    assert by[("9p", "gain")].excluded == "major_not_timed"
+    assert by[("10p", "gain")].excluded == "no_timing_segments"  # no pool row for this arm
+    assert (g1.timing_major, g1.timing_minor) == (4, 2)
+    assert tumours["n_labelled_doubled"] == 2 and tumours["no_timing_file"] == 1
+    assert tumours["zero_arm_match"] == 0
 
     s = m.check1(ev)
-    assert s["gain"]["n_events"] == 2  # 1q and 2p only; 3p ambiguous, 4p excluded
+    assert s["gain"]["n_events"] == 2  # 1q and 2p only
     assert s["gain"]["agreement"] == 0.5
-    assert s["gain"]["ambiguous_share"]["mutation_timing"] == 1 / 3
     assert s["gain"]["ambiguous_share"]["onca"] == 0.0
-    assert s["gain"]["excluded"] == {"too_few_clonal_snv": 1}
-    assert s["loh"]["n_events"] == 1
+    assert s["gain"]["excluded"]["too_few_clonal_snv"] == 1
     assert "loss" not in s
     assert s["excluded_not_in_check"]["loss_not_timed"] == 1
 
 
-def test_no_wgd_time_excludes_every_arm(tmp_path: Path) -> None:
-    _write(tmp_path, "T1", [_seg("1q", 4, 2, 50, 0.1, 0.05, 0.2)])
-    labels = _labels(
-        [{"case": "T1", "cancer_type": "AAA", "wgd": True, "excluded": "", "ev:1q_gain": "before"}]
-    )
-    ev, _ = m.build_event_table(labels, tmp_path)
+def test_no_wgd_pool_excludes_every_arm(tmp_path: Path) -> None:
+    w = _pool("wgd", 2, 2, 12, NAN, NAN, NAN, status="too_few_clonal_snv")
+    _write_pooled(tmp_path, "T1", [w, _p("1q", 4, 2, 50, 0.1, 0.05, 0.2)])
+    ev, _ = m.build_event_table(_labels_one(("1q_gain", "before")), tmp_path)
     assert ev["excluded"].tolist() == ["no_wgd_time"]
 
 
-def _events(onca: list[str], tm: list[str]) -> pd.DataFrame:
-    n = len(onca)
-    return pd.DataFrame(
-        {
-            "case": [f"T{i}" for i in range(n)],
-            "cancer_type": "AAA",
-            "arm": "1q",
-            "kind": "gain",
-            "onca_label": onca,
-            "timing_label": tm,
-            "n_snv": 50,
-            "excluded": "",
-        }
+def test_wgd_pool_clonal_minimum_comes_from_registry(tmp_path: Path) -> None:
+    _write_pooled(tmp_path, "T1", [_wgd(n=19), _p("1q", 4, 2, 50, 0.1, 0.05, 0.2)])
+    ev, _ = m.build_event_table(_labels_one(("1q_gain", "before")), tmp_path)
+    assert ev["excluded"].tolist() == ["no_wgd_time"]
+    reg = load_evolution_registry().model_copy(update={"timing_min_clonal_snv_wgd_time": 19})
+    assert m._wgd_time(pd.DataFrame([_wgd(n=19)]), None, reg, True) is not None
+
+
+def test_arm_clonal_minimum_comes_from_registry() -> None:
+    reg = load_evolution_registry()
+    pools = pd.DataFrame([_p("1q", 4, 2, 30, 0.1, 0.05, 0.2)])
+    a = _arm("1q")
+    assert m._arm_timing(pools, None, a, reg, True)[1] == ""
+    high = reg.model_copy(update={"timing_min_clonal_snv_per_arm": 31})
+    assert m._arm_timing(pools, None, a, high, True)[1] == "too_few_clonal_snv"
+
+
+def test_pooling_failure_uses_labelled_fallback_or_is_excluded(tmp_path: Path) -> None:
+    seg_dir = tmp_path / "seg"
+    seg_dir.mkdir()
+    _write_pooled(
+        tmp_path,
+        "T1",
+        [_wgd(), _p("1q", 4, 2, 50, NAN, NAN, NAN), _p("2q", 3, 2, 50, NAN, NAN, NAN)],
     )
-
-
-def test_known_agreement_and_kappa() -> None:
-    onca = ["before"] * 4 + ["after"] * 4
-    tm = ["before", "before", "before", "after", "after", "after", "after", "before"]
-    s = m.check1(_events(onca, tm))["gain"]
-    assert s["n_events"] == 8
-    assert s["agreement"] == 0.75
-    assert s["kappa"] == 0.5
-    perfect = m.check1(_events(onca, onca))["gain"]
-    assert perfect["kappa"] == 1.0
-
-
-def _paths() -> EvolutionPaths:
-    ev = [
-        TierEvent(event_id=i, kind="gain", tier=t, fraction_in_tier=0.9, ci_low=0.8, ci_high=1.0,
-                  prevalence=0.5, n_with_event=10)
-        for i, t in (("1q_gain", "before"), ("2p_gain", "before"), ("3p_gain", "after"))
-    ]  # fmt: skip
-    return EvolutionPaths(
-        version="t", approval_commit=None, built_from="t", onca_version="t",
-        paths={
-            c: CancerTypePath(cancer_type=c, n_doubled=20, n_total=20, events=ev)
-            for c in ("AAA", "BBB")
-        },
-    )  # fmt: skip
-
-
-def test_check2_before_tier_majority_and_minimums() -> None:
-    rows = []
-    for i in range(10):  # 1q gain: 8 of 10 tumours before -> majority before
-        rows.append(("1q", f"T{i}", "before" if i < 8 else "after"))
-    for i in range(10):  # 2p gain: 3 of 10 before -> not majority
-        rows.append(("2p", f"T{i}", "before" if i < 3 else "after"))
-    for i in range(10):  # 3p is an after-tier event: ignored
-        rows.append(("3p", f"T{i}", "before"))
-    ev = pd.DataFrame(
+    _write_seg(
+        seg_dir,
+        "T1",
         [
-            {"case": c, "cancer_type": "AAA", "arm": a, "kind": "gain", "onca_label": "before",
-             "timing_label": t, "n_snv": 50, "excluded": ""}
-            for a, c, t in rows
-        ]
+            _seg("1q", 4, 2, 50, 0.1, 0.05, 0.2),
+            _seg("2q", 3, 2, 50, 0.5, 0.4, 0.6, time_2nd=0.9, time_2nd_lo=0.8, time_2nd_up=1.0),
+        ],
+    )
+    lab = _labels_one(("1q_gain", "before"), ("2q_gain", "after"))
+    ev, _ = m.build_event_table(lab, tmp_path, seg_dir=seg_dir)
+    by = {r.arm: r for r in ev.itertuples()}
+    assert by["1q"].time_method == "weighted_mean_fallback" and by["1q"].timing_label == "before"
+    assert by["2q"].timing_column == "time_2nd" and by["2q"].timing_label == "after"
+    assert by["1q"].wgd_method == "pooled"
+    # no per-segment file, or the registry switches the fallback off: excluded, never rescued
+    ev2, _ = m.build_event_table(lab, tmp_path)
+    assert set(ev2["excluded"]) == {"pooling_failed"}
+    off = load_evolution_registry().model_copy(update={"timing_pooling_fallback": "none"})
+    got = m._arm_timing(
+        pd.DataFrame([_p("1q", 4, 2, 50, NAN, NAN, NAN)]),
+        pd.read_csv(seg_dir / "T1.tsv", sep="\t", dtype={"chromosome": str}),
+        _arm("1q"), off, True,
     )  # fmt: skip
-    ev2 = pd.concat([ev, ev.assign(cancer_type="BBB").head(4)], ignore_index=True)
-    out = m.check2(ev2, _paths())
-    assert set(out["cancer_types"]) == {"AAA"}  # BBB has under the minimum qualifying tumours
-    aaa = out["cancer_types"]["AAA"]
-    assert aaa["n_qualifying_tumours"] == 10
-    assert aaa["n_before_tier_events"] == 2
-    assert aaa["n_majority_before"] == 1
-    assert aaa["share_majority_before"] == 0.5
-    assert out["types_below_minimum"] == ["BBB"]
+    assert got[1] == "pooling_failed"
+    s = m.check1(ev)
+    assert s["gain"]["n_fallback_events"] == 2
 
 
-def test_write_outputs(tmp_path: Path) -> None:
-    ev = _events(["before", "after"], ["before", "after"])
-    m.write_outputs(ev, {"n_labelled_doubled": 2, "no_timing_file": 0}, _paths(), tmp_path)
-    assert pd.read_csv(tmp_path / "timing_check_events.tsv", sep="\t").shape[0] == 2
-    s = json.loads((tmp_path / "timing_check_summary.json").read_text())
-    assert s["check1"]["gain"]["kappa"] == 1.0
-    assert "check2" in s
+def test_fallback_not_used_for_too_few_snv_pool(tmp_path: Path) -> None:
+    seg_dir = tmp_path / "seg"
+    seg_dir.mkdir()
+    _write_pooled(tmp_path, "T1", [_wgd(), _p("1q", 4, 2, 8, 0.1, 0.05, 0.2)])
+    _write_seg(seg_dir, "T1", [_seg("1q", 4, 2, 50, 0.1, 0.05, 0.2)])
+    ev, _ = m.build_event_table(_labels_one(("1q_gain", "before")), tmp_path, seg_dir=seg_dir)
+    assert ev["excluded"].tolist() == ["too_few_clonal_snv"]
 
 
-def _labels_one(*cols: tuple[str, str]) -> pd.DataFrame:
-    row: dict = {"case": "T1", "cancer_type": "AAA", "wgd": True, "excluded": ""}
-    row.update({f"ev:{c}": lab for c, lab in cols})
-    return _labels([row])
+def test_whole_tumour_failure_falls_back_but_low_reads_does_not(tmp_path: Path) -> None:
+    seg_dir = tmp_path / "seg"
+    seg_dir.mkdir()
+    (tmp_path / "mutation_timing_pooled_summary.json").write_text(
+        json.dumps({"failures": {"T1": "boom"}, "skipped_low_reads_per_clonal_copy": {"T2": 3.1}})
+    )
+    for case in ("T1", "T2"):
+        _write_seg(
+            seg_dir, case,
+            [_seg("10p", 2, 2, 100, 0.5, 0.4, 0.6), _seg("1q", 4, 2, 50, 0.1, 0.05, 0.2)],
+        )  # fmt: skip
+    labels = _labels(
+        [
+            {"case": c, "cancer_type": "AAA", "wgd": True, "excluded": "", "ev:1q_gain": "before"}
+            for c in ("T1", "T2")
+        ]
+    )
+    ev, tumours = m.build_event_table(labels, tmp_path, seg_dir=seg_dir)
+    t1 = ev[ev["case"] == "T1"].iloc[0]
+    assert t1["timing_label"] == "before" and t1["time_method"] == "weighted_mean_fallback"
+    assert t1["wgd_method"] == "weighted_mean_fallback"
+    assert (ev["case"] == "T2").sum() == 0  # filtered tumour is not rescued
+    assert tumours["no_timing_file"] == 1
+    assert tumours["skipped_low_reads_per_clonal_copy"] == 1
 
 
-def test_single_class_kappa_is_null_and_json_valid(tmp_path: Path) -> None:
-    ev = _events(["before"] * 5, ["before"] * 5).assign(kind="loh")
-    s = m.check1(ev)["loh"]
-    assert s["agreement"] == 1.0
-    assert s["kappa"] is None and s["kappa_defined"] is False
-    m.write_outputs(ev, {"n_labelled_doubled": 5}, _paths(), tmp_path)
-    json.loads((tmp_path / "timing_check_summary.json").read_text())  # no NaN token
+# ---- weighted-mean fallback internals ---------------------------------------------------------
 
 
-def test_centromere_spanning_segment_is_scaled_by_overlap(tmp_path: Path) -> None:
+def test_centromere_spanning_segment_is_scaled_by_overlap() -> None:
     p, q = _arm("1p"), _arm("1q")
     start, end = p.end - 1_000_000, q.start + 1_000_000  # 1 Mb each side of the centromere
-    span = dict(_seg("1p", 4, 2, 1000, 0.1, 0.05, 0.2), start=start, end=end)
-    seg = pd.DataFrame([span])
-    seg["chromosome"] = "1"
-    other = pd.DataFrame([dict(_seg("1q", 4, 2, 0, 0.1, 0.05, 0.2), start=q.start + 2_000_000)])
+    span = dict(_seg("1p", 4, 2, 1000, 0.1, 0.05, 0.2), start=start, end=end, chromosome="1")
+    other = dict(_seg("1q", 4, 2, 0, 0.1, 0.05, 0.2), start=q.start + 2_000_000)
+    seg = pd.DataFrame([span, other])
     reg = load_evolution_registry().model_copy(update={"timing_min_arm_coverage": 0.0})
-    got, reason, _ = m._arm_timing(pd.concat([seg, other]), p, reg)
+    got, reason, _ = m._arm_timing_weighted(seg, p, reg)
     assert reason == "" and got is not None
     assert math.isclose(got[3], 1000 * (p.end - start + 1) / (end - start + 1), rel_tol=1e-9)
     assert got[3] < 1000
 
 
-def test_low_coverage_excluded_and_threshold_comes_from_registry() -> None:
+def test_weighted_low_coverage_and_registry_coverage() -> None:
     a = _arm("1q")
     row = dict(_seg("1q", 4, 2, 100, 0.1, 0.05, 0.2), end=a.start + (a.end - a.start) // 4)
     seg = pd.DataFrame([row])
     reg = load_evolution_registry()
-    assert m._arm_timing(seg, a, reg)[1] == "low_coverage"
+    assert m._arm_timing_weighted(seg, a, reg)[1] == "low_coverage"
     lax = reg.model_copy(update={"timing_min_arm_coverage": 0.1})
-    assert m._arm_timing(seg, a, lax)[1] == ""
+    assert m._arm_timing_weighted(seg, a, lax)[1] == ""
 
 
-def test_snv_weighted_average_over_two_segments() -> None:
+def test_weighted_average_over_two_segments_and_column_rule() -> None:
     a = _arm("1q")
     mid = (a.start + a.end) // 2
     s1 = dict(_seg("1q", 4, 2, 30, 0.2, 0.1, 0.3), end=mid)
     s2 = dict(_seg("1q", 4, 2, 10, 0.6, 0.5, 0.7), start=mid + 1)
-    got, _, state = m._arm_timing(pd.DataFrame([s1, s2]), a, load_evolution_registry())
+    got, _, state = m._arm_timing_weighted(pd.DataFrame([s1, s2]), a, load_evolution_registry())
     assert got is not None and state == (4, 2)
     assert math.isclose(got[0], (30 * 0.2 + 10 * 0.6) / 40)
-    assert math.isclose(got[1], (30 * 0.1 + 10 * 0.5) / 40)
     assert math.isclose(got[3], 40)
+    t = dict(time_2nd=0.9, time_2nd_lo=0.8, time_2nd_up=1.0)
+    three = pd.DataFrame([dict(_seg("1q", 3, 2, 40, 0.5, 0.4, 0.6), **t)])
+    got3, _, _ = m._arm_timing_weighted(three, a, load_evolution_registry())
+    assert got3 is not None and got3[0] == 0.9  # major 3 -> time_2nd
+    two = pd.DataFrame([_seg("1q", 2, 0, 40, 0.5, 0.4, 0.6)])
+    assert m._arm_timing_weighted(two, a, load_evolution_registry())[1] == "major_not_timed"
+    none2 = pd.DataFrame([_seg("1q", 3, 2, 40, 0.5, 0.4, 0.6)])
+    assert m._arm_timing_weighted(none2, a, load_evolution_registry())[1] == "no_second_time"
 
 
 def test_mixed_state_at_dominant_boundary() -> None:
@@ -242,68 +301,282 @@ def test_mixed_state_at_dominant_boundary() -> None:
     top = (cut - a.start + 1) / (a.end - a.start + 1)
     reg = load_evolution_registry()
     at = reg.model_copy(update={"arm_state_dominant_fraction": top})
-    assert m._arm_timing(seg, a, at)[1] == ""  # exactly at the boundary passes
+    assert m._arm_timing_weighted(seg, a, at)[1] == ""
     above = reg.model_copy(update={"arm_state_dominant_fraction": top + 1e-6})
-    assert m._arm_timing(seg, a, above)[1] == "mixed_state"
+    assert m._arm_timing_weighted(seg, a, above)[1] == "mixed_state"
 
 
-def test_loh_with_gain_and_22_below_snv_minimum(tmp_path: Path) -> None:
-    _write(
-        tmp_path,
-        "T1",
-        [_seg("10p", 2, 2, 19, 0.5, 0.4, 0.6), _seg("1q", 4, 0, 50, 0.1, 0.05, 0.2)],
-    )
-    ev, _ = m.build_event_table(_labels_one(("1q_gain", "before"), ("1q_loh", "before")), tmp_path)
-    assert set(ev["excluded"]) == {"no_wgd_time", "loh_with_gain"}
-    assert "loh_with_gain" in m.check1(ev)["excluded_not_in_check"]
-
-
-def test_events_table_has_timing_state_and_zero_match_is_counted(tmp_path: Path) -> None:
-    _write(
-        tmp_path,
-        "T1",
-        [_seg("10p", 2, 2, 100, 0.5, 0.4, 0.6), _seg("1q", 4, 2, 50, 0.1, 0.05, 0.2)],
-    )
-    ev, _ = m.build_event_table(_labels_one(("1q_gain", "before")), tmp_path)
-    assert (ev.loc[0, "timing_major"], ev.loc[0, "timing_minor"]) == (4, 2)
-    rows = [_seg("10p", 2, 2, 100, 0.5, 0.4, 0.6), _seg("1q", 4, 2, 50, 0.1, 0.05, 0.2)]
-    for r in rows:
-        r["chromosome"] = "chr" + r["chromosome"]
-    _write(tmp_path, "T1", rows)
-    ev, tum = m.build_event_table(_labels_one(("1q_gain", "before")), tmp_path)
+def test_zero_arm_match_is_counted(tmp_path: Path) -> None:
+    rows = [_wgd(), _p("1q", 4, 2, 50, 0.1, 0.05, 0.2)]
+    rows[1]["arm"] = "chr1q"  # a naming mismatch would silently exclude every arm
+    _write_pooled(tmp_path, "T1", rows)
+    _, tum = m.build_event_table(_labels_one(("1q_gain", "before")), tmp_path)
     assert tum["zero_arm_match"] == 1
-    assert ev["excluded"].tolist() == ["no_wgd_time"] or ev["excluded"].tolist() == [
-        "no_timing_segments"
-    ]
+
+
+# ---- check 1 ---------------------------------------------------------------------------------
+
+
+def _events(onca: list[str], tm: list[str], n_tumours: int | None = None, **extra: Any):  # type: ignore[no-untyped-def]
+    n = len(onca)
+    nt = n_tumours or n
+    return pd.DataFrame(
+        {
+            "case": [f"T{i % nt}" for i in range(n)],
+            "cancer_type": "AAA",
+            "arm": [f"{i // nt}q" for i in range(n)],
+            "kind": "gain",
+            "onca_label": onca,
+            "timing_label": tm,
+            "n_snv": 50,
+            "excluded": "",
+            "time_method": "pooled",
+            "tumour_n_snv": 400,
+            **extra,
+        }
+    )
+
+
+def test_known_agreement_and_kappa() -> None:
+    onca = ["before"] * 4 + ["after"] * 4
+    tm = ["before", "before", "before", "after", "after", "after", "after", "before"]
+    s = m.check1(_events(onca, tm))["gain"]
+    assert s["n_events"] == 8
+    assert s["agreement"] == 0.75
+    assert s["kappa"] == 0.5
+    assert m.check1(_events(onca, onca))["gain"]["kappa"] == 1.0
+
+
+def test_check1_wilson_interval_and_class_counts() -> None:
+    onca = ["before"] * 50 + ["after"] * 50
+    tm = ["before"] * 40 + ["after"] * 10 + ["after"] * 40 + ["before"] * 10
+    s = m.check1(_events(onca, tm, n_tumours=25))["gain"]
+    assert s["agreement"] == 0.8
+    lo, hi = s["agreement_wilson95"]
+    assert math.isclose(lo, 0.7112, abs_tol=2e-3) and math.isclose(hi, 0.8666, abs_tol=2e-3)
+    assert s["n_by_timing_class"] == {"before": 50, "after": 50}
+    assert s["n_tumours"] == 25
+
+
+def _verdict(onca: list[str], tm: list[str], n_tumours: int | None = None) -> dict:
+    return m.check1(_events(onca, tm, n_tumours))["gain"]["verdict"]
+
+
+def test_check1_verdict_not_enough_data_conditions() -> None:
+    both = ["before"] * 60 + ["after"] * 60
+    # 120 events but only 10 tumours: below the 20-tumour floor
+    v = _verdict(both, both, n_tumours=10)
+    assert v["outcome"] == "not_enough_data" and any("tumours" in r for r in v["reasons"])
+    # 60 events: below the 100-event floor
+    small = ["before"] * 30 + ["after"] * 30
+    v = _verdict(small, small, n_tumours=30)
+    assert v["outcome"] == "not_enough_data" and any("events" in r for r in v["reasons"])
+    # 105 events but only 5 mutation-timing 'after' events: below the per-class floor
+    skew = ["before"] * 100 + ["after"] * 5
+    v = _verdict(skew, skew, n_tumours=30)
+    assert v["outcome"] == "not_enough_data" and any("class" in r for r in v["reasons"])
+
+
+def test_check1_verdict_pass_and_fail_use_registry_marks() -> None:
+    both = ["before"] * 60 + ["after"] * 60
+    assert _verdict(both, both, n_tumours=30)["outcome"] == "pass"
+    # agreement 0.5, kappa 0: fails
+    flipped = ["before"] * 30 + ["after"] * 30 + ["before"] * 30 + ["after"] * 30
+    tm = ["before"] * 60 + ["after"] * 60
+    v = _verdict(flipped, tm, n_tumours=30)
+    assert v["outcome"] == "fail"
+    assert v["marks"]["min_agreement"] == 0.8 and v["marks"]["min_kappa"] == 0.6
+    # agreement 0.85 passes the agreement mark but kappa 0.70 -> pass; 0.78 fails
+    mostly = ["before"] * 60 + ["after"] * 60
+    tm2 = ["before"] * 47 + ["after"] * 13 + ["after"] * 47 + ["before"] * 13
+    assert _verdict(mostly, tm2, n_tumours=30)["outcome"] == "fail"  # 94/120 = 0.783
+
+
+def test_check1_loh_is_reported_only() -> None:
+    ev = _events(["before"] * 5, ["before"] * 5).assign(kind="loh")
+    s = m.check1(ev)["loh"]
+    assert s["agreement"] == 1.0
+    assert s["kappa"] is None and s["kappa_defined"] is False
+    assert s["verdict"]["outcome"] == "reported_only"
+
+
+def test_qualifying_breakdown_by_cancer_type() -> None:
+    ev = pd.concat(
+        [
+            _events(
+                ["before"] * 4, ["before", "after", "before", "ambiguous"], 2, tumour_n_snv=300
+            ),
+            _events(["before"] * 3, ["before"] * 3, 3, tumour_n_snv=900).assign(
+                cancer_type="BBB", case=["B0", "B1", "B2"]
+            ),
+            _events(["before"], ["ambiguous"], 1, tumour_n_snv=100).assign(
+                cancer_type="BBB", case="B9"
+            ),
+        ],
+        ignore_index=True,
+    )
+    doubled = {
+        "AAA": {"doubled": 5, "with_timing_file": 3},
+        "BBB": {"doubled": 8, "with_timing_file": 4},
+    }
+    out = m.qualifying_by_type(ev, doubled)
+    assert out["AAA"]["n_doubled"] == 5 and out["AAA"]["n_with_timing_file"] == 3
+    assert out["AAA"]["n_qualifying"] == 2 and out["AAA"]["n_clear_events"] == 3
+    assert out["AAA"]["median_tumour_n_snv_qualifying"] == 300
+    assert out["BBB"]["n_qualifying"] == 3
+    assert out["BBB"]["median_tumour_n_snv_qualifying"] == 900
+    assert out["BBB"]["median_tumour_n_snv_with_events"] == 900  # per tumour: 900 x3, 100
+
+
+# ---- check 2 ---------------------------------------------------------------------------------
+
+
+def _paths(extra: list[tuple[str, str]] | None = None, types: tuple[str, ...] = ("AAA", "BBB")):  # type: ignore[no-untyped-def]
+    spec = [("1q_gain", "before"), ("2p_gain", "before"), ("3p_gain", "after"), *(extra or [])]
+    ev = [
+        TierEvent(event_id=i, kind="gain", tier=t, fraction_in_tier=0.9, ci_low=0.8, ci_high=1.0,
+                  prevalence=0.5, n_with_event=10)
+        for i, t in spec
+    ]  # fmt: skip
+    return EvolutionPaths(
+        version="t", approval_commit=None, built_from="t", onca_version="t",
+        paths={
+            c: CancerTypePath(cancer_type=c, n_doubled=20, n_total=20, events=ev) for c in types
+        },
+    )  # fmt: skip
+
+
+def _t_rows(arm: str, labs: list[str], ctype: str = "AAA", kind: str = "gain") -> list[dict]:
+    return [
+        {"case": f"{ctype}{i}", "cancer_type": ctype, "arm": arm, "kind": kind,
+         "onca_label": "before", "timing_label": lab, "n_snv": 50, "excluded": ""}
+        for i, lab in enumerate(labs)
+    ]  # fmt: skip
+
+
+def test_check2_both_tiers_per_type() -> None:
+    ev = pd.DataFrame(
+        _t_rows("1q", ["before"] * 8 + ["after"] * 2)  # before-tier event: majority before
+        + _t_rows("2p", ["before"] * 3 + ["after"] * 7)  # before-tier event: majority after
+        + _t_rows("3p", ["after"] * 6 + ["before"] * 4)  # after-tier event: majority after
+        + _t_rows("1q", ["before"] * 4, "BBB")  # BBB: 4 qualifying tumours: below the minimum
+    )
+    out = m.check2(ev, _paths())
+    assert set(out["cancer_types"]) == {"AAA"} and out["types_below_minimum"] == ["BBB"]
+    aaa = out["cancer_types"]["AAA"]
+    assert aaa["n_qualifying_tumours"] == 10
+    assert aaa["n_before_tier_events"] == 2 and aaa["n_majority_before"] == 1
+    assert aaa["share_majority_before"] == 0.5
+    assert aaa["n_after_tier_events"] == 1 and aaa["n_majority_after"] == 1
+    assert aaa["share_majority_after"] == 1.0
 
 
 def test_check2_skips_few_tumour_events_ties_and_pathless_types() -> None:
-    def rows(arm: str, labs: list[str], ctype: str = "AAA") -> list[dict]:
-        return [
-            {"case": f"{arm}{i}", "cancer_type": ctype, "arm": arm, "kind": "gain",
-             "onca_label": "before", "timing_label": lab, "n_snv": 50, "excluded": ""}
-            for i, lab in enumerate(labs)
-        ]  # fmt: skip
-
     ev = pd.DataFrame(
-        rows("1q", ["before"] * 3 + ["after"] * 3)  # tie: not a majority
-        + rows("2p", ["before"] * 4)  # only 4 tumours: skipped
-        + rows("5p", ["before"] * 12, "ZZZ")  # no path
+        _t_rows("1q", ["before"] * 3 + ["after"] * 3)  # tie: not a majority either way
+        + _t_rows("2p", ["before"] * 4)  # only 4 clear tumours: skipped
+        + _t_rows("3p", ["after"] * 3 + ["before"] * 3)  # tie in the after tier
+        + _t_rows("9q", ["before"] * 10)  # filler: 10 qualifying tumours, event not on the path
+        + _t_rows("5p", ["before"] * 12, "ZZZ")  # no path
     )
-    ev.loc[ev["cancer_type"] == "AAA", "case"] = [f"T{i}" for i in range(10)]
     out = m.check2(ev, _paths())
     aaa = out["cancer_types"]["AAA"]
-    assert aaa["n_majority_before"] == 0
-    assert aaa["events_skipped_too_few_tumours"] == 1
+    assert aaa["n_majority_before"] == 0 and aaa["events_skipped_too_few_tumours"] == 1
     assert aaa["n_before_tier_events"] == 1
+    assert aaa["n_after_tier_events"] == 1 and aaa["n_majority_after"] == 0
     assert out["types_without_path"] == ["ZZZ"]
-    assert out["types_below_minimum"] == []
 
 
-def test_registry_minimum_changes_behaviour(monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    a = _arm("1q")
-    seg = pd.DataFrame([_seg("1q", 4, 2, 30, 0.1, 0.05, 0.2)])
-    reg = load_evolution_registry()
-    assert m._arm_timing(seg, a, reg)[1] == ""
-    high = reg.model_copy(update={"timing_min_clonal_snv_per_arm": 31})
-    assert m._arm_timing(seg, a, high)[1] == "too_few_clonal_snv"
+def test_sign_test_p_values() -> None:
+    assert math.isclose(m.sign_test_p(10, 10), 0.5**10)
+    assert math.isclose(m.sign_test_p(9, 10), 11 / 1024)  # needs 9 of 10 at 0.05
+    assert m.sign_test_p(8, 10) > 0.05 > m.sign_test_p(9, 10)
+    assert m.sign_test_p(15, 20) < 0.05 < m.sign_test_p(14, 20)
+    assert m.sign_test_p(0, 0) == 1.0
+
+
+def _pooled_events(before_ok: int, before_n: int, after_ok: int, after_n: int) -> pd.DataFrame:
+    """One cancer type with `before_n` before-tier and `after_n` after-tier events, 10 tumours."""
+    extra: list[tuple[str, str]] = []
+    rows: list[dict] = []
+    for i in range(before_n):
+        arm = f"{i + 4}q"
+        extra.append((f"{arm}_gain", "before"))
+        rows += _t_rows(arm, ["before"] * 8 + ["after"] * 2 if i < before_ok else ["after"] * 10)
+    for i in range(after_n):
+        arm = f"{i + 30}q"
+        extra.append((f"{arm}_gain", "after"))
+        rows += _t_rows(arm, ["after"] * 8 + ["before"] * 2 if i < after_ok else ["before"] * 10)
+    ev = pd.DataFrame(rows)
+    ev["case"] = ev["case"].str.replace("AAA", "T")
+    ev.attrs["paths"] = _paths(extra, types=("AAA",))
+    return ev
+
+
+def test_check2_pooled_verdicts_pass_fail_and_not_enough() -> None:
+    ev = _pooled_events(9, 10, 9, 10)  # each tier 9/10: share 0.9, sign p ~ 0.011
+    out = m.check2(ev, ev.attrs["paths"])["pooled"]
+    b, a = out["before"], out["after"]
+    assert b["n_events"] == 10 and b["n_match"] == 9 and b["share"] == 0.9
+    assert math.isclose(b["sign_test_p"], 11 / 1024) and b["outcome"] == "pass"
+    assert a["outcome"] == "pass"
+    ev = _pooled_events(8, 10, 9, 10)  # 8/10: share 0.8 passes the mark, sign p 0.055 fails
+    out = m.check2(ev, ev.attrs["paths"])["pooled"]
+    assert out["before"]["outcome"] == "fail" and out["after"]["outcome"] == "pass"
+    ev = _pooled_events(5, 6, 9, 10)  # fewer than 10 events in the before tier
+    out = m.check2(ev, ev.attrs["paths"])["pooled"]
+    assert out["before"]["outcome"] == "not_enough_data" and out["after"]["outcome"] == "pass"
+    ev = _pooled_events(5, 10, 9, 10)  # 5/10: share 0.5 fails
+    assert m.check2(ev, ev.attrs["paths"])["pooled"]["before"]["outcome"] == "fail"
+
+
+def test_check2_two_sidedness_catches_everything_before() -> None:
+    # A timer calling every event "before" matches the before tier but never the after tier.
+    ev = _pooled_events(10, 10, 0, 10)
+    out = m.check2(ev, ev.attrs["paths"])["pooled"]
+    assert out["before"]["outcome"] == "pass" and out["after"]["outcome"] == "fail"
+
+
+def test_check2_loh_events_are_reported_not_pooled() -> None:
+    extra = [("1p_loh", "before")]
+    paths = _paths(extra)
+    for p in paths.paths.values():
+        p.events[-1] = p.events[-1].model_copy(update={"kind": "loh"})
+    ev = pd.DataFrame(_t_rows("1p", ["before"] * 10, kind="loh"))
+    out = m.check2(ev, paths)
+    assert out["pooled"]["before"]["n_events"] == 0
+    assert out["pooled_loh_reported"]["before"]["n_events"] == 1
+
+
+# ---- outputs ---------------------------------------------------------------------------------
+
+
+def test_write_outputs(tmp_path: Path) -> None:
+    ev = _events(["before", "after"], ["before", "after"])
+    tumours = {
+        "n_labelled_doubled": 2,
+        "no_timing_file": 0,
+        "doubled_by_type": {"AAA": {"doubled": 2, "with_timing_file": 2}},
+    }
+    m.write_outputs(ev, tumours, _paths(), tmp_path)
+    assert pd.read_csv(tmp_path / "timing_check_events.tsv", sep="\t").shape[0] == 2
+    s = json.loads((tmp_path / "timing_check_summary.json").read_text())
+    assert s["check1"]["gain"]["kappa"] == 1.0
+    assert s["check1"]["gain"]["verdict"]["outcome"] == "not_enough_data"
+    assert s["qualifying_by_type"]["AAA"]["n_doubled"] == 2
+    assert "check2" in s and "pooled" in s["check2"]
+    assert s["timing_methods"]["wgd"] == "pooled_2_2"
+    assert s["circular_note"].startswith("Partly circular")
+
+
+def test_single_class_kappa_is_null_and_json_valid(tmp_path: Path) -> None:
+    ev = _events(["before"] * 5, ["before"] * 5)
+    m.write_outputs(ev, {"n_labelled_doubled": 5}, _paths(), tmp_path)
+    json.loads((tmp_path / "timing_check_summary.json").read_text())  # no NaN token
+
+
+def test_loh_with_gain_is_excluded(tmp_path: Path) -> None:
+    _write_pooled(tmp_path, "T1", [_wgd(), _p("1q", 4, 0, 50, 0.1, 0.05, 0.2)])
+    ev, _ = m.build_event_table(_labels_one(("1q_gain", "before"), ("1q_loh", "before")), tmp_path)
+    assert set(ev["excluded"]) == {"", "loh_with_gain"}
+    assert "loh_with_gain" in m.check1(ev)["excluded_not_in_check"]

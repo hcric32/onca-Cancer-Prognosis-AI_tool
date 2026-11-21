@@ -39,12 +39,7 @@ def test_registry_loads_draft_values() -> None:
     assert isinstance(reg.min_doubled_per_cancer_type, int)
     assert reg.min_doubled_per_cancer_type > 0
     assert reg.min_doubled_per_cancer_type == raw["min_doubled_per_cancer_type"]
-    assert [c.id for c in reg.checks] == [
-        "arm_loh_vs_absolute",
-        "timing_vs_pcawg",
-        "tiers_vs_pcawg",
-        "next_events_vs_relapse",
-    ]
+    assert sorted({c.group for c in reg.checks}) == ["0", "1", "2", "3", "3a"]
 
 
 def test_paths_file_is_empty() -> None:

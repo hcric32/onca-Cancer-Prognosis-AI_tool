@@ -6,11 +6,22 @@ from __future__ import annotations
 import json
 from functools import cache
 from importlib.resources import files
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+# Where a pass mark comes from: a bar already registered for Onca or taken from a paper
+# ("published_bar"), a reasoned Onca choice where no paper gives one ("onca_rule_of_thumb"), or
+# a figure that is reported but never decides pass/fail ("reported_only").
+CheckBasis = Literal["published_bar", "onca_rule_of_thumb", "reported_only"]
 
 
 class EvolutionCheck(BaseModel):
+    """One registered statistic of a validation check. A check (``group``, e.g. "1" or "3a") may
+    have several entries; it passes only when every entry with ``counts_toward_status`` meets its
+    mark (``min_value`` and/or ``max_value``) with at least ``min_n`` units of ``n_definition``.
+    The optional fields default to empty so older registry files still load."""
+
     model_config = ConfigDict(extra="forbid")
 
     id: str
@@ -19,6 +30,14 @@ class EvolutionCheck(BaseModel):
     min_value: float | None
     source: str
     counts_toward_status: bool
+    group: str = ""
+    basis: CheckBasis | None = None
+    max_value: float | None = None
+    min_n: int | None = None
+    n_definition: str = ""
+    reasoning: str = ""
+    on_fail: str = ""
+    requires: list[str] = Field(default_factory=list)  # groups that must pass first
 
 
 class OutcomeStatement(BaseModel):
@@ -53,6 +72,19 @@ class EvolutionRegistry(BaseModel):
     timing_min_tumours_per_event: int
     timing_min_arm_coverage: float  # draft; mirrors evolution.labels.MIN_COVERAGE (0.5)
     timing_wgd_state: tuple[int, int]
+    # Draft (Task 12) mapping inputs; see docs/validation/evolution-checks.md.
+    timing_min_reads_per_clonal_copy: float = 5.0  # GRITIC (Baker 2024) sample filter
+    # Which MutationTimeR column times the arm's gain, keyed by the dominant major copy number
+    # ("3" -> time_2nd: the gain after doubling; "4" -> time: the gain before doubling). Majors
+    # not listed are not timed (2: the only duplication is the doubling itself; >= 5: not timed).
+    timing_gain_column_by_major: dict[str, Literal["time", "time_2nd"]] = Field(
+        default_factory=dict
+    )
+    timing_wgd_time_method: Literal["median_2_2", "snv_weighted_2_2", "pooled_2_2"] = "median_2_2"
+    timing_arm_time_method: Literal["snv_weighted_bounds", "pooled_arm_state"] = (
+        "snv_weighted_bounds"
+    )
+    check3_min_pairs_per_cancer_type_for_shuffle: int = 2
     driver_amplifications: dict[str, list[str]]
     checks: list[EvolutionCheck]
     outcome_statements: list[OutcomeStatement]

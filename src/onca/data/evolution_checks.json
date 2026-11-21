@@ -6,18 +6,29 @@
   "loh_neutral": 0.2,
   "high_ploidy": 5.5,
   "min_doubled_per_cancer_type": 40,
-  "timing_check_draft_note": "DRAFT registry (Task 12, 2026-11-21), awaiting Harry's approval. Pass marks and inputs are written before any check is run on real data. The packaged paths were built with min_doubled_per_cancer_type 30 and are rebuilt with the approved value in Task 13. timing_wgd_time_method / timing_arm_time_method / timing_gain_column_by_major / timing_min_reads_per_clonal_copy are NOT yet implemented in timing_check.py / mutation_timing.R: see 'Required code changes before the run' in docs/validation/evolution-checks.md.",
+  "timing_check_draft_note": "DRAFT registry awaiting Harry's approval of marks and wording together. Decisions recorded 2026-11-21: pooled timing (PCAWG approach) with the SNV-weighted mean only as a per-tumour fallback when pooling fails; per-state column rule; check 1 0.80 / kappa 0.60 with the 'partly circular' framing wherever its result appears; min_doubled_per_cancer_type 40; driver amplifications deferred ('not yet added'); check 3a sample 500 (the committed 300 plus 200 by the same seeded rule); 3a one-sided share <= 0.15 is a gate. Nothing has been run on real data. The packaged paths were built with min_doubled 30 and are rebuilt in Task 13. Keys the timing scripts must implement are listed in docs/validation/evolution-checks.md ('Registry keys for the implementers').",
   "timing_min_clonal_snv_per_arm": 20,
   "timing_min_clonal_snv_wgd_time": 20,
   "timing_min_tumours_per_cancer_type": 10,
   "timing_min_tumours_per_event": 5,
   "timing_min_arm_coverage": 0.5,
-  "timing_wgd_state": [2, 2],
+  "timing_wgd_state": [
+    2,
+    2
+  ],
   "timing_min_reads_per_clonal_copy": 5.0,
-  "timing_gain_column_by_major": {"3": "time_2nd", "4": "time"},
+  "timing_gain_column_by_major": {
+    "3": "time_2nd",
+    "4": "time"
+  },
   "timing_wgd_time_method": "pooled_2_2",
   "timing_arm_time_method": "pooled_arm_state",
+  "check1_min_tumours": 20,
+  "check1_min_events_per_class": 10,
+  "check2_sign_test_alpha": 0.05,
   "check3_min_pairs_per_cancer_type_for_shuffle": 2,
+  "timing_pooling_fallback": "snv_weighted",
+  "source_concordance_sample_size": 500,
   "driver_amplifications": {},
   "checks": [
     {
@@ -66,12 +77,12 @@
       "statement": "Onca's copy-number-only before/after-doubling labels for arm gains agree with mutation-based timing (MutationTimeR on TCGA MC3 SNVs, same ASCAT copy number and purity).",
       "statistic": "agreement over gain events both sides label before or after (ambiguous on either side excluded and counted)",
       "min_value": 0.8,
-      "source": "Onca rule of thumb (no published accuracy exists for copy-number-only timing vs SNV timing; research report, 'Open truth sets' section)",
+      "source": "Onca rule of thumb (no published accuracy exists for copy-number-only timing vs SNV timing; research report, 'Open truth sets' section); mark approved by Harry 2026-11-21 (3)",
       "counts_toward_status": true,
       "basis": "onca_rule_of_thumb",
       "min_n": 100,
       "n_definition": "gain events labelled before/after by both sides, from at least 20 tumours and with at least 10 events in each mutation-timing class",
-      "reasoning": "At most one in five clear labels contradicted. Set a little below the arm-call bar (0.85) because the truth is itself noisy on exome data (few SNVs per arm, wide MutationTimeR intervals) and GRITIC (Baker 2024) found 29.8% of posterior probability on gained segments of doubled tumours on non-parsimonious routes. At n = 100 and 0.80 the 95% Wilson interval is 0.71-0.87.",
+      "reasoning": "At most one in five clear labels contradicted. Set a little below the arm-call bar (0.85) because the truth is itself noisy on exome data (few SNVs per arm, wide MutationTimeR intervals) and GRITIC (Baker 2024) found 29.8% of posterior probability on gained segments of doubled tumours on non-parsimonious routes. At n = 100 and 0.80 the 95% Wilson interval is 0.71-0.87. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one.",
       "on_fail": "Gain timing stays 'not validated'; gains do not count toward placement or 'what comes next'; the result is shown. Too few events (below min_n) = 'not enough data', recorded as such, not a pass and not a fail."
     },
     {
@@ -80,13 +91,13 @@
       "statement": "As above, chance-corrected.",
       "statistic": "Cohen's kappa (before/after) over the same events",
       "min_value": 0.6,
-      "source": "Onca rule of thumb, anchored on the Landis & Koch 1977 (Biometrics 33:159-174) band 'substantial' = 0.61-0.80 (bands checked in secondary sources, not the original paper)",
+      "source": "Onca rule of thumb, anchored on the Landis & Koch 1977 (Biometrics 33:159-174) band 'substantial' = 0.61-0.80 (bands checked in secondary sources, not the original paper); mark approved by Harry 2026-11-21 (3)",
       "counts_toward_status": true,
       "basis": "onca_rule_of_thumb",
       "min_n": 100,
       "n_definition": "as for timing_gain_agreement",
-      "reasoning": "If most clear gains fall on one side (e.g. 4:2 'before'), agreement alone can be high by chance; kappa corrects for that. 0.60 is the lower edge of 'substantial'. Kappa is not judged if either mutation-timing class has fewer than 10 events ('not enough data').",
-      "on_fail": "As for timing_gain_agreement."
+      "reasoning": "If most clear gains fall on one side (e.g. 4:2 'before'), agreement alone can be high by chance; kappa corrects for that. 0.60 is the lower edge of 'substantial'. Kappa is not judged if either mutation-timing class has fewer than 10 events ('not enough data'). Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one.",
+      "on_fail": "As for timing_gain_agreement. If kappa cannot be computed (one class empty on a side), the outcome is 'kappa_undefined': not passed, worded as such."
     },
     {
       "id": "timing_gain_ambiguous_share",
@@ -123,7 +134,7 @@
       "basis": "onca_rule_of_thumb",
       "min_n": 10,
       "n_definition": "before-tier events evaluated, pooled; plus a one-sided sign test vs 0.5 at p < 0.05 (with 10 events this needs 9)",
-      "reasoning": "A tier is a majority statement, so the check asks whether the majority replicates. Chance is about 0.5; 0.70 leaves a margin, and the sign test stops a tiny number of events passing by luck.",
+      "reasoning": "A tier is a majority statement, so the check asks whether the majority replicates. Chance is about 0.5; 0.70 leaves a margin, and the sign test stops a tiny number of events passing by luck. The sign-test p is approximate: events within a cancer type share tumours, so they are not fully independent.",
       "on_fail": "Tiers are shown with 'tier not confirmed by mutation timing'; the gain-timing status still depends on check 1. Fewer than 10 events = 'not enough data'."
     },
     {
@@ -137,7 +148,7 @@
       "basis": "onca_rule_of_thumb",
       "min_n": 10,
       "n_definition": "after-tier events evaluated, pooled; one-sided sign test p < 0.05",
-      "reasoning": "A one-sided check would pass a timer that calls everything 'before'. Checking both tiers needs the timing to separate them.",
+      "reasoning": "A one-sided check would pass a timer that calls everything 'before'. Checking both tiers needs the timing to separate them. The sign-test p is approximate: events within a cancer type share tumours, so they are not fully independent.",
       "on_fail": "As tiers_before_majority. Per cancer type figures are reported only."
     },
     {
@@ -154,7 +165,9 @@
       "n_definition": "usable pairs in cancer types with >= 2 usable pairs (shuffle-informative pairs); patients in the TCGA path cohort are included",
       "reasoning": "p < 0.05 one-sided is the conventional bar. A pair alone in its cancer type can only be shuffled with itself: it adds the same hit to the observed and every shuffled rate, so it cannot move p, and it is left out of n and of the headline rate (reported separately). 20 pairs is the plan's floor; below it the check is 'not enough pairs' and stays exploratory.",
       "on_fail": "'What comes next' stays labelled exploratory; result shown. If check 3a did not pass, the result is reported as 'not interpretable (GDC vs hg19 readings differ)' and cannot pass.",
-      "requires": ["3a"]
+      "requires": [
+        "3a"
+      ]
     },
     {
       "id": "next_events_vs_relapse_reported",
@@ -236,7 +249,7 @@
       "basis": "onca_rule_of_thumb",
       "min_n": 100,
       "n_definition": "tumours called doubled by both sources",
-      "reasoning": "A systematic excess on one side (e.g. GDC finds more gains) would change which events are 'missing' in the primary and so the prediction pool, even when kappa looks fine.",
+      "reasoning": "A systematic excess on one side (e.g. GDC finds more gains) would change which events are 'missing' in the primary and so the prediction pool, even when kappa looks fine. Approved as a gate by Harry 2026-11-21 (7).",
       "on_fail": "As for source_concordance_wgd_agreement."
     },
     {
@@ -250,13 +263,13 @@
       "basis": "onca_rule_of_thumb",
       "min_n": 100,
       "n_definition": "tumours compared (for the doubling gates); tumours doubled on both sides (for the event gates)",
-      "reasoning": "At agreement 0.90 and n = 100 the 95% Wilson interval is 0.83-0.95, narrow enough to tell a pass from a clear fail. With the draft sample of 300 (cap 30 per type), about half are expected doubled on both sides. Below 100: 'not enough tumours', and check 3 cannot pass.",
+      "reasoning": "At agreement 0.90 and n = 100 the 95% Wilson interval is 0.83-0.95, narrow enough to tell a pass from a clear fail. The sample is 500 (Harry 2026-11-21 (6): the committed 300 plus 200 more chosen by the same seeded rule before any result), so about 225 tumours are expected to be doubled on both sides (TCGA doubling rate 45%), well above 100 for the event gates (Wilson interval at 0.85 and n = 225: about 0.80-0.89). Below 100: 'not enough tumours', and check 3 cannot pass.",
       "on_fail": "As for source_concordance_wgd_agreement."
     },
     {
       "id": "source_concordance_reported",
       "group": "3a",
-      "statement": "Label agreement on co-labelled arms only; ambiguous share each side; high-ploidy and QC exclusions on one side only; per-cancer-type figures (GBM, LGG, OV first); ploidy differences (source vs estimator).",
+      "statement": "Label agreement on co-labelled arms only; ambiguous share each side; high-ploidy and QC exclusions on one side only; per-cancer-type figures (GBM, LGG, OV first; about 15 per type at n = 500); ploidy differences (source vs estimator).",
       "statistic": "as written by source_concordance.py",
       "min_value": null,
       "source": "Task 12 draft",
@@ -266,5 +279,140 @@
       "on_fail": "Not applicable (reported only)."
     }
   ],
-  "outcome_statements": []
+  "outcome_statements": [],
+  "check_outcomes": [
+    {
+      "group": "0",
+      "status_key": "evolution.arm_loh",
+      "outcome": "pass",
+      "evidence": "check 0 PASS: per-arm LOH vs ABSOLUTE agreement {agreement}, kappa {kappa} ({n_tumours} tumours, {n_arms} arms); bar agreement >= 0.85 and kappa >= 0.70",
+      "user_text": "Per-arm LOH calls are validated: they matched an independent caller (ABSOLUTE) on {agreement} of arms (kappa {kappa}; {n_tumours} TCGA tumours) (see docs/validation/evolution-checks.md)."
+    },
+    {
+      "group": "0",
+      "status_key": "evolution.arm_loh",
+      "outcome": "fail",
+      "evidence": "check 0 FAIL: per-arm LOH vs ABSOLUTE agreement {agreement}, kappa {kappa} ({n_tumours} tumours); bar agreement >= 0.85 and kappa >= 0.70",
+      "user_text": "Per-arm LOH calls are not validated: they matched an independent caller (ABSOLUTE) on {agreement} of arms (kappa {kappa}), below the pre-registered bar (0.85 and 0.70). LOH events are shown but do not count toward the path (see docs/validation/evolution-checks.md)."
+    },
+    {
+      "group": "0",
+      "status_key": "evolution.arm_loh",
+      "outcome": "not_enough_data",
+      "evidence": "check 0 NOT ENOUGH DATA: {n_tumours} tumours compared (100 needed)",
+      "user_text": "Per-arm LOH calls are not validated: too few tumours could be compared with an independent caller ({n_tumours}; 100 needed) (see docs/validation/evolution-checks.md)."
+    },
+    {
+      "group": "1",
+      "status_key": "evolution.timing.gain",
+      "outcome": "pass",
+      "evidence": "check 1 PASS: gain labels vs MutationTimeR (TCGA MC3) agreement {agreement}, kappa {kappa} ({n_events} gains, {n_tumours} tumours); bar 0.80 and 0.60 (Onca rule of thumb). Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. Single clonal cluster at purity (no subclonal clustering in MC3): times may be biased late.",
+      "user_text": "Before/after-doubling labels for arm gains are validated against mutation-based timing (MutationTimeR on TCGA exome mutations): they agreed on {agreement} of {n_events} gains in {n_tumours} tumours (kappa {kappa}). Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. Most tumours that could be timed were high-mutation cancers. The mutation data carry no subclone information, so some later mutations are counted as early-clonal copies of one, which can make gains look later than they are. (see docs/validation/evolution-checks.md)"
+    },
+    {
+      "group": "1",
+      "status_key": "evolution.timing.gain",
+      "outcome": "fail",
+      "evidence": "check 1 FAIL: gain labels vs MutationTimeR agreement {agreement}, kappa {kappa} ({n_events} gains, {n_tumours} tumours); bar 0.80 and 0.60. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. Single clonal cluster at purity (no subclonal clustering in MC3): times may be biased late.",
+      "user_text": "Before/after-doubling labels for arm gains are not validated: they agreed with mutation-based timing on {agreement} of {n_events} gains (kappa {kappa}), below the pre-registered bar (0.80 and 0.60). Gain labels are shown but do not count toward the path. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. Most tumours that could be timed were high-mutation cancers. The mutation data carry no subclone information, so some later mutations are counted as early-clonal copies of one, which can make gains look later than they are. (see docs/validation/evolution-checks.md)"
+    },
+    {
+      "group": "1",
+      "status_key": "evolution.timing.gain",
+      "outcome": "not_enough_data",
+      "evidence": "check 1 NOT ENOUGH DATA: {n_events} clearly timed gains in {n_tumours} tumours (100 from 20 tumours, 10 per side, needed). Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one.",
+      "user_text": "Before/after-doubling labels for arm gains are not validated: exome mutations timed too few gains clearly ({n_events}; 100 from at least 20 tumours needed). Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. (see docs/validation/evolution-checks.md)"
+    },
+    {
+      "group": "1",
+      "status_key": "evolution.timing.cnloh",
+      "outcome": "not_evaluable",
+      "evidence": "copy-neutral LOH timing reported only (Harry 2026-11-21 (4)): MutationTimeR times the duplication of the retained allele, which in a doubled tumour is the doubling itself",
+      "user_text": "Timing of copy-neutral LOH is not validated: mutation-based timing of these arms measures the doubling itself, not the LOH, so no independent check exists yet (see docs/validation/evolution-checks.md)."
+    },
+    {
+      "group": "1",
+      "status_key": "evolution.timing.gain",
+      "outcome": "kappa_undefined",
+      "evidence": "check 1 KAPPA UNDEFINED: one side put every clearly timed gain in one class ({n_events} gains, {n_tumours} tumours); treated as not passed. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one.",
+      "user_text": "Before/after-doubling labels for arm gains are not validated: every clearly timed gain fell on the same side of doubling for one of the two methods, so agreement could not be told apart from chance. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. (see docs/validation/evolution-checks.md)"
+    },
+    {
+      "group": "2",
+      "status_key": null,
+      "outcome": "pass",
+      "evidence": "check 2 PASS: before-tier share {share_before} (n {n_before}, p {p_before}); after-tier share {share_after} (n {n_after}, p {p_after}); bar 0.70 and sign test p < 0.05 each. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one.",
+      "user_text": "The before/after-doubling tiers of the TCGA paths matched mutation-based timing for {share_before} of before-doubling and {share_after} of after-doubling events that could be timed. This uses the same partly circular comparison as the gain-timing check (see docs/validation/evolution-checks.md)."
+    },
+    {
+      "group": "2",
+      "status_key": null,
+      "outcome": "fail",
+      "evidence": "check 2 FAIL: before-tier share {share_before} (n {n_before}, p {p_before}); after-tier share {share_after} (n {n_after}, p {p_after}); bar 0.70 and p < 0.05 each. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one.",
+      "user_text": "The before/after-doubling tiers of the TCGA paths were not confirmed by mutation-based timing ({share_before} of before-doubling and {share_after} of after-doubling events matched; 0.70 each needed). This uses the same partly circular comparison as the gain-timing check (see docs/validation/evolution-checks.md)."
+    },
+    {
+      "group": "2",
+      "status_key": null,
+      "outcome": "not_enough_data",
+      "evidence": "check 2 NOT ENOUGH DATA: {n_before} before-tier and {n_after} after-tier events evaluable (10 each needed). Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one.",
+      "user_text": "The before/after-doubling tiers of the TCGA paths have not been checked against mutation-based timing: too few events could be timed from exome mutations. This uses the same partly circular comparison as the gain-timing check (see docs/validation/evolution-checks.md)."
+    },
+    {
+      "group": "3",
+      "status_key": "evolution.next_events",
+      "outcome": "pass",
+      "evidence": "check 3 PASS: hit rate {hit_rate} vs cross-patient shuffle {null_mean}, one-sided p {p} ({n_pairs} shuffle-informative pairs; check 3a passed)",
+      "user_text": "'What comes next' passed its relapse check: in {n_pairs} TCGA primary-relapse pairs, recurrences gained the events listed for their own primary more often than events listed for other patients of the same cancer type ({hit_rate} vs {null_mean}; p = {p}). It shows which events are common next in similar tumours; it is a research inference, not a prediction for this tumour (see docs/validation/evolution-checks.md)."
+    },
+    {
+      "group": "3",
+      "status_key": "evolution.next_events",
+      "outcome": "fail",
+      "evidence": "check 3 FAIL: hit rate {hit_rate} vs cross-patient shuffle {null_mean}, one-sided p {p} ({n_pairs} pairs)",
+      "user_text": "'What comes next' is exploratory: in {n_pairs} TCGA primary-relapse pairs, recurrences did not gain the events listed for their own primary more often than other patients' events ({hit_rate} vs {null_mean}; p = {p}) (see docs/validation/evolution-checks.md)."
+    },
+    {
+      "group": "3",
+      "status_key": "evolution.next_events",
+      "outcome": "not_enough_data",
+      "evidence": "check 3 NOT ENOUGH PAIRS: {n_pairs} shuffle-informative pairs (20 needed)",
+      "user_text": "'What comes next' is exploratory: too few TCGA primary-relapse pairs could be tested ({n_pairs}; 20 needed) (see docs/validation/evolution-checks.md)."
+    },
+    {
+      "group": "3",
+      "status_key": "evolution.next_events",
+      "outcome": "not_interpretable",
+      "evidence": "check 3 NOT INTERPRETABLE: check 3a did not pass ({source_outcome}); hit rate {hit_rate} vs shuffle {null_mean}, p {p} reported only",
+      "user_text": "'What comes next' is exploratory: its relapse check could not be interpreted, because Onca read the same tumours differently from the two TCGA data sources the check relies on (see docs/validation/evolution-checks.md)."
+    },
+    {
+      "group": "3",
+      "status_key": "evolution.next_events",
+      "outcome": "not_evaluable",
+      "evidence": "check 3 NOT EVALUABLE: no counted event in any recurrence",
+      "user_text": "'What comes next' is exploratory: no recurrence had an event Onca could count, so the relapse check could not be scored (see docs/validation/evolution-checks.md)."
+    },
+    {
+      "group": "3a",
+      "status_key": null,
+      "outcome": "pass",
+      "evidence": "check 3a PASS: {n_tumours} tumours; doubling agreement {wgd_agreement}, kappa {wgd_kappa}; events ({n_doubled_both} doubled on both) agreement {event_agreement}, kappa {event_kappa}; one-sided {one_sided_max}",
+      "user_text": "Onca read the same TCGA tumours consistently from both data sources (doubling call agreed for {wgd_agreement}; arm events for {event_agreement}) (see docs/validation/evolution-checks.md)."
+    },
+    {
+      "group": "3a",
+      "status_key": null,
+      "outcome": "fail",
+      "evidence": "check 3a FAIL: {n_tumours} tumours; doubling agreement {wgd_agreement}, kappa {wgd_kappa}; events agreement {event_agreement}, kappa {event_kappa}; one-sided {one_sided_max}; bars 0.90/0.80, 0.85/0.70, <= 0.15",
+      "user_text": "Onca read the same TCGA tumours differently from the two data sources (doubling call agreed for {wgd_agreement}; arm events for {event_agreement}), so the relapse check cannot be interpreted (see docs/validation/evolution-checks.md)."
+    },
+    {
+      "group": "3a",
+      "status_key": null,
+      "outcome": "not_enough_data",
+      "evidence": "check 3a NOT ENOUGH TUMOURS: {n_tumours} compared, {n_doubled_both} doubled on both (100 each needed)",
+      "user_text": "Too few TCGA tumours could be read from both data sources to check that they agree, so the relapse check cannot be interpreted (see docs/validation/evolution-checks.md)."
+    }
+  ]
 }

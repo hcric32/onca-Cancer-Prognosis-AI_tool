@@ -128,6 +128,14 @@ before any result exists, so it cannot be tuned to the results. The machine-read
 `src/onca/data/evolution_checks.json` (`approval_commit: null` until you approve). Once
 approved, marks are never changed after results are seen; failures are shown, never hidden.
 
+**Your decisions of 2026-11-21 on the first draft (d517ad4), now written in:** (1) pooled timing
+as PCAWG did it, with the SNV-weighted mean only as a per-tumour fallback when pooling fails;
+(2) the per-state column rule, and check 1's "partly circular" framing stated wherever its
+result appears; (3) check 1 mark 0.80 / κ 0.60; (4) minimum cohort 40 (KICH and PCPG lose their
+paths); (5) driver amplifications deferred this stage, shown as "not yet added"; (6) check 3a
+sample 500; (7) the 3a one-sided share ≤ 0.15 is a gate; (8) the user-facing wording of every
+check outcome is drafted below ("Outcome wording") so marks and wording are approved together.
+
 ### How to read this section
 
 - **Agreement** = the share of items where Onca and the reference give the same answer.
@@ -152,12 +160,13 @@ approved, marks are never changed after results are seen; failures are shown, ne
 | Check | Question in plain words | Statistic | Pass mark | Basis | n needed |
 |---|---|---|---|---|---|
 | 0 | Does Onca's per-arm LOH call match LOH recounted from ABSOLUTE? | agreement **and** κ, arms called by both | ≥ 0.85 **and** ≥ 0.70 | published bar (Onca arm-call row vs Taylor 2018) | ≥ 100 tumours |
-| 1 | Do Onca's before/after labels for arm **gains** match mutation-based timing? | agreement **and** κ, gains both sides label clearly | ≥ 0.80 **and** ≥ 0.60 | Onca rule of thumb | ≥ 100 events, ≥ 20 tumours, ≥ 10 per mutation-timing class |
+| 1 | Do Onca's before/after labels for arm **gains** match mutation-based timing? | agreement **and** κ, gains both sides label clearly | ≥ 0.80 **and** ≥ 0.60 | Onca rule of thumb (approved mark) | ≥ 100 events, ≥ 20 tumours, ≥ 10 per mutation-timing class |
 | 1 (LOH) | Same for copy-neutral LOH | as above | **reported only** | your decision 2026-11-21 (4) | — |
 | 2 | Do the path's before-tier (and after-tier) events mostly fall on the same side by mutation timing? | share of tier events whose mutation-timing majority matches, pooled, each tier | ≥ 0.70 **and** sign test p < 0.05, each tier | Onca rule of thumb | ≥ 10 events per tier |
 | 3 | Does a relapse gain the events Onca predicted for its own primary more than other patients' predictions? | hit rate vs cross-patient shuffle within cancer type | one-sided p < 0.05 | Onca rule of thumb; null chosen by you | ≥ 20 shuffle-informative pairs; **3a must pass** |
-| 3a | Does Onca read the same tumour the same way from GDC hg38 and from the hg19 cohort? | doubling agreement and κ; event agreement and κ (absent/before/after/ambiguous); one-sided event share | ≥ 0.90, ≥ 0.80; ≥ 0.85, ≥ 0.70; ≤ 0.15 | Onca rule of thumb tied to existing bars | ≥ 100 tumours (doubled on both sides for event gates) |
-| min cohort | How many doubled TCGA tumours a cancer type needs for a path | count | ≥ 40 | Onca rule of thumb (Wilson arithmetic) | — |
+| 3a | Does Onca read the same tumour the same way from GDC hg38 and from the hg19 cohort? | doubling agreement and κ; event agreement and κ (absent/before/after/ambiguous); one-sided event share | ≥ 0.90, ≥ 0.80; ≥ 0.85, ≥ 0.70; ≤ 0.15 each way (all gates) | Onca rule of thumb tied to existing bars | ≥ 100 tumours (doubled on both sides for event gates); sample 500 |
+| min cohort | How many doubled TCGA tumours a cancer type needs for a path | count | ≥ 40 (decided) | Onca rule of thumb (Wilson arithmetic) | — |
+| drivers | Recurrent driver amplifications on the path | — | **deferred: "not yet added"** | your decision 5 | — |
 
 ### Check 0 — per-arm LOH vs ABSOLUTE
 
@@ -182,7 +191,8 @@ approved, marks are never changed after results are seen; failures are shown, ne
 - **Statistic:** agreement and κ over gain events that **both** sides label clearly; ambiguous
   labels on either side are excluded and counted. Counts clear labels regardless of validated
   status (your decision 2026-11-21 (2)).
-- **Pass mark (gains):** agreement ≥ 0.80 **and** κ ≥ 0.60. **Onca rule of thumb.** No paper has
+- **Pass mark (gains):** agreement ≥ 0.80 **and** κ ≥ 0.60 (approved 2026-11-21). **Onca rule of
+  thumb.** No paper has
   published how often copy-number-only timing agrees with SNV timing (research report, "Open
   truth sets" section; this is the gap Onca fills). Reasoning: at most one clear label in five
   contradicted; a little below the arm-call bar (0.85 / 0.70) because (a) the truth is noisy on
@@ -196,7 +206,8 @@ approved, marks are never changed after results are seen; failures are shown, ne
   Reason found in MutationTimeR's code (function `piToTime`, pinned commit `e4e266a`): for a
   2:0 segment the only duplication it times is the duplication of the retained allele, which in
   a doubled tumour **is the doubling**. So the "LOH time" it returns is the doubling time and
-  says nothing about when the LOH happened.
+  says nothing about when the LOH happened. In the pooled pass, 2:0 (major 2) is never timed:
+  those arms appear as `major_not_timed`, and only their counts are reported.
 - **On fail:** gain timing stays "not validated"; gains do not count toward placement.
 - **Honest caveat — partly by construction.** For the states that decide Onca's labels,
   MutationTimeR's own model assumes the same route as Onca's parsimony rule: it times 4:2 as
@@ -206,7 +217,9 @@ approved, marks are never changed after results are seen; failures are shown, ne
   whether the route is right (only GRITIC on whole genomes can); it tests whether the SNVs place
   the gain clearly on the side of the tumour's doubling time that the label says. Disagreements
   will mostly show up as "ambiguous" rather than as the opposite label. That is why ambiguity
-  shares are always reported next to agreement.
+  shares are always reported next to agreement. **This framing (accepted 2026-11-21) is stated
+  wherever check 1's or check 2's result appears** — in this file, in the validation-status
+  evidence, and in every user-facing sentence (see "Outcome wording").
 
 #### Check 1 inputs
 
@@ -216,7 +229,8 @@ approved, marks are never changed after results are seen; failures are shown, ne
   `findMainCluster`): only segments with `n.snv_mnv > 20` are used to find the doubling time.
   Both apply 20 to one segment of whole-genome data; here it applies to the arm's **pooled**
   segment (below), the same statistical use (about 20 mutations to estimate the ratio of
-  duplicated to single-copy mutations).
+  duplicated to single-copy mutations). On MC3 the count is approximate (see "'Clonal SNVs' is
+  approximate" below).
 - **Minimum reads per clonal copy: 5 (new).** *Verified:* GRITIC Methods, Data Collection: "Only
   samples with a number of reads per clonal copy of at least five were considered". Computed per
   tumour from median MC3 depth, purity and ploidy: depth × purity / (purity × ploidy +
@@ -235,22 +249,25 @@ approved, marks are never changed after results are seen; failures are shown, ne
   state (2:2, 2:1, 2:0) into one merged segment and time it once. So the PCAWG doubling time is
   a **pooled** estimate, not a median of segment times. The plan's draft "median of 2:2
   segments" was not PCAWG's definition.
-- **Recommended doubling time: pool all 2:2 SNVs into one segment and time it once with
+- **Doubling time (decided): pool all 2:2 SNVs into one segment and time it once with
   MutationTimeR** (`timing_wgd_time_method: pooled_2_2`). Differences from PCAWG, stated: all
   SNVs, not only CpG>TpG (the CpG restriction is for the real-time clock); no main-cluster
   filter (exome segments rarely reach 20 SNVs, so the cluster cannot be found reliably); 2:2
   only. Its interval comes straight from MutationTimeR and narrows honestly with more SNVs.
   Rejected: unweighted median (a segment with 2 SNVs gets the same vote as one with 60, and its
-  time is mostly noise); "median lo .. median up" (not the interval of any estimate). Fallback
-  if you do not want the R change: SNV-weighted mean of 2:2 times, labelled a heuristic.
-- **Recommended arm time: pool the arm's dominant-state SNVs into one segment and time it once**
+  time is mostly noise); "median lo .. median up" (not the interval of any estimate).
+  **Fallback only when pooling fails for a tumour** (`timing_pooling_fallback: snv_weighted`):
+  SNV-weighted mean of 2:2 segment times and bounds, the row marked `wgd_method = weighted_mean_fallback`, counted and
+  reported separately; it is a heuristic.
+- **Arm time (decided): pool the arm's dominant-state SNVs into one segment and time it once**
   (`timing_arm_time_method: pooled_arm_state`). The ≥ 20 rule then applies to that pooled
   segment, as GRITIC applies it to a segment. Rejected: the SNV-weighted mean of segment bounds
-  (current code; averaging interval ends is not the interval of any estimate and ignores that
+  (the first-draft code; averaging interval ends is not the interval of any estimate and ignores that
   pooling narrows the uncertainty); the stricter "every segment on the same side" rule (on exome
-  data almost no segment has enough SNVs, so nearly everything becomes ambiguous). Fallback:
-  the current weighted mean, labelled a heuristic.
-- **Which MutationTimeR column times the gain — per state (verified in `piToTime`).**
+  data almost no segment has enough SNVs, so nearly everything becomes ambiguous). Fallback,
+  only when pooling fails: the current weighted mean, marked `time_method = weighted_mean_fallback` and counted.
+- **Which MutationTimeR column times the gain — per state (verified in `piToTime`; rule
+  approved 2026-11-21).**
   `time` is the time of the **first** duplication on the segment, `time.2nd` the (cumulative)
   time of the **second**:
 
@@ -267,8 +284,8 @@ approved, marks are never changed after results are seen; failures are shown, ne
 
   Rule (`timing_gain_column_by_major`): **major 3 → `time_2nd`; major 4 → `time`; others
   excluded and counted.** It uses the copy-number state (the same ASCAT input both sides see),
-  never Onca's label. The current script uses `time` for every state, which puts every 3:x gain
-  at the doubling time (so ambiguous) — it must change before the run.
+  never Onca's label. The first-draft script used `time` for every state, which put every 3:x gain
+  at the doubling time (so ambiguous); fixed in 8921d86.
 - **Interval rule (unchanged):** arm interval entirely below the doubling interval → before;
   entirely above → after; overlapping or touching → ambiguous.
 - **Exome sparsity caveat.** MC3 is whole-exome: roughly 1–2% of the genome. At typical TCGA
@@ -278,6 +295,16 @@ approved, marks are never changed after results are seen; failures are shown, ne
   not carry to low-burden types. The run must report qualifying tumours by cancer type and their
   mutation counts against all doubled tumours. MutationTimeR also widens the interval of
   low-count segments (pseudo-count 5 in `mtToTime`), which increases ambiguity — honestly.
+- **"Clonal SNVs" is approximate (pooled-pass review).** MC3 carries no subclonal clustering, so
+  the pooled run uses one clonal cluster at the tumour's purity. The "≥ 20 clonal SNVs" count is
+  really the SNVs that receive a timing posterior; subclonal SNVs cannot be separated and are
+  forced to multiplicity 1, which adds late-looking mutations and **biases times late** (towards
+  "after"). This is stated in the check 1 wording (the late-bias sentence).
+- **Sex chromosomes:** in male tumours chrX and chrY are left out of the pools, because
+  MutationTimeR's sex handling cannot apply to a pooled synthetic contig. Onca's arm labels are
+  autosomal anyway.
+- **κ undefined:** if either method puts every clearly timed gain in one class, κ cannot be
+  computed; the outcome is `kappa_undefined` — not passed, with its own wording (below).
 
 ### Check 2 — tiers vs mutation-based timing
 
@@ -293,7 +320,8 @@ approved, marks are never changed after results are seen; failures are shown, ne
   0.70 leaves a margin; the sign test stops a handful of events passing by luck.
 - **n:** ≥ 10 events per tier, pooled. Per-type figures reported only.
 - **Note:** check 2 re-uses check 1's data aggregated to the cohort level, so it is not
-  independent of check 1. Gain events only (LOH reported).
+  independent of check 1. Gain events only (LOH reported). The sign-test p is approximate:
+  events within a cancer type share tumours, so they are not fully independent.
 - **On fail:** tiers shown as "not confirmed by mutation timing".
 
 ### Check 3 — "what comes next" vs TCGA primary–relapse pairs
@@ -354,8 +382,8 @@ from the registry by id.
   were set for a cross-caller per-arm call, so for the same caller they are lenient; they are
   used as a floor because they are Onca's registered bar for a per-arm categorical call.
   Co-labelled-only agreement is reported.
-- **One-sided events (S2):** events present on one side only, each direction, ≤ **0.15** of
-  events present on either side. A one-sided excess would change which events the primary
+- **One-sided events (S2), a gate (approved 2026-11-21):** events present on one side only, each
+  direction, ≤ **0.15** of events present on either side. A one-sided excess would change which events the primary
   "lacks" and so the prediction pool, even if κ looks fine.
 - **Ploidy propagates.** Gain/loss arm calls are relative to ploidy, and the GDC side uses Onca's
   segment-weighted ploidy while hg19 uses ASCAT's. Ploidy disagreement therefore flows into the
@@ -364,9 +392,12 @@ from the registry by id.
   high-ploidy tumours in the whole cohort).
 - **S6, n:** ≥ 100 compared tumours for the doubling gates; ≥ 100 tumours **doubled on both
   sides** for the event gates. At agreement 0.90 and n = 100 the Wilson interval is 0.83–0.95.
-- **S7:** the draft sample of 300 (≤ 30 per type, relapse primaries first) gives about 8–10 per
-  type, so judgement is **pooled only**; per-type figures (GBM, LGG, OV first) are reported. With
-  about 45% doubled, 300 gives roughly 130 doubled on both sides — just above 100. See decisions.
+- **S7, sample 500 (decided 2026-11-21):** the committed 300 (≤ 30 per type, relapse primaries
+  first) are kept, and 200 more are added by the same seeded rule, chosen and committed before any
+  comparison is run (`source_concordance_sample_size: 500`). With about 45% of TCGA primaries
+  doubled, about 225 are expected doubled on both sides — comfortably above 100 for the event
+  gates (at 0.85 and n = 225 the Wilson interval is about 0.80–0.89). Judgement stays **pooled
+  only** (about 15 per type); per-type figures (GBM, LGG, OV first) are reported.
 - **S8, failure pre-committed:** if 3a fails or has too few tumours, check 3 cannot pass and is
   shown as not interpretable; GDC readings are not used for any validated claim; **no
   calibration is fitted after seeing results**; the limitation is written up. 3a itself sets no
@@ -374,7 +405,7 @@ from the registry by id.
 
 ### Minimum doubled tumours per cancer type (a path is built only at or above it)
 
-- **Draft: 40** (was 30). The "what comes next" fraction for an event is a share of the type's
+- **40 (decided 2026-11-21; was 30).** The "what comes next" fraction for an event is a share of the type's
   doubled tumours. The 95% Wilson interval of a 50% share (the widest case) is: n = 30 → 0.337
   wide; 35 → 0.315; 38 → 0.303; **39 → 0.299; 40 → 0.296**; 45 → 0.280; 50 → 0.267. Width
   ≤ 0.30 needs n ≥ 39; 40 is the round figure. **Onca rule of thumb** (why 0.30: a 50% event
@@ -388,8 +419,13 @@ from the registry by id.
   of thumb: 5 clear tumours is the least that can show a 3-to-2 majority; check 2's sign test
   then decides).
 
-### Driver amplification lists (Step 1) — NOT completed
+### Driver amplification lists (Step 1) — DEFERRED this stage (decided 2026-11-21)
 
+- **Decision:** `driver_amplifications` stays empty for this stage. Users are told plainly:
+  **"Driver amplifications are not yet added to the evolution path."** (shown in the report,
+  CLI, chat closing lines, figure and browser wherever the evolution notes appear, for any
+  reading with events; `onca.evolution.display.DRIVERS_NOTE`). The facts below are kept for when
+  the lists are added.
 - Zack 2013 (doi 10.1038/ng.2760, PMC3966983) analysed **11 types** (bladder, breast,
   colorectal [colon + rectum combined], glioblastoma, head and neck, kidney clear cell, lung
   adeno, lung squamous, ovarian, endometrial, AML; 4,934 tumours). The **per-type** peak lists
@@ -405,42 +441,169 @@ from the registry by id.
 - **So `driver_amplifications` stays empty** (no driver events on any path), rather than applying
   a pan-cancer list to every type, which would be wrong (e.g. ERBB2 in GBM).
 - Even when read, Zack covers only 11 of Onca's 26 path types (AML has no path; COAD and READ
-  both map to Zack's combined colorectal lineage); ACC, CESC, ESCA, KICH, KIRP, LGG, LIHC, PAAD, PCPG, PRAD, SARC, SKCM,
-  STAD, TGCT and UCS would need another published source. See decisions.
+  both map to Zack's combined colorectal lineage); ACC, CESC, ESCA, KICH, KIRP, LGG, LIHC,
+  PAAD, PCPG, PRAD, SARC, SKCM, STAD, TGCT and UCS would need another published source.
 
-### Required code changes before the run (not implemented in this draft)
+### Registry keys for the implementers
 
-1. **`scripts/validation/mutation_timing.R`:** add pooled timings — one pseudo-segment per
-   tumour for all 2:2 SNVs (doubling time) and one per arm for the arm's dominant-state SNVs
-   (PCAWG's trick in `computeWgdParamDeam`: put the pooled SNVs on one synthetic contig and time
-   one segment with that state's major/minor); write them to an extra table (`<case>.pooled.tsv`:
-   pool id, major, minor, n clonal SNVs, time/lo/up, time_2nd/lo/up). Raise `n.boot` from 50 to
-   MutationTimeR's default 200 (more stable intervals).
-2. **`scripts/validation/mutation_timing.py`:** write each tumour's arm pools (Onca's GRCh37 arm
-   coordinates, dominant state as in `timing_check._arm_timing`) for the R script; compute reads
-   per clonal copy (median MC3 depth × purity / (purity × ploidy + 2(1 − purity))) and skip
-   tumours below `timing_min_reads_per_clonal_copy`, counted.
-3. **`scripts/validation/timing_check.py`:**
-   - `_wgd_time`: use the pooled 2:2 row (`timing_wgd_time_method`), not the median of segments.
-   - `_arm_timing`: use the pooled arm row (`timing_arm_time_method`); pick the column by the
-     dominant major copy number from `timing_gain_column_by_major` (3 → `time_2nd`,
-     4 → `time`); other majors excluded as `major_not_timed`; a missing `time_2nd` excluded as
-     `no_second_time`. Read the `time_2nd*` columns.
-   - `check2`: add the after-tier direction, the pooled share per tier and the one-sided sign
-     test; per type reported.
-   - `check1`: add the ≥ 20 tumours / ≥ 10 per class conditions, Wilson intervals, and the
-     qualifying-tumour breakdown by cancer type with mutation counts.
-   - Tests for each.
-4. **`scripts/validation/relapse_next_events.py`:** read the pair floor (`min_n` of
-   `next_events_vs_relapse_shuffle`) and `check3_min_pairs_per_cancer_type_for_shuffle` from the
-   registry instead of `MIN_USABLE_PAIRS_DRAFT`; compute the headline hit rate, shuffle null and
-   `enough_pairs` on shuffle-informative pairs; report single-pair types separately; make the
-   shuffle p the registered result.
-5. **`scripts/validation/source_concordance.py`** (the other agent's file): event gates over the
-   union of cells with absent/before/after/ambiguous categories; one-sided event shares; event
-   n counted on tumours doubled on both sides.
-6. A small runner that reads every `counts_toward_status` entry (`min_value` / `max_value` /
-   `min_n` / `requires`) and decides pass, fail or not enough data per check group.
+Every key below is in `src/onca/data/evolution_checks.json` and typed in
+`src/onca/evolution/registry.py` (`load_evolution_registry()`). Scripts read the key; they never
+copy the value.
+
+| Key | Value | Used by | Meaning |
+|---|---|---|---|
+| `timing_wgd_state` | `[2, 2]` | pooled timing, timing_check | state whose SNVs time the doubling |
+| `timing_wgd_time_method` | `"pooled_2_2"` | timing_check | doubling time = the pooled 2:2 row |
+| `timing_arm_time_method` | `"pooled_arm_state"` | timing_check | arm time = the pooled arm row |
+| `timing_pooling_fallback` | `"snv_weighted"` | timing_check | only if pooling failed for a tumour: SNV-weighted mean of segment `time`/bounds, rows marked `time_method` / `wgd_method = weighted_mean_fallback`, counted and reported |
+| `timing_gain_column_by_major` | `{"3": "time_2nd", "4": "time"}` | pooled timing, timing_check | column timing the gain, by dominant major copy number; other majors not timed (`major_not_timed`); missing `time_2nd` → `no_second_time` |
+| `timing_min_clonal_snv_per_arm` | `20` | pooled timing | pooled arm needs ≥ 20 clonal SNVs |
+| `timing_min_clonal_snv_wgd_time` | `20` | pooled timing | pooled 2:2 needs ≥ 20 clonal SNVs |
+| `timing_min_reads_per_clonal_copy` | `5.0` | pooled timing | tumour filter (GRITIC) |
+| `timing_min_arm_coverage` | `0.5` | pooled timing, timing_check | arm coverage floor |
+| `arm_state_dominant_fraction` | `0.8` | pooled timing, timing_check | dominant-state floor |
+| `check1_min_tumours` | `20` | timing_check check 1 | clear gain events must come from ≥ 20 tumours |
+| `check1_min_events_per_class` | `10` | timing_check check 1 | κ judged only with ≥ 10 events per mutation-timing class |
+| `check2_sign_test_alpha` | `0.05` | timing_check check 2 | one-sided sign test vs 0.5, each tier |
+| `timing_min_tumours_per_cancer_type` | `10` | timing_check check 2 | type qualifies for check 2 |
+| `timing_min_tumours_per_event` | `5` | timing_check check 2 | event evaluated in check 2 |
+| `min_doubled_per_cancer_type` | `40` | build_evolution_paths | path built at or above |
+| `high_ploidy` | `5.5` | paths, relapse, 3a | exclusion above |
+| `check3_min_pairs_per_cancer_type_for_shuffle` | `2` | relapse_next_events | shuffle-informative pairs |
+| `source_concordance_sample_size` | `500` | source_concordance | 300 committed + 200 by the same seeded rule |
+| `checks[]` (by `id`) | `min_value` / `max_value` / `min_n` / `requires` | every check, the runner | the pass marks above |
+| `check_outcomes[]` (by `group`, `outcome`) | `evidence`, `user_text` | the runner, validation_status.json | the approved wording below |
+| `driver_amplifications` | `{}` | reading, display | deferred: "not yet added" |
+
+Check 1 gate entries: `timing_gain_agreement` (min 0.80, min_n 100) and `timing_gain_kappa`
+(min 0.60); n conditions: ≥ 100 clear events, ≥ 20 tumours, ≥ 10 per mutation-timing class.
+Check 2: `tiers_before_majority`, `tiers_after_majority` (min 0.70, min_n 10, sign test
+p < 0.05). Check 3: `next_events_vs_relapse_shuffle` (max_value 0.05 on p, min_n 20,
+requires `3a`). Check 3a: `source_concordance_wgd_agreement` 0.90, `_wgd_kappa` 0.80,
+`_event_agreement` 0.85, `_event_kappa` 0.70, `_one_sided_events` max 0.15, `_min_tumours` 100.
+
+### Required code changes before the run
+
+Status on 2026-11-21: items 1–3 are done — the pooled pass
+(`scripts/validation/mutation_timing_pooled.R` / `.py`, commit bf1a4d9; the per-segment pass is
+untouched and serves the fallback) and the `timing_check.py` changes (commit 8921d86, which reads
+the keys in the table above and the check ids `timing_gain_agreement`, `timing_gain_kappa`,
+`tiers_before_majority`, `tiers_after_majority`). Items 4–6 are open.
+
+1. **Pooled timing (done, bf1a4d9):** one pooled 2:2 segment per tumour and one pooled
+   dominant-state segment per arm, timed once by MutationTimeR, `n.boot` 200.
+2. **Reads per clonal copy filter (done, bf1a4d9).**
+3. **`scripts/validation/timing_check.py` (done, 8921d86):**
+   - read the pooled table; `_wgd_time` and `_arm_timing` per `timing_wgd_time_method` /
+     `timing_arm_time_method`, with `timing_pooling_fallback` only for tumours whose pooling
+     failed (flagged and counted);
+   - column by `timing_gain_column_by_major`; `major_not_timed` / `no_second_time` exclusions;
+   - `check2`: after-tier direction, pooled share per tier, one-sided sign test, per type reported;
+   - `check1`: ≥ 20 tumours / ≥ 10 per class, Wilson intervals, qualifying tumours by type with
+     mutation counts; the circular sentence in the summary;
+   - tests for each.
+4. **`scripts/validation/relapse_next_events.py` (open):** pair floor from `min_n` of
+   `next_events_vs_relapse_shuffle` and `check3_min_pairs_per_cancer_type_for_shuffle` instead of
+   `MIN_USABLE_PAIRS_DRAFT`; headline hit rate, shuffle null and `enough_pairs` on
+   shuffle-informative pairs; single-pair types reported separately.
+5. **`scripts/validation/source_concordance.py` (open, its own agent):** gate on the union with
+   absent/before/after/ambiguous categories (round 2 already reports it); one-sided shares as a
+   gate; event n on tumours doubled on both sides; sample extended to
+   `source_concordance_sample_size` (500) by the same seeded rule before any comparison.
+6. **Runner (open):** reads every `counts_toward_status` entry (`min_value` / `max_value` /
+   `min_n` / `requires`), decides pass / fail / not enough data / not interpretable / not
+   evaluable per group, fills the matching `check_outcomes` wording, and writes the
+   validation-status entries.
+
+### Outcome wording (drafted for approval with the marks)
+
+What users and the validation-status file will say for each outcome. `{name}` is filled from the
+check's result (shares and κ to 2 decimals). The exact strings live in `check_outcomes` in the
+registry; they are copied here for reading. Tone follows Onca's existing notes ("This method has
+not yet passed its pre-registered validation", "Research inference, not treatment advice."):
+plain, says what was checked against what, never more than the evidence.
+
+The circular sentence used for checks 1 and 2 is: *"Partly circular: the mutation-timing model
+assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain
+falls on, not that the simplest history is the true one."*
+
+**Check 0 → `evolution.arm_loh`**
+- Pass: "Per-arm LOH calls are validated: they matched an independent caller (ABSOLUTE) on
+  {agreement} of arms (kappa {kappa}; {n_tumours} TCGA tumours) (see …)."
+- Fail: "Per-arm LOH calls are not validated: they matched an independent caller (ABSOLUTE) on
+  {agreement} of arms (kappa {kappa}), below the pre-registered bar (0.85 and 0.70). LOH events
+  are shown but do not count toward the path (see …)."
+- Not enough data: "Per-arm LOH calls are not validated: too few tumours could be compared with an
+  independent caller ({n_tumours}; 100 needed) (see …)."
+
+**Check 1 → `evolution.timing.gain`**
+- Pass: "Before/after-doubling labels for arm gains are validated against mutation-based timing
+  (MutationTimeR on TCGA exome mutations): they agreed on {agreement} of {n_events} gains in
+  {n_tumours} tumours (kappa {kappa}). *[circular sentence]* Most tumours that could be timed
+  were high-mutation cancers. *[late-bias sentence]* (see …)"
+- Fail: "Before/after-doubling labels for arm gains are not validated: they agreed with
+  mutation-based timing on {agreement} of {n_events} gains (kappa {kappa}), below the
+  pre-registered bar (0.80 and 0.60). Gain labels are shown but do not count toward the path.
+  *[circular sentence]* Most tumours that could be timed were high-mutation cancers.
+  *[late-bias sentence]* (see …)"
+- Not enough data: "Before/after-doubling labels for arm gains are not validated: exome mutations
+  timed too few gains clearly ({n_events}; 100 from at least 20 tumours needed). *[circular
+  sentence]* (see …)"
+- Kappa undefined (`kappa_undefined`; not passed): "Before/after-doubling labels for arm gains
+  are not validated: every clearly timed gain fell on the same side of doubling for one of the
+  two methods, so agreement could not be told apart from chance. *[circular sentence]* (see …)"
+- The late-bias sentence: *"The mutation data carry no subclone information, so some later
+  mutations are counted as early-clonal copies of one, which can make gains look later than they
+  are."*
+- Copy-neutral LOH, always (`evolution.timing.cnloh`): "Timing of copy-neutral LOH is not
+  validated: mutation-based timing of these arms measures the doubling itself, not the LOH, so no
+  independent check exists yet (see …)."
+
+**Check 2 → no status key (shown with the path's tiers)**
+- Pass: "The before/after-doubling tiers of the TCGA paths matched mutation-based timing for
+  {share_before} of before-doubling and {share_after} of after-doubling events that could be
+  timed. This uses the same partly circular comparison as the gain-timing check (see …)."
+- Fail: "The before/after-doubling tiers of the TCGA paths were not confirmed by mutation-based
+  timing ({share_before} of before-doubling and {share_after} of after-doubling events matched;
+  0.70 each needed). This uses the same partly circular comparison as the gain-timing check
+  (see …)."
+- Not enough data: "The before/after-doubling tiers of the TCGA paths have not been checked
+  against mutation-based timing: too few events could be timed from exome mutations. This uses
+  the same partly circular comparison as the gain-timing check (see …)."
+
+**Check 3 → `evolution.next_events`**
+- Pass: "'What comes next' passed its relapse check: in {n_pairs} TCGA primary-relapse pairs,
+  recurrences gained the events listed for their own primary more often than events listed for
+  other patients of the same cancer type ({hit_rate} vs {null_mean}; p = {p}). It shows which
+  events are common next in similar tumours; it is a research inference, not a prediction for
+  this tumour (see …)."
+- Fail: "'What comes next' is exploratory: in {n_pairs} TCGA primary-relapse pairs, recurrences
+  did not gain the events listed for their own primary more often than other patients' events
+  ({hit_rate} vs {null_mean}; p = {p}) (see …)."
+- Not enough data: "'What comes next' is exploratory: too few TCGA primary-relapse pairs could be
+  tested ({n_pairs}; 20 needed) (see …)."
+- Not interpretable (3a did not pass): "'What comes next' is exploratory: its relapse check could
+  not be interpreted, because Onca read the same tumours differently from the two TCGA data
+  sources the check relies on (see …)."
+- Not evaluable: "'What comes next' is exploratory: no recurrence had an event Onca could count,
+  so the relapse check could not be scored (see …)."
+
+**Check 3a → no status key (a gate for check 3)**
+- Pass: "Onca read the same TCGA tumours consistently from both data sources (doubling call agreed
+  for {wgd_agreement}; arm events for {event_agreement}) (see …)."
+- Fail: "Onca read the same TCGA tumours differently from the two data sources (doubling call
+  agreed for {wgd_agreement}; arm events for {event_agreement}), so the relapse check cannot be
+  interpreted (see …)."
+- Not enough data: "Too few TCGA tumours could be read from both data sources to check that they
+  agree, so the relapse check cannot be interpreted (see …)."
+
+"(see …)" is "(see docs/validation/evolution-checks.md)" in every string. Each outcome also has a
+shorter technical `evidence` string (statistic, bar, n, and for checks 1–2 the circular sentence)
+for `validation_status.json`.
+
+**Separate from these:** the plan's literature context statements (e.g. Bielski 2018's doubling
+hazard ratio) — `outcome_statements` in the registry — are still empty. No such statement is shown
+to users until its figure has been read in the full paper.
 
 ### What was verified and what was not
 
@@ -456,24 +619,12 @@ from the registry by id.
 | MutationTimeR `time` / `time.2nd` per state | verified (source at the pinned commit) | `R/MutationTime.R`, `piToTime`, `mtToTime` |
 | MutationTimeR README on `**` gains | verified | GitHub README |
 | Landis & Koch κ bands | secondary sources only | — |
-| Zack 2013 per-type peaks | **not read** (supplement blocked) | Supplementary Table 3 |
-| Outcome statements (plan Step 3) | **not done in this draft** | `outcome_statements` left empty |
+| Zack 2013 per-type peaks | **not read** (supplement blocked); drivers deferred | Supplementary Table 3 |
+| Literature context statements (plan Step 3, `outcome_statements`) | **not done**; nothing shown until verified | — |
 
-### Decisions needed from you
+### Still open for you
 
-1. **Pooled timing (R change) or the weighted-mean fallback** for the doubling time and arm
-   times? I recommend pooled (it is what PCAWG's code does).
-2. **Approve the per-state column rule** (3:x → `time_2nd`, 4:x → `time`, others not timed) and
-   the "partly by construction" framing of check 1.
-3. **Check 1 marks:** 0.80 / κ 0.60 with ≥ 100 events — or the stricter arm-call bar
-   0.85 / 0.70?
-4. **Minimum cohort 40** (KICH and PCPG lose their paths) or keep 30 (interval width 0.34)?
-5. **Driver lists:** (a) download Zack 2013 Supplementary Tables 2–3 in a browser into `papers/`
-   (files `NIHMS517488-supplement-*.xlsx` on PMC3966983) so the 11 covered types can be filled
-   mechanically; (b) for the other path types: another published per-type source, or no driver
-   events for them?
-6. **Check 3a sample size:** 300 gives about 130 doubled-on-both tumours (just above 100). Raise
-   to 500 (downloads are small) for margin?
-7. **Check 3a one-sided cap 0.15:** keep as a gate, or report only?
-8. **Outcome statements (plan Step 3):** do them as a separate step before approval, or approve
-   the registry without them (no statements shown to users until verified)?
+1. **Approve the registry as a whole** (marks, keys and the outcome wording above). Nothing in
+   Task 13 starts before that.
+2. **Literature context statements** (`outcome_statements`, e.g. Bielski 2018 doubling HR): a
+   separate verification step before they can be shown; until then none appear.

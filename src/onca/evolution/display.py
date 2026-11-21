@@ -8,11 +8,13 @@ from typing import Any
 from onca.evolution.model import PathEvent
 from onca.evolution.paths import load_evolution_paths
 from onca.evolution.reading import EvolutionReading
+from onca.evolution.registry import load_evolution_registry
 
 NOT_RUN_TEXT = "evolution path not run"
 RESEARCH_LINE = "Research inference, not treatment advice."
 DRAFT_NOTE = "draft, awaiting approval"
 QC_NOTE = "Not reliable for evolution conclusions (input quality fails)."
+DRIVERS_NOTE = "Driver amplifications are not yet added to the evolution path."
 EXPLORATORY = "exploratory"
 SECTION_TITLE = "Evolution path"
 VS_DOUBLING = {
@@ -101,6 +103,10 @@ def evolution_notes(r: EvolutionReading) -> list[str]:
         out.append(DRAFT_NOTE)
     if r.qc_unreliable:
         out.append(QC_NOTE)
+    if r.status in ("placed", "labels_only") and not (
+        r.cancer_type and load_evolution_registry().driver_amplifications.get(r.cancer_type)
+    ):
+        out.append(DRIVERS_NOTE)
     return out
 
 

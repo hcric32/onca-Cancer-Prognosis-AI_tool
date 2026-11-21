@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from importlib.resources import files
 
 import pytest
@@ -85,3 +86,62 @@ def test_timing_mapping_draft() -> None:
     assert reg.timing_gain_column_by_major == {"3": "time_2nd", "4": "time"}
     assert reg.timing_min_clonal_snv_per_arm == 20
     assert reg.timing_min_reads_per_clonal_copy == 5.0
+
+
+PLACEHOLDER = re.compile(r"\{(\w+)\}")
+KNOWN_FIELDS = {
+    "agreement", "kappa", "n_tumours", "n_arms", "n_events", "share_before", "share_after",
+    "n_before", "n_after", "p_before", "p_after", "hit_rate", "null_mean", "p", "n_pairs",
+    "source_outcome", "wgd_agreement", "wgd_kappa", "event_agreement", "event_kappa",
+    "one_sided_max", "n_doubled_both",
+}  # fmt: skip
+
+
+def test_every_gated_group_has_worded_outcomes() -> None:
+    reg = load_evolution_registry()
+    have = {(o.group, o.outcome) for o in reg.check_outcomes}
+    gated = {c.group for c in reg.checks if c.counts_toward_status}
+    for g in gated:
+        for outcome in ("pass", "fail", "not_enough_data"):
+            assert (g, outcome) in have, (g, outcome)
+    assert ("3", "not_interpretable") in have and ("3", "not_evaluable") in have
+    assert len(have) == len(reg.check_outcomes)  # one wording per (group, outcome)
+
+
+def test_outcome_wording_is_honest_and_fillable() -> None:
+    reg = load_evolution_registry()
+    for o in reg.check_outcomes:
+        for text in (o.evidence, o.user_text):
+            assert set(PLACEHOLDER.findall(text)) <= KNOWN_FIELDS, text
+        if o.group in ("1", "2") and o.status_key != "evolution.timing.cnloh":
+            assert "circular" in o.user_text and "circular" in o.evidence, o
+        assert "docs/validation/evolution-checks.md" in o.user_text
+    keys = {o.status_key for o in reg.check_outcomes} - {None}
+    assert keys == {
+        "evolution.arm_loh",
+        "evolution.timing.gain",
+        "evolution.timing.cnloh",
+        "evolution.next_events",
+    }
+    three = [o for o in reg.check_outcomes if o.group == "3" and o.outcome != "pass"]
+    assert all("exploratory" in o.user_text for o in three)
+
+
+def test_stage_decisions_recorded() -> None:
+    reg = load_evolution_registry()
+    assert reg.min_doubled_per_cancer_type == 40
+    assert reg.driver_amplifications == {}
+    assert reg.source_concordance_sample_size == 500
+    assert reg.timing_pooling_fallback == "snv_weighted"
+    raw = json.loads(files("onca").joinpath("data", "evolution_checks.json").read_text())
+    # read by timing_check.py (8921d86); real keys, not getattr fallbacks
+    for key, value in (
+        ("check1_min_tumours", 20),
+        ("check1_min_events_per_class", 10),
+        ("check2_sign_test_alpha", 0.05),
+    ):
+        assert raw[key] == value and getattr(reg, key) == value
+    assert (reg.timing_wgd_time_method, reg.timing_arm_time_method) == (
+        "pooled_2_2",
+        "pooled_arm_state",
+    )

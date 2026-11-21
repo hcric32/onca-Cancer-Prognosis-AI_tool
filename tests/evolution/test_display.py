@@ -13,6 +13,7 @@ from onca.agent.report import Report, deterministic_caveats, render_markdown
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evolution.display import (
     DRAFT_NOTE,
+    DRIVERS_NOTE,
     NOT_RUN_TEXT,
     QC_NOTE,
     RESEARCH_LINE,
@@ -20,6 +21,7 @@ from onca.evolution.display import (
     evidence_table_rows,
     evolution_line,
     evolution_markdown,
+    evolution_notes,
     next_event_rows,
 )
 from onca.evolution.model import PathEvent
@@ -200,3 +202,16 @@ def test_cohort_n_comes_from_the_reading(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(display_mod, "load_evolution_paths", lambda: other)
     assert cohort_text(placed()) == "TCGA LUAD, n = 17"
     assert cohort_text(placed(next_events=[], paths_version="old")) == "TCGA LUAD"
+
+
+def test_drivers_not_yet_added_note(monkeypatch: pytest.MonkeyPatch):
+    from onca.evolution import display as display_mod
+
+    # Driver amplifications are deferred this stage (Harry, 2026-11-21): say so plainly.
+    assert "\n".join(evolution_markdown(placed())).count(DRIVERS_NOTE) == 1
+    assert DRIVERS_NOTE not in evolution_notes(placed(status="no_doubling"))
+    reg = display_mod.load_evolution_registry().model_copy(
+        update={"driver_amplifications": {"LUAD": ["EGFR"]}}
+    )
+    monkeypatch.setattr(display_mod, "load_evolution_registry", lambda: reg)
+    assert DRIVERS_NOTE not in evolution_notes(placed())

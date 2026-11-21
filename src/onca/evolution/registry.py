@@ -40,6 +40,26 @@ class EvolutionCheck(BaseModel):
     requires: list[str] = Field(default_factory=list)  # groups that must pass first
 
 
+OutcomeKind = Literal[
+    "pass", "fail", "not_enough_data", "not_interpretable", "not_evaluable", "kappa_undefined"
+]
+
+
+class CheckOutcomeText(BaseModel):
+    """The pre-approved wording for one outcome of one check group: ``evidence`` goes into the
+    validation-status entry, ``user_text`` is the sentence users see. ``{name}`` placeholders are
+    filled from the check's result (shares and kappas to 2 decimals). ``status_key`` is the
+    validation-status key the outcome sets (None: display only, or a gate for another check)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    group: str
+    status_key: str | None
+    outcome: OutcomeKind
+    evidence: str
+    user_text: str
+
+
 class OutcomeStatement(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -84,10 +104,17 @@ class EvolutionRegistry(BaseModel):
     timing_arm_time_method: Literal["snv_weighted_bounds", "pooled_arm_state"] = (
         "snv_weighted_bounds"
     )
+    check1_min_tumours: int = 20  # check 1 clear gain events must come from >= this many tumours
+    check1_min_events_per_class: int = 10  # kappa judged only with >= this many per class
+    check2_sign_test_alpha: float = 0.05  # one-sided sign test vs 0.5, each tier
     check3_min_pairs_per_cancer_type_for_shuffle: int = 2
+    # If pooled timing fails for a tumour, use the SNV-weighted mean and flag the row.
+    timing_pooling_fallback: Literal["snv_weighted", "none"] = "snv_weighted"
+    source_concordance_sample_size: int = 300
     driver_amplifications: dict[str, list[str]]
     checks: list[EvolutionCheck]
     outcome_statements: list[OutcomeStatement]
+    check_outcomes: list[CheckOutcomeText] = Field(default_factory=list)
 
 
 @cache

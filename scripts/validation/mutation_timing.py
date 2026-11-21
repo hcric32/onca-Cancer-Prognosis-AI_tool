@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 import tempfile
 import time
@@ -175,6 +176,8 @@ def _one(
         tmp = out.with_name(out.name + ".part")
         sex = SEX.get(str(rec.get("sex", "XX")), "female")
         run_r(snv_path, seg_path, float(rec["purity"]), sex, tmp)
+        with tmp.open("rb") as fh:  # flush to disk so a crash cannot leave an empty result
+            os.fsync(fh.fileno())
         tmp.replace(out)
     except ToolError as exc:
         return name, str(exc)[-300:]
@@ -193,6 +196,10 @@ def run_all(
 ) -> dict[str, Any]:
     """Run MutationTimeR for each selected tumour that has no result file yet."""
     out_dir.mkdir(parents=True, exist_ok=True)
+    # an interrupted run can leave empty or partial files; they are not results
+    for stale in [*out_dir.glob("*.tsv.part"), *out_dir.glob("*.tsv")]:
+        if stale.suffix == ".part" or stale.stat().st_size == 0:
+            stale.unlink()
     started = time.time()
     todo: list[Any] = []
     skipped = 0

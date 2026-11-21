@@ -210,3 +210,13 @@ def test_run_all_is_resumable_and_counts_failures(
     assert len(calls) == first_calls + 1  # only the failed tumour is retried
     stored = json.loads((out_dir / "mutation_timing_summary.json").read_text())
     assert stored["selected"] == 3
+
+    # a crash can leave an empty result or a .part file: neither counts as done
+    (out_dir / "TCGA-AA-0003.tsv").write_text("")
+    (out_dir / "TCGA-AA-0009.tsv.part").write_text("partial")
+    before = len(calls)
+    third = mutation_timing.run_all(selected, snvs, seg_dir, out_dir)
+    assert "TCGA-AA-0003" in calls[before:]
+    assert third["skipped_existing"] == 1
+    assert not (out_dir / "TCGA-AA-0009.tsv.part").exists()
+    assert (out_dir / "TCGA-AA-0003.tsv").stat().st_size > 0

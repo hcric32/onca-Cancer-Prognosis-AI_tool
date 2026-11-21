@@ -4,6 +4,8 @@
 #   segments.tsv chr, start, end, major, minor                  (clonal ASCAT allele-specific)
 # Writes one row per segment. Segment clonal_frequency = purity; one clonal SNV cluster
 # (no subclonal architecture is available for MC3, so the clusters data.frame has one row).
+# No WGD column is written: every tumour here is selected because Onca calls it doubled, and
+# MutationTimeR's own classWgd() needs a total_cn column this input does not carry.
 suppressPackageStartupMessages({
   library(MutationTimeR)
   library(VariantAnnotation)
@@ -57,7 +59,7 @@ out <- data.frame(
   time = tm$time, time_lo = tm$time.lo, time_up = tm$time.up,
   time_2nd = tm$time.2nd, time_2nd_lo = tm$time.2nd.lo, time_2nd_up = tm$time.2nd.up,
   timing_class = as.character(tm$type), timing_tier = as.character(tm$time.star),
-  is_wgd = classWgd(bb), purity = purity,
+  purity = purity,
   stringsAsFactors = FALSE
 )
 write.table(out, args[5], sep = "\t", quote = FALSE, row.names = FALSE, na = "")

@@ -619,6 +619,16 @@ def test_undefined_kappa_is_its_own_outcome() -> None:
     assert v["outcome"] == "kappa_undefined"
 
 
+def test_failing_agreement_is_reported_before_undefined_kappa() -> None:
+    stats = {
+        "n_events": 120, "n_tumours": 30, "n_by_timing_class": {"before": 60, "after": 60},
+        "agreement": 0.2, "kappa": None,
+    }  # fmt: skip
+    v = m._gain_verdict(stats, load_evolution_registry())
+    assert v["outcome"] == "fail"
+    assert any("agreement" in r for r in v["reasons"])
+
+
 def test_registry_fallbacks_are_logged_and_recorded(tmp_path: Path) -> None:
     reg = load_evolution_registry()
     no_entry = reg.model_copy(update={"checks": [c for c in reg.checks if c.group != "1"]})

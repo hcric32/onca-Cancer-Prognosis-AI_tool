@@ -494,6 +494,13 @@ def _gain_verdict(stats: dict[str, Any], reg: EvolutionRegistry) -> dict[str, An
             )
     if reasons:
         return {"outcome": "not_enough_data", "reasons": reasons, "marks": marks}
+    if stats["agreement"] is not None and stats["agreement"] < marks["min_agreement"]:
+        # a failing agreement is reported as such, even when kappa is also undefined
+        return {
+            "outcome": "fail",
+            "reasons": [f"agreement {stats['agreement']:.3f} below {marks['min_agreement']:g}"],
+            "marks": marks,
+        }
     if stats["kappa"] is None:  # one class on a side: kappa is undefined, not a failure
         return {"outcome": "kappa_undefined", "reasons": ["kappa undefined"], "marks": marks}
     ok = (

@@ -1,0 +1,2707 @@
+{
+  "seed": 2026,
+  "n_total": 300,
+  "per_type_cap": 30,
+  "samples": [
+    {
+      "case": "TCGA-OR-A5KP",
+      "patient": "TCGA-OR-A5KP",
+      "cancer_type": "ACC",
+      "sample": "TCGA-OR-A5KP-01A",
+      "file_id": "82c56e9b-790e-41b8-b5c4-48c6c0fa63d1",
+      "md5": "3ca4dc924ebec07e6bcffa169507b9f2",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-OR-A5L4",
+      "patient": "TCGA-OR-A5L4",
+      "cancer_type": "ACC",
+      "sample": "TCGA-OR-A5L4-01A",
+      "file_id": "6d62dfbf-236e-4d14-a090-c1bcfd5ba298",
+      "md5": "70fb9390286c664a1ae8278e52a29adc",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-OR-A5L5",
+      "patient": "TCGA-OR-A5L5",
+      "cancer_type": "ACC",
+      "sample": "TCGA-OR-A5L5-01A",
+      "file_id": "be3b9528-0085-4062-ba2e-a58e8268f264",
+      "md5": "a2909683635bf8981152aaf1bb60f780",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-OR-A5L6",
+      "patient": "TCGA-OR-A5L6",
+      "cancer_type": "ACC",
+      "sample": "TCGA-OR-A5L6-01A",
+      "file_id": "aefbba9e-974c-45cc-8b87-bc817b824207",
+      "md5": "5843969a5fa7ba65b4c7cce77220f125",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-OR-A5LA",
+      "patient": "TCGA-OR-A5LA",
+      "cancer_type": "ACC",
+      "sample": "TCGA-OR-A5LA-01A",
+      "file_id": "3fead1c1-1a73-48c3-9d0f-9eca302ecc80",
+      "md5": "dd4ef412a11485a81f9b27794413b492",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-OR-A5LR",
+      "patient": "TCGA-OR-A5LR",
+      "cancer_type": "ACC",
+      "sample": "TCGA-OR-A5LR-01A",
+      "file_id": "45e80f6d-125c-46af-a414-5a6c0b0573c5",
+      "md5": "9018a36284f4787d6a24d3cb9ad240e6",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-P6-A5OH",
+      "patient": "TCGA-P6-A5OH",
+      "cancer_type": "ACC",
+      "sample": "TCGA-P6-A5OH-01A",
+      "file_id": "61552bfe-7f37-40e2-8061-699aeecab36b",
+      "md5": "0c99b8d929031db880bb5603f5134f96",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-PK-A5H9",
+      "patient": "TCGA-PK-A5H9",
+      "cancer_type": "ACC",
+      "sample": "TCGA-PK-A5H9-01A",
+      "file_id": "35424cc6-00d1-4d54-a459-48b51aca033e",
+      "md5": "7edec009e2fc9dfd27030aa3b03041cb",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-BT-A3PK",
+      "patient": "TCGA-BT-A3PK",
+      "cancer_type": "BLCA",
+      "sample": "TCGA-BT-A3PK-01A",
+      "file_id": "11ca0f72-8167-4d6e-a897-201b9e2f99aa",
+      "md5": "2d8471374f0b5e5d212fed946ff84b24",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-CF-A47T",
+      "patient": "TCGA-CF-A47T",
+      "cancer_type": "BLCA",
+      "sample": "TCGA-CF-A47T-01A",
+      "file_id": "00ee9c10-4f49-4ae8-90fb-e7a27123e0e1",
+      "md5": "f90cf2caa661549ace81a08e8095f293",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-DK-A6AV",
+      "patient": "TCGA-DK-A6AV",
+      "cancer_type": "BLCA",
+      "sample": "TCGA-DK-A6AV-01A",
+      "file_id": "f000a25d-efae-49c9-bedf-c8bce1175aac",
+      "md5": "6209499a074640858c68934f2992be28",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-E7-A97P",
+      "patient": "TCGA-E7-A97P",
+      "cancer_type": "BLCA",
+      "sample": "TCGA-E7-A97P-01A",
+      "file_id": "269aa9a9-f3ab-40a4-9c16-be1021a029bd",
+      "md5": "bd42371d4ad201ecda94dd66768ce574",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-FD-A3N6",
+      "patient": "TCGA-FD-A3N6",
+      "cancer_type": "BLCA",
+      "sample": "TCGA-FD-A3N6-01A",
+      "file_id": "c8c0e209-6488-4e87-835c-0bde315ef184",
+      "md5": "81ee821cf3c03959e7d02ddfd61799bf",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-FD-A3SN",
+      "patient": "TCGA-FD-A3SN",
+      "cancer_type": "BLCA",
+      "sample": "TCGA-FD-A3SN-01A",
+      "file_id": "4d8de8dc-f73c-432b-98ab-7aac4eea21dd",
+      "md5": "3ced4e2dfd2f08a10da70a18c2896f6e",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-K4-A5RI-b",
+      "patient": "TCGA-K4-A5RI",
+      "cancer_type": "BLCA",
+      "sample": "TCGA-K4-A5RI-01A",
+      "file_id": "a4956273-55ea-4f0e-a238-71c1e78a9f05",
+      "md5": "f654846c73c6c1a2a4927333430e5c36",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-XF-A8HD",
+      "patient": "TCGA-XF-A8HD",
+      "cancer_type": "BLCA",
+      "sample": "TCGA-XF-A8HD-01A",
+      "file_id": "8cc7c182-3457-4e42-bf23-56dd1957eeca",
+      "md5": "86a2bb14fad35cbcf1906cddb825f2dd",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-A2-A3XY",
+      "patient": "TCGA-A2-A3XY",
+      "cancer_type": "BRCA",
+      "sample": "TCGA-A2-A3XY-01A",
+      "file_id": "e0323e17-5c72-4058-85c3-d5b540c48558",
+      "md5": "82d2ebfb5abda91d4f9a9680a9860491",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-A7-A4SE-a",
+      "patient": "TCGA-A7-A4SE",
+      "cancer_type": "BRCA",
+      "sample": "TCGA-A7-A4SE-01A",
+      "file_id": "4316bb21-f3fa-48de-8ed3-c2747343439b",
+      "md5": "d82de9c4c1dcef41524b36b523c31d26",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-AO-A03L",
+      "patient": "TCGA-AO-A03L",
+      "cancer_type": "BRCA",
+      "sample": "TCGA-AO-A03L-01A",
+      "file_id": "c8313521-a0d0-4273-a0d4-7f38771d01c5",
+      "md5": "c4ff409119e4bf4abd7bb88dd57f756a",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-D8-A1JE",
+      "patient": "TCGA-D8-A1JE",
+      "cancer_type": "BRCA",
+      "sample": "TCGA-D8-A1JE-01A",
+      "file_id": "49456fff-6cee-437d-a181-b24a700784fe",
+      "md5": "7ffcc5e16ee78d0afe8206620631f2dc",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-D8-A73U",
+      "patient": "TCGA-D8-A73U",
+      "cancer_type": "BRCA",
+      "sample": "TCGA-D8-A73U-01A",
+      "file_id": "5085e9b4-7054-4938-8b70-4613a56e2c46",
+      "md5": "771bc37cb02bda32044c60ef475fbd09",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-E9-A228",
+      "patient": "TCGA-E9-A228",
+      "cancer_type": "BRCA",
+      "sample": "TCGA-E9-A228-01A",
+      "file_id": "0ab99b0d-d2e4-4abc-82cc-ddac85f9c9cd",
+      "md5": "6b6f90180ddc2424cc62a5496eeca97e",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-LL-A73Y",
+      "patient": "TCGA-LL-A73Y",
+      "cancer_type": "BRCA",
+      "sample": "TCGA-LL-A73Y-01A",
+      "file_id": "130a079a-9027-4054-a3df-823df029d697",
+      "md5": "5bf5c4cb8c0eb285695b33856c9e6f87",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-OL-A5DA",
+      "patient": "TCGA-OL-A5DA",
+      "cancer_type": "BRCA",
+      "sample": "TCGA-OL-A5DA-01A",
+      "file_id": "059f5b86-3ec6-4219-b5f7-7b15e89cadd6",
+      "md5": "d349115635994cd2842065f4e38b72fb",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-C5-A1MF",
+      "patient": "TCGA-C5-A1MF",
+      "cancer_type": "CESC",
+      "sample": "TCGA-C5-A1MF-01A",
+      "file_id": "c7fba9b7-a51d-4ba0-b670-8f3ea195d284",
+      "md5": "7a4622f70f883d9a9797db50038d5015",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-EK-A2R9",
+      "patient": "TCGA-EK-A2R9",
+      "cancer_type": "CESC",
+      "sample": "TCGA-EK-A2R9-01A",
+      "file_id": "3200b3ad-9ec5-4e18-a0cd-25f1642a3786",
+      "md5": "99b49f1d7afc29d1724407ab2e50a680",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-EK-A2RO",
+      "patient": "TCGA-EK-A2RO",
+      "cancer_type": "CESC",
+      "sample": "TCGA-EK-A2RO-01A",
+      "file_id": "ea698cf5-c471-4de2-87b5-5ab9d0ac6228",
+      "md5": "5bb4378ef7fab8f7b18b13b49efd153f",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-EX-A1H5",
+      "patient": "TCGA-EX-A1H5",
+      "cancer_type": "CESC",
+      "sample": "TCGA-EX-A1H5-01A",
+      "file_id": "c21319d2-f26a-4c11-bbb3-4ee531cf8cae",
+      "md5": "8fed472753f0ab77f8398471382506f7",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-EX-A8YF",
+      "patient": "TCGA-EX-A8YF",
+      "cancer_type": "CESC",
+      "sample": "TCGA-EX-A8YF-01A",
+      "file_id": "44fdd5d7-2f23-461d-9dc2-2f9018072e2c",
+      "md5": "dfb571d591122e94cdb93fbc160df0b0",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-FU-A2QG",
+      "patient": "TCGA-FU-A2QG",
+      "cancer_type": "CESC",
+      "sample": "TCGA-FU-A2QG-01A",
+      "file_id": "97aa1a25-fa02-4255-a16b-608b102f4413",
+      "md5": "37df981763c59012465458fe833fbf4c",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-VS-A9UC",
+      "patient": "TCGA-VS-A9UC",
+      "cancer_type": "CESC",
+      "sample": "TCGA-VS-A9UC-01A",
+      "file_id": "43ec2c49-4cfc-420d-9aa3-96950618bfc5",
+      "md5": "b57da56f72e505afcca412223a709393",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-ZJ-A8QO",
+      "patient": "TCGA-ZJ-A8QO",
+      "cancer_type": "CESC",
+      "sample": "TCGA-ZJ-A8QO-01A",
+      "file_id": "4ff089d1-3006-46f5-ac49-8eaff6b2e804",
+      "md5": "3228747051fc5a672bb478f00f7321d3",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-3X-AAVB",
+      "patient": "TCGA-3X-AAVB",
+      "cancer_type": "CHOL",
+      "sample": "TCGA-3X-AAVB-01A",
+      "file_id": "b199378a-e7ce-490f-808d-b5c2c191af84",
+      "md5": "ff527d7bf359902f2755296bc97ceaaf",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-W5-AA2G",
+      "patient": "TCGA-W5-AA2G",
+      "cancer_type": "CHOL",
+      "sample": "TCGA-W5-AA2G-01A",
+      "file_id": "0bfee6e4-af53-4577-81bf-991f86d5e3ae",
+      "md5": "37bec5ceca39593ae391407c53168ae0",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-W5-AA2I-a",
+      "patient": "TCGA-W5-AA2I",
+      "cancer_type": "CHOL",
+      "sample": "TCGA-W5-AA2I-01A",
+      "file_id": "7a37f7b5-9b39-4e5c-8193-2818d1205172",
+      "md5": "b2fda8fd2e094b398cc9d89bfd7c2b53",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-W5-AA31-a",
+      "patient": "TCGA-W5-AA31",
+      "cancer_type": "CHOL",
+      "sample": "TCGA-W5-AA31-01A",
+      "file_id": "1fa1552c-dd71-42b0-9077-68cdb95baac1",
+      "md5": "638b6b2120280ce6f3104445396e61e3",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-W5-AA36",
+      "patient": "TCGA-W5-AA36",
+      "cancer_type": "CHOL",
+      "sample": "TCGA-W5-AA36-01A",
+      "file_id": "81a17b16-7af3-47d4-a821-b3065a5925c2",
+      "md5": "504e3985de36e36b4769e8182113d8b6",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-W5-AA38",
+      "patient": "TCGA-W5-AA38",
+      "cancer_type": "CHOL",
+      "sample": "TCGA-W5-AA38-01A",
+      "file_id": "0a8facea-774c-4292-a1ed-654de81650b6",
+      "md5": "09087c540f002a32b9645152fa8af8ea",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-YR-A95A",
+      "patient": "TCGA-YR-A95A",
+      "cancer_type": "CHOL",
+      "sample": "TCGA-YR-A95A-01A",
+      "file_id": "9dd243ba-a457-45be-8d41-fb8dfaa765dd",
+      "md5": "4ba13706bd25944ed283ef8a09f4b9f4",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-ZD-A8I3",
+      "patient": "TCGA-ZD-A8I3",
+      "cancer_type": "CHOL",
+      "sample": "TCGA-ZD-A8I3-01A",
+      "file_id": "ec49b0dd-2f7f-4972-ac35-ef16a4adb15c",
+      "md5": "9ec39d5dd350bb94e12c02b340a3d886",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-5M-AAT5",
+      "patient": "TCGA-5M-AAT5",
+      "cancer_type": "COAD",
+      "sample": "TCGA-5M-AAT5-01A",
+      "file_id": "361b2e42-0476-4003-a7e0-8f82e273b2b6",
+      "md5": "00306aaef6cea16488d9e5cf9e82dac8",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-A6-4107-c",
+      "patient": "TCGA-A6-4107",
+      "cancer_type": "COAD",
+      "sample": "TCGA-A6-4107-01A",
+      "file_id": "1f43e638-dde1-4937-b91a-35618127ee89",
+      "md5": "f23519eeea9cd6701b2475abb2dbef13",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-AA-3947",
+      "patient": "TCGA-AA-3947",
+      "cancer_type": "COAD",
+      "sample": "TCGA-AA-3947-01A",
+      "file_id": "6dbac62e-dd19-4447-b5c9-317e247e509e",
+      "md5": "bde60ffe130ae285332e5c642633a706",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-AA-A03J",
+      "patient": "TCGA-AA-A03J",
+      "cancer_type": "COAD",
+      "sample": "TCGA-AA-A03J-01A",
+      "file_id": "87da0587-934c-448d-bc1e-860b3151b030",
+      "md5": "2d6c6bcd65e86910c289fc14bc9219d5",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-AY-5543",
+      "patient": "TCGA-AY-5543",
+      "cancer_type": "COAD",
+      "sample": "TCGA-AY-5543-01A",
+      "file_id": "85fa9a8c-2b93-46c5-90f9-e87e5ca75697",
+      "md5": "9b3df8ba63fb07edc686ff3589b26897",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-AZ-6601",
+      "patient": "TCGA-AZ-6601",
+      "cancer_type": "COAD",
+      "sample": "TCGA-AZ-6601-01A",
+      "file_id": "07be2c06-cffc-4b48-aada-7e11910e213b",
+      "md5": "e61d64200543b832e0b5e47521ce3b96",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-DM-A1DB",
+      "patient": "TCGA-DM-A1DB",
+      "cancer_type": "COAD",
+      "sample": "TCGA-DM-A1DB-01A",
+      "file_id": "97d0f471-8fde-4ccf-a0f0-fd183f5b4512",
+      "md5": "9b22eb60f665a750cfa91063cc714aa7",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-G4-6317-b",
+      "patient": "TCGA-G4-6317",
+      "cancer_type": "COAD",
+      "sample": "TCGA-G4-6317-01A",
+      "file_id": "3e34a519-01cf-4b6a-afd8-17a5c9fb0c22",
+      "md5": "b4be07438aa6025ee5d4a1cc47f9beb0",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-G4-6320-a",
+      "patient": "TCGA-G4-6320",
+      "cancer_type": "COAD",
+      "sample": "TCGA-G4-6320-01A",
+      "file_id": "ab969a3d-ed82-414d-8b68-0f255d958cd9",
+      "md5": "b0603c691d0ae1e1199f7c94601eb11a",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-FA-A6HN",
+      "patient": "TCGA-FA-A6HN",
+      "cancer_type": "DLBC",
+      "sample": "TCGA-FA-A6HN-01A",
+      "file_id": "eeed70c4-093c-4599-a281-bb3c62006eed",
+      "md5": "43c2dff9fb666caec5cb81238d1ac604",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-FA-A7Q1",
+      "patient": "TCGA-FA-A7Q1",
+      "cancer_type": "DLBC",
+      "sample": "TCGA-FA-A7Q1-01A",
+      "file_id": "45e3eb80-35ea-4aef-acd3-15e89b88caf5",
+      "md5": "e1f72699200d2b0e351d1d1988f5872b",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-FF-8047",
+      "patient": "TCGA-FF-8047",
+      "cancer_type": "DLBC",
+      "sample": "TCGA-FF-8047-01A",
+      "file_id": "d2375486-d6b1-4736-b73d-7795c8c611fd",
+      "md5": "7a630c9e71892f02565b03569c79fe90",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-G8-6326",
+      "patient": "TCGA-G8-6326",
+      "cancer_type": "DLBC",
+      "sample": "TCGA-G8-6326-01A",
+      "file_id": "21bf3b0b-7898-4a10-96f6-cc6b08586798",
+      "md5": "47265cb944304dfe71d9908520634b45",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-G8-6909",
+      "patient": "TCGA-G8-6909",
+      "cancer_type": "DLBC",
+      "sample": "TCGA-G8-6909-01A",
+      "file_id": "8cb918b4-7522-4bc2-a734-84dd8610f070",
+      "md5": "a38fd7598e7bb21a7c4303e61d8ff631",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-GR-A4D9",
+      "patient": "TCGA-GR-A4D9",
+      "cancer_type": "DLBC",
+      "sample": "TCGA-GR-A4D9-01B",
+      "file_id": "21ac5d0e-23dc-4d61-a276-b7aa4abee4dd",
+      "md5": "aed5a72b992aa718b51c9519f753e73a",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-GS-A9TT",
+      "patient": "TCGA-GS-A9TT",
+      "cancer_type": "DLBC",
+      "sample": "TCGA-GS-A9TT-01A",
+      "file_id": "71e648af-70f2-414c-93ff-85766f417af0",
+      "md5": "ab8a321431065c930f2951238c6760de",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-GS-A9TX",
+      "patient": "TCGA-GS-A9TX",
+      "cancer_type": "DLBC",
+      "sample": "TCGA-GS-A9TX-01A",
+      "file_id": "f0158cff-afce-484a-90a1-04d332f0f7da",
+      "md5": "b628cede69e95eff78a85e018f733706",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-IG-A4P3",
+      "patient": "TCGA-IG-A4P3",
+      "cancer_type": "ESCA",
+      "sample": "TCGA-IG-A4P3-01A",
+      "file_id": "1f665019-f006-4c7a-91a5-8bb8ab4719a6",
+      "md5": "be6e1b1f4fe2ee83eb37879ac36a59ea",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-L5-A4ON",
+      "patient": "TCGA-L5-A4ON",
+      "cancer_type": "ESCA",
+      "sample": "TCGA-L5-A4ON-01A",
+      "file_id": "725b230c-2e90-4607-8cc3-a0c8840fa400",
+      "md5": "5127d755ca533ab47722673500d531d3",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-L7-A6VZ",
+      "patient": "TCGA-L7-A6VZ",
+      "cancer_type": "ESCA",
+      "sample": "TCGA-L7-A6VZ-01A",
+      "file_id": "e8bb229c-bbd0-4caa-81e0-3c0be6915bb4",
+      "md5": "9f6c27232c48ded1f2fb8bd3464a05ad",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-LN-A9FR",
+      "patient": "TCGA-LN-A9FR",
+      "cancer_type": "ESCA",
+      "sample": "TCGA-LN-A9FR-01A",
+      "file_id": "db8651b6-950d-45b1-a09b-983a9a7f2c33",
+      "md5": "a65b008b89e3a7548962d049f09677ed",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-Q9-A6FW",
+      "patient": "TCGA-Q9-A6FW",
+      "cancer_type": "ESCA",
+      "sample": "TCGA-Q9-A6FW-01A",
+      "file_id": "14ee137a-f8e9-4c8f-8247-a982fbea7ca3",
+      "md5": "24a7be93884f80ab60980aa62f0c5da2",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-R6-A6XG",
+      "patient": "TCGA-R6-A6XG",
+      "cancer_type": "ESCA",
+      "sample": "TCGA-R6-A6XG-01B",
+      "file_id": "8836535c-36ed-4337-851c-6903ea122be4",
+      "md5": "9db804fbf991ff841943d2aec814161d",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-R6-A6XQ",
+      "patient": "TCGA-R6-A6XQ",
+      "cancer_type": "ESCA",
+      "sample": "TCGA-R6-A6XQ-01B",
+      "file_id": "d414ae6b-7fea-4c38-b31a-65a606daf279",
+      "md5": "cbe04b9ebba11c43909553b2fc1c3fc4",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-V5-A7RC-b",
+      "patient": "TCGA-V5-A7RC",
+      "cancer_type": "ESCA",
+      "sample": "TCGA-V5-A7RC-01B",
+      "file_id": "8cff0c28-9d9c-47e9-b2be-1d0f4c58f026",
+      "md5": "5b42f5541e3956912ce55ab5d8010aaa",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-02-0071",
+      "patient": "TCGA-02-0071",
+      "cancer_type": "GBM",
+      "sample": "TCGA-02-0071-01A",
+      "file_id": "4d361a42-6a2e-4fb3-9968-edba6155a6e4",
+      "md5": "1d56dafed09cd98b71c4965e569279c4",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-06-0125-d",
+      "patient": "TCGA-06-0125",
+      "cancer_type": "GBM",
+      "sample": "TCGA-06-0125-01A",
+      "file_id": "15dba426-1400-4016-a1b2-3df91af4db29",
+      "md5": "fdf18315aa9c32bcf616ec41a9d8d5d2",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-06-0152-b",
+      "patient": "TCGA-06-0152",
+      "cancer_type": "GBM",
+      "sample": "TCGA-06-0152-01A",
+      "file_id": "9fd601ed-4973-4842-9138-74f13547b0e3",
+      "md5": "48392ffcf94aadb1cabcf2140f32e831",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-06-0171-a",
+      "patient": "TCGA-06-0171",
+      "cancer_type": "GBM",
+      "sample": "TCGA-06-0171-01A",
+      "file_id": "884f8cce-76b6-424a-aa8e-c12779c37fbc",
+      "md5": "2af82b13b31becf9aa71b83602190de6",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-06-0190-a",
+      "patient": "TCGA-06-0190",
+      "cancer_type": "GBM",
+      "sample": "TCGA-06-0190-01A",
+      "file_id": "c5a8a589-9a2f-439f-be52-255902bf756a",
+      "md5": "5720f2b1021edd2b08e1c3c48015e349",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-06-0210-c",
+      "patient": "TCGA-06-0210",
+      "cancer_type": "GBM",
+      "sample": "TCGA-06-0210-01A",
+      "file_id": "de42872e-199a-4407-88ba-6c1a07f52240",
+      "md5": "3d6ff9fc77debf3d647364eab99608f3",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-06-0221-a",
+      "patient": "TCGA-06-0221",
+      "cancer_type": "GBM",
+      "sample": "TCGA-06-0221-01A",
+      "file_id": "4be6efd9-97d4-4bce-8ddc-d7fd2e6f4275",
+      "md5": "9a838670656a0ad07e3ab249c913223f",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-06-6694",
+      "patient": "TCGA-06-6694",
+      "cancer_type": "GBM",
+      "sample": "TCGA-06-6694-01A",
+      "file_id": "adbaf56e-ff1b-4809-a18c-29c5c939be50",
+      "md5": "a391fd10fe914959edad3486d75293df",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-08-0245",
+      "patient": "TCGA-08-0245",
+      "cancer_type": "GBM",
+      "sample": "TCGA-08-0245-01A",
+      "file_id": "806eeba9-1017-4b42-8eb3-f1ebba181eef",
+      "md5": "d27714422ff638a6954810daedf11664",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-12-0780",
+      "patient": "TCGA-12-0780",
+      "cancer_type": "GBM",
+      "sample": "TCGA-12-0780-01A",
+      "file_id": "c3cd18bc-a65b-4383-91de-f696284867b7",
+      "md5": "6e81189dad2377e30b5f2a4e3b184c74",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-12-0818",
+      "patient": "TCGA-12-0818",
+      "cancer_type": "GBM",
+      "sample": "TCGA-12-0818-01A",
+      "file_id": "d781eb6d-8840-4dcb-9128-a831e3178708",
+      "md5": "e796277138eb2c807970e6aaa31a2867",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-12-1096",
+      "patient": "TCGA-12-1096",
+      "cancer_type": "GBM",
+      "sample": "TCGA-12-1096-01A",
+      "file_id": "3fa8d6cf-aa97-498c-b1b0-ab3747001a48",
+      "md5": "e1fd180990e06eb1cd09b02259e8dfe0",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-14-0736-b",
+      "patient": "TCGA-14-0736",
+      "cancer_type": "GBM",
+      "sample": "TCGA-14-0736-01A",
+      "file_id": "873066a9-7fa2-4234-9d51-bd4b45e221c6",
+      "md5": "5d51b158caa690d4139269324921833f",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-14-1034-b",
+      "patient": "TCGA-14-1034",
+      "cancer_type": "GBM",
+      "sample": "TCGA-14-1034-01A",
+      "file_id": "e6968131-03dc-491b-86e6-2a7e2acfb386",
+      "md5": "0329aee78576ba8ecf06df19e599120f",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-14-1402-b",
+      "patient": "TCGA-14-1402",
+      "cancer_type": "GBM",
+      "sample": "TCGA-14-1402-01A",
+      "file_id": "4c25fbdd-f87e-4f66-84c1-e8d32dc081f2",
+      "md5": "3fa8daec44f3c31542a09124c00ef8bd",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-19-0957-a",
+      "patient": "TCGA-19-0957",
+      "cancer_type": "GBM",
+      "sample": "TCGA-19-0957-01C",
+      "file_id": "c57ba6e2-d2b0-4d4f-bd72-3f13baaed6d2",
+      "md5": "e53639920c746ead9ea2b15a32b12aee",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-19-1389-a",
+      "patient": "TCGA-19-1389",
+      "cancer_type": "GBM",
+      "sample": "TCGA-19-1389-01A",
+      "file_id": "e2a696b9-d7cb-4f4d-b3c2-c217371fd4b9",
+      "md5": "c042137e703cccf1bba6a2c7d209feff",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-19-4065-a",
+      "patient": "TCGA-19-4065",
+      "cancer_type": "GBM",
+      "sample": "TCGA-19-4065-01A",
+      "file_id": "b6dd44ae-ecb3-47e5-a88e-5bd0c1277107",
+      "md5": "8f3ad020cb9eb98836fe4fa803de878c",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-28-5204",
+      "patient": "TCGA-28-5204",
+      "cancer_type": "GBM",
+      "sample": "TCGA-28-5204-01A",
+      "file_id": "a7462aa7-cd13-4ebd-a857-edc566084dd4",
+      "md5": "6761515b3229151c66a84cc83dccbfda",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-32-1979",
+      "patient": "TCGA-32-1979",
+      "cancer_type": "GBM",
+      "sample": "TCGA-32-1979-01A",
+      "file_id": "977dc782-4217-48ac-97fa-b3064b790089",
+      "md5": "9fbda1bdd72358dc216158fcf3027ec9",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-CN-5359",
+      "patient": "TCGA-CN-5359",
+      "cancer_type": "HNSC",
+      "sample": "TCGA-CN-5359-01A",
+      "file_id": "417beb93-683c-43f2-9aed-8ba3ce56a420",
+      "md5": "0bada5a1ccd0f30646027d2b94fb07ac",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-CN-5373",
+      "patient": "TCGA-CN-5373",
+      "cancer_type": "HNSC",
+      "sample": "TCGA-CN-5373-01A",
+      "file_id": "ea7510cc-2572-43d3-89c8-7db9f6bfef0b",
+      "md5": "05808a8b6f586c57ca20537bacf2288d",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-CN-A642",
+      "patient": "TCGA-CN-A642",
+      "cancer_type": "HNSC",
+      "sample": "TCGA-CN-A642-01A",
+      "file_id": "fa510757-eac2-4ba1-9bc8-0172b47efcef",
+      "md5": "f338dd25dc01d499e259c14b45a4ef7f",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-CQ-7068",
+      "patient": "TCGA-CQ-7068",
+      "cancer_type": "HNSC",
+      "sample": "TCGA-CQ-7068-01A",
+      "file_id": "363c44aa-a8a1-4467-a942-7884e476fe4b",
+      "md5": "c76cd3838525b6fb3484891e62a472c6",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-CV-7422",
+      "patient": "TCGA-CV-7422",
+      "cancer_type": "HNSC",
+      "sample": "TCGA-CV-7422-01A",
+      "file_id": "d828c435-c30c-479e-8fa6-17fee5cc3302",
+      "md5": "e3a566da481f7eef29df3fc8732eabd9",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-CV-A45V",
+      "patient": "TCGA-CV-A45V",
+      "cancer_type": "HNSC",
+      "sample": "TCGA-CV-A45V-01A",
+      "file_id": "e2d90b80-a5ee-471d-ac65-17a89e5ff5da",
+      "md5": "1a2b6f12e2624ac64087fc1e99a8ca79",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-CV-A6JE",
+      "patient": "TCGA-CV-A6JE",
+      "cancer_type": "HNSC",
+      "sample": "TCGA-CV-A6JE-01A",
+      "file_id": "9fade8bd-ff4e-43b9-8485-f0cbb141e4fc",
+      "md5": "a8c4227e62014c8cdffc749988b6f6eb",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-QK-AA3J",
+      "patient": "TCGA-QK-AA3J",
+      "cancer_type": "HNSC",
+      "sample": "TCGA-QK-AA3J-01A",
+      "file_id": "0478fbe8-f5f6-4e6f-be50-50e8597face7",
+      "md5": "b7bc60fc3580d118e3a85926b002756b",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-KL-8326",
+      "patient": "TCGA-KL-8326",
+      "cancer_type": "KICH",
+      "sample": "TCGA-KL-8326-01A",
+      "file_id": "3d8a0bee-6439-47aa-832f-cf3a7489b5aa",
+      "md5": "82b394d8fdb91604b90101c1e04d5125",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-KL-8330",
+      "patient": "TCGA-KL-8330",
+      "cancer_type": "KICH",
+      "sample": "TCGA-KL-8330-01A",
+      "file_id": "a17ff822-c94b-4f22-8305-02fbf1644026",
+      "md5": "e708cd270c371a30f8d0f3a737d41bb0",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-KL-8339",
+      "patient": "TCGA-KL-8339",
+      "cancer_type": "KICH",
+      "sample": "TCGA-KL-8339-01A",
+      "file_id": "99e2b1b2-7b1c-4b98-bcbd-4f6d1fb31521",
+      "md5": "7a2967ad814764c1659c09551baff240",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-KL-8346",
+      "patient": "TCGA-KL-8346",
+      "cancer_type": "KICH",
+      "sample": "TCGA-KL-8346-01A",
+      "file_id": "11340a35-4c07-4264-b8dc-a1f27f039f79",
+      "md5": "ff453081ed631861b9c3772d8e079cfa",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-KM-8441",
+      "patient": "TCGA-KM-8441",
+      "cancer_type": "KICH",
+      "sample": "TCGA-KM-8441-01A",
+      "file_id": "30f84e22-13a2-4845-9959-13787895b73e",
+      "md5": "4233e6b31a0c730f32660dbebbf3156a",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-KM-8442",
+      "patient": "TCGA-KM-8442",
+      "cancer_type": "KICH",
+      "sample": "TCGA-KM-8442-01A",
+      "file_id": "e4669877-1a4f-4a53-9c3d-78fc318a2df6",
+      "md5": "a28f1334c9e2434840ec283fc787df91",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-KN-8437",
+      "patient": "TCGA-KN-8437",
+      "cancer_type": "KICH",
+      "sample": "TCGA-KN-8437-01A",
+      "file_id": "c0d5e920-23bf-4466-b4b3-38c7b27d6e6c",
+      "md5": "6a4a7e044d93f9664cacf6a3e47975e9",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-KO-8406",
+      "patient": "TCGA-KO-8406",
+      "cancer_type": "KICH",
+      "sample": "TCGA-KO-8406-01A",
+      "file_id": "88e92e14-2fe3-4e27-a6e8-17dcbfc7121f",
+      "md5": "9eb91ae2421a9a5923ba8da0041e7d63",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-A3-3322-a",
+      "patient": "TCGA-A3-3322",
+      "cancer_type": "KIRC",
+      "sample": "TCGA-A3-3322-01A",
+      "file_id": "6c38e4c0-ddc1-425a-a4cc-47bfd5b0612a",
+      "md5": "873750118cc951cfd7fc4d9e3829258d",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-AK-3444-a",
+      "patient": "TCGA-AK-3444",
+      "cancer_type": "KIRC",
+      "sample": "TCGA-AK-3444-01A",
+      "file_id": "7552da86-eb78-4e2b-b044-76f17f0875a6",
+      "md5": "c0a90485c9c463fa31fc5918cf64ff16",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-B0-5702",
+      "patient": "TCGA-B0-5702",
+      "cancer_type": "KIRC",
+      "sample": "TCGA-B0-5702-01A",
+      "file_id": "8bcae034-b69d-4dd5-9c02-79924452477f",
+      "md5": "c507db6816a409a30a42e3fd96282778",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-B8-4621",
+      "patient": "TCGA-B8-4621",
+      "cancer_type": "KIRC",
+      "sample": "TCGA-B8-4621-01A",
+      "file_id": "57a7d1f9-79cb-41b3-ae0c-ab756a7ced02",
+      "md5": "d4bb2d95e3e7d0b3ca581c75c4c88978",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-B8-A54F",
+      "patient": "TCGA-B8-A54F",
+      "cancer_type": "KIRC",
+      "sample": "TCGA-B8-A54F-01A",
+      "file_id": "d8461423-0bea-470c-ad68-9f32d364ea66",
+      "md5": "da99b01fc786cac7e3f11ff04576acd5",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-BP-4962",
+      "patient": "TCGA-BP-4962",
+      "cancer_type": "KIRC",
+      "sample": "TCGA-BP-4962-01A",
+      "file_id": "35c183ac-f042-489d-ac06-15030ae56fee",
+      "md5": "fbb64b5983ad10610689e9c21399992c",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-CW-5591",
+      "patient": "TCGA-CW-5591",
+      "cancer_type": "KIRC",
+      "sample": "TCGA-CW-5591-01A",
+      "file_id": "a7e4bab6-a1db-4f96-93c5-a7e379400721",
+      "md5": "cb9edd94b1984308243ac587cd1171bc",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-CZ-4863",
+      "patient": "TCGA-CZ-4863",
+      "cancer_type": "KIRC",
+      "sample": "TCGA-CZ-4863-01A",
+      "file_id": "80d6b3ed-bb9b-42c6-b7cb-e01368af0beb",
+      "md5": "7f99c4c8a4be6d62963ceacbc66efcb9",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-2Z-A9J1",
+      "patient": "TCGA-2Z-A9J1",
+      "cancer_type": "KIRP",
+      "sample": "TCGA-2Z-A9J1-01A",
+      "file_id": "5f096db0-1c21-4c4b-b44f-f62126417eb5",
+      "md5": "3c444d093ba71b406f408d64d5601bb8",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-2Z-A9J7",
+      "patient": "TCGA-2Z-A9J7",
+      "cancer_type": "KIRP",
+      "sample": "TCGA-2Z-A9J7-01A",
+      "file_id": "113ffbf1-4c6b-4846-9455-b90015bad663",
+      "md5": "5340fb76fa6dc4ac401306b807869b6b",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-BQ-5880",
+      "patient": "TCGA-BQ-5880",
+      "cancer_type": "KIRP",
+      "sample": "TCGA-BQ-5880-01A",
+      "file_id": "0439ed5c-8e32-4236-bbc9-b2908a46b850",
+      "md5": "8696fbcf0cd973ab86450faf351f83c6",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-DW-7842",
+      "patient": "TCGA-DW-7842",
+      "cancer_type": "KIRP",
+      "sample": "TCGA-DW-7842-01A",
+      "file_id": "522d133a-3dcc-4a4f-8c89-6a09d2301f26",
+      "md5": "71c5597ab2612889fcefe37775f840af",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-DZ-6134-a",
+      "patient": "TCGA-DZ-6134",
+      "cancer_type": "KIRP",
+      "sample": "TCGA-DZ-6134-01A",
+      "file_id": "600486f7-69dc-430d-9516-a00d1639b2f1",
+      "md5": "efc4dc8aaebec37bd3e9f21452611c23",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-GL-6846-b",
+      "patient": "TCGA-GL-6846",
+      "cancer_type": "KIRP",
+      "sample": "TCGA-GL-6846-01A",
+      "file_id": "e0cddbc2-3884-4c02-8a2f-a187d1fdf56f",
+      "md5": "ac2db2926d3d02bb413389def6ae1c5a",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-IA-A83V",
+      "patient": "TCGA-IA-A83V",
+      "cancer_type": "KIRP",
+      "sample": "TCGA-IA-A83V-01A",
+      "file_id": "0ed010a2-e16d-41aa-af0d-298b87283a7f",
+      "md5": "6c4227c94778369b0e43bed5df22e054",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-P4-A5E6",
+      "patient": "TCGA-P4-A5E6",
+      "cancer_type": "KIRP",
+      "sample": "TCGA-P4-A5E6-01A",
+      "file_id": "38b7edb5-fa05-4536-9cf9-6f88293642a6",
+      "md5": "e07537e4eb5e268cf2572cd1bc588a6d",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-DB-A75K",
+      "patient": "TCGA-DB-A75K",
+      "cancer_type": "LGG",
+      "sample": "TCGA-DB-A75K-01A",
+      "file_id": "38bac061-8eba-4852-afac-c5076f575fc4",
+      "md5": "a2fd3ac48b77ee26fe27db63bd279d09",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-DH-A669-a",
+      "patient": "TCGA-DH-A669",
+      "cancer_type": "LGG",
+      "sample": "TCGA-DH-A669-01A",
+      "file_id": "95998cb3-0243-41d4-89e3-8cb4a7988d5a",
+      "md5": "526edd31a42b04ddd479d02ac15fb555",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-DU-5870-a",
+      "patient": "TCGA-DU-5870",
+      "cancer_type": "LGG",
+      "sample": "TCGA-DU-5870-01A",
+      "file_id": "19764495-da3f-42d4-91f7-a64c8e626ddb",
+      "md5": "e64f28e5499359906775625134612ba2",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-DU-5872-a",
+      "patient": "TCGA-DU-5872",
+      "cancer_type": "LGG",
+      "sample": "TCGA-DU-5872-01A",
+      "file_id": "d10c0ed1-77c6-44e1-b08f-06f8c905d40f",
+      "md5": "cca482daaf9de966b5fdf260542e858c",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-DU-6397-a",
+      "patient": "TCGA-DU-6397",
+      "cancer_type": "LGG",
+      "sample": "TCGA-DU-6397-01A",
+      "file_id": "98f561c2-4af9-44b9-9f6a-a33fbfbce864",
+      "md5": "57194b3888e6db463331b49f8e902f24",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-DU-6404-a",
+      "patient": "TCGA-DU-6404",
+      "cancer_type": "LGG",
+      "sample": "TCGA-DU-6404-01A",
+      "file_id": "8c6aee4e-b3b5-4b86-a64f-f3e208400c4d",
+      "md5": "aea59f0a9bc4910c0422fb2b40a4f050",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-DU-6405",
+      "patient": "TCGA-DU-6405",
+      "cancer_type": "LGG",
+      "sample": "TCGA-DU-6405-01A",
+      "file_id": "88c9d67e-8f01-4cc4-bdfe-760aaa96554c",
+      "md5": "536f1db383598d2c60fcb615ddf4f5de",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-DU-6407-a",
+      "patient": "TCGA-DU-6407",
+      "cancer_type": "LGG",
+      "sample": "TCGA-DU-6407-01A",
+      "file_id": "81b0afef-04cf-4c21-8a24-ea8612bae06a",
+      "md5": "172f56b387df05dbc2e0d940ae55ec21",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-DU-7304-b",
+      "patient": "TCGA-DU-7304",
+      "cancer_type": "LGG",
+      "sample": "TCGA-DU-7304-01A",
+      "file_id": "95c72eb3-c06a-4b27-874d-25866b95ebde",
+      "md5": "496e4bbaa2993b71dcaac5b7fffc3098",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-DU-A7T6",
+      "patient": "TCGA-DU-A7T6",
+      "cancer_type": "LGG",
+      "sample": "TCGA-DU-A7T6-01A",
+      "file_id": "fa848bf3-52b2-4b8f-9223-20ad7cd92e51",
+      "md5": "d48a6dc5830404872c0f49f7cd98bca1",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-FG-5963-b",
+      "patient": "TCGA-FG-5963",
+      "cancer_type": "LGG",
+      "sample": "TCGA-FG-5963-01A",
+      "file_id": "191392aa-9c70-4ccd-9798-9166d7f7dcf0",
+      "md5": "6e94710a627643135dafd36cdef17573",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-FG-5965-c",
+      "patient": "TCGA-FG-5965",
+      "cancer_type": "LGG",
+      "sample": "TCGA-FG-5965-01B",
+      "file_id": "36c30e7c-9df5-4787-8954-17905ea90c88",
+      "md5": "3f564851033b09b4b1032f4bdd8956db",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-FG-A4MT-b",
+      "patient": "TCGA-FG-A4MT",
+      "cancer_type": "LGG",
+      "sample": "TCGA-FG-A4MT-01A",
+      "file_id": "95825834-e046-470b-8eb6-6e7dea08979f",
+      "md5": "be97c06258649f4a9a7146bf6b1d39e5",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-HT-A74K",
+      "patient": "TCGA-HT-A74K",
+      "cancer_type": "LGG",
+      "sample": "TCGA-HT-A74K-01A",
+      "file_id": "6e92bdbb-fd90-4d95-a76f-133dcf517e2d",
+      "md5": "fc20c063499601e85d285ae533f2238c",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-KT-A74X",
+      "patient": "TCGA-KT-A74X",
+      "cancer_type": "LGG",
+      "sample": "TCGA-KT-A74X-01A",
+      "file_id": "390cc9df-5612-4116-8c12-d90c941b9f0d",
+      "md5": "e1e16d522319024b12192b65714252ab",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-S9-A6U5",
+      "patient": "TCGA-S9-A6U5",
+      "cancer_type": "LGG",
+      "sample": "TCGA-S9-A6U5-01A",
+      "file_id": "c8435840-7afa-4024-a51d-272ace817a67",
+      "md5": "af510d00d63c55e6d6e7c9f5c4274e53",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-TM-A7C3",
+      "patient": "TCGA-TM-A7C3",
+      "cancer_type": "LGG",
+      "sample": "TCGA-TM-A7C3-01A",
+      "file_id": "93f77201-7d10-4c9e-a015-5ccfe4f6bd83",
+      "md5": "5f696d9c6fe44455c3ca5d63f5663406",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-TM-A7CF-a",
+      "patient": "TCGA-TM-A7CF",
+      "cancer_type": "LGG",
+      "sample": "TCGA-TM-A7CF-01A",
+      "file_id": "639b238b-67bc-49eb-9f01-a8512cbc95d8",
+      "md5": "cfb87429aecb7021c71b453e9be55750",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-TQ-A7RK-b",
+      "patient": "TCGA-TQ-A7RK",
+      "cancer_type": "LGG",
+      "sample": "TCGA-TQ-A7RK-01A",
+      "file_id": "b20dc0eb-fa27-41e2-964a-a58a7045ceca",
+      "md5": "d79ccc6efe7de8a7a4ac6e6368991fc9",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-TQ-A7RO",
+      "patient": "TCGA-TQ-A7RO",
+      "cancer_type": "LGG",
+      "sample": "TCGA-TQ-A7RO-01A",
+      "file_id": "29f31611-11fd-4676-8ffd-ed0300224c51",
+      "md5": "cb6c72d147b1590479a15ec1ce3dbe11",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-TQ-A7RV-b",
+      "patient": "TCGA-TQ-A7RV",
+      "cancer_type": "LGG",
+      "sample": "TCGA-TQ-A7RV-01A",
+      "file_id": "b77734d7-136c-4db0-9a13-1825aeab62cf",
+      "md5": "1c4a1f7654dd3049e4ef451e2539a8e5",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-TQ-A8XE-b",
+      "patient": "TCGA-TQ-A8XE",
+      "cancer_type": "LGG",
+      "sample": "TCGA-TQ-A8XE-01A",
+      "file_id": "046b18ef-0e60-41fd-8cd8-b1cfb75889ca",
+      "md5": "2f97fb68388d8b5b9220dd3db0abf0d0",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-CC-5263",
+      "patient": "TCGA-CC-5263",
+      "cancer_type": "LIHC",
+      "sample": "TCGA-CC-5263-01A",
+      "file_id": "31d86e7f-ac23-4406-9e10-c0938233f704",
+      "md5": "6d3bc66f04fd991c030eb3a802cd7277",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-CC-A5UD",
+      "patient": "TCGA-CC-A5UD",
+      "cancer_type": "LIHC",
+      "sample": "TCGA-CC-A5UD-01A",
+      "file_id": "dbd8f8f7-8c8f-4572-b97d-f8241ff92517",
+      "md5": "84588cf77215d9469a3bfe462aca1fdd",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-DD-A3A2",
+      "patient": "TCGA-DD-A3A2",
+      "cancer_type": "LIHC",
+      "sample": "TCGA-DD-A3A2-01A",
+      "file_id": "c5b6846c-9142-4114-a8bd-5df540671bb9",
+      "md5": "9e6fb0355e8da15359c7135ca43da858",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-DD-A4NB",
+      "patient": "TCGA-DD-A4NB",
+      "cancer_type": "LIHC",
+      "sample": "TCGA-DD-A4NB-01A",
+      "file_id": "4b575d7b-d5ec-48ae-97d3-9b6e7cc6cbc2",
+      "md5": "59f30a5fa26968a6f30a93a65bd94686",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-DD-AACA-b",
+      "patient": "TCGA-DD-AACA",
+      "cancer_type": "LIHC",
+      "sample": "TCGA-DD-AACA-01A",
+      "file_id": "fe2467a8-b9e8-4aaf-aaa9-644b2f5a2655",
+      "md5": "b244f7b2f951fe9991fa8f46d7dcaa99",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-DD-AAVP",
+      "patient": "TCGA-DD-AAVP",
+      "cancer_type": "LIHC",
+      "sample": "TCGA-DD-AAVP-01A",
+      "file_id": "aed7081a-8c25-4670-9c9b-dc8afa5fea9d",
+      "md5": "9de3ca1d85c57ffd762e490182b51609",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-ED-A459",
+      "patient": "TCGA-ED-A459",
+      "cancer_type": "LIHC",
+      "sample": "TCGA-ED-A459-01A",
+      "file_id": "06bfdd66-d639-4fcb-a507-5cea84b2db47",
+      "md5": "8ffa8c1c3f1300b938df92d6d3d57ca7",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-FV-A4ZQ",
+      "patient": "TCGA-FV-A4ZQ",
+      "cancer_type": "LIHC",
+      "sample": "TCGA-FV-A4ZQ-01A",
+      "file_id": "b296ee0e-3069-4768-8583-932e41992c5f",
+      "md5": "af98d0c7e29848ea135227a43107ba2c",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-UB-A7MA",
+      "patient": "TCGA-UB-A7MA",
+      "cancer_type": "LIHC",
+      "sample": "TCGA-UB-A7MA-01A",
+      "file_id": "711f70c7-4ef5-400f-aa2e-93298dc5dc52",
+      "md5": "4fd5ab1399106f3ca8c0c06ca96d5e46",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-ZS-A9CF-a",
+      "patient": "TCGA-ZS-A9CF",
+      "cancer_type": "LIHC",
+      "sample": "TCGA-ZS-A9CF-01A",
+      "file_id": "b1b54c00-5662-4d36-b58d-3806ba7ec403",
+      "md5": "f45ca74198436a63150251d68c697b6f",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-50-5051",
+      "patient": "TCGA-50-5051",
+      "cancer_type": "LUAD",
+      "sample": "TCGA-50-5051-01A",
+      "file_id": "38d68c95-a5e4-4821-b2a6-4ae998165071",
+      "md5": "150868846f86131090c2f72338aeea5c",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-50-5066-a",
+      "patient": "TCGA-50-5066",
+      "cancer_type": "LUAD",
+      "sample": "TCGA-50-5066-01A",
+      "file_id": "2e412449-b3df-48bc-8387-030aab22e9f9",
+      "md5": "a462b44c772c23ea3a5469e556aa4c3d",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-50-6590",
+      "patient": "TCGA-50-6590",
+      "cancer_type": "LUAD",
+      "sample": "TCGA-50-6590-01A",
+      "file_id": "32b07428-eae1-4ae5-b419-40f0c7a43848",
+      "md5": "5b588eb43aab9ae1139afce339259790",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-78-7148",
+      "patient": "TCGA-78-7148",
+      "cancer_type": "LUAD",
+      "sample": "TCGA-78-7148-01A",
+      "file_id": "5a1ec886-3f13-4f2e-9a5a-221c05845805",
+      "md5": "78871998bd5a75cad7f84c515a9dfb4b",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-86-8280",
+      "patient": "TCGA-86-8280",
+      "cancer_type": "LUAD",
+      "sample": "TCGA-86-8280-01A",
+      "file_id": "f3e7d2dd-d308-452a-a7e6-9f6254264ae1",
+      "md5": "3d0540a02b8c9e29b063b8620a002f43",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-91-7771",
+      "patient": "TCGA-91-7771",
+      "cancer_type": "LUAD",
+      "sample": "TCGA-91-7771-01A",
+      "file_id": "7ccd8a3e-2cd9-41d4-9fd6-7a7dddcd931c",
+      "md5": "51d5a57362b03e7d39814e7087bba924",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-93-8067",
+      "patient": "TCGA-93-8067",
+      "cancer_type": "LUAD",
+      "sample": "TCGA-93-8067-01A",
+      "file_id": "b893941e-b4c9-45b0-bcba-17a122635849",
+      "md5": "8abc91a70ea23f7f4fefe5bc9de9567b",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-MP-A4SY",
+      "patient": "TCGA-MP-A4SY",
+      "cancer_type": "LUAD",
+      "sample": "TCGA-MP-A4SY-01A",
+      "file_id": "e4864382-f931-4b37-84b1-b32471149c46",
+      "md5": "dccc697223e5ec63bcbf3e8121a7b47e",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-MP-A4TD",
+      "patient": "TCGA-MP-A4TD",
+      "cancer_type": "LUAD",
+      "sample": "TCGA-MP-A4TD-01A",
+      "file_id": "40736212-8079-490f-a3de-da6bc732ebc7",
+      "md5": "43fe2ef0509e55d3abac98c0f799244d",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-33-4589",
+      "patient": "TCGA-33-4589",
+      "cancer_type": "LUSC",
+      "sample": "TCGA-33-4589-01A",
+      "file_id": "f584960f-f03a-4dd6-a221-b3e2bc2a36d0",
+      "md5": "76ca538dcf5d9bb6f97b684758ed1482",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-34-2604",
+      "patient": "TCGA-34-2604",
+      "cancer_type": "LUSC",
+      "sample": "TCGA-34-2604-01A",
+      "file_id": "a5ba2e5e-15e1-4f77-8bfe-a8c5dc4e2afc",
+      "md5": "1848dde1e921675ea168bf9c05c94d41",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-39-5024",
+      "patient": "TCGA-39-5024",
+      "cancer_type": "LUSC",
+      "sample": "TCGA-39-5024-01A",
+      "file_id": "99bc8820-a39a-424d-9900-13fc967ef785",
+      "md5": "f24b32822e0cf2bdeb952e46e48f5aae",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-39-5029",
+      "patient": "TCGA-39-5029",
+      "cancer_type": "LUSC",
+      "sample": "TCGA-39-5029-01A",
+      "file_id": "264c7927-4202-400d-b991-f07cd293ad56",
+      "md5": "51ee5d216c624509528ad6b529400a96",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-68-7757",
+      "patient": "TCGA-68-7757",
+      "cancer_type": "LUSC",
+      "sample": "TCGA-68-7757-01B",
+      "file_id": "d0d18714-0f55-4a61-8103-6b1aa03d1069",
+      "md5": "961a2fafa61837863b02803a22117ee8",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-77-8138",
+      "patient": "TCGA-77-8138",
+      "cancer_type": "LUSC",
+      "sample": "TCGA-77-8138-01A",
+      "file_id": "595e9aa8-cfd9-481d-9301-a20d483a1aa9",
+      "md5": "37ea5349adfba20fd7a3a91c806e5e0e",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-77-8145",
+      "patient": "TCGA-77-8145",
+      "cancer_type": "LUSC",
+      "sample": "TCGA-77-8145-01A",
+      "file_id": "88c815fa-f5c5-4838-acba-c33d1a529c28",
+      "md5": "abfa2203d0316abe984d81d03a235ef2",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-94-A5I4",
+      "patient": "TCGA-94-A5I4",
+      "cancer_type": "LUSC",
+      "sample": "TCGA-94-A5I4-01A",
+      "file_id": "f620c077-07f6-4a10-950f-e0eded43b524",
+      "md5": "76a0dfba5244c08754c54e5663416c6b",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-3U-A98G",
+      "patient": "TCGA-3U-A98G",
+      "cancer_type": "MESO",
+      "sample": "TCGA-3U-A98G-01A",
+      "file_id": "4dc19e3b-8aaa-44d7-b21c-0f4cdc636b4b",
+      "md5": "6e6508d402f3f2237d5b6e3cf966d6f5",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-MQ-A4KX",
+      "patient": "TCGA-MQ-A4KX",
+      "cancer_type": "MESO",
+      "sample": "TCGA-MQ-A4KX-01A",
+      "file_id": "a4562374-a1dd-4c20-8a5c-fa9ee87ed136",
+      "md5": "9e1cc2bbaff3c7e2d2e3cba8c94baded",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-MQ-A4LM",
+      "patient": "TCGA-MQ-A4LM",
+      "cancer_type": "MESO",
+      "sample": "TCGA-MQ-A4LM-01A",
+      "file_id": "807393fc-a4c3-4b38-a0d1-4ebd70238950",
+      "md5": "9a35d4ed456704a5091c8fb07c3dfb4a",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-SH-A7BD",
+      "patient": "TCGA-SH-A7BD",
+      "cancer_type": "MESO",
+      "sample": "TCGA-SH-A7BD-01A",
+      "file_id": "fb5bc2e5-61c7-4a43-bc16-b61e82cac990",
+      "md5": "42048d63a3bd7be833156b8d61bc086f",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-UD-AABY",
+      "patient": "TCGA-UD-AABY",
+      "cancer_type": "MESO",
+      "sample": "TCGA-UD-AABY-01A",
+      "file_id": "40aa72c2-9f24-49f5-8fb2-e02fab37ca42",
+      "md5": "a1b61a3fa854e4a882db762334ac19bd",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-UD-AAC1",
+      "patient": "TCGA-UD-AAC1",
+      "cancer_type": "MESO",
+      "sample": "TCGA-UD-AAC1-01A",
+      "file_id": "1813ac1f-639a-4381-8b6f-e92c5d575bd0",
+      "md5": "501bf16375140575c95eca3f50d5e089",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-UT-A88D",
+      "patient": "TCGA-UT-A88D",
+      "cancer_type": "MESO",
+      "sample": "TCGA-UT-A88D-01B",
+      "file_id": "252e782c-7575-407f-ab6a-0d321e6933da",
+      "md5": "92a1cb9ca392f0d09db7147276d7edf5",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-XT-AASU",
+      "patient": "TCGA-XT-AASU",
+      "cancer_type": "MESO",
+      "sample": "TCGA-XT-AASU-01A",
+      "file_id": "cb2dbd65-d01b-4616-993a-758c332d6369",
+      "md5": "a6f693d053c773b20678217fd5d92292",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-13-0791-c",
+      "patient": "TCGA-13-0791",
+      "cancer_type": "OV",
+      "sample": "TCGA-13-0791-01A",
+      "file_id": "62e9c48d-3f80-48de-be2b-860a935d5ae1",
+      "md5": "7c83443e0c5f8be5340bd71eff01bd63",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-13-0801",
+      "patient": "TCGA-13-0801",
+      "cancer_type": "OV",
+      "sample": "TCGA-13-0801-01A",
+      "file_id": "c492f6f6-af53-4a63-a748-77efa414b642",
+      "md5": "9d109bb5055e6ee1cfe29d63ffb48867",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-13-0913-a",
+      "patient": "TCGA-13-0913",
+      "cancer_type": "OV",
+      "sample": "TCGA-13-0913-01A",
+      "file_id": "bbb5db1a-4c71-4385-92f7-8bda65555441",
+      "md5": "3fab51db0f8e92812710a868bb6ecb33",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-13-1489-c",
+      "patient": "TCGA-13-1489",
+      "cancer_type": "OV",
+      "sample": "TCGA-13-1489-01A",
+      "file_id": "c6d7f03e-139d-49ad-a850-ebd4663d0a87",
+      "md5": "9bcb26fe25234a1f3499539eb22507ab",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-13-1817-a",
+      "patient": "TCGA-13-1817",
+      "cancer_type": "OV",
+      "sample": "TCGA-13-1817-01A",
+      "file_id": "34cb0074-13a3-4fec-8570-4d2e2c43a402",
+      "md5": "37df27ecf5813bdef413e0ef02d78981",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-13-1819-a",
+      "patient": "TCGA-13-1819",
+      "cancer_type": "OV",
+      "sample": "TCGA-13-1819-01A",
+      "file_id": "7816b529-8043-4bb8-80db-220c6764ff92",
+      "md5": "f086627e5f047f4f6dd92960a0dc8588",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-23-1023-a",
+      "patient": "TCGA-23-1023",
+      "cancer_type": "OV",
+      "sample": "TCGA-23-1023-01A",
+      "file_id": "c8b70511-f859-49d8-9c2b-171c6eb8c238",
+      "md5": "2eae07bfb16da810ea689fb80c28062e",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-24-0982",
+      "patient": "TCGA-24-0982",
+      "cancer_type": "OV",
+      "sample": "TCGA-24-0982-01A",
+      "file_id": "a6b58252-d4aa-469c-8b23-6b14dd756953",
+      "md5": "3a0ca76654064bb208c032dc80b62596",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-24-1852-a",
+      "patient": "TCGA-24-1852",
+      "cancer_type": "OV",
+      "sample": "TCGA-24-1852-01A",
+      "file_id": "3a2e7de9-3be4-47fe-956d-6adadbda09a4",
+      "md5": "60511bb608afae8c0f05dec7e087982b",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-24-2281",
+      "patient": "TCGA-24-2281",
+      "cancer_type": "OV",
+      "sample": "TCGA-24-2281-01A",
+      "file_id": "bda27315-7e2c-449b-b6c1-6b778413a1b5",
+      "md5": "354692da2e8c945bec17134f058e496b",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-25-1631",
+      "patient": "TCGA-25-1631",
+      "cancer_type": "OV",
+      "sample": "TCGA-25-1631-01A",
+      "file_id": "36788898-d3cd-48e2-93d2-64bb778ba3fb",
+      "md5": "0b54299b7825ac2ecfc7c1df0901af79",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-25-2392",
+      "patient": "TCGA-25-2392",
+      "cancer_type": "OV",
+      "sample": "TCGA-25-2392-01A",
+      "file_id": "9863e0b0-78c7-49c4-af8a-b4608e7a907e",
+      "md5": "2201a5e70ddc3fbdf076687398b0c3dc",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-29-1692-a",
+      "patient": "TCGA-29-1692",
+      "cancer_type": "OV",
+      "sample": "TCGA-29-1692-01B",
+      "file_id": "19ed01b8-f88a-4619-abda-45fbbb37492d",
+      "md5": "1ce669144823f400f570fa5c31085459",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-29-1697",
+      "patient": "TCGA-29-1697",
+      "cancer_type": "OV",
+      "sample": "TCGA-29-1697-01A",
+      "file_id": "4a3dcaef-59e9-4cc4-a712-6f03df448693",
+      "md5": "129516d4ef22b105b57440b2112761da",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-29-1702",
+      "patient": "TCGA-29-1702",
+      "cancer_type": "OV",
+      "sample": "TCGA-29-1702-01A",
+      "file_id": "b9ec7397-d113-4c3e-ad72-ecd7b9092194",
+      "md5": "fffb8d23ffca3984d478f167cc942ffd",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-29-1704-b",
+      "patient": "TCGA-29-1704",
+      "cancer_type": "OV",
+      "sample": "TCGA-29-1704-01B",
+      "file_id": "3ffa710b-cc7c-4c61-939a-44e2c2c3a20b",
+      "md5": "11d7d2e7ba333607e196b3602863db8e",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-29-1705-c",
+      "patient": "TCGA-29-1705",
+      "cancer_type": "OV",
+      "sample": "TCGA-29-1705-01A",
+      "file_id": "5466154b-ec53-4a54-adab-84829a5df394",
+      "md5": "688dae321840c4b407913bc19d7b189f",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-29-1707-b",
+      "patient": "TCGA-29-1707",
+      "cancer_type": "OV",
+      "sample": "TCGA-29-1707-01A",
+      "file_id": "db4b7c52-c2c1-4068-9353-fd9a5d2be984",
+      "md5": "22ba515d4f770fdb12c0bfc1517b27e0",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-29-1710-b",
+      "patient": "TCGA-29-1710",
+      "cancer_type": "OV",
+      "sample": "TCGA-29-1710-01A",
+      "file_id": "4e00ef66-345c-493b-8906-5d24d57269f3",
+      "md5": "e364037291b6730049ec5299a087322c",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-29-1770-c",
+      "patient": "TCGA-29-1770",
+      "cancer_type": "OV",
+      "sample": "TCGA-29-1770-01A",
+      "file_id": "27d7a1fa-b66f-42da-8875-909bb29dd872",
+      "md5": "312a3791025a8fc09b54cd2fe0ef1fcc",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-30-1867",
+      "patient": "TCGA-30-1867",
+      "cancer_type": "OV",
+      "sample": "TCGA-30-1867-01A",
+      "file_id": "6c203632-dd6e-474e-8f7b-7cf623960ef7",
+      "md5": "0658fcd2be61d6bac7538b67cdd350e4",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-61-2008-c",
+      "patient": "TCGA-61-2008",
+      "cancer_type": "OV",
+      "sample": "TCGA-61-2008-01A",
+      "file_id": "b84c6b7c-80b5-437e-8930-0ab04fe4ec42",
+      "md5": "ff126ec8da93ae164520d08b05ccd913",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-61-2095-b",
+      "patient": "TCGA-61-2095",
+      "cancer_type": "OV",
+      "sample": "TCGA-61-2095-01A",
+      "file_id": "5c6eddbd-d7ee-49e7-8e7f-3e3452dcd71e",
+      "md5": "701f754f8594fd6f461d4fe1086c0aef",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-2J-AABE",
+      "patient": "TCGA-2J-AABE",
+      "cancer_type": "PAAD",
+      "sample": "TCGA-2J-AABE-01A",
+      "file_id": "4a627f0d-112d-4f41-9883-705e62a638aa",
+      "md5": "03bab2b622798e6113170a7c351eb09b",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-2J-AABT",
+      "patient": "TCGA-2J-AABT",
+      "cancer_type": "PAAD",
+      "sample": "TCGA-2J-AABT-01A",
+      "file_id": "e8155ae8-5409-4551-952d-3b48d27859c6",
+      "md5": "bee3fbd4277ee10bb2bfabbab8686ffd",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-3A-A9J0",
+      "patient": "TCGA-3A-A9J0",
+      "cancer_type": "PAAD",
+      "sample": "TCGA-3A-A9J0-01A",
+      "file_id": "516360d5-1323-425a-be4d-f077d7ff1f99",
+      "md5": "8b4ce0bb697601c3adfdc4b38a90faa8",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-HV-A5A6",
+      "patient": "TCGA-HV-A5A6",
+      "cancer_type": "PAAD",
+      "sample": "TCGA-HV-A5A6-01A",
+      "file_id": "ca64f0e7-fce9-4dec-9740-3827d1d3c412",
+      "md5": "22e8c6ae34ed2112e18236d763dbfd97",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-HZ-A8P1",
+      "patient": "TCGA-HZ-A8P1",
+      "cancer_type": "PAAD",
+      "sample": "TCGA-HZ-A8P1-01A",
+      "file_id": "dccbea6a-25ff-43ce-9800-dae911972db3",
+      "md5": "f85df78fe5b716c21a59400bc7656900",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-IB-7887",
+      "patient": "TCGA-IB-7887",
+      "cancer_type": "PAAD",
+      "sample": "TCGA-IB-7887-01A",
+      "file_id": "37d6156e-dd4c-46a7-b671-02605b7d698c",
+      "md5": "a9e89035f080ebf2702fa7ecda163012",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-US-A77G",
+      "patient": "TCGA-US-A77G",
+      "cancer_type": "PAAD",
+      "sample": "TCGA-US-A77G-01A",
+      "file_id": "a8d81b2e-a1e9-4500-b79e-44ca6a48d074",
+      "md5": "ebd5470704d44fe2bde0a63dff3ac7f7",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-XD-AAUI",
+      "patient": "TCGA-XD-AAUI",
+      "cancer_type": "PAAD",
+      "sample": "TCGA-XD-AAUI-01A",
+      "file_id": "4ecf0d6c-8df1-4d4c-bdf5-a99099ea8ad4",
+      "md5": "b38bce1331c27198daedaca239c42122",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-QR-A6GT",
+      "patient": "TCGA-QR-A6GT",
+      "cancer_type": "PCPG",
+      "sample": "TCGA-QR-A6GT-01A",
+      "file_id": "5efbd3c1-a9e9-4fc5-a5de-1b587a3b734c",
+      "md5": "6fdcdf31d9f8d5406ceaad581d934a96",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-QR-A6H6",
+      "patient": "TCGA-QR-A6H6",
+      "cancer_type": "PCPG",
+      "sample": "TCGA-QR-A6H6-01A",
+      "file_id": "cfff1cec-de6b-4371-9703-421c4bdb18b2",
+      "md5": "039527de5cbeeba6b54556d2408171d3",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-RW-A7D0",
+      "patient": "TCGA-RW-A7D0",
+      "cancer_type": "PCPG",
+      "sample": "TCGA-RW-A7D0-01A",
+      "file_id": "b91d9a2d-9ab0-46fa-9dea-d83866c90e19",
+      "md5": "1d88aa009bd988c60e1a789f25041502",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-TT-A6YO",
+      "patient": "TCGA-TT-A6YO",
+      "cancer_type": "PCPG",
+      "sample": "TCGA-TT-A6YO-01A",
+      "file_id": "2890d016-7b52-4c40-8dac-93ae9d2c916f",
+      "md5": "9d4f0f00a9f9f4e6541c3019a336cf0f",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-W2-A7HF",
+      "patient": "TCGA-W2-A7HF",
+      "cancer_type": "PCPG",
+      "sample": "TCGA-W2-A7HF-01A",
+      "file_id": "1380d8ca-3883-475a-97d4-72856ff90133",
+      "md5": "9c4de4d693191279bd723e95756622b4",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-WB-A80N",
+      "patient": "TCGA-WB-A80N",
+      "cancer_type": "PCPG",
+      "sample": "TCGA-WB-A80N-01A",
+      "file_id": "f12e0961-6598-4aff-a308-11d5c1ed8874",
+      "md5": "2ce2c536a407956ac1982d4de6df39dc",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-WB-A815",
+      "patient": "TCGA-WB-A815",
+      "cancer_type": "PCPG",
+      "sample": "TCGA-WB-A815-01A",
+      "file_id": "831a0d14-3a97-4cbb-8087-93a5b6cc5918",
+      "md5": "11c7d3963fb894633bb4be3990b63966",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-WB-A81Q",
+      "patient": "TCGA-WB-A81Q",
+      "cancer_type": "PCPG",
+      "sample": "TCGA-WB-A81Q-01A",
+      "file_id": "9f66fb20-de75-44a4-9841-1281014d7a4b",
+      "md5": "4c3391914b9138dee097f7400e0333a7",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-CH-5765",
+      "patient": "TCGA-CH-5765",
+      "cancer_type": "PRAD",
+      "sample": "TCGA-CH-5765-01A",
+      "file_id": "f4566625-5669-41be-b5e2-e10320d77090",
+      "md5": "01fca515cee09240923cec6256ffd45c",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-EJ-7783-b",
+      "patient": "TCGA-EJ-7783",
+      "cancer_type": "PRAD",
+      "sample": "TCGA-EJ-7783-01A",
+      "file_id": "eb01173c-6b37-42f8-a5fd-0e5476a1a230",
+      "md5": "67bbf42a549948889fa71fbf1b9db561",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-G9-A9S0",
+      "patient": "TCGA-G9-A9S0",
+      "cancer_type": "PRAD",
+      "sample": "TCGA-G9-A9S0-01A",
+      "file_id": "1b63f94a-899c-4d93-b476-b4d552761ccf",
+      "md5": "40f308fb60e967edd5dfa244ae92639c",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-HC-7230",
+      "patient": "TCGA-HC-7230",
+      "cancer_type": "PRAD",
+      "sample": "TCGA-HC-7230-01A",
+      "file_id": "324364cf-0ec1-41b7-bd69-6827bbf9f669",
+      "md5": "13c4945096809cf3890aaca8db40db39",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-HC-7233",
+      "patient": "TCGA-HC-7233",
+      "cancer_type": "PRAD",
+      "sample": "TCGA-HC-7233-01A",
+      "file_id": "7fa2a387-4650-4bc3-8d8f-f9130e6e03a1",
+      "md5": "044e5df7a3769362f8879e67d93351f9",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-J4-A83M",
+      "patient": "TCGA-J4-A83M",
+      "cancer_type": "PRAD",
+      "sample": "TCGA-J4-A83M-01A",
+      "file_id": "b18df2d6-bc44-469f-a912-eb7c473db120",
+      "md5": "66a28e2503888aee8fecd2951b003c6b",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-V1-A9OY",
+      "patient": "TCGA-V1-A9OY",
+      "cancer_type": "PRAD",
+      "sample": "TCGA-V1-A9OY-01A",
+      "file_id": "f962fbe5-aba0-48d8-9c4a-2d893ef5a8a7",
+      "md5": "5627e8e4daabab22736c70fb0a6cbc27",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-VN-A88L",
+      "patient": "TCGA-VN-A88L",
+      "cancer_type": "PRAD",
+      "sample": "TCGA-VN-A88L-01A",
+      "file_id": "827c868d-2ed4-4182-ac16-d4ee0b9d46ac",
+      "md5": "2b2980f068489c53cfb1066d9b630aea",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-AF-2692-b",
+      "patient": "TCGA-AF-2692",
+      "cancer_type": "READ",
+      "sample": "TCGA-AF-2692-01A",
+      "file_id": "d19f8e69-2534-4b2b-9c03-bf9f41e1f127",
+      "md5": "703eeb1cfa6e486bc1d8e8f034790a87",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-AF-A56L",
+      "patient": "TCGA-AF-A56L",
+      "cancer_type": "READ",
+      "sample": "TCGA-AF-A56L-01A",
+      "file_id": "3864e5e6-0a5c-49c0-8ae9-463bb516b0a6",
+      "md5": "81857390313aec8a647639a78b070675",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-AG-3583",
+      "patient": "TCGA-AG-3583",
+      "cancer_type": "READ",
+      "sample": "TCGA-AG-3583-01A",
+      "file_id": "2e617b44-0690-4ac2-ad9f-f2d9dc9a9c02",
+      "md5": "2f1c6f5ff5acbf61b6cca9feebcca5b2",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-AG-3594",
+      "patient": "TCGA-AG-3594",
+      "cancer_type": "READ",
+      "sample": "TCGA-AG-3594-01A",
+      "file_id": "e77dfb1e-a5d0-41c8-82b9-eb1689a4c885",
+      "md5": "63e80a8a2031c55549826ff36d10e806",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-AG-3602",
+      "patient": "TCGA-AG-3602",
+      "cancer_type": "READ",
+      "sample": "TCGA-AG-3602-01A",
+      "file_id": "02c30b23-5351-47f4-b975-5ed8f78f5dc8",
+      "md5": "f86795f893aa954859d772466f72f8fc",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-AG-A025",
+      "patient": "TCGA-AG-A025",
+      "cancer_type": "READ",
+      "sample": "TCGA-AG-A025-01A",
+      "file_id": "a2a4f884-5107-46ce-81af-b1f007e9b1e7",
+      "md5": "be9c4fd88530ecb385a50a38feaa2e3a",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-AG-A02G",
+      "patient": "TCGA-AG-A02G",
+      "cancer_type": "READ",
+      "sample": "TCGA-AG-A02G-01A",
+      "file_id": "b683266d-c58a-40ed-ba42-0282dac0b54d",
+      "md5": "0d3d6b13f215a055c8f219798828dc08",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-AG-A036",
+      "patient": "TCGA-AG-A036",
+      "cancer_type": "READ",
+      "sample": "TCGA-AG-A036-01A",
+      "file_id": "b3c2c99b-8fee-49e0-87ca-03b7341b1c0d",
+      "md5": "8e40bde170a4c8809806fb5fceb81595",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-G5-6572-a",
+      "patient": "TCGA-G5-6572",
+      "cancer_type": "READ",
+      "sample": "TCGA-G5-6572-01A",
+      "file_id": "a7778d03-8fdd-4855-b067-c3fb46bcf978",
+      "md5": "09ffe9e2e86683444669c1562e8dbe72",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-3B-A9HQ",
+      "patient": "TCGA-3B-A9HQ",
+      "cancer_type": "SARC",
+      "sample": "TCGA-3B-A9HQ-01A",
+      "file_id": "f54c6566-e241-4e7f-b809-8105d235a7ac",
+      "md5": "f0920d50eb67e5b961a6f83a06601474",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-DX-A3LT",
+      "patient": "TCGA-DX-A3LT",
+      "cancer_type": "SARC",
+      "sample": "TCGA-DX-A3LT-01A",
+      "file_id": "dc9fe49e-f321-4a3b-89ca-47a0aaed9775",
+      "md5": "567d96528e7dc483b91ad4f9044bfb74",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-DX-A3UA",
+      "patient": "TCGA-DX-A3UA",
+      "cancer_type": "SARC",
+      "sample": "TCGA-DX-A3UA-01A",
+      "file_id": "a57cf5ee-6df8-4939-a4f1-7e7d0ed1b4c4",
+      "md5": "4e5dc2c9535c442babaceea7a320a0ea",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-DX-A48K",
+      "patient": "TCGA-DX-A48K",
+      "cancer_type": "SARC",
+      "sample": "TCGA-DX-A48K-01A",
+      "file_id": "b651cc68-8d08-4447-895a-f901d916f0fe",
+      "md5": "869cdc9aa8288287de6c4396f1621af0",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-IW-A3M5",
+      "patient": "TCGA-IW-A3M5",
+      "cancer_type": "SARC",
+      "sample": "TCGA-IW-A3M5-01A",
+      "file_id": "51abc89e-1802-4b56-a0c0-e4fa824dee7f",
+      "md5": "3dd10ca4ae5bbc7fb8b83a3deb83a75d",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-K1-A3PN-b",
+      "patient": "TCGA-K1-A3PN",
+      "cancer_type": "SARC",
+      "sample": "TCGA-K1-A3PN-01A",
+      "file_id": "d23ae6bd-fe7b-49f6-8625-b90f15880dcd",
+      "md5": "7c397c38ec8e21f3deb69eed0fa28449",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-K1-A42X-a",
+      "patient": "TCGA-K1-A42X",
+      "cancer_type": "SARC",
+      "sample": "TCGA-K1-A42X-01A",
+      "file_id": "fddadc44-b200-4374-a1f2-601227dee7e4",
+      "md5": "93da4bc8b3a189634b4a18faba4ae9a8",
+      "relapse_primary": true
+    },
+    {
+      "case": "TCGA-SI-A71O-b",
+      "patient": "TCGA-SI-A71O",
+      "cancer_type": "SARC",
+      "sample": "TCGA-SI-A71O-01A",
+      "file_id": "6c78ade3-aa5d-42c2-9f71-3f58f4d08536",
+      "md5": "5057e48ca286faf599b5eb598f3d28be",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-WK-A8XS",
+      "patient": "TCGA-WK-A8XS",
+      "cancer_type": "SARC",
+      "sample": "TCGA-WK-A8XS-01A",
+      "file_id": "7457b766-9ca9-4e51-aced-c5b09afcbedd",
+      "md5": "cfb4c9ce65430fb840a32610d172a531",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-WK-A8XY",
+      "patient": "TCGA-WK-A8XY",
+      "cancer_type": "SARC",
+      "sample": "TCGA-WK-A8XY-01A",
+      "file_id": "1b4541c6-1b74-42d3-b3eb-9146b70af22e",
+      "md5": "16febf39545b0c50fad1a1c10e14e934",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-BF-AAOX",
+      "patient": "TCGA-BF-AAOX",
+      "cancer_type": "SKCM",
+      "sample": "TCGA-BF-AAOX-01A",
+      "file_id": "b44426a1-13bd-4ee8-a905-8681f1325ce1",
+      "md5": "c560a1b87d5a0ea498f75309537e4d2e",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-BF-AAP6",
+      "patient": "TCGA-BF-AAP6",
+      "cancer_type": "SKCM",
+      "sample": "TCGA-BF-AAP6-01A",
+      "file_id": "c4813f4a-6028-4245-9c51-ca0b0a82578d",
+      "md5": "cacd463240ba2ba4f7c08b13bc4293b6",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-EB-A3Y7",
+      "patient": "TCGA-EB-A3Y7",
+      "cancer_type": "SKCM",
+      "sample": "TCGA-EB-A3Y7-01A",
+      "file_id": "3b884d8e-c9ad-429b-a4e1-ba10be221440",
+      "md5": "cee89a8a21400d8ddfca3990003e2784",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-EB-A42Y",
+      "patient": "TCGA-EB-A42Y",
+      "cancer_type": "SKCM",
+      "sample": "TCGA-EB-A42Y-01A",
+      "file_id": "c384324b-b9a4-4488-a94d-7f2eb177a1eb",
+      "md5": "b0cfc159e2978229771c13988b06e1e8",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-EB-A4IQ",
+      "patient": "TCGA-EB-A4IQ",
+      "cancer_type": "SKCM",
+      "sample": "TCGA-EB-A4IQ-01A",
+      "file_id": "184b4fb7-290e-43d3-817c-69631477e767",
+      "md5": "6131c9315912cc25ddf726523cf6d5be",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-EB-A6QY",
+      "patient": "TCGA-EB-A6QY",
+      "cancer_type": "SKCM",
+      "sample": "TCGA-EB-A6QY-01A",
+      "file_id": "68f0a9f2-63f3-48d9-8659-c5edf7e5b74d",
+      "md5": "bba5d3783a865194f26b93bdfa923b1f",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-FR-A726",
+      "patient": "TCGA-FR-A726",
+      "cancer_type": "SKCM",
+      "sample": "TCGA-FR-A726-01A",
+      "file_id": "72e401be-50fe-4108-9624-7c3b6f5ec437",
+      "md5": "85abb6b635712bde3e2c6bf3841e1802",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-GN-A269",
+      "patient": "TCGA-GN-A269",
+      "cancer_type": "SKCM",
+      "sample": "TCGA-GN-A269-01A",
+      "file_id": "117e603e-534f-4fe0-8107-01240850d7ae",
+      "md5": "3b41988aa9d5a621c6c2e7e349da9398",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-BR-4253",
+      "patient": "TCGA-BR-4253",
+      "cancer_type": "STAD",
+      "sample": "TCGA-BR-4253-01A",
+      "file_id": "24447e27-14dd-401d-9378-c7bad6ff59fa",
+      "md5": "2f0d8483deaeb251955b9dd7599cdde0",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-BR-7958",
+      "patient": "TCGA-BR-7958",
+      "cancer_type": "STAD",
+      "sample": "TCGA-BR-7958-01A",
+      "file_id": "8b2b4fb0-3f38-47b9-a47c-2cf2e89ca26c",
+      "md5": "617310304a185cbff2935a7dd5afd914",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-BR-8486",
+      "patient": "TCGA-BR-8486",
+      "cancer_type": "STAD",
+      "sample": "TCGA-BR-8486-01A",
+      "file_id": "ea988a22-04e4-42bf-bec4-085c5c47fdda",
+      "md5": "1fca88ca3171f3607bd7b0405f685ace",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-BR-A4J8",
+      "patient": "TCGA-BR-A4J8",
+      "cancer_type": "STAD",
+      "sample": "TCGA-BR-A4J8-01A",
+      "file_id": "2e5f322a-4b7f-45ab-a068-85614b973c73",
+      "md5": "653aa35f5dc2ff52c328800e1a8d1443",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-CD-5803",
+      "patient": "TCGA-CD-5803",
+      "cancer_type": "STAD",
+      "sample": "TCGA-CD-5803-01A",
+      "file_id": "85eb78c4-687c-4ec7-846f-28fe26cb7010",
+      "md5": "7da425694df8942abf1045f0704ead0e",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-CD-A489",
+      "patient": "TCGA-CD-A489",
+      "cancer_type": "STAD",
+      "sample": "TCGA-CD-A489-01A",
+      "file_id": "354a50fe-d3c3-44be-9406-11ba81d93a84",
+      "md5": "22878adae797ee380e0d1b5c11fc5c32",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-VQ-A8DZ",
+      "patient": "TCGA-VQ-A8DZ",
+      "cancer_type": "STAD",
+      "sample": "TCGA-VQ-A8DZ-01A",
+      "file_id": "41d314ff-6742-471e-9360-f366e52ba9c8",
+      "md5": "ce5486a460d62ee3dc3c65600f0a9eb3",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-VQ-A8E0",
+      "patient": "TCGA-VQ-A8E0",
+      "cancer_type": "STAD",
+      "sample": "TCGA-VQ-A8E0-01A",
+      "file_id": "010a3f8e-5186-4587-9c95-7540f7c44738",
+      "md5": "51babf863cfc2b77763724ef5bfb5638",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-2G-AAFO",
+      "patient": "TCGA-2G-AAFO",
+      "cancer_type": "TGCT",
+      "sample": "TCGA-2G-AAFO-01A",
+      "file_id": "f903912a-ca3f-4793-8111-d1c11aa9d1b8",
+      "md5": "6ad22e7dc54d2380f6e5459807616d25",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-2G-AAG9",
+      "patient": "TCGA-2G-AAG9",
+      "cancer_type": "TGCT",
+      "sample": "TCGA-2G-AAG9-01A",
+      "file_id": "3b20b42e-6128-4cfc-8279-b36cd586a6df",
+      "md5": "aedc3177f566936c74ff5e461e0863ff",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-2G-AALF",
+      "patient": "TCGA-2G-AALF",
+      "cancer_type": "TGCT",
+      "sample": "TCGA-2G-AALF-01A",
+      "file_id": "3dd059eb-8560-42de-aaca-02c603927170",
+      "md5": "26edbc3e903230a70eafd6aad9bd058b",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-2G-AAM3",
+      "patient": "TCGA-2G-AAM3",
+      "cancer_type": "TGCT",
+      "sample": "TCGA-2G-AAM3-01A",
+      "file_id": "94ed6778-820f-48ca-99b1-9763f741268a",
+      "md5": "ae8f195a7d3f3835e12994031de202de",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-4K-AA1G",
+      "patient": "TCGA-4K-AA1G",
+      "cancer_type": "TGCT",
+      "sample": "TCGA-4K-AA1G-01A",
+      "file_id": "ed91bace-6ca9-4488-9314-d2dc007e51d3",
+      "md5": "af07a4c8dfc1990baf8e0fa69366ab68",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-XE-AANI",
+      "patient": "TCGA-XE-AANI",
+      "cancer_type": "TGCT",
+      "sample": "TCGA-XE-AANI-01A",
+      "file_id": "9acdc7d9-98b7-4dcb-864a-d81ab07ed9f1",
+      "md5": "e4e4d25c23bad16638d16e42ceb8c9c1",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-XE-AAOC",
+      "patient": "TCGA-XE-AAOC",
+      "cancer_type": "TGCT",
+      "sample": "TCGA-XE-AAOC-01A",
+      "file_id": "37768fa3-c67c-48ad-b03d-cc48c69d9b1f",
+      "md5": "e7436593284fa6c38c57c09ee1bc55d1",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-ZM-AA0H",
+      "patient": "TCGA-ZM-AA0H",
+      "cancer_type": "TGCT",
+      "sample": "TCGA-ZM-AA0H-01A",
+      "file_id": "bbc418d8-113c-4d7e-8e21-67a7923347b4",
+      "md5": "c0ab07282413772916a01e5b354b0a23",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-DJ-A3UP",
+      "patient": "TCGA-DJ-A3UP",
+      "cancer_type": "THCA",
+      "sample": "TCGA-DJ-A3UP-01A",
+      "file_id": "233e4d19-9c79-4805-8b23-6102a1b6059f",
+      "md5": "5a8cc39c89f3ae55cd749c44668be7ba",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-EM-A1CU-b",
+      "patient": "TCGA-EM-A1CU",
+      "cancer_type": "THCA",
+      "sample": "TCGA-EM-A1CU-01A",
+      "file_id": "b33e1dec-6fac-4929-98f0-4d81f055f9c6",
+      "md5": "adfea832a2f98ac70037a3ed8fb7b48d",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-EM-A22L",
+      "patient": "TCGA-EM-A22L",
+      "cancer_type": "THCA",
+      "sample": "TCGA-EM-A22L-01A",
+      "file_id": "e147206d-a616-495b-b754-f6e8fcd149b3",
+      "md5": "c66ffbceb4755c939e1fa398762598ca",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-EM-A2CL",
+      "patient": "TCGA-EM-A2CL",
+      "cancer_type": "THCA",
+      "sample": "TCGA-EM-A2CL-01A",
+      "file_id": "511d5445-681d-4067-ade3-54d6747aeecc",
+      "md5": "c353f49407c98cbef50b870600ad7579",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-EM-A2P2",
+      "patient": "TCGA-EM-A2P2",
+      "cancer_type": "THCA",
+      "sample": "TCGA-EM-A2P2-01A",
+      "file_id": "af4f33d0-465f-470c-88ef-cb7e34811008",
+      "md5": "6094d7f53d0469f04be155c02c2ff34e",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-ET-A25P",
+      "patient": "TCGA-ET-A25P",
+      "cancer_type": "THCA",
+      "sample": "TCGA-ET-A25P-01A",
+      "file_id": "2155914b-4881-4423-9f1e-f2960c9494d7",
+      "md5": "7a374c9c4077ac673b330c644dfc1947",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-ET-A3DU",
+      "patient": "TCGA-ET-A3DU",
+      "cancer_type": "THCA",
+      "sample": "TCGA-ET-A3DU-01A",
+      "file_id": "4b524803-de4d-47a8-b01c-afa5a8e4cf5e",
+      "md5": "202c760f5b91704b33783a560d264d29",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-H2-A2K9-b",
+      "patient": "TCGA-H2-A2K9",
+      "cancer_type": "THCA",
+      "sample": "TCGA-H2-A2K9-01A",
+      "file_id": "f371758b-b4bd-4144-abe0-72cff5502039",
+      "md5": "63e84c0ec6230318832b7e1f4a314443",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-3Q-A9WF",
+      "patient": "TCGA-3Q-A9WF",
+      "cancer_type": "THYM",
+      "sample": "TCGA-3Q-A9WF-01A",
+      "file_id": "fdd38547-309e-4ea9-a53b-6f466a7543be",
+      "md5": "980b581a022f679373fe02733d14faa8",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-4V-A9QI",
+      "patient": "TCGA-4V-A9QI",
+      "cancer_type": "THYM",
+      "sample": "TCGA-4V-A9QI-01A",
+      "file_id": "52e718eb-7981-4c66-af81-eb9a3188bb59",
+      "md5": "aa2e130a502fab4f87813c7d62acf11e",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-4V-A9QN",
+      "patient": "TCGA-4V-A9QN",
+      "cancer_type": "THYM",
+      "sample": "TCGA-4V-A9QN-01A",
+      "file_id": "e5bb08c8-c023-4d84-9b6c-432aa985c5c7",
+      "md5": "da19e483fe6dfad2844c6f31a3b39c91",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-4X-A9F9",
+      "patient": "TCGA-4X-A9F9",
+      "cancer_type": "THYM",
+      "sample": "TCGA-4X-A9F9-01A",
+      "file_id": "605bcb6e-d658-4e0a-97d1-6286005097b5",
+      "md5": "fff7f5329a9985019b5ddf4453832562",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-XU-A92Z",
+      "patient": "TCGA-XU-A92Z",
+      "cancer_type": "THYM",
+      "sample": "TCGA-XU-A92Z-01A",
+      "file_id": "dd2381e9-14d3-42a3-981d-d59c6638c8a3",
+      "md5": "9a7c6e2b7fe408a46247702b94da6b38",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-XU-AAY0",
+      "patient": "TCGA-XU-AAY0",
+      "cancer_type": "THYM",
+      "sample": "TCGA-XU-AAY0-01A",
+      "file_id": "c87db3ab-5db9-41f3-9639-09c1f4da34ea",
+      "md5": "a669f305b3280e3a423031d260f8b19a",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-ZB-A969",
+      "patient": "TCGA-ZB-A969",
+      "cancer_type": "THYM",
+      "sample": "TCGA-ZB-A969-01A",
+      "file_id": "7c8d3b45-c300-428e-8df3-f293a7455104",
+      "md5": "f8e522af6aab2e73ed4a4b58c2581cbd",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-A5-A2K3",
+      "patient": "TCGA-A5-A2K3",
+      "cancer_type": "UCEC",
+      "sample": "TCGA-A5-A2K3-01A",
+      "file_id": "30252452-f25b-4648-8778-9dc66b75a6bd",
+      "md5": "5fe4118d70be60822a072bce03c1b3a2",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-AJ-A3OK",
+      "patient": "TCGA-AJ-A3OK",
+      "cancer_type": "UCEC",
+      "sample": "TCGA-AJ-A3OK-01A",
+      "file_id": "3ee3be0e-0c6b-4ea1-88ee-26959584c637",
+      "md5": "e6d799126dce8b3c9e099d9327eab77a",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-AX-A1CA",
+      "patient": "TCGA-AX-A1CA",
+      "cancer_type": "UCEC",
+      "sample": "TCGA-AX-A1CA-01A",
+      "file_id": "46b86857-0e7a-4857-8752-b5517ff6f020",
+      "md5": "e1fdb49548823a1003ad978da5a26c3a",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-AX-A1CJ",
+      "patient": "TCGA-AX-A1CJ",
+      "cancer_type": "UCEC",
+      "sample": "TCGA-AX-A1CJ-01A",
+      "file_id": "8bd99296-208c-4ad3-8950-bb25e22efd9b",
+      "md5": "b09c0848af1fe847ff67383532aca6e8",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-B5-A1MY",
+      "patient": "TCGA-B5-A1MY",
+      "cancer_type": "UCEC",
+      "sample": "TCGA-B5-A1MY-01A",
+      "file_id": "d40c8423-d588-41bb-ad75-a13ffdc4abab",
+      "md5": "e49ea3d570f99e84dc47638dafc290c8",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-B5-A1N2",
+      "patient": "TCGA-B5-A1N2",
+      "cancer_type": "UCEC",
+      "sample": "TCGA-B5-A1N2-01A",
+      "file_id": "d47b8d9f-c62e-4bd4-b0c3-9a215f90a818",
+      "md5": "e63dab17966be604af86c43bcdae8f96",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-FI-A3PV",
+      "patient": "TCGA-FI-A3PV",
+      "cancer_type": "UCEC",
+      "sample": "TCGA-FI-A3PV-01A",
+      "file_id": "eb64d518-8099-4f63-bf2b-21d56d380e36",
+      "md5": "b63f22ab54164fee02d98109271bd3b6",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-N5-A4RD",
+      "patient": "TCGA-N5-A4RD",
+      "cancer_type": "UCS",
+      "sample": "TCGA-N5-A4RD-01A",
+      "file_id": "8c556131-b4bc-4a94-bdcf-9d2625a365ca",
+      "md5": "8092a4a7d4b57a859198babe2630c141",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-N5-A4RJ",
+      "patient": "TCGA-N5-A4RJ",
+      "cancer_type": "UCS",
+      "sample": "TCGA-N5-A4RJ-01A",
+      "file_id": "fef80bc1-07f8-4e56-8c1f-aedefa5d9c03",
+      "md5": "c00607e524f906e2ca46fa86d30c345a",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-N5-A4RO",
+      "patient": "TCGA-N5-A4RO",
+      "cancer_type": "UCS",
+      "sample": "TCGA-N5-A4RO-01A",
+      "file_id": "70d71d0e-c316-46b9-a441-ee3fc3c38dfc",
+      "md5": "668378ea10522e6b970cc896b8290754",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-N5-A4RU",
+      "patient": "TCGA-N5-A4RU",
+      "cancer_type": "UCS",
+      "sample": "TCGA-N5-A4RU-01A",
+      "file_id": "492ac903-fc69-4e40-812b-e70bc86c7040",
+      "md5": "050f94ba4ed4a98ba75f2d74d4e07255",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-N8-A4PN",
+      "patient": "TCGA-N8-A4PN",
+      "cancer_type": "UCS",
+      "sample": "TCGA-N8-A4PN-01A",
+      "file_id": "f0ee11ce-5421-4310-96ba-60fb9baf91dc",
+      "md5": "c7d4bd40a6d022230e24f8de4cb8212b",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-ND-A4WF",
+      "patient": "TCGA-ND-A4WF",
+      "cancer_type": "UCS",
+      "sample": "TCGA-ND-A4WF-01A",
+      "file_id": "8abf4266-7aa7-48d5-b8bc-e670fbffd6e0",
+      "md5": "f12b75ce8ba478093b4ac3ef01570dec",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-NF-A4X2",
+      "patient": "TCGA-NF-A4X2",
+      "cancer_type": "UCS",
+      "sample": "TCGA-NF-A4X2-01A",
+      "file_id": "046863c9-2072-4516-92f4-3346ebe16db2",
+      "md5": "3b556f4b683617cefbf64950b8b331dd",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-V4-A9EQ",
+      "patient": "TCGA-V4-A9EQ",
+      "cancer_type": "UVM",
+      "sample": "TCGA-V4-A9EQ-01A",
+      "file_id": "58ba7396-6de9-49b2-aa0a-2d9bed190588",
+      "md5": "a17b2452ea7e78d6ff09c8fd13ab6b7e",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-V4-A9ET",
+      "patient": "TCGA-V4-A9ET",
+      "cancer_type": "UVM",
+      "sample": "TCGA-V4-A9ET-01A",
+      "file_id": "e7e4afc9-d68c-4c55-ba0f-1b5ca4b4676b",
+      "md5": "4b6b41247622e0ce30f9c98f16724803",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-V4-A9EW",
+      "patient": "TCGA-V4-A9EW",
+      "cancer_type": "UVM",
+      "sample": "TCGA-V4-A9EW-01A",
+      "file_id": "0fe44946-d0a1-4054-b462-66eb72c5ede2",
+      "md5": "e6c8833774850c8cdcb75b7ee557ac57",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-V4-A9F1",
+      "patient": "TCGA-V4-A9F1",
+      "cancer_type": "UVM",
+      "sample": "TCGA-V4-A9F1-01A",
+      "file_id": "11c4c6a0-8975-4276-b4c5-42fa9b49a476",
+      "md5": "3323a0623587c42a949e31599b75a9f6",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-V4-A9F4",
+      "patient": "TCGA-V4-A9F4",
+      "cancer_type": "UVM",
+      "sample": "TCGA-V4-A9F4-01A",
+      "file_id": "b9c20483-d673-4de9-b90b-ca3072b59ff1",
+      "md5": "0049b679aad82ee3cb72e050de165efc",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-VD-A8K9",
+      "patient": "TCGA-VD-A8K9",
+      "cancer_type": "UVM",
+      "sample": "TCGA-VD-A8K9-01A",
+      "file_id": "e8faec5e-d1b6-4c7c-99e0-c181ccd1807b",
+      "md5": "8543d4b85490bdb0ef00b54d0e59e8dd",
+      "relapse_primary": false
+    },
+    {
+      "case": "TCGA-WC-A885",
+      "patient": "TCGA-WC-A885",
+      "cancer_type": "UVM",
+      "sample": "TCGA-WC-A885-01A",
+      "file_id": "71242770-3e06-44b3-84af-0ab7771dbb1c",
+      "md5": "fedf0f89cdc32eaae747d02b6ca61fb2",
+      "relapse_primary": false
+    }
+  ]
+}

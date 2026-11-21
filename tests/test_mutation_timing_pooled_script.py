@@ -173,7 +173,81 @@ def test_r_pooled_times_wgd_and_arm_pools(tmp_path: Path) -> None:
     assert 0.0 <= w["time_lo"] <= w["time"] <= w["time_up"] <= 1.0
     assert abs(w["time"] - 0.8) < 0.12  # n(2 copies) / (n(2 copies) + n(1 copy) / 2)
     gain = table.loc["arm:2q"]  # 4:2: `time` is the gain (first duplication)
-    assert gain["time"] == gain["time"]
+    assert 0.0 <= gain["time_lo"] <= gain["time"] <= gain["time_up"] <= 1.0
+    assert gain["time"] < 0.6  # 80 of 110 SNVs sit on 2+ copies: an early gain
+
+
+def _gain_pool_snvs(
+    rng: np.random.Generator,
+    pool_id: str,
+    total: int,
+    mults: list[int],
+    weights: list[float],
+    n: int = 200,
+    purity: float = 0.8,
+) -> pd.DataFrame:
+    """n SNVs of one pool, each at a multiplicity drawn from ``weights`` (clonal copies of the
+    mutation among ``total`` copies), with reads drawn at the expected allele fraction."""
+    rows = []
+    for i, mult in enumerate(rng.choice(mults, size=n, p=weights)):
+        f = mult * purity / (total * purity + 2 * (1 - purity))
+        depth = int(rng.poisson(100))
+        alt = max(int(rng.binomial(depth, f)), 3)
+        rows.append(
+            {
+                "pool_id": pool_id,
+                "pos": i + 1,
+                "ref": "C",
+                "alt": "T",
+                "t_ref_count": max(depth - alt, 0),
+                "t_alt_count": alt,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+@pytest.mark.r
+@pytest.mark.skipif(not r_package_installed("MutationTimeR"), reason="MutationTimeR not installed")
+def test_r_gain_pools_early_vs_late_are_ordered_and_bracketed(tmp_path: Path) -> None:
+    """Time is molecular time, 0 = conception to 1 = sampling: a gain that happened late has
+    most of its mutations already on the duplicated copies (high multiplicity); a gain that
+    happened early has most of its mutations accumulated afterwards on one copy (multiplicity 1),
+    which is also what the WGD test above shows (mostly 2 copies gives time 0.8)."""
+    rng = np.random.default_rng(5)
+    snv = pd.concat(
+        [
+            # 2:1 (one gained copy of three): mult 1 = after the gain, mult 2 = before it
+            _gain_pool_snvs(rng, "g21_early", 3, [2, 1], [0.1, 0.9]),
+            _gain_pool_snvs(rng, "g21_late", 3, [2, 1], [0.8, 0.2]),
+            # 4:2 (two gained copies of six): mult 4 and 2 are before the duplications
+            _gain_pool_snvs(rng, "g42_early", 6, [4, 2, 1], [0.05, 0.1, 0.85]),
+            _gain_pool_snvs(rng, "g42_late", 6, [4, 2, 1], [0.45, 0.4, 0.15]),
+        ]
+    )
+    pools = pd.DataFrame(
+        {
+            "pool_id": ["g21_early", "g21_late", "g42_early", "g42_late"],
+            "major": [2, 2, 4, 4],
+            "minor": [1, 1, 2, 2],
+        }
+    )
+    snv_path, pools_path, out = tmp_path / "snv.tsv", tmp_path / "pools.tsv", tmp_path / "o.tsv"
+    snv.to_csv(snv_path, sep="\t", index=False)
+    pools.to_csv(pools_path, sep="\t", index=False)
+    mp.run_r(snv_path, pools_path, purity=0.8, sex="female", out=out, n_boot=30)
+    t = pd.read_csv(out, sep="\t").set_index("pool_id")
+    assert (t["r_error"].fillna("") == "").all()
+    for pid in t.index:  # the interval brackets the estimate, inside [0, 1]
+        r = t.loc[pid]
+        assert 0.0 <= r["time_lo"] <= r["time"] <= r["time_up"] <= 1.0, pid
+    early, late = t.loc["g21_early"], t.loc["g21_late"]
+    assert early["time"] < 0.4 and late["time"] > 0.6
+    assert early["time_up"] < late["time_lo"]  # clearly separated, not just ordered
+    early, late = t.loc["g42_early"], t.loc["g42_late"]
+    assert early["time"] < late["time"] - 0.3  # first of the two duplications
+    for r in (early, late):  # 4:2 has a second duplication, also bracketed
+        assert 0.0 <= r["time_2nd_lo"] <= r["time_2nd"] <= r["time_2nd_up"] <= 1.0
+    assert early["time_2nd"] < late["time_2nd"] - 0.3
 
 
 def _selected(names: list[str]) -> pd.DataFrame:

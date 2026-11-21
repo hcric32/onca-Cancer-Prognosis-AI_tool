@@ -649,3 +649,33 @@ to users until its figure has been read in the full paper.
    Task 13 starts before that.
 2. **Literature context statements** (`outcome_statements`, e.g. Bielski 2018 doubling HR): a
    separate verification step before they can be shown; until then none appear.
+
+## Results — run 2026-11-21 (registry approval 7bd4ee3)
+
+Run after approval; marks unchanged. Verdicts from `scripts/validation/evolution_verdicts.py`
+(`~/onca-data/validation/evolution_verdicts.json`).
+
+| Check | Outcome | Result | Mark |
+|---|---|---|---|
+| 0 per-arm LOH vs ABSOLUTE | **pass** | agreement 0.986, κ 0.947 (8,500 tumours, 303,805 arms); doubling-agree subset 0.992 / κ 0.967 (7,025) | ≥ 0.85, ≥ 0.70 |
+| 1 gain labels vs MutationTimeR | **pass** | agreement 0.96 (Wilson 0.90–0.98), κ 0.917; **100 events** (exactly the floor), 74 tumours, 43 before / 57 after | ≥ 0.80, ≥ 0.60; n ≥ 100 |
+| 1 copy-neutral LOH | reported only | 32 events, all "before" on both sides (agreement 1.0, κ undefined) | — |
+| 2 tiers vs mutation timing | **not enough data** | before tier 1 event, after tier 3 events (4 cancer types qualify) | ≥ 10 events per tier |
+| 3 relapse "what comes next" | **not enough data** | 12 shuffle-informative pairs (GBM 2, LGG 3, OV 7); reported hit 2/12 vs shuffle mean 0.146, p 0.62 | ≥ 20 pairs |
+| 3a GDC hg38 vs hg19 | **pass** | doubling 0.960 / κ 0.920 (500); events 0.961 / κ 0.888 (221 doubled both); one-sided GDC 0.020, hg19 0.065 | ≥ 0.90/0.80; ≥ 0.85/0.70; ≤ 0.15 |
+
+What the results do and do not say:
+
+- **Check 1 passed at exactly the minimum n (100 clear events).** The truth is sparse: of 741
+  gain events MutationTimeR could time, it called 84% ambiguous (Onca: 10%); the pass speaks for
+  the 100 that both placed clearly. Disagreements showed up as ambiguity, not as opposite labels,
+  as the "partly circular" caveat predicted. Clear events came mostly from high-burden types (SKCM
+  36, LUAD 17, STAD 15, BLCA 9); most types contributed none. Exclusions: no doubling time 10,184,
+  major not timed 8,109, too few SNVs 6,010, mixed state 3,185.
+- **Coverage gap:** 904 of 4,517 doubled tumours have no MC3 timing file; OV (39 of 370) and GBM
+  (92 of 167) are most affected (not yet investigated; likely MC3 sample filtering).
+- **Check 3:** 51 GDC pairs → 27 primaries undoubled, 9 recurrences undoubled, 1 QC fail → 14
+  usable → 12 shuffle-informative. All 7 OV primaries had an empty next-event pool (follow-up).
+- Status changes: `evolution.arm_loh` and `evolution.timing.gain` validated;
+  `evolution.next_events` and the tiers stay exploratory; copy-neutral LOH timing stays not
+  validated. 3a sets no feature to validated.

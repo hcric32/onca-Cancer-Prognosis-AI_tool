@@ -168,7 +168,10 @@ def _tier(tier: str) -> Extractor:
 def _relapse_shuffle(s: dict[str, Any], reg: EvolutionRegistry) -> Reading:
     p = _get(s, "cross_patient_shuffle", "p_value")
     n = _get(s, "n_shuffle_informative")
-    if s.get("evaluable") is False:
+    floor = next((c.min_n for c in reg.checks if c.id == "next_events_vs_relapse_shuffle"), None)
+    enough = floor is not None and n is not None and n >= floor
+    if s.get("evaluable") is False and enough:
+        # too few pairs is judged first (below): then "no counted event" says nothing
         return Reading(None, _num(n), not_evaluable="no counted event in any recurrence")
     return Reading(_num(p), _num(n), strict_max=True)
 

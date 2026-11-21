@@ -373,6 +373,8 @@ def summarise(
     singles = {t: rs for t, rs in sorted(by_type.items()) if len(rs) < floor}
     excluded = Counter(r.excluded_reason for r in results if not r.included)
     n_counted = sum(len(r.counted_recurrence) for r in included)
+    n_headline_counted = sum(len(r.counted_recurrence) for r in headline)
+    min_pairs = marks["min_pairs_required"]
     out: dict[str, Any] = {
         "question": QUESTION,
         "n_pairs": len(results),
@@ -394,9 +396,13 @@ def summarise(
             "(a pair alone adds the same hit to the observed and every shuffled rate), so they "
             "are left out of n and of the headline and reported here"
         ),
-        "enough_pairs": len(headline) >= (marks["min_pairs_required"] or 0),
+        # a registry entry without a pair floor is not a floor of zero: it reads as not enough
+        "enough_pairs": min_pairs is not None and len(headline) >= min_pairs,
         "n_counted_recurrence_events": n_counted,
-        "evaluable": n_counted > 0,
+        "n_counted_recurrence_events_headline": n_headline_counted,
+        # judged on the shuffle-informative (headline) pairs only; None when there are none
+        # (nothing to evaluate is "not enough pairs", not "no counted event")
+        "evaluable": (n_headline_counted > 0) if headline else None,
         "n_draws": n_draws,
         "seed": seed,
         "n_hits": None,
@@ -404,14 +410,20 @@ def summarise(
         "p_value": None,
         "all_usable": _rate(included),
     }
-    if not included or n_counted == 0:
-        out["all_usable"] = {"n": len(included), "n_hits": None, "hit_rate": None}
+    if not headline:
         out["note"] = (
-            "not evaluable: no counted event in any recurrence (check the counted-events mode "
-            "or the validation status of the event kinds); this is not a failure"
-            if included
-            else "no usable pairs"
+            "NOT ENOUGH PAIRS: no usable pairs"
+            if not included
+            else "NOT ENOUGH PAIRS: no cancer type has enough usable pairs to shuffle"
         )
+    if not included or n_counted == 0 or (headline and n_headline_counted == 0):
+        out["all_usable"] = {"n": len(included), "n_hits": None, "hit_rate": None}
+        if headline:
+            out["note"] = (
+                "not evaluable: no counted event in any shuffle-informative recurrence (check "
+                "the counted-events mode or the validation status of the event kinds); this is "
+                "not a failure"
+            )
         return out
     out["n_hits"] = sum(bool(r.hit) for r in headline) if headline else None
     out["hit_rate"] = out["n_hits"] / len(headline) if headline else None

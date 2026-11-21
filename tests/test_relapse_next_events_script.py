@@ -146,8 +146,10 @@ def test_clear_labels_count_by_default_and_validated_only_is_explicit(tmp_path: 
     }
     _, loose = rne.run_check([p], tmp_path, fake_analyse(readings), paths())
     _, strict = rne.run_check([p], tmp_path, fake_analyse(readings), paths(), False)
-    assert strict["evaluable"] is False and strict["all_usable"]["n_hits"] is None
-    assert loose["all_usable"]["n_hits"] == 1 and loose["evaluable"] is True
+    # the lone pair is not shuffle-informative, so evaluability is not judged (None, not True)
+    assert strict["evaluable"] is None and strict["all_usable"]["n_hits"] is None
+    assert strict["n_counted_recurrence_events"] == 0
+    assert loose["all_usable"]["n_hits"] == 1 and loose["evaluable"] is None
     assert loose["counted_events"] == "all non-ambiguous (regardless of validated status)"
     assert loose["include_unvalidated"] is True
     assert strict["counted_events"] == "validated only" and strict["include_unvalidated"] is False
@@ -434,3 +436,79 @@ def test_main_reads_3a_summary_and_defaults_to_all_clear_labels(tmp_path: Path) 
     assert rne.main([*base, "--validated-only"]) == 0
     strict = json.loads((out / "relapse_next_events_summary.json").read_text())
     assert strict["include_unvalidated"] is False
+
+
+def test_zero_usable_pairs_reads_as_not_enough_pairs(tmp_path: Path) -> None:
+    from scripts.validation import evolution_verdicts as ev_v
+
+    _, summary = rne.run_check([], tmp_path, fake_analyse({}), paths())
+    assert summary["n_usable"] == 0 and summary["n_shuffle_informative"] == 0
+    assert summary["enough_pairs"] is False
+    assert summary["evaluable"] is not False  # nothing to evaluate is not "no counted event"
+    assert "NOT ENOUGH PAIRS" in summary["note"]
+    reg = load_evolution_registry()
+    verdict = ev_v.decide_all({"3": summary, "3a": None}, reg)
+    stats = verdict["groups"]["3"]["statistics"]
+    stat = next(s for s in stats if s["id"] == "next_events_vs_relapse_shuffle")
+    assert stat["judged_outcome"] == "not_enough_data"
+    # with 3a passing, check 3 itself reads not_enough_data (not not_evaluable)
+    good_3a = {
+        "n_compared": 480,
+        "gates": {
+            "wgd": {"agreement": 0.95, "kappa": 0.9, "n": 480},
+            "events": {
+                "agreement": 0.92,
+                "kappa": 0.8,
+                "n_doubled_both": 220,
+                "one_sided": {"max_share": 0.05},
+            },
+        },
+    }
+    again = ev_v.decide_all({"3": summary, "3a": good_3a}, reg)
+    assert again["groups"]["3"]["outcome"] == "not_enough_data"
+
+
+def test_few_pairs_with_no_counted_event_is_not_enough_pairs_not_not_evaluable(
+    tmp_path: Path,
+) -> None:
+    from scripts.validation import evolution_verdicts as ev_v
+
+    picks, _ = three_pairs(tmp_path)
+    prim = reading(have=[ev("17p_loss", "before", False)], next_ids=TOP5)
+    readings = {}
+    for p in picks:
+        readings[f"{p.primary.sample}.seg.txt"] = prim
+        readings[f"{p.other.sample}.seg.txt"] = reading(have=[ev("1q_gain", "ambiguous", False)])
+    _, summary = rne.run_check(picks, tmp_path, fake_analyse(readings), paths())
+    assert summary["evaluable"] is False  # 3 pairs, none with a counted event
+    s = ev_v.judge_statistic(
+        next(c for c in load_evolution_registry().checks if c.id == rne.CHECK_ID),
+        summary,
+        load_evolution_registry(),
+    )
+    assert s.outcome == "not_enough_data"  # fewer pairs than the floor comes first
+
+
+def test_evaluable_counts_only_shuffle_informative_pairs(tmp_path: Path) -> None:
+    # a lone-type pair with a counted event leaves the headline with none
+    picks, analyse = mixed_types(tmp_path, {"AAA": ["1q_gain"], "BBB": []})
+    _, summary = rne.run_check(picks, tmp_path, analyse, multi_paths())
+    assert summary["n_shuffle_informative"] == 0
+    assert summary["n_counted_recurrence_events"] > 0  # a count exists, but not in the headline
+    assert summary["evaluable"] is None
+    assert "NOT ENOUGH PAIRS" in summary["note"]
+
+
+def test_missing_registry_floor_is_not_enough_pairs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    picks, analyse = mixed_types(tmp_path, {"AAA": ["1q_gain", "20q_gain", "8q_gain"]})
+    reg = load_evolution_registry()
+    checks = [
+        c.model_copy(update={"min_n": None}) if c.id == rne.CHECK_ID else c for c in reg.checks
+    ]
+    patched = reg.model_copy(update={"checks": checks})
+    monkeypatch.setattr(rne, "load_evolution_registry", lambda: patched)
+    _, summary = rne.run_check(picks, tmp_path, analyse, multi_paths())
+    assert summary["min_pairs_required"] is None
+    assert summary["enough_pairs"] is False

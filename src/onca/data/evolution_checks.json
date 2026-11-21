@@ -1,6 +1,6 @@
 {
   "version": "2026-11-21.1",
-  "approval_commit": null,
+  "approval_commit": "7bd4ee3",
   "arm_state_dominant_fraction": 0.8,
   "loh_altered": 0.8,
   "loh_neutral": 0.2,

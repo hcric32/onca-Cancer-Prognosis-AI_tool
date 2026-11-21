@@ -125,7 +125,7 @@ Overall: 9966 QC-pass tumours in 33 cancer types; 4531 doubled; 5 excluded for Q
 
 **Status: APPROVED by Harry on 2026-11-21, as drafted (marks, keys and outcome wording together), before any check was run on real data.** The 3:1/3:0 column explanation was corrected (6db7433) before approval; no mark changed. Every pass mark here is written
 before any result exists, so it cannot be tuned to the results. The machine-readable copy is
-`src/onca/data/evolution_checks.json` (`approval_commit` records the approval commit). Once
+`src/onca/data/evolution_checks.json` (`approval_commit: 7bd4ee3`). Once
 approved, marks are never changed after results are seen; failures are shown, never hidden.
 
 **Your decisions of 2026-11-21 on the first draft (d517ad4), now written in:** (1) pooled timing

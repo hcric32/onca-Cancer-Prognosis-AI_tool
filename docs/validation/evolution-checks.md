@@ -275,13 +275,25 @@ check outcome is drafted below ("Outcome wording") so marks and wording are appr
   |---|---|---|---|---|---|
   | 2:2 | 1:1 → 2:2 | the doubling | — | (doubling time) | not a gain |
   | 2:0, 2:1 | one duplication | the doubling | — | not timed ("only the doubling") | not gains |
-  | 3:2, 3:1, 3:0 | doubling, then gain | the doubling | the gain | **`time_2nd`** | after |
+  | 3:2 | 1:1 → 2:2 → 3:2 (doubling, then gain; route assumed in `piToTime`) | the doubling | the gain | **`time_2nd`** | after |
+  | 3:1, 3:0 | no route assumed by MutationTimeR (no transform or route label) | the first duplication | the last duplication | **`time_2nd`** | after |
   | 4:2 | 1:1 → 2:1 → 4:2 | the gain | the doubling | **`time`** | before |
   | 4:0 | 1:1 → 2:0 → 4:0 | the first duplication | the doubling | **`time`** | before (LOH kind) |
   | 4:4 | 1:1 → 2:2 → 4:4 | the first doubling | — | **`time`** | before |
   | 4:1, 4:3 | not uniquely timed | first gain | — / NA | `time` (Onca says ambiguous anyway) | ambiguous |
   | major ≥ 5 | not timed (MutationTimeR type NA for major > 4 with minor ≥ 2) | — | — | excluded | — |
 
+  **3:1 and 3:0 (checked 2026-11-21 in the MutationTimeR 1.0.2 source and a synthetic run):**
+  MutationTimeR times the first and the last duplication of the major allele without assuming
+  which was the doubling. Under Onca's parsimonious route for a doubled tumour (e.g. 1:1 → 2:2 →
+  2:1 → 3:1) the last duplication is the gain, so `time_2nd` times the gain. If the true history
+  was different (e.g. a gain before doubling followed by losses), the last duplication is the
+  doubling itself, `time_2nd` falls on the doubling interval and the arm comes out ambiguous,
+  not as the opposite label. For these two states MutationTimeR does not share Onca's route
+  assumption, so the "partly circular" caveat applies less to them than to 3:2 and 4:2. In the
+  synthetic run `time_2nd` separated early (mostly single-copy SNVs) from late (mostly two-copy
+  SNVs) gains in all three major-3 states (e.g. 3:1: 0.28 vs 1.0), and `time` is 0 when no SNV
+  sits on all three copies — another reason it is not used for major 3.
   Rule (`timing_gain_column_by_major`): **major 3 → `time_2nd`; major 4 → `time`; others
   excluded and counted.** It uses the copy-number state (the same ASCAT input both sides see),
   never Onca's label. The first-draft script used `time` for every state, which put every 3:x gain

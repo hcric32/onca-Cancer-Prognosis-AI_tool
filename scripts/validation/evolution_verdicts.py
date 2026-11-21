@@ -86,6 +86,7 @@ class Reading:
     strict_max: bool = False
     not_evaluable: str | None = None
     undefined_outcome: str = "not_enough_data"  # outcome when value is None with data floors met
+    undefined_reason: str = "statistic undefined (data floors met)"
 
 
 Extractor = Callable[[dict[str, Any], EvolutionRegistry], Reading]
@@ -106,9 +107,22 @@ def _num(v: Any) -> float | None:
     return f if math.isfinite(f) else None
 
 
+_KAPPA_UNDEFINED = "kappa undefined: all one class"
+
+
+def _undefined(stat: str) -> dict[str, str]:
+    """How an undefined value reads: kappa is undefined when a side used a single class (not a
+    data shortage), anything else undefined is judged as not enough data."""
+    if stat == "kappa":
+        return {"undefined_outcome": "kappa_undefined", "undefined_reason": _KAPPA_UNDEFINED}
+    return {}
+
+
 def _arm_loh(stat: str) -> Extractor:
     def read(s: dict[str, Any], reg: EvolutionRegistry) -> Reading:
-        return Reading(_num(_get(s, "all", stat)), _num(_get(s, "all", "n_tumours")))
+        return Reading(
+            _num(_get(s, "all", stat)), _num(_get(s, "all", "n_tumours")), **_undefined(stat)
+        )
 
     return read
 
@@ -132,7 +146,7 @@ def _gain(stat: str) -> Extractor:
             _num(g.get(stat)),
             _num(g.get("n_events")),
             data_floors=floors,
-            undefined_outcome="kappa_undefined" if stat == "kappa" else "not_enough_data",
+            **_undefined(stat),
         )
 
     return read
@@ -161,7 +175,11 @@ def _relapse_shuffle(s: dict[str, Any], reg: EvolutionRegistry) -> Reading:
 
 def _wgd(stat: str) -> Extractor:
     def read(s: dict[str, Any], reg: EvolutionRegistry) -> Reading:
-        return Reading(_num(_get(s, "gates", "wgd", stat)), _num(_get(s, "gates", "wgd", "n")))
+        return Reading(
+            _num(_get(s, "gates", "wgd", stat)),
+            _num(_get(s, "gates", "wgd", "n")),
+            **_undefined(stat),
+        )
 
     return read
 
@@ -171,6 +189,7 @@ def _events(stat: str) -> Extractor:
         return Reading(
             _num(_get(s, "gates", "events", stat)),
             _num(_get(s, "gates", "events", "n_doubled_both")),
+            **_undefined(stat),
         )
 
     return read
@@ -282,7 +301,7 @@ def judge_statistic(
     if reasons:
         return done("not_enough_data", r, reasons)
     if r.value is None:
-        return done(r.undefined_outcome, r, ["statistic undefined (data floors met)"])
+        return done(r.undefined_outcome, r, [r.undefined_reason])
     assert r.value is not None
     misses: list[str] = []
     if check.min_value is not None and r.value < check.min_value:
@@ -352,12 +371,20 @@ def decide_group(
             f"group {g} did not pass ({decide_group(g, summaries, reg, decided)['outcome']})"
             for g in unmet
         ]
+    statistics = [s.as_dict() for s in stats]
+    if unmet:
+        # the group cannot be read, so no statistic in it may stand as passed or failed
+        why = "requires " + ", ".join(unmet) + " to pass"
+        for d in statistics:
+            d["judged_outcome"] = d["outcome"]
+            d["outcome"] = "not_interpretable"
+            d["reasons"] = [why, *d["reasons"]]
     result = {
         "group": group,
         "outcome": outcome,
         "requires": required,
         "reasons": reasons,
-        "statistics": [s.as_dict() for s in stats],
+        "statistics": statistics,
     }
     decided[group] = result
     return result
@@ -488,17 +515,28 @@ def decide_all(
         d = dict(decided[g])
         values = _values(g, summaries.get(g), decided)
         rows = [c for c in reg.check_outcomes if c.group == g]
-        main_text = next((c for c in rows if c.outcome == d["outcome"]), None)
-        d["status_key"] = main_text.status_key if main_text else None
-        d["evidence"] = _fill(main_text.evidence, values) if main_text else None
-        d["user_text"] = _fill(main_text.user_text, values) if main_text else None
+        # the group's own status key is the one its pass wording lives under; fixed wording on
+        # other keys (e.g. check 1's copy-neutral LOH row) must never stand in for its outcome
+        primary = next((c.status_key for c in rows if c.outcome == "pass"), None)
+        main_text = next(
+            (c for c in rows if c.outcome == d["outcome"] and c.status_key == primary), None
+        )
+        d["status_key"] = primary
+        if main_text:
+            d["evidence"] = _fill(main_text.evidence, values)
+            d["user_text"] = _fill(main_text.user_text, values)
+        else:
+            d["evidence"] = (
+                f"check {g} {d['outcome']}: no wording row in the registry for this outcome"
+                if primary
+                else None
+            )
+            d["user_text"] = None
         d["values"] = values
         d["wording_found"] = main_text is not None
         d["validated_suggestion"] = d["outcome"] == "pass" if d["status_key"] else None
         # fixed-wording entries on other status keys of the same group (display only)
-        extras = [
-            c for c in rows if c.outcome == "not_evaluable" and c.status_key != d["status_key"]
-        ]
+        extras = [c for c in rows if c.outcome == "not_evaluable" and c.status_key != primary]
         d["other_status_keys"] = [
             {"status_key": c.status_key, "outcome": c.outcome, "evidence": c.evidence,
              "user_text": c.user_text}

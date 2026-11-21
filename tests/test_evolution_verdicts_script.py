@@ -169,9 +169,30 @@ def test_check_1_kappa_undefined_has_its_own_outcome_and_wording() -> None:
     bad = timing(agreement=0.1)
     bad["check1"]["gain"]["kappa"] = None
     assert outcome("1", **{"1": bad}) == "fail"  # a real miss outranks an undefined kappa
+
+
+def test_undefined_kappa_elsewhere_is_not_passed_and_not_called_too_few_tumours() -> None:
     other = arm_loh()
-    other["all"]["kappa"] = None  # no registry wording for this elsewhere: not enough data
-    assert outcome("0", **{"0": other}) == "not_enough_data"
+    other["all"]["kappa"] = None  # n is fine: kappa undefined because all one class
+    res = ev.decide_all(summaries(**{"0": other}), REG)
+    g = res["groups"]["0"]
+    assert g["outcome"] == "kappa_undefined"
+    k = stat(res, "0", "arm_loh_vs_absolute_kappa")
+    assert k["outcome"] == "kappa_undefined"
+    assert any("all one class" in r for r in k["reasons"])
+    assert not any("too few" in r for r in k["reasons"])
+    assert g["validated_suggestion"] is False
+    entries = res["validation_status_entries"]["evolution.arm_loh"]
+    by_id = {c["id"]: c for c in entries}
+    assert by_id["arm_loh_vs_absolute_kappa"]["status"] == "failed"
+    assert "all one class" in by_id["arm_loh_vs_absolute_kappa"]["statistic"]
+    assert "no wording row" in g["evidence"]
+    assert "too few" not in (g["user_text"] or "")
+    # 3a: an undefined kappa also stops check 3 being interpreted
+    bad = source()
+    bad["gates"]["wgd"]["kappa"] = None
+    assert outcome("3a", **{"3a": bad}) == "kappa_undefined"
+    assert outcome("3", **{"3a": bad}) == "not_interpretable"
 
 
 def test_non_finite_numbers_are_undefined_never_pass() -> None:
@@ -218,6 +239,44 @@ def test_check_3_is_not_interpretable_unless_3a_passes() -> None:
     # 3a failing takes precedence over check 3 having too few pairs or being not evaluable
     assert outcome("3", **{"3a": bad_3a, "3": relapse(n=1)}) == "not_interpretable"
     assert outcome("3", **{"3a": bad_3a, "3": relapse(evaluable=False)}) == "not_interpretable"
+
+
+def test_not_interpretable_group_records_every_statistic_as_not_checked() -> None:
+    bad_3a = source(wgd=(0.5, 0.2, 480))
+    res = ev.decide_all(summaries(**{"3a": bad_3a, "3": relapse(p=0.001)}), REG)
+    entries = res["validation_status_entries"]["evolution.next_events"]
+    assert entries
+    for e in entries:
+        assert e["status"] == "not checked"
+        assert "requires 3a to pass" in e["statistic"]
+    s = stat(res, "3", "next_events_vs_relapse_shuffle")
+    assert s["outcome"] == "not_interpretable"
+    assert s["judged_outcome"] == "pass"  # what it would have read, kept visible
+
+
+def test_group_1_not_evaluable_does_not_borrow_the_cnloh_wording() -> None:
+    # force a not_evaluable outcome through a counting entry without an extractor
+    extra = EvolutionCheck(
+        id="a_new_gate",
+        statement="x",
+        statistic="s",
+        min_value=0.5,
+        source="t",
+        counts_toward_status=True,
+        group="1",
+        min_n=1,
+    )
+    reg = REG.model_copy(update={"checks": [*REG.checks, extra]})
+    res = ev.decide_all(summaries(), reg)
+    g = res["groups"]["1"]
+    assert g["outcome"] == "not_evaluable"
+    assert g["status_key"] == "evolution.timing.gain"
+    assert g["wording_found"] is False
+    assert "no wording row" in g["evidence"]
+    assert "evolution.timing.cnloh" not in res["validation_status_entries"]
+    ids = {c["id"] for c in res["validation_status_entries"]["evolution.timing.gain"]}
+    assert "timing_gain_agreement" in ids and "a_new_gate" in ids
+    assert [o["status_key"] for o in g["other_status_keys"]] == ["evolution.timing.cnloh"]
 
 
 def test_check_3a_gates() -> None:

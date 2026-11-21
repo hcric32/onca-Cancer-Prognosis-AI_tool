@@ -9,14 +9,24 @@ and the primary's reading does not have it at all.
 
 Hit rate = pairs whose recurrence gained at least one predicted event, among pairs with a doubled,
 placed primary and a doubled recurrence (neither above the high-ploidy limit nor failing QC).
-Pass/fail is not decided here; the human registers the null at Task 12. Reported nulls:
-- random_from_pool (the plan's baseline): 1,000 random draws of as many events as were predicted
-  (5) from the pool the prediction ranks (the path's after-tier events of a kind that can count,
-  which the primary lacks), each pair on its own seed (2026 + stable hash of the case id); the
-  one-sided permutation p is (1 + draws with a baseline hit rate >= observed) / (1 + draws).
-- cross_patient_shuffle: within a cancer type, recurrences are permuted across primaries.
-Also reported: gain rate of pool events outside the top 5, hit rate with after-tier gains only,
-and overlap of the pair primaries with the TCGA cohort the paths were built from.
+
+Registered null (registry id next_events_vs_relapse_shuffle, owner decision 2026-11-21):
+cross_patient_shuffle. Within a cancer type, recurrences are permuted across primaries (1,000
+permutations, seed 2026); one-sided p = (1 + shuffles with a hit rate >= observed) / (1 + n). A
+pair alone in its cancer type can only be shuffled with itself, so it cannot move p: pairs in
+types with fewer than ``check3_min_pairs_per_cancer_type_for_shuffle`` usable pairs are left out
+of n and of the headline hit rate and are reported separately. The headline (hit rate, shuffle
+null, p, ``enough_pairs`` against the registry's ``min_n``) is over the remaining
+"shuffle-informative" pairs; pairs whose primary is in the TCGA path cohort stay in it, and the
+hit rate without them is reported. Counted events are all clear (non-ambiguous) labels
+regardless of validated status (the default; ``--validated-only`` restricts to validated kinds,
+and the summary says which mode ran). Check 3 is interpretable only if check 3a passed:
+``--source-concordance`` takes source_concordance_summary.json and records 3a's outcome.
+Pass/fail itself is decided by evolution_verdicts.py from this summary and the registry.
+Reported only: random_from_pool (1,000 random draws of as many events as were predicted from
+the pool the prediction ranks: the path's after-tier events of a kind that can count, which the
+primary lacks; each pair on its own seed), gain rate of pool events outside the top 5, hit rate
+with after-tier gains only, per cancer type, single-pair types.
 
 Pairs left out are listed with a reason. Writes relapse_next_events_pairs.tsv and
 relapse_next_events_summary.json to the out dir (default ONCA_DATA_DIR/validation).
@@ -65,9 +75,7 @@ log = logging.getLogger(__name__)
 
 SEED = 2026
 N_DRAWS = 1000
-# DRAFT, TODO(Task 12): the pass mark (usable pairs needed) belongs in the approved registry;
-# this is the plan's draft value, used here only to state whether the check is feasible.
-MIN_USABLE_PAIRS_DRAFT = 20
+CHECK_ID = "next_events_vs_relapse_shuffle"
 PAIR_COLUMNS = [
     "case",
     "cancer_type",
@@ -85,13 +93,13 @@ PAIR_COLUMNS = [
 ]
 QUESTION = {
     "random_from_pool": (
-        "Does the primary's top-5 list beat a random 5 from the same candidate events (after-tier "
-        "events the primary lacks)? Tests the ranking only."
+        "Reported only. Does the primary's top-5 list beat a random 5 from the same candidate "
+        "events (after-tier events the primary lacks)? Tests the ranking only."
     ),
     "cross_patient_shuffle": (
-        "Does a recurrence gain the events predicted for its own primary more often than events "
-        "predicted for other patients of the same cancer type? Tests patient-specific "
-        "information; a common-event effect would show up in this null too."
+        "Registered null. Does a recurrence gain the events predicted for its own primary more "
+        "often than events predicted for other patients of the same cancer type? Tests "
+        "patient-specific information; a common-event effect would show up in this null too."
     ),
     "outside_top_k": (
         "Are pool events outside the top 5 gained as often as the predicted ones? Equal rates "
@@ -139,10 +147,11 @@ def analyse_file(seg_file: Path, cancer_type: str) -> Analysed:
     return Analysed(results.evolution, ploidy)
 
 
-def counted_ids(reading: EvolutionReading, include_unvalidated: bool = False) -> set[str]:
-    """Events Onca counts in a reading. ``include_unvalidated`` keeps the non-ambiguous events of
-    kinds whose validation status is still false (needed to run the check before the statuses it
-    informs are set); it never counts an ambiguous label."""
+def counted_ids(reading: EvolutionReading, include_unvalidated: bool = True) -> set[str]:
+    """Events Onca counts in a reading. By default every clear (non-ambiguous) label counts,
+    whatever the validated status of its kind (the check informs those statuses, so it cannot wait
+    for them); ``include_unvalidated=False`` counts only events validated kinds make countable.
+    An ambiguous label never counts."""
     if include_unvalidated:
         return {e.event_id for e in reading.events if e.label != "ambiguous"}
     return {e.event_id for e in reading.events if e.counts}
@@ -219,7 +228,7 @@ def assess_pair(
     raw: Path,
     analyse: Analyse,
     paths: EvolutionPaths,
-    include_unvalidated: bool = False,
+    include_unvalidated: bool = True,
     reference_patients: set[str] | None = None,
 ) -> PairResult:
     res = PairResult(pick.case, pick.cancer_type)
@@ -311,7 +320,7 @@ def _p(rates: np.ndarray, observed: float) -> float:
 def _group(rs: Sequence[PairResult], n_draws: int, seed: int) -> dict[str, Any]:
     out: dict[str, Any] = {
         "n": len(rs),
-        "n_informative": sum(r.informative for r in rs),
+        "n_pool_informative": sum(r.informative for r in rs),
         "n_hits": None,
         "hit_rate": None,
         "baseline_mean": None,
@@ -329,51 +338,99 @@ def _group(rs: Sequence[PairResult], n_draws: int, seed: int) -> dict[str, Any]:
     return out
 
 
+def _rate(rs: Sequence[PairResult]) -> dict[str, Any]:
+    n_hits = sum(bool(r.hit) for r in rs)
+    return {
+        "n": len(rs),
+        "n_hits": n_hits if rs else None,
+        "hit_rate": n_hits / len(rs) if rs else None,
+    }
+
+
+def registered_marks() -> dict[str, Any]:
+    """What the registry says about this check: the pair floor and one-sided p mark of
+    ``next_events_vs_relapse_shuffle`` and the per-type minimum for a shuffle to inform."""
+    reg = load_evolution_registry()
+    check = next(c for c in reg.checks if c.id == CHECK_ID)
+    return {
+        "registry_check_id": CHECK_ID,
+        "min_pairs_required": check.min_n,
+        "max_p": check.max_value,
+        "min_pairs_per_cancer_type_for_shuffle": reg.check3_min_pairs_per_cancer_type_for_shuffle,
+    }
+
+
 def summarise(
     results: Sequence[PairResult], n_draws: int = N_DRAWS, seed: int = SEED
 ) -> dict[str, Any]:
+    marks = registered_marks()
     included = [r for r in results if r.included]
-    informative = [r for r in included if r.informative]
+    by_type: dict[str, list[PairResult]] = {}
+    for r in included:
+        by_type.setdefault(r.cancer_type, []).append(r)
+    floor = marks["min_pairs_per_cancer_type_for_shuffle"]
+    headline = [r for r in included if len(by_type[r.cancer_type]) >= floor]
+    singles = {t: rs for t, rs in sorted(by_type.items()) if len(rs) < floor}
     excluded = Counter(r.excluded_reason for r in results if not r.included)
     n_counted = sum(len(r.counted_recurrence) for r in included)
     out: dict[str, Any] = {
         "question": QUESTION,
         "n_pairs": len(results),
         "n_usable": len(included),
-        "n_informative": len(informative),
+        "n_pool_informative": sum(r.informative for r in included),
         "excluded": dict(sorted(excluded.items())),
-        "usable_by_cancer_type": dict(sorted(Counter(r.cancer_type for r in included).items())),
-        "min_usable_pairs_draft": MIN_USABLE_PAIRS_DRAFT,
-        "enough_pairs": len(informative) >= MIN_USABLE_PAIRS_DRAFT,
+        "usable_by_cancer_type": {t: len(rs) for t, rs in sorted(by_type.items())},
+        **marks,
+        "n_shuffle_informative": len(headline),
+        "shuffle_informative_by_cancer_type": dict(
+            sorted(Counter(r.cancer_type for r in headline).items())
+        ),
+        "single_pair_types": {
+            t: {"n": len(rs), "cases": [r.case for r in rs], **_rate(rs)}
+            for t, rs in singles.items()
+        },
+        "single_pair_note": (
+            "cancer types with fewer usable pairs than the per-type minimum cannot be shuffled "
+            "(a pair alone adds the same hit to the observed and every shuffled rate), so they "
+            "are left out of n and of the headline and reported here"
+        ),
+        "enough_pairs": len(headline) >= (marks["min_pairs_required"] or 0),
         "n_counted_recurrence_events": n_counted,
         "evaluable": n_counted > 0,
         "n_draws": n_draws,
         "seed": seed,
         "n_hits": None,
         "hit_rate": None,
-        "baseline_mean": None,
         "p_value": None,
+        "all_usable": _rate(included),
     }
     if not included or n_counted == 0:
+        out["all_usable"] = {"n": len(included), "n_hits": None, "hit_rate": None}
         out["note"] = (
-            "not evaluable: no counted event in any recurrence (check the validation status of "
-            "the event kinds or run with --include-unvalidated); this is not a failure"
+            "not evaluable: no counted event in any recurrence (check the counted-events mode "
+            "or the validation status of the event kinds); this is not a failure"
             if included
             else "no usable pairs"
         )
         return out
-    pooled = _group(included, n_draws, seed)
-    out.update({k: pooled[k] for k in ("n_hits", "hit_rate", "baseline_mean", "p_value")})
-    out["informative"] = _group(informative, n_draws, seed)
-    by_type: dict[str, list[PairResult]] = {}
-    for r in included:
-        by_type.setdefault(r.cancer_type, []).append(r)
-    out["by_cancer_type"] = {t: _group(rs, n_draws, seed) for t, rs in sorted(by_type.items())}
-    shuffle = shuffle_hit_rates(included, n_draws, seed)
-    out["cross_patient_shuffle"] = {
-        "null_mean": float(shuffle.mean()),
-        "p_value": _p(shuffle, pooled["hit_rate"]),
+    out["n_hits"] = sum(bool(r.hit) for r in headline) if headline else None
+    out["hit_rate"] = out["n_hits"] / len(headline) if headline else None
+    shuffle_block: dict[str, Any] = {
+        "n_pairs": len(headline),
+        "null_mean": None,
+        "p_value": None,
+        "n_permutations": n_draws,
+        "seed": seed,
     }
+    if headline:
+        shuffle = shuffle_hit_rates(headline, n_draws, seed)
+        shuffle_block.update(null_mean=float(shuffle.mean()), p_value=_p(shuffle, out["hit_rate"]))
+        out["p_value"] = shuffle_block["p_value"]
+    out["cross_patient_shuffle"] = shuffle_block
+    # reported only, on the headline pairs
+    out["random_from_pool"] = _group(headline, n_draws, seed)
+    out["pool_informative"] = _group([r for r in included if r.informative], n_draws, seed)
+    out["by_cancer_type"] = {t: _group(rs, n_draws, seed) for t, rs in sorted(by_type.items())}
     n_pred = sum(len(r.predicted) for r in included)
     n_pred_gained = sum(len(r.gained) for r in included)
     n_out = sum(len(r.pool) - len(r.predicted) for r in included)
@@ -387,9 +444,11 @@ def summarise(
     out["gained_predicted_by_label"] = dict(
         sorted(Counter(lab for r in included for lab in r.gained_labels.values()).items())
     )
-    out["hit_rate_all_gains"] = pooled["hit_rate"]
-    out["hit_rate_after_only"] = sum(r.hit_after_only for r in included) / len(included)
-    flagged = [r for r in included if r.in_reference is not None]
+    out["hit_rate_all_gains"] = out["hit_rate"]
+    out["hit_rate_after_only"] = (
+        sum(r.hit_after_only for r in headline) / len(headline) if headline else None
+    )
+    flagged = [r for r in headline if r.in_reference is not None]
     if flagged:
         outside = [r for r in flagged if not r.in_reference]
         out["reference_overlap"] = {
@@ -398,6 +457,7 @@ def summarise(
             "hit_rate_excluding_reference": (
                 sum(bool(r.hit) for r in outside) / len(outside) if outside else None
             ),
+            "note": "pairs whose primary is in the path cohort stay in the headline",
         }
     else:
         out["reference_overlap"] = {"available": False}
@@ -420,14 +480,26 @@ def run_check(
     raw: Path,
     analyse: Analyse = analyse_file,
     paths: EvolutionPaths | None = None,
-    include_unvalidated: bool = False,
+    include_unvalidated: bool = True,
     reference: set[str] | None = None,
+    source_concordance_outcome: str | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     loaded = paths if paths is not None else load_evolution_paths()
     results = [assess_pair(p, raw, analyse, loaded, include_unvalidated, reference) for p in picks]
     table = pd.DataFrame([r.row() for r in results], columns=PAIR_COLUMNS)
     summary = summarise(results)
-    summary["counted_events"] = "all non-ambiguous" if include_unvalidated else "validated only"
+    summary["include_unvalidated"] = include_unvalidated
+    summary["counted_events"] = (
+        "all non-ambiguous (regardless of validated status)"
+        if include_unvalidated
+        else "validated only"
+    )
+    summary["source_concordance"] = {
+        "outcome": source_concordance_outcome,
+        "interpretable": (
+            None if source_concordance_outcome is None else source_concordance_outcome == "pass"
+        ),
+    }
     return table, summary
 
 
@@ -456,9 +528,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     ap.add_argument("--fetch", action="store_true", help="also download the segment files")
     ap.add_argument(
-        "--include-unvalidated",
+        "--validated-only",
         action="store_true",
-        help="count non-ambiguous events whose kind is not yet validated",
+        help="count only events of validated kinds (default: every clear label counts, "
+        "whatever the validated status)",
+    )
+    ap.add_argument(
+        "--source-concordance",
+        type=Path,
+        default=None,
+        help="source_concordance_summary.json (check 3a); check 3 is interpretable only if 3a "
+        "passes",
     )
     args = ap.parse_args(argv)
     if args.count_only or args.fetch:
@@ -473,11 +553,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.count_only:
             return 0
         fetch_pairs(picks, args.raw)
+    outcome = None
+    if args.source_concordance is not None:
+        from scripts.validation.evolution_verdicts import source_concordance_outcome
+
+        outcome = source_concordance_outcome(args.source_concordance)
     table, summary = run_check(
         load_picks(args.pairs),
         args.raw,
-        include_unvalidated=args.include_unvalidated,
+        include_unvalidated=not args.validated_only,
         reference=reference_patients(args.reference_summary),
+        source_concordance_outcome=outcome,
     )
     write_outputs(table, summary, args.out_dir)
     print(json.dumps(summary, indent=2))

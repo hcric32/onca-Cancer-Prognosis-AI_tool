@@ -4,15 +4,20 @@ Check 3 (relapse_next_events.py) runs Onca on GDC open ASCAT2 allele-specific se
 no purity or ploidy supplied: Onca derives them). The cancer-type paths were built from the TCGA
 ASCAT hg19 cohort with purity and ploidy supplied (build_evolution_paths.py). This check reads
 the SAME tumours both ways and measures how far the two readings agree, so a mismatch between
-sources cannot silently distort check 3. Everything here is REPORTED, nothing is a gate: pass
-marks are the human's (Task 12; see the DRAFT constants).
+sources cannot silently distort check 3. The ``gates`` block of the summary holds the statistics
+the registry judges (doubling agreement and kappa; event agreement and kappa over all autosomal
+arms with four categories; one-sided event shares) with their n; the pass marks live in the
+registry and are applied by evolution_verdicts.py, not here. Everything else is reported.
 
 Sample: TCGA primary tumours with an open GDC ASCAT2 segment file that are QC-pass in the hg19
 cohort. Seeded stratified sample; the primaries of the relapse pairs check 3 uses are taken
 first. The sample list is committed (tests/compare/source_concordance_samples.json) before any
 comparison and is the default --samples; --fetch and the default run only READ it. Regenerating
 it needs --force. --annotate adds metadata (listing date, aliquot barcodes) to the committed list
-without changing which tumours are in it.
+without changing which tumours are in it. --extend raises the committed list to the registry's
+``source_concordance_sample_size`` by the same seeded rule (the fresh selection at the larger
+size is a superset: round-robin is a prefix sequence); no tumour already in the list is removed
+or changed, and it refuses if one no longer matches the listing.
 
 Both readings are made live with the current code: the GDC side by relapse_next_events.
 analyse_file, the hg19 side by the paths build's own row function on the cohort's raw ASCAT
@@ -22,10 +27,13 @@ drift cannot pass for a source difference.)
 Compared: WGD call; ploidy (total difference, split into an estimator effect on the hg19
 segments and a source effect between the two segment sets); high-ploidy and QC-fails exclusion;
 placement status; whole-arm gains and copy-neutral LOH (losses are not validated) in tumours
-doubled on both sides, three ways: on events both sides labelled non-ambiguously, on the union
-of events with "absent" as a category, and as presence agreement (Jaccard). Tumour-level
-bootstrap 95% intervals (seeded) accompany every agreement and kappa; kappa is null when
-undefined.
+doubled on both sides. The gated event statistic is over every (tumour, autosomal arm, kind)
+cell of those tumours with four categories (absent / before / after / ambiguous): a clear label
+against an ambiguous one is a disagreement, and so is a label against absent. Also reported:
+agreement on events both sides labelled clearly, presence agreement (Jaccard), and the
+one-sided shares (events present on one side only, as a share of events present on either).
+Tumour-level bootstrap 95% intervals (seeded) accompany every agreement and kappa; kappa is null
+when undefined.
 
 Run as `python -m scripts.validation.source_concordance` (--count-only, then --fetch, then the
 default run). Outputs (default ONCA_DATA_DIR/validation/source_concordance/):
@@ -85,20 +93,11 @@ SEED = 2026
 COMMITTED_SAMPLES = (
     Path(__file__).resolve().parents[2] / "tests/compare/source_concordance_samples.json"
 )
-# DRAFT sample size and cap, TODO(Task 12): confirm with the human. The cap applies to the
-# round-robin fill only; the relapse-pair primaries are taken first and are exempt from it (a
-# type could exceed the cap through them). With 32 cohort types the cap is not binding at 300.
-N_TOTAL = 300
+# Sample size: the registry's source_concordance_sample_size (500, owner decision 2026-11-21).
+# The cap applies to the round-robin fill only; the relapse-pair primaries are taken first and are
+# exempt from it (a type could exceed the cap through them).
+N_TOTAL = load_evolution_registry().source_concordance_sample_size
 PER_TYPE_CAP = 30
-# DRAFT pass marks, TODO(Task 12): used only when the approved registry has no check with the
-# id given beside each (its min_value). Reported verdicts against them are informational.
-# The WGD and event marks mirror the check-0 arm-call bar (agreement 0.85, kappa 0.70); WGD is a
-# single clean call so its draft is higher.
-DRAFT_WGD_AGREEMENT = 0.90  # registry id: source_concordance_wgd_agreement
-DRAFT_WGD_KAPPA = 0.80  # source_concordance_wgd_kappa
-DRAFT_EVENT_AGREEMENT = 0.85  # source_concordance_event_agreement
-DRAFT_EVENT_KAPPA = 0.70  # source_concordance_event_kappa
-DRAFT_MIN_TUMOURS = 100  # source_concordance_min_tumours (compared tumours)
 COMPARED_KINDS = ("gain", "loh")
 N_BOOT = 1000
 ABSENT = "absent"
@@ -255,18 +254,50 @@ def annotate_samples(
     return out
 
 
+def extend_samples(
+    existing: Sequence[Sample],
+    hits: Sequence[Any],
+    cohort: pd.DataFrame,
+    n_total: int,
+    per_type_cap: int = PER_TYPE_CAP,
+    seed: int = SEED,
+) -> list[Sample]:
+    """The list raised to ``n_total`` tumours by the same seeded rule, with every existing tumour
+    kept exactly as it is. Round-robin over seeded per-type orders is a prefix sequence, so a
+    fresh selection at the larger size contains the old one; refuses (nothing changes) if an
+    existing tumour no longer matches the listing or is absent from that selection."""
+    found = _found(hits, cohort)
+    for s in existing:
+        fresh_s = found.get(s.sample)
+        if fresh_s is None or (fresh_s.file_id, fresh_s.md5, fresh_s.case) != (
+            s.file_id,
+            s.md5,
+            s.case,
+        ):
+            raise ValueError(f"{s.sample}: no longer matches the GDC listing; list not changed")
+    fresh = select_samples(hits, cohort, n_total, per_type_cap, seed)
+    have = {s.sample for s in existing}
+    lost = sorted(have - {s.sample for s in fresh})
+    if lost:
+        raise ValueError(f"{lost[0]}: not in the fresh selection of {n_total}; list not changed")
+    added = [s for s in fresh if s.sample not in have]
+    return sorted([*existing, *added], key=lambda s: (s.cancer_type, s.case))
+
+
 def samples_json(
     samples: Sequence[Sample],
     n_total: int,
     per_type_cap: int,
     seed: int,
     listing_date: str | None = None,
+    extra_meta: dict[str, Any] | None = None,
 ) -> str:
     doc = {
         "seed": seed,
         "n_total": n_total,
         "per_type_cap": per_type_cap,
         "listing_date": listing_date,
+        **(extra_meta or {}),
         "samples": [asdict(s) for s in samples],
     }
     return json.dumps(doc, indent=2) + "\n"
@@ -567,14 +598,11 @@ def _by_case(df: pd.DataFrame, a: str, b: str) -> list[list[tuple[Any, Any]]]:
     ]
 
 
-def _event_summary(rows: pd.DataFrame, kind: str, cases: Sequence[str]) -> dict[str, Any]:
-    k = rows[rows["kind"] == kind]
-    gp = k["gdc_label"].notna()
-    hp = k["hg19_label"].notna()
-    both = k[gp & hp]
-    lab = both[(both["gdc_label"] != "ambiguous") & (both["hg19_label"] != "ambiguous")]
-    # the full arm universe: every doubled-both tumour x every autosomal arm, so that
-    # (absent, absent) is counted (rows only exist where at least one source reports the event)
+def _union_units(k: pd.DataFrame, kind: str, cases: Sequence[str]) -> list[list[tuple[Any, Any]]]:
+    """Per doubled-both tumour (name order), the (gdc, hg19) label of every autosomal arm for
+    the one kind in ``k``, "absent" where a side reports no event. Rows only exist where at
+    least one source reports the event, so the arm universe supplies the (absent, absent)
+    cells."""
     seen = {
         (c, e): (g, h)
         for c, e, g, h in zip(
@@ -582,13 +610,23 @@ def _event_summary(rows: pd.DataFrame, kind: str, cases: Sequence[str]) -> dict[
         )
     }
     universe = sorted({f"{a.name}_{kind}" for a in arms(GenomeBuild.GRCH37)} | set(k["event_id"]))
-    union_units: list[list[tuple[Any, Any]]] = []
+    units: list[list[tuple[Any, Any]]] = []
     for case in sorted(cases):
         pairs = []
         for eid in universe:
             g, h = seen.get((case, eid), (None, None))
             pairs.append((ABSENT if pd.isna(g) else g, ABSENT if pd.isna(h) else h))
-        union_units.append(pairs)
+        units.append(pairs)
+    return units
+
+
+def _event_summary(rows: pd.DataFrame, kind: str, cases: Sequence[str]) -> dict[str, Any]:
+    k = rows[rows["kind"] == kind]
+    gp = k["gdc_label"].notna()
+    hp = k["hg19_label"].notna()
+    both = k[gp & hp]
+    lab = both[(both["gdc_label"] != "ambiguous") & (both["hg19_label"] != "ambiguous")]
+    union_units = _union_units(k, kind, cases)
     out: dict[str, Any] = {
         "n_tumours": len(cases),
         "n_both_present": len(both),
@@ -632,15 +670,60 @@ def _event_block(
     return _event_summary(rows, kind, cases)
 
 
-def _registry_mark(check_id: str, draft: float) -> float:
-    for c in load_evolution_registry().checks:
-        if c.id == check_id and c.min_value is not None:
-            return float(c.min_value)
-    return draft
-
-
-def _meets(value: float | None, mark: float) -> bool | None:
-    return None if value is None else value >= mark
+def _gates(
+    event_table: pd.DataFrame, inc: Sequence[TumourResult], wgd: dict[str, Any]
+) -> dict[str, Any]:
+    """The statistics the registry judges (check 3a). Doubling: tumours with a call on both
+    sides. Events: every (tumour, autosomal arm, kind) cell of the tumours doubled on both sides,
+    for gains and copy-neutral LOH together, four categories (absent / before / after /
+    ambiguous); a clear label against ambiguous or against absent is a disagreement. One-sided
+    shares: cells with an event on one side only, over cells with an event on either side."""
+    cases = sorted(r.sample.case for r in inc if _doubled_both(r))
+    per_kind = {
+        k: _union_units(event_table[event_table["kind"] == k], k, cases) for k in COMPARED_KINDS
+    }
+    units = [[p for k in COMPARED_KINDS for p in per_kind[k][i]] for i in range(len(cases))]
+    cells = [p for u in units for p in u]
+    gdc_only = sum(a != ABSENT and b == ABSENT for a, b in cells)
+    hg19_only = sum(a == ABSENT and b != ABSENT for a, b in cells)
+    either = sum(a != ABSENT or b != ABSENT for a, b in cells)
+    shares = {
+        "gdc_only": gdc_only / either if either else None,
+        "hg19_only": hg19_only / either if either else None,
+    }
+    defined = [x for x in shares.values() if x is not None]
+    agree = _agreement(units)
+    return {
+        "wgd": {x: wgd[x] for x in ("n", "agree", "agreement", "kappa", "agreement_ci95")}
+        | {"n_compared": len(inc), "kappa_ci95": wgd["kappa_ci95"]},
+        "events": {
+            "n_doubled_both": len(cases),
+            "n_cells": agree["n"],
+            "categories": [ABSENT, "before", "after", "ambiguous"],
+            "kinds": list(COMPARED_KINDS),
+            "agree": agree["agree"],
+            "agreement": agree["agreement"],
+            "kappa": agree["kappa"],
+            "agreement_ci95": agree["agreement_ci95"],
+            "kappa_ci95": agree["kappa_ci95"],
+            "n_ambiguous_vs_clear": sum(
+                (a == "ambiguous") != (b == "ambiguous") and a != ABSENT and b != ABSENT
+                for a, b in cells
+            ),
+            "one_sided": {
+                "n_present_either": either,
+                "n_gdc_only": gdc_only,
+                "n_hg19_only": hg19_only,
+                "share_gdc_only": shares["gdc_only"],
+                "share_hg19_only": shares["hg19_only"],
+                "max_share": max(defined) if defined else None,
+            },
+        },
+        "note": (
+            "judged pooled over cancer types and over gains and copy-neutral LOH; marks come from "
+            "the registry (evolution_verdicts.py), not from this script"
+        ),
+    }
 
 
 def _diff_stats(values: list[float], label: str) -> dict[str, Any]:
@@ -840,41 +923,7 @@ def summarise(
         )
         ev[k] = block
     out["events"] = ev
-    marks = {
-        "wgd_agreement_min": _registry_mark(
-            "source_concordance_wgd_agreement", DRAFT_WGD_AGREEMENT
-        ),
-        "wgd_kappa_min": _registry_mark("source_concordance_wgd_kappa", DRAFT_WGD_KAPPA),
-        "event_agreement_min": _registry_mark(
-            "source_concordance_event_agreement", DRAFT_EVENT_AGREEMENT
-        ),
-        "event_kappa_min": _registry_mark("source_concordance_event_kappa", DRAFT_EVENT_KAPPA),
-        "min_tumours": int(_registry_mark("source_concordance_min_tumours", DRAFT_MIN_TUMOURS)),
-    }
-    gain = ev["gain"]
-    out["pass_marks"] = {
-        "draft": True,
-        "note": (
-            "DRAFT marks, TODO(Task 12): the registry (evolution_checks.json) sets the real ones; "
-            "a registry check with the id named in the source overrides each draft. Verdicts "
-            "are informational and never gate anything here."
-        ),
-        **marks,
-        "verdicts": {
-            "enough_tumours": len(inc) >= marks["min_tumours"],
-            "wgd_agreement": _meets(wgd["agreement"], marks["wgd_agreement_min"]),
-            "wgd_kappa": _meets(wgd["kappa"], marks["wgd_kappa_min"]),
-            "gain_agreement": _meets(gain["agreement"], marks["event_agreement_min"]),
-            "gain_kappa": _meets(gain["kappa"], marks["event_kappa_min"]),
-        },
-        "denominators": {
-            "n_compared": len(inc),
-            "wgd_n": wgd["n"],
-            "gain": {
-                x: gain[x] for x in ("n_both_labelled", "n_both_present", "gdc_only", "hg19_only")
-            },
-        },
-    }
+    out["gates"] = _gates(event_table, inc, wgd)
     return out
 
 
@@ -948,10 +997,49 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="add listing date and aliquot barcodes to --samples without changing the tumours",
     )
+    ap.add_argument(
+        "--extend",
+        action="store_true",
+        help="raise --samples to --n-total by the same seeded rule (read-only GDC listing; "
+        "no tumour in the list is removed or changed)",
+    )
     ap.add_argument("--force", action="store_true", help="allow regenerating --samples")
     args = ap.parse_args(argv)
     summary_path = args.reference_summary or args.hg19_raw / "summary.tsv"
     cohort = pd.read_csv(summary_path, sep="\t")
+    if args.extend:
+        if not args.samples.exists():
+            print(f"no sample list at {args.samples}; nothing to extend", file=sys.stderr)
+            return 2
+        with httpx.Client() as client:
+            listing = fetch_listing(client, open_only=True, extra_fields=EXTRA_FIELDS)
+        today = datetime.date.today().isoformat()
+        meta = load_meta(args.samples)
+        before = load_samples(args.samples)
+        # the rule (seed, cap) is the list's own, so the extension is by "the same rule"
+        grown = extend_samples(
+            before, listing, cohort, args.n_total, meta["per_type_cap"], meta["seed"]
+        )
+        extensions = [
+            *meta.get("extensions", []),
+            {
+                "n_before": len(before),
+                "n_after": len(grown),
+                "added": sorted({x.sample for x in grown} - {x.sample for x in before}),
+                "listing_date": today,
+                "rule": "select_samples: relapse primaries first, then seeded per-type round-robin",
+            },
+        ]
+        extra = {
+            "original_listing_date": meta.get("original_listing_date", meta.get("listing_date")),
+            "extensions": extensions,
+        }
+        args.samples.write_text(
+            samples_json(grown, args.n_total, meta["per_type_cap"], meta["seed"], today, extra),
+            encoding="utf-8",
+        )
+        print(f"extended {len(before)} -> {len(grown)} samples (GDC listing {today})")
+        return 0
     if args.count_only or args.annotate or (args.fetch and args.force):
         with httpx.Client() as client:
             listing = fetch_listing(client, open_only=True, extra_fields=EXTRA_FIELDS)
@@ -966,7 +1054,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             kept = annotate_samples(load_samples(args.samples), listing, cohort)
             meta = load_meta(args.samples)
             args.samples.write_text(
-                samples_json(kept, meta["n_total"], meta["per_type_cap"], meta["seed"], today),
+                samples_json(
+                    kept,
+                    meta["n_total"],
+                    meta["per_type_cap"],
+                    meta["seed"],
+                    today,
+                    {k: v for k, v in meta.items() if k in ("original_listing_date", "extensions")},
+                ),
                 encoding="utf-8",
             )
             print(f"annotated {len(kept)} samples in {args.samples}")

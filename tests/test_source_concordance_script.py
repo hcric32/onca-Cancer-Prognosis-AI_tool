@@ -13,7 +13,7 @@ import pytest
 from onca.annotation import arms
 from onca.evolution.paths import load_evolution_paths
 from onca.evolution.reading import EvolutionReading
-from onca.evolution.registry import EvolutionCheck, load_evolution_registry
+from onca.evolution.registry import load_evolution_registry
 from onca.genome import GenomeBuild
 from onca.reference.gdc_pairs import GDC_FILES
 from scripts.validation import relapse_next_events as rne
@@ -127,10 +127,64 @@ def test_samples_json_round_trip_and_annotate_keeps_the_same_tumours(tmp_path: P
         sc.annotate_samples(picked, [drifted], cohort)
 
 
+def test_extension_keeps_every_tumour_and_matches_a_fresh_selection() -> None:
+    cases = {f"TCGA-AA-{i:04d}": "AAA" for i in range(10)}
+    cases |= {f"TCGA-BB-{i:04d}": "BBB" for i in range(10)}
+    cases |= {f"TCGA-CC-{i:04d}": "CCC" for i in range(2)}
+    hits = listing(cases)
+    hits.append(hit("TCGA-AA-0003", "TCGA-AAA", "TCGA-AA-0003-02A", "Recurrent Tumor", "fr"))
+    cohort = pd.DataFrame([cohort_row(c, t) for c, t in cases.items()])
+    first = sc.select_samples(hits, cohort, n_total=9, per_type_cap=8, seed=5)
+    extended = sc.extend_samples(first, hits, cohort, n_total=15, per_type_cap=8, seed=5)
+    fresh = sc.select_samples(hits, cohort, n_total=15, per_type_cap=8, seed=5)
+    assert len(extended) == 15
+    assert {s.sample for s in extended} == {s.sample for s in fresh}  # the same seeded rule
+    by_sample = {s.sample: s for s in extended}
+    assert all(by_sample[s.sample] == s for s in first)  # none removed, none changed
+    assert sc.extend_samples(extended, hits, cohort, 15, 8, 5) == extended  # idempotent
+
+
+def test_extension_refuses_when_the_listing_no_longer_matches() -> None:
+    cases = {f"TCGA-AA-{i:04d}": "AAA" for i in range(6)}
+    hits = listing(cases)
+    cohort = pd.DataFrame([cohort_row(c, t) for c, t in cases.items()])
+    first = sc.select_samples(hits, cohort, n_total=3, per_type_cap=8, seed=5)
+    drifted = [hit(c, "TCGA-AAA", f"{c}-01A", "Primary Tumor", f"new-{c}") for c in cases]
+    with pytest.raises(ValueError, match="no longer matches"):
+        sc.extend_samples(first, drifted, cohort, 5, 8, 5)
+
+
+def test_extend_flag_extends_the_list_and_records_the_listing_date(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cases = {f"TCGA-AA-{i:04d}": "AAA" for i in range(8)}
+    hits = listing(cases)
+    seen = client_patch(monkeypatch, hits)
+    summary_tsv = cohort_file(tmp_path, [cohort_row(c, t) for c, t in cases.items()])
+    cohort = pd.read_csv(summary_tsv, sep="	")
+    first = sc.select_samples(hits, cohort, 3, 8, 5)
+    samples_f = tmp_path / "samples.json"
+    samples_f.write_text(sc.samples_json(first, 3, 8, 5, "2026-11-21"))
+    rc = sc.main(
+        ["--extend", "--n-total", "6", "--samples", str(samples_f),
+         "--reference-summary", str(summary_tsv)]
+    )  # fmt: skip
+    assert rc == 0 and len(seen) == 1  # one read-only listing, no segment download
+    out = sc.load_samples(samples_f)
+    assert len(out) == 6 and {s.sample for s in first} <= {s.sample for s in out}
+    meta = sc.load_meta(samples_f)
+    assert meta["n_total"] == 6 and meta["seed"] == 5 and meta["per_type_cap"] == 8
+    assert meta["original_listing_date"] == "2026-11-21"
+    assert meta["extensions"][-1]["n_before"] == 3 and meta["extensions"][-1]["n_after"] == 6
+    assert len(meta["extensions"][-1]["added"]) == 3
+    assert meta["extensions"][-1]["listing_date"] == meta["listing_date"]
+
+
 def test_committed_sample_list_is_the_default_and_is_well_formed() -> None:
     assert sc.COMMITTED_SAMPLES.exists()
     samples = sc.load_samples(sc.COMMITTED_SAMPLES)
-    assert len(samples) == 300 and len({s.sample for s in samples}) == 300
+    n = load_evolution_registry().source_concordance_sample_size
+    assert len(samples) == n == 500 and len({s.sample for s in samples}) == n
     assert all(s.file_id and len(s.md5) == 32 for s in samples)
 
 
@@ -278,12 +332,72 @@ def test_known_concordance_numbers(tmp_path: Path) -> None:
     assert list(tumours["hg19_build_excluded"]) == [False, False, False, True]
 
 
-def test_pass_mark_denominators_sit_beside_the_verdicts(tmp_path: Path) -> None:
+def test_gates_block_holds_the_judged_statistics_and_their_n(tmp_path: Path) -> None:
     samples, h, analyse = four_tumours(tmp_path)
     _, _, summary = sc.run_check(samples, tmp_path, h, analyse, paths())
-    d = summary["pass_marks"]["denominators"]
-    assert d["wgd_n"] == 4 and d["n_compared"] == 4
-    assert d["gain"] == {"n_both_labelled": 3, "n_both_present": 4, "gdc_only": 1, "hg19_only": 0}
+    gates = summary["gates"]
+    assert "pass_marks" not in summary  # marks live in the registry, not in this script
+    wgd = gates["wgd"]
+    assert wgd["n"] == 4 and wgd["agreement"] == 0.75 and wgd["kappa"] == pytest.approx(0.5)
+    assert wgd["n_compared"] == 4
+    ev_ = gates["events"]
+    n_arms = len(arms(GenomeBuild.GRCH37))
+    assert ev_["n_doubled_both"] == 2  # T1 and T4: the n of the event gates
+    assert ev_["n_cells"] == 2 * 2 * n_arms  # tumours x kinds (gain, loh) x autosomal arms
+    assert ev_["categories"] == ["absent", "before", "after", "ambiguous"]
+    # disagreements: 8q before/after, 5p after vs ambiguous, 20q absent vs after
+    assert ev_["agreement"] == pytest.approx(1 - 3 / ev_["n_cells"])
+    assert ev_["n_ambiguous_vs_clear"] == 1
+    assert ev_["kappa"] is not None and 0 < ev_["kappa"] < 1
+    one = ev_["one_sided"]
+    # events present on either side: gains 1q, 8q, 5p, 20q (T1), 1q (T4) and 9q_loh (T1)
+    assert one["n_present_either"] == 6
+    assert one["n_gdc_only"] == 1 and one["n_hg19_only"] == 0
+    assert one["share_gdc_only"] == pytest.approx(1 / 6) and one["share_hg19_only"] == 0.0
+    assert one["max_share"] == pytest.approx(1 / 6)
+    json.dumps(gates, allow_nan=False)
+
+
+def test_ambiguous_against_clear_is_a_disagreement_but_ambiguous_pairs_agree(
+    tmp_path: Path,
+) -> None:
+    samples = [sample("T1")]
+    touch(tmp_path, samples[0])
+    h = fake_hg19(
+        [
+            hrow(
+                "T1",
+                True,
+                4.0,
+                **{"1q_gain": "ambiguous", "8q_gain": "ambiguous", "5p_gain": "after"},
+            )
+        ]
+    )
+    analyse = fake(
+        {
+            "T1-01A.seg.txt": reading(
+                have=[
+                    ev("1q_gain", "ambiguous", False),
+                    ev("8q_gain", "after"),
+                    ev("5p_gain", "after"),
+                ]
+            )
+        },
+        {"T1-01A.seg.txt": 4.0},
+    )
+    _, _, summary = sc.run_check(samples, tmp_path, h, analyse, paths())
+    e = summary["gates"]["events"]
+    n_cells = e["n_cells"]
+    assert e["agree"] == n_cells - 1  # 1q ambiguous/ambiguous agree; 8q ambiguous vs after not
+    assert e["n_ambiguous_vs_clear"] == 1
+    assert e["one_sided"]["n_present_either"] == 3 and e["one_sided"]["max_share"] == 0.0
+
+
+def test_event_n_is_tumours_doubled_on_both_sides_not_compared_tumours(tmp_path: Path) -> None:
+    samples, h, analyse = four_tumours(tmp_path)
+    _, _, summary = sc.run_check(samples, tmp_path, h, analyse, paths())
+    assert summary["n_compared"] == 4
+    assert summary["gates"]["events"]["n_doubled_both"] == 2 != summary["gates"]["wgd"]["n"]
 
 
 def test_hg19_only_events_are_counted(tmp_path: Path) -> None:
@@ -387,38 +501,6 @@ def test_exclusions_are_counted_with_reasons(tmp_path: Path) -> None:
         "segment_file_unreadable": 1,
     }
     assert tumours["included"].sum() == 1
-
-
-def test_draft_pass_marks_are_labelled(tmp_path: Path) -> None:
-    samples, h, analyse = four_tumours(tmp_path)
-    _, _, summary = sc.run_check(samples, tmp_path, h, analyse, paths())
-    marks = summary["pass_marks"]
-    assert marks["draft"] is True and "TODO(Task 12)" in marks["note"]
-    assert marks["wgd_agreement_min"] == sc.DRAFT_WGD_AGREEMENT
-    assert marks["verdicts"]["enough_tumours"] is False  # 4 < the draft minimum
-
-
-def test_registry_check_overrides_the_draft_mark(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    samples, h, analyse = four_tumours(tmp_path)
-    reg = load_evolution_registry()
-    check = EvolutionCheck(
-        id="source_concordance_wgd_agreement",
-        statement="x",
-        statistic="agreement",
-        min_value=0.7,
-        source="t",
-        counts_toward_status=False,
-    )
-    monkeypatch.setattr(
-        sc, "load_evolution_registry", lambda: reg.model_copy(update={"checks": [check]})
-    )
-    _, _, summary = sc.run_check(samples, tmp_path, h, analyse, paths())
-    marks = summary["pass_marks"]
-    assert marks["wgd_agreement_min"] == 0.7  # from the registry
-    assert marks["wgd_kappa_min"] == sc.DRAFT_WGD_KAPPA  # no registry entry: the draft
-    assert marks["verdicts"]["wgd_agreement"] is True  # 0.75 >= 0.7
 
 
 # ------------------------------------------------------------- the live hg19 reader
@@ -635,12 +717,26 @@ def test_union_includes_absent_absent_over_the_whole_arm_universe(tmp_path: Path
     assert summary["events"]["gain"]["presence_jaccard"] == pytest.approx(1 / 2)
 
 
+def _digest(triples: list[tuple[str, str, str]]) -> str:
+    return hashlib.sha256(json.dumps(sorted(triples)).encode()).hexdigest()
+
+
 def test_committed_sample_list_is_pinned() -> None:
     d = json.loads(sc.COMMITTED_SAMPLES.read_text())
-    triples = sorted((s["case"], s["file_id"], s["md5"]) for s in d["samples"])
-    assert len(triples) == 300
-    digest = hashlib.sha256(json.dumps(triples).encode()).hexdigest()
-    assert digest == "7e57c0c53e62fbe23a7ce6cf75b0d2e242a40e66918ab2d83469908cbfa33004"
+    triples = [(s["case"], s["file_id"], s["md5"]) for s in d["samples"]]
+    assert len(triples) == 500 == d["n_total"]
+    assert _digest(triples) == "3a4de036c2617b9bc5f636774759470dfaa3d7307e72683eee5d9e1290743316"
+    # the owner's extension (2026-11-21): the committed 300 kept exactly, 200 added by the same
+    # seeded rule; removing the added ones gives back the original pinned list
+    (ext,) = d["extensions"]
+    assert (ext["n_before"], ext["n_after"], ext["listing_date"]) == (300, 500, "2026-11-21")
+    assert d["original_listing_date"] == "2026-11-21" and len(ext["added"]) == 200
+    added = set(ext["added"])
+    original = [
+        (s["case"], s["file_id"], s["md5"]) for s in d["samples"] if s["sample"] not in added
+    ]
+    assert len(original) == 300
+    assert _digest(original) == "7e57c0c53e62fbe23a7ce6cf75b0d2e242a40e66918ab2d83469908cbfa33004"
 
 
 def test_drift_report_counts_rows_that_differ_from_the_saved_labels(tmp_path: Path) -> None:

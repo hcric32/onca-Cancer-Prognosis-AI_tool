@@ -6,6 +6,12 @@
   "loh_neutral": 0.2,
   "high_ploidy": 5.5,
   "min_doubled_per_cancer_type": 30,
+  "timing_check_draft_note": "DRAFT: the four timing_* inputs below are drafts for checks 1-2; Task 12 sets the final values with Harry (min clonal SNVs per arm to be verified from GRITIC/Baker 2024, WGD time definition from Gerstung 2020).",
+  "timing_min_clonal_snv_per_arm": 20,
+  "timing_min_clonal_snv_wgd_time": 20,
+  "timing_min_tumours_per_cancer_type": 10,
+  "timing_min_tumours_per_event": 5,
+  "timing_wgd_state": [2, 2],
   "driver_amplifications": {},
   "checks": [
     {"id": "arm_loh_vs_absolute", "statement": "Arm-level LOH calls agree with ABSOLUTE arm-level LOH calls.", "statistic": "agreement", "min_value": null, "source": "TCGA ABSOLUTE arm calls", "counts_toward_status": true},

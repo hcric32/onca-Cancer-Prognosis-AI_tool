@@ -45,6 +45,13 @@ class EvolutionRegistry(BaseModel):
     loh_neutral: float
     high_ploidy: float
     min_doubled_per_cancer_type: int
+    # Draft inputs of validation checks 1-2 (mutation timing); Task 12 sets the final values.
+    timing_check_draft_note: str
+    timing_min_clonal_snv_per_arm: int
+    timing_min_clonal_snv_wgd_time: int
+    timing_min_tumours_per_cancer_type: int
+    timing_min_tumours_per_event: int
+    timing_wgd_state: tuple[int, int]
     driver_amplifications: dict[str, list[str]]
     checks: list[EvolutionCheck]
     outcome_statements: list[OutcomeStatement]

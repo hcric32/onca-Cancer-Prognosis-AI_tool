@@ -27,7 +27,7 @@ PRIMARY = "Primary Tumor"
 COMMITTED_PAIRS = Path(__file__).resolve().parents[3] / "tests" / "compare" / "gdc_pairs.json"
 _FIELDS = (
     "file_id,md5sum,cases.submitter_id,cases.project.project_id,"
-    "cases.samples.submitter_id,cases.samples.sample_type,cases.samples.tissue_type"
+    "cases.samples.submitter_id,cases.samples.sample_type,cases.samples.tissue_type,access"
 )
 
 
@@ -92,8 +92,46 @@ def select_pairs(hits: Sequence[Mapping[str, Any]]) -> list[PairPick]:
     return out
 
 
-def fetch_listing(client: httpx.Client) -> list[dict[str, Any]]:
-    filters = {
+RECURRENT = "Recurrent Tumor"
+
+
+def select_recurrence_pairs(hits: Sequence[Mapping[str, Any]]) -> list[PairPick]:
+    """Every case with a primary tumour and a recurrent tumour allele-specific segment file.
+
+    Unlike select_pairs there is no cap and no balancing: the relapse check (evolution spec
+    4.6, check 3) wants all usable pairs. Only open-access files count (a hit whose ``access``
+    is present and not "open" is ignored). Extra tumour samples of the case (a second recurrence,
+    a metastasis) are ignored; when a case has several primaries or recurrences the one with the
+    lowest sample id is used, and a sample with several files uses the lowest file id. Pairs
+    are ordered by project, then case."""
+    by_case: dict[str, dict[str, PickedFile]] = {}
+    project: dict[str, str] = {}
+    for h in hits:
+        if h.get("access", "open") != "open":
+            continue
+        for case in h["cases"]:
+            for s in case["samples"]:
+                if s["tissue_type"] != "Tumor" or s["sample_type"] not in (PRIMARY, RECURRENT):
+                    continue
+                project[case["submitter_id"]] = case["project"]["project_id"]
+                picked = PickedFile(s["submitter_id"], s["sample_type"], h["file_id"], h["md5sum"])
+                samples = by_case.setdefault(case["submitter_id"], {})
+                current = samples.get(picked.sample)
+                if current is None or picked.file_id < current.file_id:
+                    samples[picked.sample] = picked
+    out: list[PairPick] = []
+    for case in sorted(by_case, key=lambda c: (project[c], c)):
+        files = sorted(by_case[case].values(), key=lambda f: f.sample)
+        primary = [f for f in files if f.sample_type == PRIMARY]
+        recurrent = [f for f in files if f.sample_type == RECURRENT]
+        if primary and recurrent:
+            name = project[case].removeprefix("TCGA-")
+            out.append(PairPick(case, name, "recurrence", primary[0], recurrent[0]))
+    return out
+
+
+def fetch_listing(client: httpx.Client, open_only: bool = False) -> list[dict[str, Any]]:
+    filters: dict[str, Any] = {
         "op": "and",
         "content": [
             {"op": "=", "content": {"field": "cases.project.program.name", "value": "TCGA"}},
@@ -107,6 +145,8 @@ def fetch_listing(client: httpx.Client) -> list[dict[str, Any]]:
             {"op": "=", "content": {"field": "analysis.workflow_type", "value": WORKFLOW}},
         ],
     }
+    if open_only:
+        filters["content"].append({"op": "=", "content": {"field": "access", "value": "open"}})
     resp = client.get(
         GDC_FILES,
         params={

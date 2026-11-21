@@ -4,7 +4,12 @@ from pathlib import Path
 import httpx
 import pytest
 
-from onca.reference.gdc_pairs import PER_STRATUM, fetch_pairs, select_pairs
+from onca.reference.gdc_pairs import (
+    PER_STRATUM,
+    fetch_pairs,
+    select_pairs,
+    select_recurrence_pairs,
+)
 
 
 def hit(case: str, project: str, sample: str, kind: str, file_id: str) -> dict[str, object]:
@@ -131,3 +136,47 @@ def test_fetch_pairs_finds_the_committed_list_from_any_folder(
     monkeypatch.setattr(gdc_pairs, "COMMITTED_PAIRS", tmp_path / "gone.json")
     r = CliRunner().invoke(app, ["validation", "fetch-pairs"])
     assert r.exit_code == 1 and "--pairs" in r.output
+
+
+def test_recurrence_pairs_keep_only_cases_with_both_sample_types() -> None:
+    hits = [
+        *pair("TCGA-AA-0001", "TCGA-OV", "Recurrent Tumor"),
+        *pair("TCGA-AA-0002", "TCGA-GBM", "Recurrent Tumor"),
+        *pair("TCGA-AA-0003", "TCGA-BRCA", "Metastatic"),  # no recurrence: not a relapse pair
+        hit("TCGA-AA-0004", "TCGA-OV", "TCGA-AA-0004-01A", "Primary Tumor", "p-only"),
+        hit("TCGA-AA-0005", "TCGA-OV", "TCGA-AA-0005-02A", "Recurrent Tumor", "r-only"),
+    ]
+    picks = select_recurrence_pairs(hits)
+    assert [p.case for p in picks] == ["TCGA-AA-0002", "TCGA-AA-0001"]  # project, then case
+    assert all(p.stratum == "recurrence" for p in picks)
+    assert [p.cancer_type for p in picks] == ["GBM", "OV"]
+    assert picks[0].primary.sample_type == "Primary Tumor"
+    assert picks[0].other.sample_type == "Recurrent Tumor"
+
+
+def test_recurrence_pairs_are_not_capped_and_ignore_input_order() -> None:
+    hits: list[dict[str, object]] = []
+    for i in range(PER_STRATUM + 4):
+        hits += pair(f"TCGA-AA-{i:04d}", "TCGA-OV", "Recurrent Tumor")
+    picks = select_recurrence_pairs(hits)
+    assert len(picks) == PER_STRATUM + 4
+    assert picks == select_recurrence_pairs(hits[::-1])
+
+
+def test_recurrence_pairs_need_open_access_files() -> None:
+    hits = pair("TCGA-AA-0001", "TCGA-OV", "Recurrent Tumor")
+    hits[1]["access"] = "controlled"
+    assert select_recurrence_pairs(hits) == []
+    hits[1]["access"] = "open"
+    assert len(select_recurrence_pairs(hits)) == 1
+
+
+def test_recurrence_pairs_with_extra_samples_use_lowest_sample_ids() -> None:
+    hits = [
+        *pair("TCGA-AA-0001", "TCGA-OV", "Recurrent Tumor"),
+        hit("TCGA-AA-0001", "TCGA-OV", "TCGA-AA-0001-02B", "Recurrent Tumor", "late"),
+        hit("TCGA-AA-0001", "TCGA-OV", "TCGA-AA-0001-06A", "Metastatic", "met"),
+    ]
+    (only,) = select_recurrence_pairs(hits)
+    assert only.other.sample == "TCGA-AA-0001-02A"
+    assert only.primary.sample == "TCGA-AA-0001-01A"

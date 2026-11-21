@@ -121,11 +121,11 @@ Built by `scripts/validation/build_evolution_paths.py` (version 2026-11-20.1, `a
 
 Overall: 9966 QC-pass tumours in 33 cancer types; 4531 doubled; 5 excluded for QC fails; 9 excluded for ploidy above 5.5; 4517 doubled tumours used; 26 cancer types with a path, 7 without (fewer than 30 doubled tumours).
 
-## Validation registry — DRAFT for Harry's approval (Task 12, 2026-11-21)
+## Validation registry — APPROVED by Harry 2026-11-21 (Task 12)
 
-**Status: draft. Nothing below has been run on real data.** Every pass mark here is written
+**Status: APPROVED by Harry on 2026-11-21, as drafted (marks, keys and outcome wording together), before any check was run on real data.** The 3:1/3:0 column explanation was corrected (6db7433) before approval; no mark changed. Every pass mark here is written
 before any result exists, so it cannot be tuned to the results. The machine-readable copy is
-`src/onca/data/evolution_checks.json` (`approval_commit: null` until you approve). Once
+`src/onca/data/evolution_checks.json` (`approval_commit` records the approval commit). Once
 approved, marks are never changed after results are seen; failures are shown, never hidden.
 
 **Your decisions of 2026-11-21 on the first draft (d517ad4), now written in:** (1) pooled timing

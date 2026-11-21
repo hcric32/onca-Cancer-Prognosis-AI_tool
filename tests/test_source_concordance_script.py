@@ -10,9 +10,11 @@ import httpx
 import pandas as pd
 import pytest
 
+from onca.annotation import arms
 from onca.evolution.paths import load_evolution_paths
 from onca.evolution.reading import EvolutionReading
 from onca.evolution.registry import EvolutionCheck, load_evolution_registry
+from onca.genome import GenomeBuild
 from onca.reference.gdc_pairs import GDC_FILES
 from scripts.validation import relapse_next_events as rne
 from scripts.validation import source_concordance as sc
@@ -257,8 +259,12 @@ def test_known_concordance_numbers(tmp_path: Path) -> None:
     assert gain["share_ambiguous_gdc"] == pytest.approx(1 / 4)
     assert gain["share_ambiguous_hg19"] == 0.0
     # union with "absent": 1q (T1) yes, 8q no, 5p no, 20q no (absent vs after), 1q (T4) yes
-    assert gain["union_with_absent"]["n"] == 5
-    assert gain["union_with_absent"]["agreement"] == pytest.approx(2 / 5)
+    n_arms = len(arms(GenomeBuild.GRCH37))  # every autosomal arm, for each doubled-both tumour
+    union = gain["union_with_absent"]
+    assert union["n"] == 2 * n_arms and union["n_tumours_with_pairs"] == 2
+    assert union["agreement"] == pytest.approx((2 * n_arms - 3) / (2 * n_arms))  # 3 disagree
+    assert "presence_agreement" not in gain  # no kappa on presence: it is biased
+    assert "absent" in gain["union_note"]
     assert gain["presence_jaccard"] == pytest.approx(4 / 5)
     assert gain["gdc_only_rate"] == pytest.approx(1 / 5)
     assert gain["hg19_only_rate"] == 0.0
@@ -267,7 +273,7 @@ def test_known_concordance_numbers(tmp_path: Path) -> None:
     assert kept["n_tumours"] == 1 and kept["n_both_labelled"] == 2 and kept["agree"] == 1
     loh = summary["events"]["loh"]
     assert loh["n_both_labelled"] == 1 and loh["agree"] == 1
-    assert len(events) == gain["union_with_absent"]["n"] + loh["n_both_present"]
+    assert len(events) == 5 + loh["n_both_present"]  # event rows: 5 gain events + 9q_loh
     assert set(tumours["case"]) == {"T1", "T2", "T3", "T4"}
     assert list(tumours["hg19_build_excluded"]) == [False, False, False, True]
 
@@ -352,7 +358,7 @@ def test_bootstrap_is_seeded_and_tumour_level() -> None:
     # a tumour with several events is resampled as a whole: with one tumour all-agreeing and one
     # all-disagreeing, the only possible agreements are 0, 0.5 and 1
     two = sc._agreement([[("a", "a")] * 4, [("a", "b")] * 4], n_boot=200)
-    assert two["agreement"] == 0.5 and two["n_units"] == 2
+    assert two["agreement"] == 0.5 and two["n_tumours_with_pairs"] == 2
 
 
 def test_exclusions_are_counted_with_reasons(tmp_path: Path) -> None:
@@ -604,3 +610,72 @@ def test_annotate_adds_metadata_to_the_same_tumours(
     (out,) = sc.load_samples(samples_f)
     assert out.aliquot == "TCGA-AA-0001-01A-11D-0001-01" and out.case == stripped[0].case
     assert sc.load_meta(samples_f)["listing_date"] is not None
+
+
+def test_union_includes_absent_absent_over_the_whole_arm_universe(tmp_path: Path) -> None:
+    """Two doubled tumours, both sources agree on one gain and report nothing else: every other
+    arm is (absent, absent), so agreement is (n_arms*2 - 0)/(n_arms*2) = 1 and a single
+    disagreement lowers it by exactly 1 / (2 * n_arms)."""
+    samples = [sample("T1"), sample("T2")]
+    for s in samples:
+        touch(tmp_path, s)
+    h = fake_hg19([hrow("T1", True, 4.0, **{"1q_gain": "after"}), hrow("T2", True, 4.0)])
+    r1 = reading(have=[ev("1q_gain", "after")])
+    r2 = reading(have=[ev("8q_gain", "after")])  # GDC-only event: one disagreement
+    analyse = fake(
+        {"T1-01A.seg.txt": r1, "T2-01A.seg.txt": r2},
+        {"T1-01A.seg.txt": 4.0, "T2-01A.seg.txt": 4.0},
+    )
+    _, _, summary = sc.run_check(samples, tmp_path, h, analyse, paths())
+    n = 2 * len(arms(GenomeBuild.GRCH37))
+    union = summary["events"]["gain"]["union_with_absent"]
+    assert union["n"] == n and union["agree"] == n - 1
+    assert union["agreement"] == pytest.approx(1 - 1 / n)
+    assert union["kappa"] is not None  # defined now that absent/absent occurs
+    assert summary["events"]["gain"]["presence_jaccard"] == pytest.approx(1 / 2)
+
+
+def test_committed_sample_list_is_pinned() -> None:
+    d = json.loads(sc.COMMITTED_SAMPLES.read_text())
+    triples = sorted((s["case"], s["file_id"], s["md5"]) for s in d["samples"])
+    assert len(triples) == 300
+    digest = hashlib.sha256(json.dumps(triples).encode()).hexdigest()
+    assert digest == "7e57c0c53e62fbe23a7ce6cf75b0d2e242a40e66918ab2d83469908cbfa33004"
+
+
+def test_drift_report_counts_rows_that_differ_from_the_saved_labels(tmp_path: Path) -> None:
+    samples, h, analyse = four_tumours(tmp_path)
+    saved = pd.DataFrame(
+        [
+            hrow("T1", True, 3.8, seg=3.7, **{"1q_gain": "after", "8q_gain": "after",
+                 "9q_loh": "after", "5p_gain": "after", "3p_loss": "before"}),  # 8q differs
+            hrow("T2", True, 3.0, **{"1q_gain": "after"}),
+            hrow("T3", False, 2.0),
+            # T4 is missing from the saved table
+        ]
+    )  # fmt: skip
+    _, _, summary = sc.run_check(samples, tmp_path, h, analyse, paths(), saved_labels=saved)
+    d = summary["hg19_drift"]
+    assert d["available"] and d["n_compared"] == 3 and d["n_missing_from_saved"] == 1
+    assert d["n_differ"] == 1 and d["differing_cases"] == {"T1": ["ev:8q_gain"]}
+    _, _, none = sc.run_check(samples, tmp_path, h, analyse, paths())
+    assert none["hg19_drift"] == {"available": False}
+
+
+def test_aliquot_mismatches_are_listed_and_headline_recomputed_without_them(
+    tmp_path: Path,
+) -> None:
+    samples, h, analyse = four_tumours(tmp_path)
+    # T2 (a WGD disagreement) has a mismatching aliquot; the others match
+    fixed = []
+    for s in samples:
+        bc = f"{s.case}-01A-11D-0001-01"
+        al = f"{s.case}-01A-12D-0001-01" if s.case == "T2" else bc
+        fixed.append(sc.Sample(**{**s.__dict__, "aliquot": al, "cohort_barcode": bc}))
+    _, _, summary = sc.run_check(fixed, tmp_path, h, analyse, paths())
+    a = summary["aliquot_check"]
+    assert a["n_mismatch"] == 1 and a["mismatch_cases"] == ["T2"]
+    head = a["headline_excluding_mismatches"]
+    assert head["n_tumours"] == 3
+    assert head["wgd"]["n"] == 3 and head["wgd"]["agreement"] == 1.0  # T2 was the disagreement
+    assert head["gain_labelled"]["n"] == 3  # T1 and T4 events are unaffected

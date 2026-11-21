@@ -50,6 +50,7 @@ import httpx
 import numpy as np
 import pandas as pd
 
+from onca.annotation import arms
 from onca.config import data_dir
 from onca.errors import InputError
 from onca.evolution.paths import EvolutionPaths, load_evolution_paths
@@ -385,6 +386,7 @@ class TumourResult:
     excluded_reason: str = ""
     gdc: Side | None = None
     hg19: Side | None = None
+    hg19_row: pd.Series[Any] | None = None  # the live hg19 row, for the drift report
 
     @property
     def included(self) -> bool:
@@ -447,6 +449,7 @@ def assess_sample(
         return res
     res.gdc = gdc_side(read)
     res.hg19 = hg19_side(row, paths)
+    res.hg19_row = row
     return res
 
 
@@ -487,7 +490,7 @@ def _agreement(units: Units, seed: int = SEED, n_boot: int = N_BOOT) -> dict[str
         "kappa": k,
         "agreement_ci95": None,
         "kappa_ci95": None,
-        "n_units": len(units),
+        "n_tumours_with_pairs": len(units),
     }
     if len(units) >= 2 and pairs:
         rng = np.random.default_rng(seed)
@@ -564,17 +567,30 @@ def _by_case(df: pd.DataFrame, a: str, b: str) -> list[list[tuple[Any, Any]]]:
     ]
 
 
-def _event_summary(rows: pd.DataFrame, kind: str, n_tumours: int) -> dict[str, Any]:
+def _event_summary(rows: pd.DataFrame, kind: str, cases: Sequence[str]) -> dict[str, Any]:
     k = rows[rows["kind"] == kind]
     gp = k["gdc_label"].notna()
     hp = k["hg19_label"].notna()
     both = k[gp & hp]
     lab = both[(both["gdc_label"] != "ambiguous") & (both["hg19_label"] != "ambiguous")]
-    union = k.assign(
-        gdc_label=k["gdc_label"].fillna(ABSENT), hg19_label=k["hg19_label"].fillna(ABSENT)
-    )
+    # the full arm universe: every doubled-both tumour x every autosomal arm, so that
+    # (absent, absent) is counted (rows only exist where at least one source reports the event)
+    seen = {
+        (c, e): (g, h)
+        for c, e, g, h in zip(
+            k["case"], k["event_id"], k["gdc_label"], k["hg19_label"], strict=True
+        )
+    }
+    universe = sorted({f"{a.name}_{kind}" for a in arms(GenomeBuild.GRCH37)} | set(k["event_id"]))
+    union_units: list[list[tuple[Any, Any]]] = []
+    for case in sorted(cases):
+        pairs = []
+        for eid in universe:
+            g, h = seen.get((case, eid), (None, None))
+            pairs.append((ABSENT if pd.isna(g) else g, ABSENT if pd.isna(h) else h))
+        union_units.append(pairs)
     out: dict[str, Any] = {
-        "n_tumours": n_tumours,
+        "n_tumours": len(cases),
         "n_both_present": len(both),
         "gdc_only": int((gp & ~hp).sum()),
         "hg19_only": int((~gp & hp).sum()),
@@ -590,21 +606,17 @@ def _event_summary(rows: pd.DataFrame, kind: str, n_tumours: int) -> dict[str, A
         "gdc_only_rate": float((gp & ~hp).sum() / gp.sum()) if gp.sum() else None,
         "hg19_only_rate": float((~gp & hp).sum() / hp.sum()) if hp.sum() else None,
         "presence_jaccard": len(both) / len(k) if len(k) else None,
-        "presence_agreement": _agreement(
-            [
-                [
-                    (a, b)
-                    for a, b in zip(g["gdc_label"].notna(), g["hg19_label"].notna(), strict=True)
-                ]
-                for _, g in k.groupby("case", sort=True)
-            ]
-        ),
         "confusion": {
             f"hg19:{key[0]}|gdc:{key[1]}": int(n)  # type: ignore[index]
             for key, n in lab.groupby(["hg19_label", "gdc_label"]).size().items()
         },
         "labelled": _agreement(_by_case(lab, "gdc_label", "hg19_label")),
-        "union_with_absent": _agreement(_by_case(union, "gdc_label", "hg19_label")),
+        "union_with_absent": _agreement(union_units),
+        "union_note": (
+            "union_with_absent is over every doubled-both tumour x every autosomal arm, so "
+            "(absent, absent) pairs dominate it: read it beside presence_jaccard and the "
+            "labelled agreement, not alone"
+        ),
     }
     out.update({x: out["labelled"][x] for x in ("agree", "agreement", "kappa")})
     return out
@@ -616,8 +628,8 @@ def _event_block(
     kind: str,
     key: Callable[[TumourResult], bool],
 ) -> dict[str, Any]:
-    n = sum(_doubled_both(r) and key(r) for r in results)
-    return _event_summary(rows, kind, n)
+    cases = [r.sample.case for r in results if _doubled_both(r) and key(r)]
+    return _event_summary(rows, kind, cases)
 
 
 def _registry_mark(check_id: str, draft: float) -> float:
@@ -676,8 +688,69 @@ def _per_type(inc: Sequence[TumourResult], events: pd.DataFrame) -> dict[str, An
     return out
 
 
+def _same(a: Any, b: Any) -> bool:
+    if pd.isna(a) and pd.isna(b):
+        return True
+    if isinstance(a, int | float) and isinstance(b, int | float) and not isinstance(a, bool):
+        return bool(abs(float(a) - float(b)) < 1e-3)
+    return bool(a == b)
+
+
+def drift_report(results: Sequence[TumourResult], saved: pd.DataFrame | None) -> dict[str, Any]:
+    """How many sampled tumours' live hg19 rows differ from the saved evolution_labels.tsv row
+    (a code-drift detector; reported only, the live row is what the comparison uses)."""
+    if saved is None:
+        return {"available": False}
+    by_case = saved.drop_duplicates("case").set_index("case")
+    differ: dict[str, list[str]] = {}
+    n = missing = 0
+    for r in results:
+        if not r.included or r.hg19_row is None:
+            continue
+        if r.sample.case not in by_case.index:
+            missing += 1
+            continue
+        n += 1
+        old = by_case.loc[r.sample.case]
+        live = r.hg19_row
+        ev_keys = sorted({str(k) for k in [*live.index, *old.index] if str(k).startswith("ev:")})
+        keys = ["wgd", "qc_verdict", "ploidy", *ev_keys]
+        bad = [k for k in keys if not _same(live.get(k), old.get(k))]
+        if bad:
+            differ[r.sample.case] = bad
+    return {
+        "available": True,
+        "n_compared": n,
+        "n_missing_from_saved": missing,
+        "n_differ": len(differ),
+        "differing_cases": {c: differ[c][:10] for c in sorted(differ)[:50]},
+    }
+
+
+def _aliquot_block(inc: Sequence[TumourResult], event_table: pd.DataFrame) -> dict[str, Any]:
+    bad = sorted(r.sample.case for r in inc if r.aliquot_match is False)
+    keep = [r for r in inc if r.aliquot_match is not False]
+    wgd = _tumour_stat(keep, lambda s: s.wgd)
+    kept_events = event_table[~event_table["case"].isin(bad)]
+    gain = _event_summary(kept_events, "gain", [r.sample.case for r in keep if _doubled_both(r)])[
+        "labelled"
+    ]
+    pick = ("n", "agreement", "agreement_ci95", "kappa", "kappa_ci95")
+    return {
+        "mismatch_cases": bad,
+        "headline_excluding_mismatches": {
+            "n_tumours": len(keep),
+            "wgd": {k: wgd[k] for k in pick},
+            "gain_labelled": {k: gain[k] for k in pick},
+        },
+    }
+
+
 def summarise(
-    results: Sequence[TumourResult], high_ploidy: float, event_table: pd.DataFrame
+    results: Sequence[TumourResult],
+    high_ploidy: float,
+    event_table: pd.DataFrame,
+    saved_labels: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     inc = [r for r in results if r.included]
     out: dict[str, Any] = {
@@ -698,9 +771,15 @@ def summarise(
             "n_mismatch": sum(r.aliquot_match is False for r in inc),
             "n_unknown": sum(r.aliquot_match is None for r in inc),
             "rule": "GDC tumour aliquot barcode[:28] equals the hg19 cohort barcodeTumour[:28]",
+            **_aliquot_block(inc, event_table),
         },
         "high_ploidy_limit": high_ploidy,
         "bootstrap": {"unit": "tumour", "n": N_BOOT, "seed": SEED},
+        "n_tumours_with_pairs_note": (
+            "n_tumours_with_pairs = tumours contributing at least one compared pair (events: "
+            "tumours with at least one event row; union_with_absent: every doubled-both tumour)"
+        ),
+        "hg19_drift": drift_report(results, saved_labels),
         "event_scope": (
             "whole-arm gains and copy-neutral LOH; tumours called doubled by both sources; "
             "'labelled' = events both sources report and neither calls ambiguous; "
@@ -805,6 +884,7 @@ def run_check(
     hg19: Hg19Reader,
     analyse: Analyse = analyse_file,
     paths: EvolutionPaths | None = None,
+    saved_labels: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, Any]]:
     loaded = paths if paths is not None else load_evolution_paths()
     limit = load_evolution_registry().high_ploidy
@@ -813,7 +893,7 @@ def run_check(
     events = pd.DataFrame(
         _event_rows([r for r in results if r.included], limit), columns=EVENT_COLUMNS
     )
-    return tumours, events, summarise(results, limit, events)
+    return tumours, events, summarise(results, limit, events, saved_labels)
 
 
 def write_outputs(
@@ -846,6 +926,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=Path,
         default=None,
         help="the TCGA ASCAT summary (default: summary.tsv in --hg19-raw)",
+    )
+    ap.add_argument(
+        "--labels",
+        type=Path,
+        default=data_dir() / "validation" / "evolution_labels.tsv",
+        help="saved build labels, used only for the drift report when the file exists",
     )
     ap.add_argument("--n-total", type=int, default=N_TOTAL)
     ap.add_argument("--per-type-cap", type=int, default=PER_TYPE_CAP)
@@ -910,13 +996,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     samples = load_samples(args.samples)
     if args.fetch:
         fetch_pairs([_as_pair(s) for s in samples], args.raw)
-    tumours, events, summary = run_check(samples, args.raw, live_hg19_reader(args.hg19_raw, cohort))
+    saved = pd.read_csv(args.labels, sep="	") if args.labels.exists() else None
+    tumours, events, summary = run_check(
+        samples, args.raw, live_hg19_reader(args.hg19_raw, cohort), saved_labels=saved
+    )
     summary["inputs"] = {
         "samples_file": str(args.samples),
         "samples_sha256": file_sha256(args.samples),
         "samples_meta": load_meta(args.samples),
         "hg19_source": "read live with the current code (not evolution_labels.tsv)",
         "hg19_summary_sha256": file_sha256(summary_path),
+        "labels_file_sha256": file_sha256(args.labels) if saved is not None else None,
     }
     write_outputs(tumours, events, summary, args.out_dir)
     print(json.dumps(summary, indent=2, allow_nan=False))

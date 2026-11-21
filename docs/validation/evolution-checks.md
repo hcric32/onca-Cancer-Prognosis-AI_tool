@@ -488,7 +488,16 @@ Status on 2026-11-21: items 1–3 are done — the pooled pass
 (`scripts/validation/mutation_timing_pooled.R` / `.py`, commit bf1a4d9; the per-segment pass is
 untouched and serves the fallback) and the `timing_check.py` changes (commit 8921d86, which reads
 the keys in the table above and the check ids `timing_gain_agreement`, `timing_gain_kappa`,
-`tiers_before_majority`, `tiers_after_majority`). Items 4–6 are open.
+`tiers_before_majority`, `tiers_after_majority`). Items 4–6 are done in d0fddd6 (relapse
+registry wiring, four-category source concordance on 500, verdict runner). A review fix round
+followed: non-finite statistics are judged undefined, never pass (f334d4e); statistics of a
+not-interpretable group are recorded "not checked" with "requires <id> to pass", an undefined kappa
+outside check 1 is `kappa_undefined` ("all one class") and not "too few tumours", and wording is
+chosen by (group, outcome) with an explicit "no wording row" note when none exists (1cde92b);
+zero or few relapse pairs read as not enough pairs and `evaluable` is judged on shuffle-informative
+pairs only (f0586bc); a failing agreement is reported before an undefined kappa in the check-1
+verdict (2c45257); the R-backed gain tests check early against late times and interval bracketing
+(0975862); tab/newline escapes in the pooled R script (3bac79a).
 
 1. **Pooled timing (done, bf1a4d9):** one pooled 2:2 segment per tumour and one pooled
    dominant-state segment per arm, timed once by MutationTimeR, `n.boot` 200.
@@ -502,15 +511,15 @@ the keys in the table above and the check ids `timing_gain_agreement`, `timing_g
    - `check1`: ≥ 20 tumours / ≥ 10 per class, Wilson intervals, qualifying tumours by type with
      mutation counts; the circular sentence in the summary;
    - tests for each.
-4. **`scripts/validation/relapse_next_events.py` (open):** pair floor from `min_n` of
+4. **`scripts/validation/relapse_next_events.py` (done, d0fddd6):** pair floor from `min_n` of
    `next_events_vs_relapse_shuffle` and `check3_min_pairs_per_cancer_type_for_shuffle` instead of
    `MIN_USABLE_PAIRS_DRAFT`; headline hit rate, shuffle null and `enough_pairs` on
    shuffle-informative pairs; single-pair types reported separately.
-5. **`scripts/validation/source_concordance.py` (open, its own agent):** gate on the union with
+5. **`scripts/validation/source_concordance.py` (done, d0fddd6):** gate on the union with
    absent/before/after/ambiguous categories (round 2 already reports it); one-sided shares as a
    gate; event n on tumours doubled on both sides; sample extended to
    `source_concordance_sample_size` (500) by the same seeded rule before any comparison.
-6. **Runner (open):** reads every `counts_toward_status` entry (`min_value` / `max_value` /
+6. **Runner (done, d0fddd6; review fixes above):** reads every `counts_toward_status` entry (`min_value` / `max_value` /
    `min_n` / `requires`), decides pass / fail / not enough data / not interpretable / not
    evaluable per group, fills the matching `check_outcomes` wording, and writes the
    validation-status entries.

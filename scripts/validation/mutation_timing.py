@@ -156,13 +156,14 @@ def _segments_for_r(seg_file: Path, dest: Path) -> int:
 
 
 def _one(
-    rec: Any, snvs: pd.DataFrame, seg_dir: Path, out: Path, work: Path
+    rec: Any, t: pd.DataFrame | None, seg_dir: Path, out: Path, work: Path
 ) -> tuple[str, str | None]:
     name = str(rec["name"])
     seg_file = seg_dir / f"{name}.segments.txt"
     if not seg_file.exists():
         return name, "no ASCAT segments file"
-    t = snvs[snvs["barcode16"].astype(str) == rec["barcode16"]]
+    if t is None or t.empty:
+        return name, "no SNVs for this tumour"
     snv_path = work / f"{name}.snv.tsv"
     seg_path = work / f"{name}.seg.tsv"
     try:
@@ -200,11 +201,21 @@ def run_all(
             skipped += 1
         else:
             todo.append(rec)
+    wanted = {str(r["barcode16"]) for r in todo}
+    keyed = snvs[snvs["barcode16"].astype(str).isin(wanted)]
+    groups = {str(k): g for k, g in keyed.groupby("barcode16", observed=True)}
     failures: dict[str, str] = {}
     done = 0
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [
-            pool.submit(_one, rec, snvs, seg_dir, out_dir / f"{rec['name']}.tsv", Path(tmp))
+            pool.submit(
+                _one,
+                rec,
+                groups.get(str(rec["barcode16"])),
+                seg_dir,
+                out_dir / f"{rec['name']}.tsv",
+                Path(tmp),
+            )
             for rec in todo
         ]
         for i, fut in enumerate(as_completed(futures), 1):

@@ -11,6 +11,7 @@
   "timing_min_clonal_snv_wgd_time": 20,
   "timing_min_tumours_per_cancer_type": 10,
   "timing_min_tumours_per_event": 5,
+  "timing_min_arm_coverage": 0.5,
   "timing_wgd_state": [2, 2],
   "driver_amplifications": {},
   "checks": [

@@ -21,10 +21,18 @@ Mutation-timing label of one arm (all inputs are ASCAT hg19 and Onca's own arm c
      after; otherwise (including touching) -> ambiguous. Exome data are sparse (many segments with
      time = 1.0 and wide intervals), so the intervals, not the point estimates, decide.
 
+Segments crossing an arm edge contribute only their overlap (weight and SNV count scaled by
+overlap / segment length); an arm needs covered share >= timing_min_arm_coverage (draft 0.5, equal
+to evolution.labels.MIN_COVERAGE) else "low_coverage".
+
 Which Onca events enter: arm gains, and copy-neutral LOH (an LOH event on an arm with no gain or
 loss event). Plain losses never enter (no duplicated allele to time); LOH on a lost arm and LOH on a
 gained arm are listed with an exclusion reason and are not in the check. Every threshold is read
 from src/onca/data/evolution_checks.json (draft until Task 12).
+Copy-neutral LOH APPROXIMATION: evolution_labels.tsv carries only event labels, not Onca's
+loh_call/arm_call, so "LOH event on an arm with no gain or loss event" stands in for Onca's
+"loh_call == loh and arm_call == neutral" (they coincide because arm gain/loss events exist exactly
+when arm_call is gain/loss).
 
 Check 1: per kind (gain, copy-neutral LOH, reported separately) agreement and Cohen's kappa on
 events both sides label non-ambiguously, the share each side left ambiguous, the number of
@@ -62,11 +70,12 @@ log = logging.getLogger(__name__)
 
 EV = "ev:"
 TIMED_KINDS = ("gain", "loh")
-NOT_IN_CHECK = ("loss_not_timed", "loh_from_loss_not_timed", "loh_with_gain")
+NOT_IN_CHECK = ("loss_not_timed", "loh_from_loss_not_timed", "loh_with_gain", "kind_not_timed")
 LABELLED = ("before", "after")
 EVENT_COLUMNS = [
     "case", "cancer_type", "arm", "kind", "onca_label", "timing_label", "n_snv",
-    "time", "time_lo", "time_up", "wgd_time", "wgd_lo", "wgd_up", "excluded",
+    "time", "time_lo", "time_up", "wgd_time", "wgd_lo", "wgd_up", "timing_major", "timing_minor",
+    "excluded",
 ]  # fmt: skip
 SEG_COLUMNS = ["chromosome", "start", "end", "major", "minor", "n_clonal_snv", "time",
                "time_lo", "time_up"]  # fmt: skip
@@ -92,27 +101,38 @@ def _wgd_time(seg: pd.DataFrame, reg: EvolutionRegistry) -> tuple[float, float, 
 
 def _arm_timing(
     seg: pd.DataFrame, arm: Arm, reg: EvolutionRegistry
-) -> tuple[tuple[float, float, float, int] | None, str]:
-    """(time, lo, up, n clonal SNVs) of the arm's dominant state, or (None, exclusion reason)."""
+) -> tuple[tuple[float, float, float, float] | None, str, tuple[int, int] | None]:
+    """((time, lo, up, clonal SNVs), exclusion reason, dominant state) for one arm.
+
+    A segment that crosses the arm edge (e.g. the centromere) contributes only its overlap with the
+    arm: both its weight and its clonal SNV count are scaled by overlap / segment length. The arm
+    needs covered bp / arm length >= timing_min_arm_coverage (else "low_coverage").
+    """
     s = seg[seg["chromosome"].astype(str) == arm.chromosome].copy()
     s["ov"] = np.minimum(s["end"], arm.end) - np.maximum(s["start"], arm.start) + 1
-    s = s[s["ov"] > 0].dropna(subset=["major", "minor"])
+    s = s[s["ov"] > 0]
     if s.empty:
-        return None, "no_timing_segments"
+        return None, "no_timing_segments", None
+    if s["ov"].sum() / arm.length < reg.timing_min_arm_coverage:
+        return None, "low_coverage", None
+    s = s.dropna(subset=["major", "minor"])
+    if s.empty:
+        return None, "no_timing_segments", None
     share = s.groupby(["major", "minor"])["ov"].sum()
     top: Any = share.idxmax()
+    state = (int(top[0]), int(top[1]))
     if share.max() / share.sum() < reg.arm_state_dominant_fraction:
-        return None, "mixed_state"
+        return None, "mixed_state", state
     d = s[(s["major"] == top[0]) & (s["minor"] == top[1])]
     d = d.dropna(subset=["time", "time_lo", "time_up"])
     d = d[d["n_clonal_snv"] > 0]
-    n = int(d["n_clonal_snv"].sum())
+    w = (d["n_clonal_snv"] * d["ov"] / (d["end"] - d["start"] + 1)).to_numpy(dtype=float)
+    n = float(w.sum())
     if n < reg.timing_min_clonal_snv_per_arm:
-        return None, "too_few_clonal_snv"
-    w = d["n_clonal_snv"].to_numpy(dtype=float)
+        return None, "too_few_clonal_snv", state
     t, lo, up = (float(np.average(d[c].to_numpy(dtype=float), weights=w)) for c in
                  ("time", "time_lo", "time_up"))  # fmt: skip
-    return (t, lo, up, n), ""
+    return (t, lo, up, n), "", state
 
 
 def _split(col: str) -> tuple[str, str]:
@@ -135,7 +155,8 @@ def build_event_table(
     if limit is not None:
         doubled = doubled.head(limit)
     rows: list[dict[str, Any]] = []
-    no_file = 0
+    no_file = zero_match = 0
+    arm_chroms = {a.chromosome for a in arm_by_name.values()}
     for rec in doubled.to_dict("records"):
         case = str(rec["case"])
         path = tdir / f"{case}.tsv"
@@ -144,6 +165,9 @@ def build_event_table(
             continue
         seg = pd.read_csv(path, sep="\t", usecols=SEG_COLUMNS, dtype={"chromosome": str})
         wgd = _wgd_time(seg, reg)
+        if not set(seg["chromosome"].astype(str)) & set(arm_chroms):
+            zero_match += 1
+            log.warning("timing file for %s matches no arm chromosome (chr-prefixed names?)", case)
         have = {c: rec[c] for c in ev_cols if isinstance(rec.get(c), str)}
         kinds_by_arm: dict[str, set[str]] = {}
         for c in have:
@@ -155,7 +179,7 @@ def build_event_table(
                 "case": case, "cancer_type": rec["cancer_type"], "arm": arm, "kind": kind,
                 "onca_label": onca, "timing_label": None, "n_snv": None, "time": None,
                 "time_lo": None, "time_up": None, "wgd_time": None, "wgd_lo": None,
-                "wgd_up": None, "excluded": "",
+                "wgd_up": None, "timing_major": None, "timing_minor": None, "excluded": "",
             }  # fmt: skip
             others = kinds_by_arm[arm]
             if kind not in TIMED_KINDS:
@@ -167,7 +191,9 @@ def build_event_table(
             elif wgd is None:
                 row["excluded"] = "no_wgd_time"
             else:
-                got, reason = _arm_timing(seg, arm_by_name[arm], reg)
+                got, reason, state = _arm_timing(seg, arm_by_name[arm], reg)
+                if state is not None:
+                    row["timing_major"], row["timing_minor"] = state
                 if got is None:
                     row["excluded"] = reason
                 else:
@@ -179,13 +205,23 @@ def build_event_table(
                     )  # fmt: skip
             rows.append(row)
     table = pd.DataFrame(rows, columns=EVENT_COLUMNS)
-    return table, {"n_labelled_doubled": len(doubled), "no_timing_file": no_file}
+    return table, {
+        "n_labelled_doubled": len(doubled),
+        "no_timing_file": no_file,
+        "zero_arm_match": zero_match,
+    }
 
 
 def _kind_stats(k: pd.DataFrame) -> dict[str, Any]:
     timed = k[k["timing_label"].notna()]
     both = timed[timed["onca_label"].isin(LABELLED) & timed["timing_label"].isin(LABELLED)]
     n, nt = len(both), len(timed)
+    classes = {
+        "onca": int(both["onca_label"].nunique()),
+        "mutation_timing": int(both["timing_label"].nunique()),
+    }
+    kappa = _common.kappa(both["onca_label"], both["timing_label"]) if n else None
+    kappa_defined = kappa is not None and not np.isnan(kappa)
     excluded = k[k["excluded"] != ""]["excluded"].value_counts()
     return {
         "n_events": n,
@@ -193,7 +229,9 @@ def _kind_stats(k: pd.DataFrame) -> dict[str, Any]:
         "n_arms": int(both["arm"].nunique()),
         "n_timed_events": nt,
         "agreement": float((both["onca_label"] == both["timing_label"]).mean()) if n else None,
-        "kappa": _common.kappa(both["onca_label"], both["timing_label"]) if n else None,
+        "kappa": float(kappa) if kappa_defined and kappa is not None else None,
+        "kappa_defined": bool(kappa_defined),
+        "n_classes": classes,
         "ambiguous_share": {
             "onca": float((timed["onca_label"] == "ambiguous").sum() / nt) if nt else None,
             "mutation_timing": float((timed["timing_label"] == "ambiguous").sum() / nt)
@@ -221,9 +259,13 @@ def check2(events: pd.DataFrame, paths: EvolutionPaths) -> dict[str, Any]:
     t = events[events["kind"].isin(TIMED_KINDS) & events["timing_label"].isin(LABELLED)]
     result: dict[str, Any] = {}
     below: list[str] = []
+    no_path: list[str] = []
     for ctype, g in t.groupby("cancer_type"):
         n_q = int(g["case"].nunique())
-        if n_q < reg.timing_min_tumours_per_cancer_type or str(ctype) not in paths.paths:
+        if str(ctype) not in paths.paths:
+            no_path.append(str(ctype))
+            continue
+        if n_q < reg.timing_min_tumours_per_cancer_type:
             below.append(str(ctype))
             continue
         before_events = [
@@ -246,7 +288,11 @@ def check2(events: pd.DataFrame, paths: EvolutionPaths) -> dict[str, Any]:
             "share_majority_before": majority / n_ev if n_ev else None,
             "events_skipped_too_few_tumours": skipped,
         }
-    return {"cancer_types": result, "types_below_minimum": sorted(below)}
+    return {
+        "cancer_types": result,
+        "types_below_minimum": sorted(below),
+        "types_without_path": sorted(no_path),
+    }
 
 
 def write_outputs(
@@ -260,7 +306,9 @@ def write_outputs(
         "check1": check1(events),
         "check2": check2(events, paths),
     }
-    (out_dir / "timing_check_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    (out_dir / "timing_check_summary.json").write_text(
+        json.dumps(summary, indent=2, allow_nan=False) + "\n"
+    )
     return summary
 
 

@@ -51,6 +51,7 @@ class EvolutionRegistry(BaseModel):
     timing_min_clonal_snv_wgd_time: int
     timing_min_tumours_per_cancer_type: int
     timing_min_tumours_per_event: int
+    timing_min_arm_coverage: float  # draft; mirrors evolution.labels.MIN_COVERAGE (0.5)
     timing_wgd_state: tuple[int, int]
     driver_amplifications: dict[str, list[str]]
     checks: list[EvolutionCheck]

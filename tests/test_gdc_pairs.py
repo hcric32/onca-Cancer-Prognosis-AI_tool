@@ -12,27 +12,7 @@ from onca.reference.gdc_pairs import (
     select_pairs,
     select_recurrence_pairs,
 )
-
-
-def hit(case: str, project: str, sample: str, kind: str, file_id: str) -> dict[str, object]:
-    return {
-        "file_id": file_id,
-        "md5sum": "0" * 32,
-        "cases": [
-            {
-                "submitter_id": case,
-                "project": {"project_id": project},
-                "samples": [
-                    {
-                        "submitter_id": f"{case}-10A",
-                        "sample_type": "Blood Derived Normal",
-                        "tissue_type": "Normal",
-                    },
-                    {"submitter_id": sample, "sample_type": kind, "tissue_type": "Tumor"},
-                ],
-            }
-        ],
-    }
+from tests.evolution_helpers import hit
 
 
 def pair(case: str, project: str, other: str, n: int = 0) -> list[dict[str, object]]:

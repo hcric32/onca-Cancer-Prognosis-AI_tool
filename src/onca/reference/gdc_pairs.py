@@ -134,7 +134,9 @@ def select_recurrence_pairs(
     return out
 
 
-def fetch_listing(client: httpx.Client, open_only: bool = False) -> list[dict[str, Any]]:
+def fetch_listing(
+    client: httpx.Client, open_only: bool = False, extra_fields: str = ""
+) -> list[dict[str, Any]]:
     filters: dict[str, Any] = {
         "op": "and",
         "content": [
@@ -155,7 +157,7 @@ def fetch_listing(client: httpx.Client, open_only: bool = False) -> list[dict[st
         GDC_FILES,
         params={
             "filters": json.dumps(filters),
-            "fields": _FIELDS,
+            "fields": _FIELDS + ("," + extra_fields if extra_fields else ""),
             "format": "JSON",
             "size": "20000",
         },

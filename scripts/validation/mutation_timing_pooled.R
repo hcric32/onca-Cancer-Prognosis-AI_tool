@@ -78,9 +78,8 @@ time_pool <- function(i) {
 
 rows <- lapply(seq_len(nrow(pools)), function(i) {
   tryCatch(time_pool(i), error = function(e) {
-    na_row(pools$pool_id[i], gsub("[	
-]+", " ", conditionMessage(e)))
+    na_row(pools$pool_id[i], gsub("[\t\r\n]+", " ", conditionMessage(e)))
   })
 })
 out <- do.call(rbind, rows)
-write.table(out, args[5], sep = "	", quote = FALSE, row.names = FALSE, na = "")
+write.table(out, args[5], sep = "\t", quote = FALSE, row.names = FALSE, na = "")

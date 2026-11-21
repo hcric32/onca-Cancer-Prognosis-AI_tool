@@ -95,19 +95,23 @@ def select_pairs(hits: Sequence[Mapping[str, Any]]) -> list[PairPick]:
 RECURRENT = "Recurrent Tumor"
 
 
-def select_recurrence_pairs(hits: Sequence[Mapping[str, Any]]) -> list[PairPick]:
+def select_recurrence_pairs(
+    hits: Sequence[Mapping[str, Any]], assume_open: bool = False
+) -> list[PairPick]:
     """Every case with a primary tumour and a recurrent tumour allele-specific segment file.
 
     Unlike select_pairs there is no cap and no balancing: the relapse check (evolution spec
-    4.6, check 3) wants all usable pairs. Only open-access files count (a hit whose ``access``
-    is present and not "open" is ignored). Extra tumour samples of the case (a second recurrence,
+    4.6, check 3) wants all usable pairs. Only open-access files count: a hit whose ``access``
+    is not "open" is ignored, and a hit with no ``access`` field counts as open only when
+    ``assume_open`` is set (the caller listed with ``fetch_listing(open_only=True)``).
+    Extra tumour samples of the case (a second recurrence,
     a metastasis) are ignored; when a case has several primaries or recurrences the one with the
     lowest sample id is used, and a sample with several files uses the lowest file id. Pairs
     are ordered by project, then case."""
     by_case: dict[str, dict[str, PickedFile]] = {}
     project: dict[str, str] = {}
     for h in hits:
-        if h.get("access", "open") != "open":
+        if h.get("access", "open" if assume_open else None) != "open":
             continue
         for case in h["cases"]:
             for s in case["samples"]:

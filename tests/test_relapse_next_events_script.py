@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from onca.annotation import arms
 from onca.evolution.model import PathEvent
@@ -99,8 +100,12 @@ def touch(raw: Path, p: PairPick) -> None:
     (raw / p.case / f"{p.other.sample}.seg.txt").write_text("x")
 
 
-def fake_analyse(readings: dict[str, EvolutionReading]) -> rne.Analyse:
-    return lambda path, ctype: readings[path.name]
+def fake_analyse(
+    readings: dict[str, EvolutionReading], ploidies: dict[str, float] | None = None
+) -> rne.Analyse:
+    return lambda path, ctype: rne.Analysed(
+        readings[path.name], (ploidies or {}).get(path.name, 4.0)
+    )
 
 
 def three_pairs(tmp_path: Path) -> tuple[list[PairPick], rne.Analyse]:
@@ -125,6 +130,12 @@ def test_known_hit_rate_and_reproducible_baseline(tmp_path: Path) -> None:
     picks, analyse = three_pairs(tmp_path)
     table, summary = rne.run_check(picks, tmp_path, analyse, paths())
     assert summary["n_usable"] == 3 and summary["excluded"] == {}
+    assert summary["n_informative"] == 3 and summary["evaluable"] is True
+    assert summary["n_counted_recurrence_events"] == 2 + 2 + 1  # A1, A2: 17p_loss + one; A3: 17p
+    assert summary["by_cancer_type"]["AAA"]["n"] == 3
+    assert summary["by_cancer_type"]["AAA"]["hit_rate"] == 1 / 3
+    assert summary["informative"]["n"] == 3
+    assert set(summary["question"]) >= {"random_from_pool", "cross_patient_shuffle"}
     assert summary["n_hits"] == 1 and summary["hit_rate"] == 1 / 3
     assert list(table["hit"]) == [True, False, False]
     assert table.loc[0, "gained"] == "1q_gain"
@@ -142,16 +153,18 @@ def test_known_hit_rate_and_reproducible_baseline(tmp_path: Path) -> None:
 def test_baseline_degenerate_case() -> None:
     r = rne.PairResult("c", "AAA", predicted=TOP5, pool=TOP5, gained=["1q_gain"])
     r.gained_all = {"1q_gain"}
+    r.counted_recurrence = {"1q_gain"}
     assert set(rne.baseline_hit_rates([r], 50, 2026)) == {1.0}  # every draw takes the whole pool
     summary = rne.summarise([r], 50, 2026)
     assert summary["hit_rate"] == 1.0 and summary["p_value"] == 1.0
 
 
 def test_excluded_pairs_are_counted_with_reasons(tmp_path: Path) -> None:
-    names = ["ok", "nodbl", "nopath", "qc", "nonext", "rec", "recqc", "missing"]
+    names = ["ok", "nodbl", "nopath", "qc", "nonext", "rec", "recqc", "missing", "hip", "hir"]
     picks = [pick(f"TCGA-{n}") for n in names]
-    for p in picks[:-1]:
-        touch(tmp_path, p)
+    for p in picks:
+        if p.case != "TCGA-missing":
+            touch(tmp_path, p)
     good = reading(have=[ev("17p_loss")], next_ids=TOP5)
     rec_ok = reading(have=[ev("17p_loss"), ev("1q_gain")])
     readings: dict[str, EvolutionReading] = {}
@@ -164,14 +177,17 @@ def test_excluded_pairs_are_counted_with_reasons(tmp_path: Path) -> None:
     readings["TCGA-nonext-01A.seg.txt"] = reading()
     readings["TCGA-rec-02A.seg.txt"] = reading("no_doubling")
     readings["TCGA-recqc-02A.seg.txt"] = reading(qc_unreliable=True)
-    table, summary = rne.run_check(picks, tmp_path, fake_analyse(readings), paths())
-    assert summary["n_pairs"] == 8 and summary["n_usable"] == 1
+    ploidies = {"TCGA-hip-01A.seg.txt": 6.2, "TCGA-hir-02A.seg.txt": 7.0}
+    table, summary = rne.run_check(picks, tmp_path, fake_analyse(readings, ploidies), paths())
+    assert summary["n_pairs"] == 10 and summary["n_usable"] == 1
     assert summary["excluded"] == {
+        "primary_high_ploidy": 1,
         "primary_labels_only": 1,
         "primary_no_doubling": 1,
         "primary_no_next_events": 1,
         "primary_qc_fails": 1,
         "primary_segment_file_missing": 1,
+        "recurrence_high_ploidy": 1,
         "recurrence_no_doubling": 1,
         "recurrence_qc_fails": 1,
     }
@@ -190,7 +206,8 @@ def test_unvalidated_events_count_only_when_asked(tmp_path: Path) -> None:
     }
     _, strict = rne.run_check([p], tmp_path, fake_analyse(readings), paths())
     _, loose = rne.run_check([p], tmp_path, fake_analyse(readings), paths(), True)
-    assert strict["n_hits"] == 0 and loose["n_hits"] == 1
+    assert strict["evaluable"] is False and strict["n_hits"] is None
+    assert loose["n_hits"] == 1
     assert loose["counted_events"] == "all non-ambiguous"
     assert strict["counted_events"] == "validated only"
 
@@ -204,6 +221,111 @@ def test_events_the_primary_already_had_are_not_gained(tmp_path: Path) -> None:
     }
     table, summary = rne.run_check([p], tmp_path, fake_analyse(readings), paths())
     assert summary["n_hits"] == 0 and table.loc[0, "pool_size"] == 5
+
+
+def test_pool_not_larger_than_prediction_is_not_informative(tmp_path: Path) -> None:
+    p = pick("TCGA-U3")
+    touch(tmp_path, p)
+    readings = {
+        "TCGA-U3-01A.seg.txt": reading(have=[ev("20q_gain", "after", False)], next_ids=TOP5),
+        "TCGA-U3-02A.seg.txt": reading(have=[ev("1q_gain")]),
+    }
+    _, summary = rne.run_check([p], tmp_path, fake_analyse(readings), paths())
+    assert summary["n_usable"] == 1 and summary["n_informative"] == 0
+    assert summary["enough_pairs"] is False
+    assert summary["hit_rate"] == 1.0 and summary["baseline_mean"] == 1.0  # whole pool drawn
+
+
+def test_not_evaluable_when_no_recurrence_event_counts(tmp_path: Path) -> None:
+    picks, _ = three_pairs(tmp_path)
+    prim = reading(have=[ev("17p_loss", "before", False)], next_ids=TOP5)
+    readings = {}
+    for p in picks:
+        readings[f"{p.primary.sample}.seg.txt"] = prim
+        readings[f"{p.other.sample}.seg.txt"] = reading(have=[ev("1q_gain", "after", False)])
+    table, summary = rne.run_check(picks, tmp_path, fake_analyse(readings), paths())
+    assert summary["evaluable"] is False and summary["n_counted_recurrence_events"] == 0
+    assert summary["n_usable"] == 3 and summary["hit_rate"] is None
+    assert summary["p_value"] is None and "not evaluable" in summary["note"]
+    assert list(table["n_counted_recurrence_events"]) == [0, 0, 0]
+
+
+def two_same_type_pairs(
+    tmp_path: Path, rec_a: PathEvent, rec_b: PathEvent
+) -> tuple[list[PairPick], rne.Analyse]:
+    picks = [pick("TCGA-S1"), pick("TCGA-S2")]
+    readings: dict[str, EvolutionReading] = {}
+    for p, rec in zip(picks, (rec_a, rec_b), strict=True):
+        touch(tmp_path, p)
+        readings[f"{p.primary.sample}.seg.txt"] = reading(have=[ev("17p_loss")], next_ids=TOP5)
+        readings[f"{p.other.sample}.seg.txt"] = reading(have=[rec])
+    return picks, fake_analyse(readings)
+
+
+def test_cross_patient_shuffle_is_reproducible_and_exact_for_identical_predictions(
+    tmp_path: Path,
+) -> None:
+    picks, analyse = two_same_type_pairs(tmp_path, ev("1q_gain"), ev("17p_loss"))
+    results = [rne.assess_pair(p, tmp_path, analyse, paths()) for p in picks]
+    rates = rne.shuffle_hit_rates(results, 200, 2026)
+    # both primaries predict the same 5 events and only one recurrence gained one of them
+    assert set(rates) == {0.5}
+    assert (rne.shuffle_hit_rates(results, 200, 2026) == rates).all()
+    _, summary = rne.run_check(picks, tmp_path, analyse, paths())
+    assert summary["cross_patient_shuffle"]["null_mean"] == 0.5
+    assert summary["cross_patient_shuffle"]["p_value"] == 1.0  # observed 0.5, never beaten
+    assert rne.stable_seed("TCGA-S1") != rne.stable_seed("TCGA-S2")
+    assert rne.stable_seed("TCGA-S1") == rne.stable_seed("TCGA-S1")
+
+
+def test_baseline_of_a_pair_does_not_depend_on_other_pairs(tmp_path: Path) -> None:
+    picks, analyse = two_same_type_pairs(tmp_path, ev("1q_gain"), ev("20q_gain"))
+    results = [rne.assess_pair(p, tmp_path, analyse, paths()) for p in picks]
+    alone = rne.pair_baseline(results[1], 300)
+    assert (rne.pair_baseline(results[1], 300) == alone).all()
+    both = rne.baseline_hit_rates(results, 300)
+    expected = (rne.pair_baseline(results[0], 300).astype(float) + alone) / 2
+    assert (both == expected).all()
+
+
+def test_recurrence_label_split_and_top_k_vs_rest(tmp_path: Path) -> None:
+    picks, analyse = two_same_type_pairs(tmp_path, ev("5p_gain", "before"), ev("1q_gain", "after"))
+    table, summary = rne.run_check(picks, tmp_path, analyse, paths())
+    assert list(table["gained_labels"]) == ["5p_gain:before", "1q_gain:after"]
+    assert summary["gained_predicted_by_label"] == {"after": 1, "before": 1}
+    assert summary["hit_rate_all_gains"] == 1.0
+    assert summary["hit_rate_after_only"] == 0.5
+    rest = summary["top_k_vs_rest"]
+    assert rest["n_predicted"] == 10 and rest["predicted_gain_rate"] == 0.2
+    assert rest["n_outside"] == 2 and rest["outside_gain_rate"] == 0.0
+
+
+def test_gain_outside_top_k_is_counted_in_outside_rate(tmp_path: Path) -> None:
+    picks, analyse = two_same_type_pairs(tmp_path, ev("20q_gain"), ev("20q_gain"))
+    _, summary = rne.run_check(picks, tmp_path, analyse, paths())
+    assert summary["hit_rate"] == 0.0
+    assert summary["top_k_vs_rest"]["outside_gain_rate"] == 1.0
+
+
+def test_reference_overlap_is_reported(tmp_path: Path) -> None:
+    picks, analyse = two_same_type_pairs(tmp_path, ev("1q_gain"), ev("17p_loss"))
+    _, summary = rne.run_check(picks, tmp_path, analyse, paths(), reference={"TCGA-S1"})
+    ov = summary["reference_overlap"]
+    assert ov["n_in_reference"] == 1 and ov["n_not_in_reference"] == 1
+    assert ov["hit_rate_excluding_reference"] == 0.0  # only S2 left, and it missed
+    _, plain = rne.run_check(picks, tmp_path, analyse, paths())
+    assert plain["reference_overlap"] == {"available": False}
+
+
+def test_unreadable_segment_file_is_excluded_not_fatal(tmp_path: Path) -> None:
+    p = pick("TCGA-B1")
+    touch(tmp_path, p)
+
+    def broken(path: Path, ctype: str) -> rne.Analysed:
+        raise ValueError("Error tokenizing data")
+
+    _, summary = rne.run_check([p], tmp_path, broken, paths())
+    assert summary["excluded"] == {"primary_segment_file_unreadable": 1}
 
 
 def gdc_segments(name: str, doubled: bool) -> str:
@@ -225,10 +347,13 @@ def test_analyse_file_runs_onca_on_a_gdc_segment_file(tmp_path: Path) -> None:
     f = tmp_path / "t.seg.txt"
     f.write_text(gdc_segments("al1", True))
     doubled = rne.analyse_file(f, "AAA")
-    assert doubled.status in ("placed", "labels_only")
-    assert "17p_loss" in {e.event_id for e in doubled.events}
+    assert doubled.reading.status == "labels_only"  # doubled, but AAA has no shipped path
+    assert doubled.ploidy == pytest.approx(4.0, abs=0.05)
+    assert "17p_loss" in {e.event_id for e in doubled.reading.events}
     f.write_text(gdc_segments("al2", False))
-    assert rne.analyse_file(f, "AAA").status == "no_doubling"
+    diploid = rne.analyse_file(f, "AAA")
+    assert diploid.reading.status == "no_doubling"
+    assert diploid.ploidy is not None and diploid.ploidy < 2.5
 
 
 def test_main_writes_tsv_and_json(tmp_path: Path) -> None:

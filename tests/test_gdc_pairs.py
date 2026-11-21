@@ -1,4 +1,5 @@
 import hashlib
+import json
 from pathlib import Path
 
 import httpx
@@ -6,6 +7,7 @@ import pytest
 
 from onca.reference.gdc_pairs import (
     PER_STRATUM,
+    fetch_listing,
     fetch_pairs,
     select_pairs,
     select_recurrence_pairs,
@@ -146,7 +148,7 @@ def test_recurrence_pairs_keep_only_cases_with_both_sample_types() -> None:
         hit("TCGA-AA-0004", "TCGA-OV", "TCGA-AA-0004-01A", "Primary Tumor", "p-only"),
         hit("TCGA-AA-0005", "TCGA-OV", "TCGA-AA-0005-02A", "Recurrent Tumor", "r-only"),
     ]
-    picks = select_recurrence_pairs(hits)
+    picks = select_recurrence_pairs(hits, assume_open=True)
     assert [p.case for p in picks] == ["TCGA-AA-0002", "TCGA-AA-0001"]  # project, then case
     assert all(p.stratum == "recurrence" for p in picks)
     assert [p.cancer_type for p in picks] == ["GBM", "OV"]
@@ -158,17 +160,35 @@ def test_recurrence_pairs_are_not_capped_and_ignore_input_order() -> None:
     hits: list[dict[str, object]] = []
     for i in range(PER_STRATUM + 4):
         hits += pair(f"TCGA-AA-{i:04d}", "TCGA-OV", "Recurrent Tumor")
-    picks = select_recurrence_pairs(hits)
+    picks = select_recurrence_pairs(hits, assume_open=True)
     assert len(picks) == PER_STRATUM + 4
-    assert picks == select_recurrence_pairs(hits[::-1])
+    assert picks == select_recurrence_pairs(hits[::-1], assume_open=True)
 
 
 def test_recurrence_pairs_need_open_access_files() -> None:
     hits = pair("TCGA-AA-0001", "TCGA-OV", "Recurrent Tumor")
+    assert select_recurrence_pairs(hits) == []  # no access field: not assumed open
+    assert len(select_recurrence_pairs(hits, assume_open=True)) == 1
     hits[1]["access"] = "controlled"
-    assert select_recurrence_pairs(hits) == []
+    assert select_recurrence_pairs(hits, assume_open=True) == []
     hits[1]["access"] = "open"
+    hits[0]["access"] = "open"
     assert len(select_recurrence_pairs(hits)) == 1
+
+
+def test_fetch_listing_open_only_filters_on_access() -> None:
+    seen: list[dict[str, object]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(req.url.params["filters"]))
+        return httpx.Response(200, json={"data": {"hits": []}})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    fetch_listing(client)
+    fetch_listing(client, open_only=True)
+    access = {"op": "=", "content": {"field": "access", "value": "open"}}
+    assert access not in seen[0]["content"]  # type: ignore[operator]
+    assert access in seen[1]["content"]  # type: ignore[operator]
 
 
 def test_recurrence_pairs_with_extra_samples_use_lowest_sample_ids() -> None:
@@ -177,6 +197,6 @@ def test_recurrence_pairs_with_extra_samples_use_lowest_sample_ids() -> None:
         hit("TCGA-AA-0001", "TCGA-OV", "TCGA-AA-0001-02B", "Recurrent Tumor", "late"),
         hit("TCGA-AA-0001", "TCGA-OV", "TCGA-AA-0001-06A", "Metastatic", "met"),
     ]
-    (only,) = select_recurrence_pairs(hits)
+    (only,) = select_recurrence_pairs(hits, assume_open=True)
     assert only.other.sample == "TCGA-AA-0001-02A"
     assert only.primary.sample == "TCGA-AA-0001-01A"

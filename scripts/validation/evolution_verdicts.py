@@ -41,6 +41,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import math
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -99,7 +100,10 @@ def _get(d: Any, *keys: str) -> Any:
 
 
 def _num(v: Any) -> float | None:
-    return None if v is None else float(v)
+    if v is None:
+        return None
+    f = float(v)
+    return f if math.isfinite(f) else None
 
 
 def _arm_loh(stat: str) -> Extractor:

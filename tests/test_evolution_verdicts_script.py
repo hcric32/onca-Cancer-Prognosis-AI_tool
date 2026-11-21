@@ -174,6 +174,17 @@ def test_check_1_kappa_undefined_has_its_own_outcome_and_wording() -> None:
     assert outcome("0", **{"0": other}) == "not_enough_data"
 
 
+def test_non_finite_numbers_are_undefined_never_pass() -> None:
+    nan, inf = float("nan"), float("inf")
+    assert ev._num(nan) is None and ev._num(inf) is None and ev._num(-inf) is None
+    assert outcome("0", **{"0": arm_loh(agreement=nan)}) != "pass"
+    assert outcome("0", **{"0": arm_loh(kappa=nan)}) != "pass"
+    assert outcome("1", **{"1": timing(agreement=nan)}) != "pass"
+    assert outcome("2", **{"2": timing(before=(20, 18, nan))}) != "pass"
+    assert outcome("3", **{"3": relapse(p=nan)}) != "pass"
+    assert outcome("3a", **{"3a": source(max_share=nan)}) != "pass"
+
+
 def test_check_2_needs_share_and_sign_test_for_both_tiers() -> None:
     assert outcome("2", **{"2": timing(before=(20, 12, 0.13))}) == "fail"  # share 0.6 < mark
     assert outcome("2", **{"2": timing(before=(20, 15, 0.2))}) == "fail"  # share ok, p not

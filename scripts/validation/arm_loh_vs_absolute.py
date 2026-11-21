@@ -15,6 +15,7 @@ import argparse
 import gc
 import json
 import logging
+import math
 import sys
 from collections.abc import Iterable, Sequence
 from pathlib import Path
@@ -180,13 +181,18 @@ def onca_table(raw: Path, c2p: pd.Series, limit: int | None = None) -> pd.DataFr
     return pd.DataFrame(rows, columns=["patient", "arm", "onca_loh", "onca_wgd"])
 
 
+def _finite(x: float) -> float | None:
+    """None for NaN (kappa is undefined when both callers use a single class)."""
+    return x if math.isfinite(x) else None
+
+
 def _stats(p: pd.DataFrame) -> dict[str, Any]:
     both = p[p["onca_loh"].isin(CALLED) & p["absolute_loh"].isin(CALLED)]
     n = len(both)
     return {
         "n_arms": n,
         "n_tumours": int(both["patient"].nunique()),
-        "kappa": _common.kappa(both["onca_loh"], both["absolute_loh"]) if n else None,
+        "kappa": _finite(_common.kappa(both["onca_loh"], both["absolute_loh"])) if n else None,
         "agreement": float((both["onca_loh"] == both["absolute_loh"]).mean()) if n else None,
         "excluded_not_called": {
             "onca": int((p["onca_loh"] == "not_called").sum()),

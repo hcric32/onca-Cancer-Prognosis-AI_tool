@@ -93,3 +93,12 @@ def test_write_outputs(tmp_path: Path) -> None:
     m.write_outputs(pairs, tmp_path)
     assert pd.read_csv(tmp_path / "arm_loh_pairs.tsv", sep="\t").shape[0] == 2
     assert json.loads((tmp_path / "arm_loh_summary.json").read_text())["all"]["kappa"] == 1.0
+
+
+def test_all_one_class_writes_null_kappa_not_nan(tmp_path: Path) -> None:
+    pairs = _pairs(["loh", "loh", "loh"], ["loh", "loh", "loh"])
+    assert m.summarise(pairs)["all"]["kappa"] is None
+    m.write_outputs(pairs, tmp_path)
+    text = (tmp_path / "arm_loh_summary.json").read_text()
+    assert "NaN" not in text
+    assert json.loads(text)["all"]["kappa"] is None

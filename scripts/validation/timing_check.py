@@ -31,8 +31,9 @@ gained arm are listed with an exclusion reason and are not in the check. Every t
 from src/onca/data/evolution_checks.json (draft until Task 12).
 Copy-neutral LOH APPROXIMATION: evolution_labels.tsv carries only event labels, not Onca's
 loh_call/arm_call, so "LOH event on an arm with no gain or loss event" stands in for Onca's
-"loh_call == loh and arm_call == neutral" (they coincide because arm gain/loss events exist exactly
-when arm_call is gain/loss).
+"loh_call == loh and arm_call == neutral". They differ only for arms Onca could not call
+(arm_call == not_called): those have no gain/loss event, so this script treats their LOH as
+copy-neutral while Onca does not.
 
 Check 1: per kind (gain, copy-neutral LOH, reported separately) agreement and Cohen's kappa on
 events both sides label non-ambiguously, the share each side left ambiguous, the number of

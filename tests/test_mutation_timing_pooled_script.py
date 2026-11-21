@@ -277,3 +277,87 @@ def test_run_all_writes_status_table_without_r_when_no_pool_is_ok(
     mp.run_all(selected, snvs, seg_dir, tmp_path / "out")
     t = pd.read_csv(tmp_path / "out" / "TCGA-AA-0001.tsv", sep="\t")
     assert (t["status"] != "ok").all() and t["time"].isna().all()
+
+
+# ---- review fixes ------------------------------------------------------------------------------
+
+
+def _x_and_y_snvs() -> tuple[pd.DataFrame, pd.DataFrame]:
+    a = _arm("1q")
+    seg = _seg([("1", a.start, a.end, 2, 2), ("X", 1, 10**8, 2, 2), ("Y", 1, 10**7, 2, 2)])
+    snv = pd.concat(
+        [
+            _snvs("1", list(range(a.start + 1, a.start + 31))),
+            _snvs("X", list(range(100, 125))),
+            _snvs("Y", list(range(100, 115))),
+        ]
+    )
+    return snv, seg
+
+
+def test_sex_chromosomes_are_excluded_from_the_wgd_pool() -> None:
+    snv, seg = _x_and_y_snvs()
+    n_in = {}
+    for sex in ("female", "male", None):
+        units, _ = mp.build_pools(snv, seg, ARMS, REG, sex=sex)
+        n_in[sex] = int(units[units["kind"] == "wgd"].iloc[0]["n_snv_input"])
+    assert n_in["female"] == 55  # autosome 30 + X 25; chrY never
+    assert n_in["male"] == 30
+    assert n_in[None] == 30  # unknown sex excludes X, never defaults to female
+
+
+def test_x_and_y_arms_are_sex_chr_excluded(monkeypatch: pytest.MonkeyPatch) -> None:
+    from onca.annotation import Arm
+
+    snv, seg = _x_and_y_snvs()
+    xarms = [Arm("X", "p", 1, 60_000_000), Arm("X", "q", 60_000_001, 155_000_000)]
+    yarm = [Arm("Y", "q", 1, 10_000_000)]
+    for sex, expect_x in (
+        ("female", "ok"),
+        ("male", "sex_chr_excluded"),
+        (None, "sex_chr_excluded"),
+    ):
+        units, _ = mp.build_pools(snv, seg, [*xarms, *yarm], REG, sex=sex)
+        st = units.set_index("pool_id")["status"].to_dict()
+        assert st["arm:Yq"] == "sex_chr_excluded"
+        if expect_x == "sex_chr_excluded":
+            assert st["arm:Xp"] == st["arm:Xq"] == "sex_chr_excluded"
+        else:
+            assert st["arm:Xp"] != "sex_chr_excluded"  # female X is judged like any arm
+
+
+def test_unknown_sex_reaches_build_pools_as_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    selected, snvs, seg_dir = _run_inputs(tmp_path, {"TCGA-AA-0001": 60})
+    seen: list[object] = []
+    real = mp.build_pools
+
+    def spy(*a: object, **k: object):  # type: ignore[no-untyped-def]
+        seen.append(a[4] if len(a) > 4 else k.get("sex"))
+        return real(*a, **k)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(mp, "build_pools", spy)
+    monkeypatch.setattr(mp, "run_r", lambda *a, **k: (_ for _ in ()).throw(AssertionError))
+    mp.run_all(selected.assign(sex=float("nan")), snvs.head(5), seg_dir, tmp_path / "o")
+    mp.run_all(selected.assign(sex="XY"), snvs.head(5), seg_dir, tmp_path / "o2")
+    assert seen == [None, "male"]
+
+
+def test_nan_purity_and_unexpected_errors_are_recorded_not_raised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    selected, snvs, seg_dir = _run_inputs(tmp_path, {"TCGA-AA-0001": 60, "TCGA-AA-0002": 60})
+    selected.loc[0, "purity"] = float("nan")
+    real = mp.build_pools
+
+    def boom(*a: object, **k: object):  # type: ignore[no-untyped-def]
+        raise KeyError("surprise")
+
+    monkeypatch.setattr(mp, "build_pools", boom)
+    s = mp.run_all(selected, snvs, seg_dir, tmp_path / "out")
+    assert s["failed"] == 2 and s["run"] == 0
+    assert "NaN" in s["failures"]["TCGA-AA-0001"]
+    assert "KeyError" in s["failures"]["TCGA-AA-0002"]
+    assert real is not None
+    assert "n_clonal_snv" in s["field_notes"]

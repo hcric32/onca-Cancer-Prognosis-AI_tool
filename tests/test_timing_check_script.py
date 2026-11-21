@@ -32,7 +32,7 @@ def _arm(name: str):  # type: ignore[no-untyped-def]
 
 def _pool(
     pool_id: str, major: int | None, minor: int | None, n: float, t: float, lo: float, up: float,
-    status: str = "ok", t2: tuple[float, float, float] | None = None,
+    status: str = "ok", t2: tuple[float, float, float] | None = None, r_error: str = "",
 ) -> dict:  # fmt: skip
     kind = "wgd" if pool_id == "wgd" else "arm"
     t2 = t2 or (NAN, NAN, NAN)
@@ -40,7 +40,7 @@ def _pool(
         pool_id=pool_id, kind=kind, arm="" if kind == "wgd" else pool_id[4:], major=major,
         minor=minor, status=status, n_snv_input=n, n_snv=n, n_clonal_snv=n, n_early=0, n_late=0,
         time=t, time_lo=lo, time_up=up, time_2nd=t2[0], time_2nd_lo=t2[1], time_2nd_up=t2[2],
-        timing_class="", timing_tier="", purity=0.8, tumour_n_snv=500, reads_per_clonal_copy=20.0,
+        timing_class="", timing_tier="", purity=0.8, tumour_n_snv=500, reads_per_clonal_copy=20.0, r_error=r_error,
     )  # fmt: skip
 
 
@@ -182,7 +182,11 @@ def test_pooling_failure_uses_labelled_fallback_or_is_excluded(tmp_path: Path) -
     _write_pooled(
         tmp_path,
         "T1",
-        [_wgd(), _p("1q", 4, 2, 50, NAN, NAN, NAN), _p("2q", 3, 2, 50, NAN, NAN, NAN)],
+        [
+            _wgd(),
+            _p("1q", 4, 2, 50, NAN, NAN, NAN, r_error="boom"),
+            _p("2q", 3, 2, 50, NAN, NAN, NAN, r_error="boom"),
+        ],
     )
     _write_seg(
         seg_dir,
@@ -203,7 +207,7 @@ def test_pooling_failure_uses_labelled_fallback_or_is_excluded(tmp_path: Path) -
     assert set(ev2["excluded"]) == {"pooling_failed"}
     off = load_evolution_registry().model_copy(update={"timing_pooling_fallback": "none"})
     got = m._arm_timing(
-        pd.DataFrame([_p("1q", 4, 2, 50, NAN, NAN, NAN)]),
+        pd.DataFrame([_p("1q", 4, 2, 50, NAN, NAN, NAN, r_error="boom")]),
         pd.read_csv(seg_dir / "T1.tsv", sep="\t", dtype={"chromosome": str}),
         _arm("1q"), off, True,
     )  # fmt: skip
@@ -580,3 +584,61 @@ def test_loh_with_gain_is_excluded(tmp_path: Path) -> None:
     ev, _ = m.build_event_table(_labels_one(("1q_gain", "before"), ("1q_loh", "before")), tmp_path)
     assert set(ev["excluded"]) == {"", "loh_with_gain"}
     assert "loh_with_gain" in m.check1(ev)["excluded_not_in_check"]
+
+
+# ---- review fixes ------------------------------------------------------------------------------
+
+
+def test_no_time_is_not_pooling_failure_and_failure_is_per_pool(tmp_path: Path) -> None:
+    seg_dir = tmp_path / "seg"
+    seg_dir.mkdir()
+    rows = [
+        _wgd(),
+        _p("1q", 4, 1, 50, NAN, NAN, NAN),  # R ran, gave no time (major 4): no_time
+        _p("2q", 4, 2, 50, NAN, NAN, NAN, r_error="boom"),  # R failed for this pool only
+        _p("3q", 4, 2, 50, 0.1, 0.05, 0.2),  # fine
+    ]
+    _write_pooled(tmp_path, "T1", rows)
+    _write_seg(
+        seg_dir, "T1", [_seg("1q", 4, 1, 50, 0.1, 0.05, 0.2), _seg("2q", 4, 2, 50, 0.1, 0.05, 0.2)]
+    )
+    lab = _labels_one(("1q_gain", "before"), ("2q_gain", "before"), ("3q_gain", "before"))
+    ev, _ = m.build_event_table(lab, tmp_path, seg_dir=seg_dir)
+    by = {r.arm: r for r in ev.itertuples()}
+    assert by["1q"].excluded == "no_time"  # never rescued by the fallback
+    assert by["2q"].time_method == "weighted_mean_fallback" and by["2q"].excluded == ""
+    assert by["3q"].time_method == "pooled"
+
+
+def test_undefined_kappa_is_its_own_outcome() -> None:
+    stats = {
+        "n_events": 120, "n_tumours": 30, "n_by_timing_class": {"before": 60, "after": 60},
+        "agreement": 1.0, "kappa": None,
+    }  # fmt: skip
+    v = m._gain_verdict(stats, load_evolution_registry())
+    assert v["outcome"] == "kappa_undefined"
+
+
+def test_registry_fallbacks_are_logged_and_recorded(tmp_path: Path) -> None:
+    reg = load_evolution_registry()
+    no_entry = reg.model_copy(update={"checks": [c for c in reg.checks if c.group != "1"]})
+    m.FALLBACKS_USED.clear()
+    assert m._mark(no_entry, "timing_gain_agreement", "min_n") == 100
+    assert any("timing_gain_agreement.min_n" in f for f in m.FALLBACKS_USED)
+    broken = reg.model_copy(
+        update={
+            "checks": [
+                c.model_copy(update={"min_n": None}) if c.id == "timing_gain_agreement" else c
+                for c in reg.checks
+            ]
+        }
+    )
+    import pytest
+
+    with pytest.raises(ValueError):
+        m._mark(broken, "timing_gain_agreement", "min_n")
+    m.write_outputs(_events(["before"], ["before"]), {"n_labelled_doubled": 1}, _paths(), tmp_path)
+    s = json.loads((tmp_path / "timing_check_summary.json").read_text())
+    assert isinstance(s["fallbacks_used"], list)
+    assert "approximate" in s["check2"]["sign_test_note"]
+    assert "n_clonal_snv" in json.dumps(s["field_notes"])

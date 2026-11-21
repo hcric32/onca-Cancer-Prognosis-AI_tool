@@ -28,6 +28,10 @@ Mutation-timing label of one arm (ASCAT hg19 and Onca's own arm coordinates):
   time_method / wgd_method = "weighted_mean_fallback". A pool with too few SNVs, and a tumour
   filtered out for low reads per clonal copy, are never rescued.
 
+CAVEAT "clonal": the pooled table's n_clonal_snv counts SNVs with a defined posterior in
+MutationTimeR's single-cluster model, not verified clonal SNVs; subclonal SNVs are forced to
+multiplicity 1, which biases times late (also written to the summary's field_notes).
+
 Which Onca events enter: arm gains, and copy-neutral LOH (an LOH event on an arm with no gain or
 loss event). Plain losses never enter (no duplicated allele to time); LOH on a lost arm and LOH on a
 gained arm are listed with an exclusion reason and are not in the check. Copy-neutral LOH is a
@@ -86,6 +90,17 @@ CIRCULAR_NOTE = (
     "so it confirms which side of doubling a gain falls on, not that the simplest history is the "
     "true one."
 )
+SIGN_TEST_NOTE = (
+    "The sign-test p is approximate: events from the same tumours share tumours (and the same "
+    "event can enter once per cancer type), so the events are not fully independent."
+)
+FIELD_NOTES = {
+    "n_snv / n_clonal_snv": (
+        "n_clonal_snv in the pooled table is the number of SNVs with a defined posterior in "
+        "MutationTimeR's single-cluster model (the SNVs that entered the timing), not a verified "
+        "clonal count; subclonal SNVs are forced to multiplicity 1, which biases times late."
+    ),
+}
 POOLED = "pooled"
 FALLBACK = "weighted_mean_fallback"
 POOLED_SUMMARY = "mutation_timing_pooled_summary.json"
@@ -114,14 +129,31 @@ MARK_FALLBACKS = {
 }
 
 
+FALLBACKS_USED: set[str] = set()  # reset by write_outputs, written to the summary
+
+
+def _use_fallback(name: str, value: Any) -> Any:
+    log.warning("registry has no %s: using the code fallback %r", name, value)
+    FALLBACKS_USED.add(f"{name}={value}")
+    return value
+
+
 def _mark(reg: EvolutionRegistry, check_id: str, field: str) -> Any:
+    """Mark from the registry check entry. A missing entry uses the logged code fallback; an
+    entry that exists but lacks the value is a registry error and fails loudly."""
     entry = next((c for c in reg.checks if c.id == check_id), None)
-    value = getattr(entry, field, None) if entry is not None else None
-    return MARK_FALLBACKS[(check_id, field)] if value is None else value
+    if entry is None:
+        return _use_fallback(f"{check_id}.{field}", MARK_FALLBACKS[(check_id, field)])
+    value = getattr(entry, field, None)
+    if value is None:
+        raise ValueError(f"registry check {check_id!r} has no {field}")
+    return value
 
 
 def _threshold(reg: EvolutionRegistry, key: str, fallback: float) -> Any:
-    return getattr(reg, key, fallback)
+    if hasattr(reg, key):
+        return getattr(reg, key)
+    return _use_fallback(key, fallback)
 
 
 def interval_label(lo: float, up: float, wgd_lo: float, wgd_up: float) -> str:
@@ -145,6 +177,12 @@ def _fallback_on(reg: EvolutionRegistry, allowed: bool) -> bool:
 
 def _f(v: Any) -> float | None:
     return None if v is None or pd.isna(v) else float(v)
+
+
+def _errored(row: Any) -> bool:
+    """True when the pooled run recorded an R failure for this pool (r_error column)."""
+    v = row.get("r_error")
+    return isinstance(v, str) and v != ""
 
 
 def _gain_cols(reg: EvolutionRegistry, major: int) -> tuple[str, str, str] | None:
@@ -200,6 +238,8 @@ def _arm_timing_weighted(
     d = s[(s["major"] == top[0]) & (s["minor"] == top[1])]
     if cols[0] == "time_2nd" and d["time_2nd"].isna().all():
         return None, "no_second_time", state
+    if d[cols[0]].isna().all():
+        return None, "no_time", state
     d = d.dropna(subset=list(cols))
     d = d[d["n_clonal_snv"] > 0]
     w = (d["n_clonal_snv"] * d["ov"] / (d["end"] - d["start"] + 1)).to_numpy(dtype=float)
@@ -232,7 +272,7 @@ def _wgd_time(
             return None
         if t is not None and lo is not None and up is not None:
             return (t, lo, up), POOLED
-        use_fallback = True  # pool ok but MutationTimeR gave no estimate: pooling failed
+        use_fallback = _errored(r) or n is None  # R failed for this pool: pooling failed
     if use_fallback and _fallback_on(reg, fallback) and seg is not None:
         got = _wgd_time_weighted(seg, reg)
         if got is not None:
@@ -270,12 +310,14 @@ def _arm_timing(
     n = _f(r["n_clonal_snv"])
     if n is not None and n < reg.timing_min_clonal_snv_per_arm:
         return None, "too_few_clonal_snv", state, ""
-    if n is None or (_f(r["time"]) is None and _f(r["time_2nd"]) is None):
+    if n is None or _errored(r):  # R failed for this pool: pooling failed, not "no time"
         got, reason, st, method = weighted()
         return got, reason, st or state, method
     vals = [_f(r[c]) for c in cols]
     if any(v is None for v in vals):
-        return None, "no_second_time", state, ""
+        # MutationTimeR ran but gave no time: say which one is missing
+        second = cols[0] == "time_2nd" and _f(r["time"]) is not None
+        return None, "no_second_time" if second else "no_time", state, ""
     return (vals[0], vals[1], vals[2], n), "", state, POOLED  # type: ignore[return-value]
 
 
@@ -452,6 +494,8 @@ def _gain_verdict(stats: dict[str, Any], reg: EvolutionRegistry) -> dict[str, An
             )
     if reasons:
         return {"outcome": "not_enough_data", "reasons": reasons, "marks": marks}
+    if stats["kappa"] is None:  # one class on a side: kappa is undefined, not a failure
+        return {"outcome": "kappa_undefined", "reasons": ["kappa undefined"], "marks": marks}
     ok = (
         stats["agreement"] is not None
         and stats["agreement"] >= marks["min_agreement"]
@@ -598,6 +642,7 @@ def check2(
     per_type, below, no_path, pooled = _check2_kinds(events, paths, ("gain",), reg)
     _, _, _, loh = _check2_kinds(events, paths, ("loh",), reg)
     return {
+        "sign_test_note": SIGN_TEST_NOTE,
         "cancer_types": per_type,
         "types_below_minimum": sorted(below),
         "types_without_path": sorted(no_path),
@@ -614,10 +659,12 @@ def write_outputs(
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     reg = load_evolution_registry()
+    FALLBACKS_USED.clear()
     events.to_csv(out_dir / "timing_check_events.tsv", sep="\t", index=False)
     summary = {
         "draft_note": reg.timing_check_draft_note,
         "circular_note": CIRCULAR_NOTE,
+        "field_notes": FIELD_NOTES,
         "timing_methods": {
             "wgd": reg.timing_wgd_time_method,
             "arm": reg.timing_arm_time_method,
@@ -629,6 +676,7 @@ def write_outputs(
         "qualifying_by_type": qualifying_by_type(events, tumours.get("doubled_by_type", {})),
         "check2": check2(events, paths, reg),
     }
+    summary["fallbacks_used"] = sorted(FALLBACKS_USED)
     (out_dir / "timing_check_summary.json").write_text(
         json.dumps(summary, indent=2, allow_nan=False) + "\n"
     )

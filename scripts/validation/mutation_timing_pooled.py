@@ -11,6 +11,12 @@ SNVs are POOLED before timing, as PCAWG does (gerstung-lab/PCAWG-11, computeWgdP
     timing_gain_column_by_major are timed (2 and >= 5 are not).
   * A pool needs at least timing_min_clonal_snv_wgd_time / timing_min_clonal_snv_per_arm SNVs
     (GRITIC, Baker 2024); smaller pools are written with a status and not timed.
+NOTE n_clonal_snv: with a single cluster at purity this is the number of SNVs with a defined
+posterior (the SNVs that entered the timing), not a verified clonal count; subclonal SNVs are
+forced to multiplicity 1, which biases times late. Sex chromosomes: the synthetic contigs bypass
+MutationTimeR's X/Y handling, so chrY SNVs are never pooled and chrX SNVs only for female tumours
+(unknown sex excludes X; X arms get status "sex_chr_excluded").
+Each pool is timed in its own tryCatch (R side): a failed pool gets NA times and r_error set.
 Tumours whose reads per clonal copy fall under timing_min_reads_per_clonal_copy (GRITIC Methods:
 median MC3 depth x purity / (purity x ploidy + 2 x (1 - purity))) are skipped and counted.
 
@@ -61,8 +67,20 @@ WGD_POOL = "wgd"
 ARM_PREFIX = "arm:"
 RESULT_COLUMNS = [
     "n_snv", "n_clonal_snv", "n_early", "n_late", "time", "time_lo", "time_up", "time_2nd",
-    "time_2nd_lo", "time_2nd_up", "timing_class", "timing_tier", "purity",
+    "time_2nd_lo", "time_2nd_up", "timing_class", "timing_tier", "purity", "r_error",
 ]  # fmt: skip
+FIELD_NOTES = {
+    "n_clonal_snv": (
+        "SNVs with a defined posterior in MutationTimeR's single-cluster model (cluster at "
+        "purity), i.e. the SNVs that entered the timing. NOT a verified clonal count: subclonal "
+        "SNVs are forced to multiplicity 1, which biases times late."
+    ),
+    "r_error": "non-empty when MutationTimeR failed for this pool (time columns are then NA)",
+    "sex_chr_excluded": (
+        "chrY SNVs are never pooled; chrX SNVs only for female tumours. The synthetic contigs "
+        "bypass MutationTimeR's own X/Y handling (normal copy number 1 in males)."
+    ),
+}
 UNIT_COLUMNS = ["pool_id", "kind", "arm", "major", "minor", "status", "n_snv_input"]
 OUT_COLUMNS = [*UNIT_COLUMNS, *RESULT_COLUMNS, "tumour_n_snv", "reads_per_clonal_copy"]
 POOLED_SNV_COLUMNS = ["pool_id", "pos", "ref", "alt", "t_ref_count", "t_alt_count"]
@@ -123,13 +141,29 @@ def _arm_unit(
     return _unit(pid, "arm", arm.name, state, status, n), mask
 
 
+def _sex_ok(chrom: str, sex: str | None) -> bool:
+    c = str(chrom).removeprefix("chr")
+    return c != "Y" and (c != "X" or sex == "female")
+
+
+def _sex_ok_mask(snv: pd.DataFrame, sex: str | None) -> np.ndarray:
+    chrom = snv["chr"].astype(str).str.removeprefix("chr")
+    return ~(chrom.eq("Y") | (chrom.eq("X") & (sex != "female"))).to_numpy()
+
+
 def build_pools(
-    snv: pd.DataFrame, seg: pd.DataFrame, arm_list: Sequence[Arm], reg: EvolutionRegistry
+    snv: pd.DataFrame,
+    seg: pd.DataFrame,
+    arm_list: Sequence[Arm],
+    reg: EvolutionRegistry,
+    sex: str | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(units, pooled SNVs) of one tumour.
 
     `seg` has chr, startpos, endpos, nMajor, nMinor (ASCAT, copy number > 0); `snv` has
-    SNV_COLUMNS. `units` lists every pool with its status (only "ok" pools have SNVs in the second
+    SNV_COLUMNS. `sex` is "female", "male" or None (unknown): chrY SNVs are never pooled and chrX
+    SNVs only for "female" (unknown sex excludes X too); X/Y arms get status "sex_chr_excluded".
+    `units` lists every pool with its status (only "ok" pools have SNVs in the second
     frame, whose `pos` is a synthetic 1..n per pool). Arms no segment overlaps get no row.
     """
     snv = snv.reset_index(drop=True)
@@ -137,13 +171,18 @@ def build_pools(
     members: list[tuple[str, np.ndarray]] = []
     wm, wn = reg.timing_wgd_state
     wseg = seg[(seg["nMajor"] == wm) & (seg["nMinor"] == wn)]
-    wmask = _in_segments(snv, wseg)
+    wmask = _in_segments(snv, wseg) & _sex_ok_mask(snv, sex)
     n = int(wmask.sum())
     ok = n >= reg.timing_min_clonal_snv_wgd_time
     units.append(_unit(WGD_POOL, "wgd", "", (wm, wn), "ok" if ok else "too_few_clonal_snv", n))
     if ok:
         members.append((WGD_POOL, wmask))
     for arm in arm_list:
+        if not _sex_ok(arm.chromosome, sex):
+            units.append(
+                _unit(ARM_PREFIX + arm.name, "arm", arm.name, (None, None), "sex_chr_excluded", 0)
+            )
+            continue
         unit, mask = _arm_unit(snv, seg, arm, reg)
         if unit is None:
             continue
@@ -184,17 +223,20 @@ def _one(
         return name, "no ASCAT segments file", None
     if t is None or t.empty:
         return name, "no SNVs for this tumour", None
-    purity = float(rec["purity"])
+    purity, ploidy = float(rec["purity"]), float(rec["ploidy"])
     depth = float((t["t_ref_count"] + t["t_alt_count"]).median())
-    rpcc = reads_per_clonal_copy(depth, purity, float(rec["ploidy"]))
+    rpcc = reads_per_clonal_copy(depth, purity, ploidy)
+    if any(pd.isna(v) for v in (purity, ploidy, depth, rpcc)):
+        return name, "invalid purity, ploidy or depth (NaN)", None
     if rpcc < reg.timing_min_reads_per_clonal_copy:
         return name, "low_reads", rpcc
     snv_path, pools_path, r_out = work / f"{name}.snv.tsv", work / f"{name}.pools.tsv", None
     try:
+        sex = SEX.get(str(rec.get("sex")))  # unknown sex -> None: chrX excluded, not "female"
         seg = _read_ascat_segments(seg_file)
         units, pooled = build_pools(
             t[SNV_COLUMNS].astype({"chr": str, "ref": str, "alt": str}),
-            seg, arms(GenomeBuild.GRCH37), reg,
+            seg, arms(GenomeBuild.GRCH37), reg, sex,
         )  # fmt: skip
         ok = units[units["status"] == "ok"]
         results = pd.DataFrame(columns=["pool_id", *RESULT_COLUMNS])
@@ -204,8 +246,7 @@ def _one(
             ok[["pool_id", "major", "minor"]].astype({"major": int, "minor": int}).to_csv(
                 pools_path, sep="\t", index=False
             )
-            sex = SEX.get(str(rec.get("sex", "XX")), "female")
-            run_r(snv_path, pools_path, purity, sex, r_out)
+            run_r(snv_path, pools_path, purity, sex or "female", r_out)
             results = pd.read_csv(r_out, sep="\t")
         table = units.merge(results, on="pool_id", how="left")
         table["tumour_n_snv"] = len(t)
@@ -217,6 +258,8 @@ def _one(
         tmp.replace(out)
     except ToolError as exc:
         return name, str(exc)[-300:], rpcc
+    except Exception as exc:  # one bad tumour must not stop the run: record it as a failure
+        return name, f"{type(exc).__name__}: {exc}"[-300:], rpcc
     finally:
         snv_path.unlink(missing_ok=True)
         pools_path.unlink(missing_ok=True)
@@ -286,6 +329,7 @@ def run_all(
         "result_files": len(list(out_dir.glob("*.tsv"))),
         "elapsed_s": round(time.time() - started, 1),
         "failures": failures,
+        "field_notes": FIELD_NOTES,
     }
     prior = out_dir / "mutation_timing_pooled_summary.json"
     prior.write_text(json.dumps(summary, indent=2) + "\n")

@@ -57,11 +57,12 @@ absent, so which event types (gains, copy-neutral LOH) are timed and what its ti
 cannot be read from any open file. Neither open README nor the open files define per-segment timing
 classes, so no class meanings are stated here; any such statement would be unsourced.
 
-What the open file does give, for WGD tumours: `WGD.time` is a molecular-time estimate (0 to 1 scale
-is inferred from values such as 0.89 to 1.44 in MRCA columns, which exceed 1, so the scale is NOT
-simply 0 to 1; its definition is not in an open README. Inferred only: it is a CpG>TpG based
-fraction of mutations acquired before WGD, relative to the tumour's mutation burden, as in the
-PCAWG evolution paper (Gerstung et al. 2020). Not verified against paper text here).
+What the open file does give, for WGD tumours: `WGD.time`, a per-tumour molecular-time estimate
+of the doubling. Its scale is not defined in any open README. It cannot be assumed to run from 0
+to 1: the MRCA columns of the same file hold values from 0.89 to 1.44, above 1. Inferred only, not
+verified against the paper text here: it is a CpG>TpG-based fraction of mutations acquired before
+the doubling, relative to the tumour's mutation burden, as in the PCAWG evolution paper (Gerstung
+et al. 2020).
 
 ### Tumours with WGD
 
@@ -79,47 +80,51 @@ timing per tumour from the open files, or apply to DACO for the controlled `allS
 
 ## TCGA cancer-type paths
 
-Built by `scripts/validation/build_evolution_paths.py` (version 2026-11-28.1, `approval_commit: 7bd4ee3`: the registry approval covers the path-building parameters; rebuilt 2026-11-28 with the approved registry) from the QC-pass ASCAT TCGA hg19 tumours. Only the ploidy, WGD, aneuploidy and gene copy-number tools were run per tumour. Every event's timing label is taken whether or not its kind is validated; ambiguous labels are excluded from the before/after vote. Doubled tumours are excluded if the QC verdict is `fails` or ploidy is above 5.5. A path is built when a type has at least 40 doubled tumours remaining (the approved `min_doubled_per_cancer_type`; the first draft used 30, which also built KICH and PCPG). The Wilson interval is clamped so the lower bound never exceeds and the upper bound never falls below the observed fraction (float noise gave 0.9999999999999999 for k = n; 211 upper bounds changed in the last digits only, no tier or fraction changed). Driver-amplification events carry no before/after label, so none appear in the paths (they are counted under 'events without a timed label' per type, with any other event that never had a before/after label).
+Built by `scripts/validation/build_evolution_paths.py` (version 2026-11-28.2, `approval_commit: 7bd4ee3`, now read from the registry: the registry approval covers the path-building parameters; rebuilt 2026-11-28 with the approved registry, then rebuilt again the same day under the doubled-genome label rule, see below) from the QC-pass ASCAT TCGA hg19 tumours. Only the ploidy, WGD, aneuploidy and gene copy-number tools were run per tumour. Every event's timing label is taken whether or not its kind is validated; ambiguous labels are excluded from the before/after vote, and an event with as many before as after votes (a tie) gets no tier (from version 2026-11-28.2; before that a tie went to 'after'). Doubled tumours are excluded if the QC verdict is `fails` or ploidy is above 5.5. A path is built when a type has at least 40 doubled tumours remaining (the approved `min_doubled_per_cancer_type`; the first draft used 30, which also built KICH and PCPG). The Wilson interval is clamped so the lower bound never exceeds and the upper bound never falls below the observed fraction (float noise gave 0.9999999999999999 for k = n; 211 upper bounds changed in the last digits only, no tier or fraction changed). Driver-amplification events carry no before/after label, so none appear in the paths (they are counted under 'events without a timed label' per type, with any other event that never had a before/after label).
 
 **Comparable position definition:** the "what comes next" fraction for an event is the share of all doubled TCGA tumours of that cancer type (after exclusions) that have the event at all; n is the number of doubled tumours of that type.
 
-| Cancer type | n_total | doubled (all) | excluded QC fails | excluded ploidy > 5.5 | n_doubled used | events without a timed label | path built |
-|---|---|---|---|---|---|---|---|
-| ACC | 89 | 75 | 0 | 0 | 75 | 2 | yes |
-| BLCA | 380 | 251 | 0 | 0 | 251 | 0 | yes |
-| BRCA | 1026 | 552 | 3 | 0 | 549 | 0 | yes |
-| CESC | 292 | 136 | 0 | 1 | 135 | 0 | yes |
-| CHOL | 35 | 12 | 0 | 0 | 12 | 5 | no |
-| COAD | 418 | 206 | 0 | 0 | 206 | 1 | yes |
-| DLBC | 44 | 15 | 0 | 0 | 15 | 10 | no |
-| ESCA | 178 | 124 | 0 | 0 | 124 | 0 | yes |
-| GBM | 501 | 168 | 0 | 1 | 167 | 0 | yes |
-| HNSC | 493 | 251 | 0 | 1 | 250 | 0 | yes |
-| KICH | 65 | 36 | 0 | 1 | 35 | 0 | no |
-| KIRC | 506 | 143 | 0 | 0 | 143 | 0 | yes |
-| KIRP | 262 | 45 | 0 | 1 | 44 | 2 | yes |
-| LAML | 123 | 13 | 0 | 0 | 13 | 0 | no |
-| LGG | 484 | 138 | 0 | 1 | 137 | 3 | yes |
-| LIHC | 355 | 151 | 0 | 0 | 151 | 1 | yes |
-| LUAD | 487 | 308 | 0 | 0 | 308 | 0 | yes |
-| LUSC | 477 | 283 | 0 | 2 | 281 | 0 | yes |
-| MESO | 84 | 27 | 0 | 0 | 27 | 1 | no |
-| OV | 556 | 370 | 0 | 0 | 370 | 0 | yes |
-| PAAD | 131 | 42 | 0 | 0 | 42 | 2 | yes |
-| PCPG | 167 | 31 | 0 | 0 | 31 | 1 | no |
-| PRAD | 434 | 105 | 0 | 0 | 105 | 3 | yes |
-| READ | 153 | 90 | 2 | 1 | 87 | 1 | yes |
-| SARC | 243 | 155 | 0 | 0 | 155 | 1 | yes |
-| SKCM | 446 | 226 | 0 | 0 | 226 | 1 | yes |
-| STAD | 438 | 219 | 0 | 0 | 219 | 0 | yes |
-| TGCT | 146 | 135 | 0 | 0 | 135 | 1 | yes |
-| THCA | 264 | 13 | 0 | 0 | 13 | 4 | no |
-| THYM | 77 | 15 | 0 | 0 | 15 | 0 | no |
-| UCEC | 480 | 144 | 0 | 0 | 144 | 2 | yes |
-| UCS | 55 | 42 | 0 | 0 | 42 | 5 | yes |
-| UVM | 77 | 10 | 0 | 0 | 10 | 1 | no |
+**Clarification (2026-11-28):** despite the name, nothing is matched on the tumour's position: the fraction is plain prevalence in the cohort (any tier), shown for after-doubling-tier events the tumour lacks, and it predicts nothing (check 3 had not enough data). Displays now say so: "After-doubling events common in doubled TCGA <type> tumours that this tumour lacks (exploratory)", each row "46% of 50 doubled TCGA LUAD tumours", figure axis "Doubled TCGA tumours with the event (%)".
+
+| Cancer type | n_total | doubled (all) | excluded QC fails | excluded ploidy > 5.5 | n_doubled used | events without a timed label | events tied (no tier) | path built |
+|---|---|---|---|---|---|---|---|---|
+| ACC | 89 | 75 | 0 | 0 | 75 | 6 | 1 | yes |
+| BLCA | 380 | 251 | 0 | 0 | 251 | 0 | 1 | yes |
+| BRCA | 1026 | 552 | 3 | 0 | 549 | 0 | 0 | yes |
+| CESC | 292 | 136 | 0 | 1 | 135 | 0 | 1 | yes |
+| CHOL | 35 | 12 | 0 | 0 | 12 | 15 | 7 | no |
+| COAD | 418 | 206 | 0 | 0 | 206 | 3 | 0 | yes |
+| DLBC | 44 | 15 | 0 | 0 | 15 | 23 | 5 | no |
+| ESCA | 178 | 124 | 0 | 0 | 124 | 2 | 2 | yes |
+| GBM | 501 | 168 | 0 | 1 | 167 | 0 | 2 | yes |
+| HNSC | 493 | 251 | 0 | 1 | 250 | 0 | 1 | yes |
+| KICH | 65 | 36 | 0 | 1 | 35 | 3 | 2 | no |
+| KIRC | 506 | 143 | 0 | 0 | 143 | 1 | 4 | yes |
+| KIRP | 262 | 45 | 0 | 1 | 44 | 9 | 8 | yes |
+| LAML | 123 | 13 | 0 | 0 | 13 | 0 | 2 | no |
+| LGG | 484 | 138 | 0 | 1 | 137 | 6 | 3 | yes |
+| LIHC | 355 | 151 | 0 | 0 | 151 | 1 | 2 | yes |
+| LUAD | 487 | 308 | 0 | 0 | 308 | 0 | 1 | yes |
+| LUSC | 477 | 283 | 0 | 2 | 281 | 1 | 3 | yes |
+| MESO | 84 | 27 | 0 | 0 | 27 | 9 | 4 | no |
+| OV | 556 | 370 | 0 | 0 | 370 | 1 | 3 | yes |
+| PAAD | 131 | 42 | 0 | 0 | 42 | 12 | 5 | yes |
+| PCPG | 167 | 31 | 0 | 0 | 31 | 4 | 4 | no |
+| PRAD | 434 | 105 | 0 | 0 | 105 | 12 | 4 | yes |
+| READ | 153 | 90 | 2 | 1 | 87 | 8 | 1 | yes |
+| SARC | 243 | 155 | 0 | 0 | 155 | 1 | 7 | yes |
+| SKCM | 446 | 226 | 0 | 0 | 226 | 1 | 1 | yes |
+| STAD | 438 | 219 | 0 | 0 | 219 | 1 | 2 | yes |
+| TGCT | 146 | 135 | 0 | 0 | 135 | 4 | 8 | yes |
+| THCA | 264 | 13 | 0 | 0 | 13 | 13 | 6 | no |
+| THYM | 77 | 15 | 0 | 0 | 15 | 11 | 17 | no |
+| UCEC | 480 | 144 | 0 | 0 | 144 | 4 | 1 | yes |
+| UCS | 55 | 42 | 0 | 0 | 42 | 8 | 4 | yes |
+| UVM | 77 | 10 | 0 | 0 | 10 | 23 | 1 | no |
 
 Overall: 9966 QC-pass tumours in 33 cancer types; 4531 doubled; 5 excluded for QC fails; 9 excluded for ploidy above 5.5; 4517 doubled tumours used; 24 cancer types with a path, 9 without (fewer than 40 doubled tumours: CHOL, DLBC, KICH, LAML, MESO, PCPG, THCA, THYM, UVM). The 24 paths use 4,346 doubled tumours. Compared with the first draft (26 paths, minimum 30), KICH (35 doubled) and PCPG (31) lost their paths; every other path has the same tumours and tiers.
+
+**Rebuild 2026-11-28 (version 2026-11-28.2) under the doubled-genome label rule** (Harry's decision after the final review: gains and losses are timed against the doubled genome 2:2, not against round(ploidy); see the methods log). Same tumours, exclusions and 24 paths (the counts columns above other than the two event columns are unchanged). In the 4,517 doubled tumours used, arm-gain labels went from 14,988 before / 11,175 after / 8,387 ambiguous to **2,356 before** / 11,175 after / 20,350 ambiguous (gains at 2:2 and 2:1 are now ambiguous, "gain relative to ploidy only"; 669 gain events at 4:0-type states are no longer gains but copy-neutral LOH, which those arms already carried as an LOH event, so LOH labels are unchanged at 21,228 before / 11,406 ambiguous); loss labels went from 17,286 before / 23,097 after / 4,899 ambiguous to 17,286 / 20,149 / 7,847 (losses with total copy number 4 or more are now ambiguous). In the 24 paths the gain tiers went from **657 before / 265 after to 15 before / 835 after**; loss tiers from 217 / 710 to 249 / 629; LOH tiers unchanged (892 before, none after: by rule construction LOH is never labelled after). 65 events in built paths were ties and now have no tier (113 across all types). OV's after tier, which held three gains (5p, 21q, 22q) and losses, now holds 36 gains, so OV primaries can have a non-empty "what comes next" list.
 
 ## Validation registry — APPROVED by Harry 2026-11-21 (Task 12)
 
@@ -127,6 +132,13 @@ Overall: 9966 QC-pass tumours in 33 cancer types; 4531 doubled; 5 excluded for Q
 before any result exists, so it cannot be tuned to the results. The machine-readable copy is
 `src/onca/data/evolution_checks.json` (`approval_commit: 7bd4ee3`). Once
 approved, marks are never changed after results are seen; failures are shown, never hidden.
+
+**Correction note (2026-11-28; the frozen JSON is not edited).** The registry field
+`timing_check_draft_note` still says the packaged paths "were built with min_doubled 30 and are
+rebuilt in Task 13". That sentence is historical. The paths were rebuilt on 2026-11-28 with the
+approved minimum of 40 doubled tumours (version 2026-11-28.1), then rebuilt again the same day
+under the doubled-genome label rule (version 2026-11-28.2; see "TCGA cancer-type paths" and the
+2026-11-28 results below). No mark, threshold or wording in the registry changed.
 
 **Your decisions of 2026-11-21 on the first draft (d517ad4), now written in:** (1) pooled timing
 as PCAWG did it, with the SNV-weighted mean only as a per-tumour fallback when pooling fails;
@@ -649,7 +661,57 @@ to users until its figure has been read in the full paper.
 2. **Literature context statements** (`outcome_statements`, e.g. Bielski 2018 doubling HR): a
    separate verification step before they can be shown; until then none appear.
 
-## Results — run 2026-11-21 (registry approval 7bd4ee3)
+## Results — 2026-11-28, after the doubled-genome label-rule correction (registry approval 7bd4ee3)
+
+Why re-run: the final review found that arm gain/loss calls are made against round(ploidy), so in
+doubled tumours the doubled genome itself (2:2) was labelled a "before" gain and 4:0 arms were
+labelled "before" gains (Harry's decision 2026-11-28: time against the doubled genome; see the
+methods log and the paths section above). Check 1 counted 4:0 arms as major-4 gains, so its n
+could change. Re-run with the frozen registry (no mark, threshold or wording changed), in order:
+`python -m scripts.validation.build_evolution_paths` (full build, version 2026-11-28.2),
+`python -m scripts.validation.timing_check` (checks 1 and 2, existing pooled MutationTimeR
+outputs; MutationTimeR was not re-run), `python -m scripts.validation.source_concordance` (3a),
+`python -m scripts.validation.relapse_next_events --source-concordance
+~/onca-data/validation/source_concordance/source_concordance_summary.json` (3), then
+`python -m scripts.validation.evolution_verdicts`. Check 0 does not depend on labels and was not
+re-run (its 2026-11-21 summary was read by the runner unchanged). Previous outputs are kept beside
+the new ones as `*.pre_c1_20261128.*` in `~/onca-data/validation/`.
+
+| Check | Outcome (was 2026-11-21) | Result now (was) | Mark |
+|---|---|---|---|
+| 0 per-arm LOH vs ABSOLUTE | **pass** (pass) | not re-run: 0.986, κ 0.947 (8,500 tumours) | ≥ 0.85, ≥ 0.70 |
+| 1 gain labels vs MutationTimeR | **not enough data** (pass) | agreement 0.955 (Wilson 0.89–0.98), κ 0.900; **89 events** from 66 tumours, 32 before / 57 after (was 0.96, κ 0.917, 100 events, 74 tumours, 43 / 57) | ≥ 0.80, ≥ 0.60; n ≥ 100 |
+| 1 copy-neutral LOH | reported only | 43 events, all "before" on both sides (was 32) | — |
+| 2 tiers vs mutation timing | **not enough data** (not enough data) | before tier 0 events, after tier 2 (was 1 and 3); 3 cancer types qualify (was 4) | ≥ 10 events per tier |
+| 3 relapse "what comes next" | **not enough data** (not enough data) | 12 shuffle-informative pairs (unchanged); hit 1/12 vs shuffle mean 0.187, p 1.0 (was 2/12, 0.146, p 0.62); all 14 usable pairs now have a non-empty next-event pool (was 7; the 7 OV primaries now have one) | ≥ 20 pairs |
+| 3a GDC hg38 vs hg19 | **pass** (pass) | doubling 0.960 / κ 0.920 (unchanged); events 0.964 / κ 0.895 (was 0.961 / 0.888); one-sided max 0.065 (unchanged to 2 d.p.) | ≥ 0.90/0.80; ≥ 0.85/0.70; ≤ 0.15 |
+
+What changed and why:
+
+- **Check 1 fell below its minimum n (89 of 100 clear events) and is now "not enough data".**
+  The 11 events lost were all "before" gains: arms at 4:0-type states, which the corrected rule
+  reads as copy-neutral LOH before doubling, not as gains (they now appear in the copy-neutral
+  LOH row, 32 → 43). Agreement and κ on the remaining 89 stay well above the marks (0.955, κ
+  0.900), but the pre-registered n floor decides: per the frozen registry,
+  `evolution.timing.gain` is **no longer validated**. Nothing was adjusted to avoid this.
+  Gains at 2:2 and 2:1 never entered check 1 (major 2 is not timed), so the check never tested
+  the mislabelled states; the old validated badge on them was not supported by it.
+- Status changes (copied from `evolution_verdicts.json`, `validation_status_entries`, into
+  `src/onca/data/validation_status.json`): `evolution.timing.gain` true → **false** (two "not
+  checked" counting entries, n 89 below 100; evidence string from the runner).
+  `evolution.next_events` stays false (entries refreshed: p now 1.0, still 12 pairs).
+  `evolution.arm_loh` unchanged and its entries not rewritten (check 0 was not re-run).
+  `evolution.timing.cnloh` and `evolution.timing.loss` unchanged (false). Checks 2 and 3a have
+  no status key.
+- Consequence in the product: no gain label counts any more (gains are shown "not validated"),
+  so placed lines count only events of validated kinds; with `evolution.timing.gain` false and
+  copy-neutral LOH timing not validated, currently no arm event counts.
+
+## Results — run 2026-11-21 (registry approval 7bd4ee3) — SUPERSEDED 2026-11-28
+
+**Superseded** by the 2026-11-28 block above (labels corrected; checks 1, 2, 3 and 3a re-run).
+Kept unchanged below as the record of the first run.
+
 
 Run after approval; marks unchanged. Verdicts from `scripts/validation/evolution_verdicts.py`
 (`~/onca-data/validation/evolution_verdicts.json`).

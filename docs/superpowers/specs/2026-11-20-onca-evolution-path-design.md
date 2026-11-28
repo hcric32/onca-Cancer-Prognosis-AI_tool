@@ -243,3 +243,29 @@ time them; minimum cohort size per cancer type; builder verifies outcome figures
 list approved in the registry; data gate pauses the stage if PCAWG timing isn't openly available.
 Amendment (2026-11-20): gate found PCAWG per-segment timing controlled; Harry chose option 1 —
 mutation-based timing (MutationTimeR) run on open TCGA MC3 mutations replaces PCAWG for checks 1–2.
+
+## 10. Amendment 2026-11-28 — after the final review
+
+**Label rule (Harry's decision, 2026-11-28).** Arm gain/loss calls are made against round(ploidy),
+so in a doubled tumour with ploidy 2.5-3.5 an arm at 2:2 (the doubled genome itself, 1:1 -> 2:2)
+was called a gain and labelled "before". Gains and losses are now timed against the doubled
+genome: a gain-called arm whose major copy number is 2 or less (2:2, 2:1) is ambiguous with the
+reason "gain relative to ploidy only; no allele is above the doubled genome's 2 copies" and never
+counts; a gain-called arm at an even major >= 4 with no minor allele (4:0) is copy-neutral LOH
+before doubling (an LOH event, not a gain); a loss-called arm with total copy number >= 4 is
+ambiguous ("loss relative to ploidy only; the arm keeps at least the doubled genome's 4 copies").
+The "validated" badge on a gain is shown only for the allele states check 1 tested (major 3-4);
+gains above that still label and count but show "untested allele state". Tier ties (as many
+before as after votes) give the event no tier. No registry mark changed.
+
+**Deferred after final review (owner decision 2026-11-28: defer).** Not built in this stage;
+follow-up after merge:
+
+- §4.3: tier frequencies with their Wilson uncertainty displayed (the paths file carries them;
+  no display shows them yet).
+- §4.4: placing a tumour by which common before/after events it already has (the placed line now
+  counts only the tumour's own counted labels).
+- §4.1: both quantities (all events versus recurrent events).
+- §4.5: evolution lines on the comparison browser page.
+- LOH tiers are 100% "before" by rule construction (`label_loh` never returns "after"); when tiers
+  are displayed, an LOH tier must never be presented as a frequency.

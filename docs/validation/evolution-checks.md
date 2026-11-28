@@ -77,9 +77,9 @@ Gate fails for the planned validation: per-segment timing is controlled access. 
 (for the controller and Harry to choose; not decided here): validate only the WGD call and WGD
 timing per tumour from the open files, or apply to DACO for the controlled `allSegmentsTime` files.
 
-## TCGA cancer-type paths (draft)
+## TCGA cancer-type paths
 
-Built by `scripts/validation/build_evolution_paths.py` (version 2026-11-20.1, `approval_commit: null`) from the QC-pass ASCAT TCGA hg19 tumours. Only the ploidy, WGD, aneuploidy and gene copy-number tools were run per tumour. Every event's timing label is taken whether or not its kind is validated; ambiguous labels are excluded from the before/after vote. Doubled tumours are excluded if the QC verdict is `fails` or ploidy is above 5.5. A path is built when a type has at least 30 doubled tumours remaining. Driver-amplification events carry no before/after label, so none appear in the paths (they are counted under 'events without a timed label' per type, with any other event that never had a before/after label).
+Built by `scripts/validation/build_evolution_paths.py` (version 2026-11-28.1, `approval_commit: 7bd4ee3`: the registry approval covers the path-building parameters; rebuilt 2026-11-28 with the approved registry) from the QC-pass ASCAT TCGA hg19 tumours. Only the ploidy, WGD, aneuploidy and gene copy-number tools were run per tumour. Every event's timing label is taken whether or not its kind is validated; ambiguous labels are excluded from the before/after vote. Doubled tumours are excluded if the QC verdict is `fails` or ploidy is above 5.5. A path is built when a type has at least 40 doubled tumours remaining (the approved `min_doubled_per_cancer_type`; the first draft used 30, which also built KICH and PCPG). The Wilson interval is clamped so the lower bound never exceeds and the upper bound never falls below the observed fraction (float noise gave 0.9999999999999999 for k = n; 211 upper bounds changed in the last digits only, no tier or fraction changed). Driver-amplification events carry no before/after label, so none appear in the paths (they are counted under 'events without a timed label' per type, with any other event that never had a before/after label).
 
 **Comparable position definition:** the "what comes next" fraction for an event is the share of all doubled TCGA tumours of that cancer type (after exclusions) that have the event at all; n is the number of doubled tumours of that type.
 
@@ -95,7 +95,7 @@ Built by `scripts/validation/build_evolution_paths.py` (version 2026-11-20.1, `a
 | ESCA | 178 | 124 | 0 | 0 | 124 | 0 | yes |
 | GBM | 501 | 168 | 0 | 1 | 167 | 0 | yes |
 | HNSC | 493 | 251 | 0 | 1 | 250 | 0 | yes |
-| KICH | 65 | 36 | 0 | 1 | 35 | 0 | yes |
+| KICH | 65 | 36 | 0 | 1 | 35 | 0 | no |
 | KIRC | 506 | 143 | 0 | 0 | 143 | 0 | yes |
 | KIRP | 262 | 45 | 0 | 1 | 44 | 2 | yes |
 | LAML | 123 | 13 | 0 | 0 | 13 | 0 | no |
@@ -106,7 +106,7 @@ Built by `scripts/validation/build_evolution_paths.py` (version 2026-11-20.1, `a
 | MESO | 84 | 27 | 0 | 0 | 27 | 1 | no |
 | OV | 556 | 370 | 0 | 0 | 370 | 0 | yes |
 | PAAD | 131 | 42 | 0 | 0 | 42 | 2 | yes |
-| PCPG | 167 | 31 | 0 | 0 | 31 | 1 | yes |
+| PCPG | 167 | 31 | 0 | 0 | 31 | 1 | no |
 | PRAD | 434 | 105 | 0 | 0 | 105 | 3 | yes |
 | READ | 153 | 90 | 2 | 1 | 87 | 1 | yes |
 | SARC | 243 | 155 | 0 | 0 | 155 | 1 | yes |
@@ -119,7 +119,7 @@ Built by `scripts/validation/build_evolution_paths.py` (version 2026-11-20.1, `a
 | UCS | 55 | 42 | 0 | 0 | 42 | 5 | yes |
 | UVM | 77 | 10 | 0 | 0 | 10 | 1 | no |
 
-Overall: 9966 QC-pass tumours in 33 cancer types; 4531 doubled; 5 excluded for QC fails; 9 excluded for ploidy above 5.5; 4517 doubled tumours used; 26 cancer types with a path, 7 without (fewer than 30 doubled tumours).
+Overall: 9966 QC-pass tumours in 33 cancer types; 4531 doubled; 5 excluded for QC fails; 9 excluded for ploidy above 5.5; 4517 doubled tumours used; 24 cancer types with a path, 9 without (fewer than 40 doubled tumours: CHOL, DLBC, KICH, LAML, MESO, PCPG, THCA, THYM, UVM). The 24 paths use 4,346 doubled tumours. Compared with the first draft (26 paths, minimum 30), KICH (35 doubled) and PCPG (31) lost their paths; every other path has the same tumours and tiers.
 
 ## Validation registry — APPROVED by Harry 2026-11-21 (Task 12)
 
@@ -422,9 +422,8 @@ from the registry by id.
   wide; 35 → 0.315; 38 → 0.303; **39 → 0.299; 40 → 0.296**; 45 → 0.280; 50 → 0.267. Width
   ≤ 0.30 needs n ≥ 39; 40 is the round figure. **Onca rule of thumb** (why 0.30: a 50% event
   shown as "35–65%" still says "common"; any wider and the figure says little).
-- **Effect on the current draft paths (built with 30):** KICH (35 doubled) and PCPG (31) lose
-  their paths; PAAD (42), UCS (42) and KIRP (44) keep theirs; 24 types remain. Paths are rebuilt
-  in Task 13 with the approved value.
+- **Effect on the paths (first draft built with 30; rebuilt 2026-11-28 with 40):** KICH (35 doubled) and PCPG (31) lost
+  their paths; PAAD (42), UCS (42) and KIRP (44) keep theirs; 24 types have a path.
 - The before/after fractions inside a path have smaller denominators (only tumours with the event
   and a clear label); they are always shown with their own interval and n.
 - `timing_min_tumours_per_cancer_type` 10 and `timing_min_tumours_per_event` 5 stay (Onca rules
@@ -679,3 +678,5 @@ What the results do and do not say:
 - Status changes: `evolution.arm_loh` and `evolution.timing.gain` validated;
   `evolution.next_events` and the tiers stay exploratory; copy-neutral LOH timing stays not
   validated. 3a sets no feature to validated.
+
+**Recorded 2026-11-28.** The `checks` entries and evidence strings were copied unchanged from `evolution_verdicts.json` (`validation_status_entries`) into `src/onca/data/validation_status.json`. Keys changed: `evolution.arm_loh` false to true (check 0 passed on both counting statistics, n 8,500 ≥ 100); `evolution.timing.gain` false to true (check 1 passed on both counting statistics, n 100 ≥ 100). Unchanged (still false): `evolution.timing.cnloh` (evidence now states the approved reason: reported only, mutation-based timing measures the doubling itself), `evolution.timing.loss` (no independent truth), `evolution.next_events` (check 3 not enough data: a recorded "not checked" entry blocks validation, so the key shows the 12-pair result as its evidence). Checks 2 and 3a have no status key. The check-3 entry reuses kind `independent_reference` because `CheckKind` has no relapse value.

@@ -51,6 +51,24 @@ def test_registry_and_paths_approved() -> None:
     assert paths.paths  # the approved registry's paths are built, not empty
     assert paths.version != "0"
     assert all(p.n_doubled >= reg.min_doubled_per_cancer_type for p in paths.paths.values())
+    assert reg.approval_commit == "7bd4ee3"  # the frozen registry approval
+    assert paths.approval_commit == reg.approval_commit
+
+
+def test_fresh_reading_is_not_a_draft() -> None:
+    from onca.evidence.build import run_analysis_with_evidence
+    from onca.tools.registry import default_tools
+    from tests.evolution.test_reading import doubled_with_17p_loss
+
+    results, _ = run_analysis_with_evidence(
+        doubled_with_17p_loss(),
+        default_tools(),
+        cancer_type="LUAD",
+        sensitivity=False,
+        bundle=False,
+    )
+    assert results.evolution is not None
+    assert results.evolution.draft is False
 
 
 def test_place_matches_counted_events_only_and_suggests_missing() -> None:

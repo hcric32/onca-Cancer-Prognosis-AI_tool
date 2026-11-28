@@ -91,7 +91,7 @@
 </table>
 {% endif %}
 {% if view.next_rows %}
-<h3>Likely next events among comparable tumours</h3>
+<h3>{{ view.next_heading }}</h3>
 <ul class="evolution-next">{% for n in view.next_rows %}<li>{{ n.event }}: {{ n.percent }}% (n = {{ n.n }}){% if n.badge %} <span class="badge">{{ n.badge }}</span>{% endif %}</li>
 {% endfor %}</ul>
 {% endif %}

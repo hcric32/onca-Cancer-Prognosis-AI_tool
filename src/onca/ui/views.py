@@ -26,6 +26,7 @@ from onca.evolution.display import (
     evolution_line,
     evolution_notes,
     next_event_rows,
+    next_events_heading,
 )
 from onca.formatting import custom_params_note, licence_line, reference_line, tool_status_line
 from onca.qc import QCVerdictLevel, purity_note_lines, verdict_line_with_limits
@@ -80,6 +81,7 @@ class AnalysisView:
     evolution_message: str = ""
     evolution_rows: list[dict[str, str]] = field(default_factory=list)
     next_rows: list[dict[str, Any]] = field(default_factory=list)
+    next_heading: str = ""
     evolution_notes: list[str] = field(default_factory=list)
     evolution_context: list[str] = field(default_factory=list)
     research_line: str = RESEARCH_LINE
@@ -232,6 +234,7 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
         evolution_message=_evolution_message(results),
         evolution_rows=evidence_table_rows(results.evolution),
         next_rows=next_event_rows(results.evolution),
+        next_heading=next_events_heading(results.evolution) if results.evolution else "",
         evolution_notes=evolution_notes(results.evolution) if results.evolution else [],
         evolution_context=list(results.evolution.context) if results.evolution else [],
     )

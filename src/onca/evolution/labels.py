@@ -17,6 +17,18 @@ MIXED = "the arm has mixed or missing allele states"
 ROUTES = "more than one route explains this state"
 LOH_ROUTES = "LOH may have come before or after doubling"
 SECOND_DOUBLING = "possible second doubling"
+# Arm gain/loss calls are made against round(ploidy); in a doubled tumour the arm's allele state,
+# not that baseline, decides whether anything changed beyond the doubling (owner decision
+# 2026-11-28).
+DOUBLED_GENOME_GAIN = (
+    "gain relative to ploidy only; no allele is above the doubled genome's 2 copies"
+)
+DOUBLED_GENOME_LOSS = (
+    "loss relative to ploidy only; the arm keeps at least the doubled genome's 4 copies"
+)
+# Check 1 timed gains only at major copy number 3 and 4; above that the rule is untested.
+TESTED_GAIN_MAJORS = (3, 4)
+UNTESTED_STATE = "outside the allele states the timing check tested (major copy number 3-4)"
 
 
 def arm_states(
@@ -77,19 +89,30 @@ def arm_states(
     return states
 
 
+def doubled_cnloh(s: ArmState) -> bool:
+    """A gain-called arm at an even major >= 4 with no minor allele (e.g. 4:0): the simplest
+    history is copy-neutral LOH before doubling (2:0 -> 4:0), not a gain."""
+    return s.major is not None and s.major >= 4 and s.major % 2 == 0 and s.minor == 0
+
+
 def label_gain(s: ArmState) -> tuple[TimingLabel, str | None]:
     if s.major is None or s.minor is None:
         return "ambiguous", MIXED
+    if s.major <= 2:
+        return "ambiguous", DOUBLED_GENOME_GAIN
+    note = None if s.major in TESTED_GAIN_MAJORS else UNTESTED_STATE
     if s.major % 2 == 1:
-        return "after", None
+        return "after", note
     if s.minor % 2 == 0:
-        return "before", None
+        return "before", note
     return "ambiguous", ROUTES
 
 
 def label_loss(s: ArmState) -> tuple[TimingLabel, str | None]:
     if s.major is None or s.minor is None:
         return "ambiguous", MIXED
+    if s.major + s.minor >= 4:
+        return "ambiguous", DOUBLED_GENOME_LOSS
     if s.minor >= 1:
         return "after", None
     if s.major == 2:
@@ -112,6 +135,11 @@ def label_loh(s: ArmState) -> tuple[TimingLabel, str | None]:
 def arm_events(
     states: Sequence[ArmState], ploidy: float, high_ploidy: float = HIGH_PLOIDY
 ) -> list[PathEvent]:
+    """Timing events of a doubled tumour (callers run this only after doubling is called).
+
+    A gain-called arm at 4:0-type states becomes one LOH event (copy-neutral LOH before
+    doubling), never a gain; gain/loss calls whose allele state shows no change beyond the
+    doubled genome stay as events but are ambiguous with a plain reason, so they never count."""
     doubled_twice = ploidy > high_ploidy
     events: list[PathEvent] = []
 
@@ -129,10 +157,11 @@ def arm_events(
         )
 
     for s in states:
-        if s.arm_call == "gain":
+        cnloh = s.arm_call == "gain" and doubled_cnloh(s)
+        if s.arm_call == "gain" and not cnloh:
             add(s, "gain", label_gain(s))
         elif s.arm_call == "loss":
             add(s, "loss", label_loss(s))
-        if s.loh_call == "loh":
+        if s.loh_call == "loh" or cnloh:
             add(s, "loh", label_loh(s))
     return events

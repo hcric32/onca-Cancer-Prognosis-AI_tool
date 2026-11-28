@@ -20,7 +20,7 @@ from onca.compare.difference import DIFFERENCE_COLUMNS, difference_rows
 from onca.compare.match import TOOL_KEY, compare_pair
 from onca.compare.model import Comparison, ComparisonFile, Pair, TumourRef, ValuePair
 from onca.compare.tumourset import CompareError, Tumour, TumourSet
-from onca.evolution.display import RESEARCH_LINE, event_name, evolution_line
+from onca.evolution.display import RESEARCH_LINE, event_name, evolution_line, evolution_notes
 from onca.genome import to_ucsc
 from onca.qc import QUALITY_NOT_RUN_TEXT
 
@@ -85,21 +85,39 @@ TABLE_COLUMNS: dict[str, dict[str, str]] = {
 }
 
 
+GAINED_STATUSES = frozenset({"placed", "labels_only"})
+
+
 def _counted(t: Tumour) -> list[str]:
     r = t.results.evolution
     return [e.event_id for e in r.events if e.counts] if r is not None else []
 
 
+def _has_labels(t: Tumour) -> bool:
+    r = t.results.evolution
+    return r is not None and r.status in GAINED_STATUSES
+
+
 def evolution_lines(ts: TumourSet) -> list[str]:
-    """Each tumour's evolution-path line, what each later tumour gained since the baseline
-    (counted events only; display, never a verdict) and the research line."""
-    lines = [f"{t.label}: {evolution_line(t.results.evolution)}" for t in ts.tumours]
+    """Each tumour's evolution-path line and notes, what each later tumour gained since the
+    baseline (display, never a verdict) and the research line.
+
+    "Gained since" is shown only for tumours declared related, and only between a baseline and
+    a tumour that both have timing labels (placed or labels only). A gained event is a counted
+    event of the later tumour that the baseline lacks among all its events, ambiguous ones
+    included (as ``place`` treats "have")."""
+    lines: list[str] = []
+    for t in ts.tumours:
+        lines.append(f"{t.label}: {evolution_line(t.results.evolution)}")
+        if t.results.evolution is not None:
+            lines += [f"{t.label}: Note: {n}" for n in evolution_notes(t.results.evolution)]
     base = next((t for t in ts.tumours if t.label == ts.baseline), None)
     others = [t for t in ts.tumours if t is not base]
-    if base is not None and base.results.evolution is not None:
-        have = set(_counted(base))
+    if ts.related and base is not None and _has_labels(base):
+        evo = base.results.evolution
+        have = {e.event_id for e in evo.events} if evo is not None else set()
         for t in others:
-            if t.results.evolution is None:
+            if not _has_labels(t):
                 continue
             new = [e for e in _counted(t) if e not in have]
             where = f" in {t.label}" if len(others) > 1 else ""

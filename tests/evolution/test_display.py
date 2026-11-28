@@ -106,7 +106,8 @@ def test_evolution_lines():
     assert evolution_line(None) == f"Evolution path: {NOT_RUN_TEXT}"
     # only validated events that count are tallied: 9p LOH (after) here
     assert evolution_line(placed()) == (
-        "Evolution path: placed on the TCGA LUAD path (0 before-doubling, 1 after-doubling events)"
+        "Evolution path: placed on the TCGA LUAD path "
+        "(0 before-doubling, 1 after-doubling events counted)"
     )
     msg = "Evolution path not available: no doubling detected."
     r = placed(status="no_doubling", message=msg)
@@ -215,3 +216,47 @@ def test_drivers_not_yet_added_note(monkeypatch: pytest.MonkeyPatch):
     )
     monkeypatch.setattr(display_mod, "load_evolution_registry", lambda: reg)
     assert DRIVERS_NOTE not in evolution_notes(placed())
+
+
+UNTESTED = "outside the allele states the timing check tested (major copy number 3-4)"
+
+
+def test_badge_caveat_for_gains_outside_the_tested_states():
+    from onca.evolution.display import label_validated
+
+    tested = _ev("8q_gain", "gain", "after", True)
+    untested = _ev("5p_gain", "gain", "after", True, UNTESTED)
+    unvalidated = _ev("5p_gain", "gain", "after", False, UNTESTED)
+    rows = evidence_table_rows(placed(events=[tested, untested, unvalidated]))
+    assert [r["badge"] for r in rows] == ["validated", "untested allele state", "not validated"]
+    assert rows[1]["note"] == UNTESTED
+    assert untested.counts is True  # still labelled and counted
+    assert label_validated(tested) and not label_validated(untested)
+
+
+def test_ambiguous_unvalidated_badge_says_not_validated():
+    rows = evidence_table_rows(
+        placed(
+            events=[
+                _ev("17p_loss", "loss", "ambiguous", False, "x"),
+                _ev("9p_loh", "loh", "ambiguous", False, "y"),
+                _ev("1q_gain", "gain", "ambiguous", True, "z"),
+            ]
+        )
+    )
+    assert [r["badge"] for r in rows] == [
+        "ambiguous; not validated",
+        "ambiguous; not validated",
+        "ambiguous",
+    ]
+
+
+def test_next_events_wording_is_prevalence_not_prediction():
+    md = "\n".join(evolution_markdown(placed()))
+    assert "Likely next" not in md and "comparable" not in md
+    assert (
+        "After-doubling events common in doubled TCGA LUAD tumours that this tumour lacks "
+        "(exploratory):"
+    ) in md
+    assert "- 9p LOH: 42% of 17 doubled TCGA LUAD tumours (exploratory)" in md
+    assert "counted)" in evolution_line(placed())

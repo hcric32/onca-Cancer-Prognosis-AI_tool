@@ -16,6 +16,7 @@ from onca.evolution.display import (
     event_name,
     evolution_line,
     evolution_notes,
+    label_validated,
     next_event_display,
     next_event_rows,
 )
@@ -322,14 +323,12 @@ def _evolution_values(
     if r is None:
         return lines
     lines += evolution_notes(r)
-    if r.status == "placed" and r.message:
-        lines.append(r.message)
     for e in r.events:
         vid = f"{id_prefix}evolution.label.{e.event_id}"
         values[vid] = Value(
             id=vid,
             display=VS_DOUBLING[e.label],
-            validated=e.validated,
+            validated=label_validated(e),
             result_id="",
             exploratory=exploratory,
             descriptive=False,

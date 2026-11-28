@@ -569,7 +569,8 @@ def zoom_chart(t: D.FigureTables, opts: Options) -> Chart:
 
 
 def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
-    """The evidence table (text marks) beside a bar chart of the likely next events."""
+    """The evidence table (text marks) beside a bar chart of after-doubling events common in
+    doubled TCGA tumours of the type that this tumour lacks (prevalence, exploratory)."""
     ev = t.evolution
     if isinstance(ev, D.Gap):
         return gap_chart(ev, opts).properties(title=title_block(t, opts, "Evolution path", []))
@@ -609,7 +610,9 @@ def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
     bbase = alt.Chart(_inline(bars))
     bar = bbase.mark_bar(color=T.EVOLUTION_BAR_COLOUR).encode(
         x=alt.X(
-            "percent:Q", title="Tumours with the event next (%)", scale=alt.Scale(domain=[0, 100])
+            "percent:Q",
+            title="Doubled TCGA tumours with the event (%)",
+            scale=alt.Scale(domain=[0, 100]),
         ),
         y=by,
     )

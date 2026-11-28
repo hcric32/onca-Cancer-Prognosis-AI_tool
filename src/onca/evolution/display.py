@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from onca.evolution.labels import UNTESTED_STATE
 from onca.evolution.model import PathEvent
 from onca.evolution.paths import load_evolution_paths
 from onca.evolution.reading import EvolutionReading
@@ -16,6 +17,8 @@ DRAFT_NOTE = "draft, awaiting approval"
 QC_NOTE = "Not reliable for evolution conclusions (input quality fails)."
 DRIVERS_NOTE = "Driver amplifications are not yet added to the evolution path."
 EXPLORATORY = "exploratory"
+UNTESTED_BADGE = "untested allele state"
+AMBIGUOUS_NOT_VALIDATED = "ambiguous; not validated"
 SECTION_TITLE = "Evolution path"
 VS_DOUBLING = {
     "before": "before doubling",
@@ -44,13 +47,21 @@ def evolution_line(r: EvolutionReading | None) -> str:
     n_after = sum(1 for e in r.events if e.counts and e.label == "after")
     return (
         f"Evolution path: placed on the TCGA {r.cancer_type} path "
-        f"({n_before} before-doubling, {n_after} after-doubling events)"
+        f"({n_before} before-doubling, {n_after} after-doubling events counted)"
     )
+
+
+def label_validated(e: PathEvent) -> bool:
+    """Whether the event's label is shown as validated: its kind passed its check and its allele
+    state is inside what that check tested (gains above major 3-4 count but carry a caveat)."""
+    return e.validated and e.reason != UNTESTED_STATE
 
 
 def _badge(e: PathEvent) -> str:
     if e.label == "ambiguous":
-        return "ambiguous"
+        return "ambiguous" if e.validated else AMBIGUOUS_NOT_VALIDATED
+    if e.validated and e.reason == UNTESTED_STATE:
+        return UNTESTED_BADGE
     return "validated" if e.validated else "not validated"
 
 
@@ -87,14 +98,26 @@ def next_event_rows(r: EvolutionReading | None) -> list[dict[str, Any]]:
     ]
 
 
-def next_event_sentence(row: dict[str, Any]) -> str:
-    text = f"{row['event']}: {row['percent']:g}% of comparable tumours (n = {row['n']})"
-    return f"{text} ({row['badge']})" if row["badge"] else text
-
-
 def next_event_display(r: EvolutionReading, row: dict[str, Any]) -> str:
     """ "46% of 50 doubled TCGA LUAD tumours": one next-event row as a citable value."""
     return f"{row['percent']:g}% of {row['n']} doubled TCGA {r.cancer_type} tumours"
+
+
+def next_event_sentence(r: EvolutionReading, row: dict[str, Any]) -> str:
+    """ "8q gain: 46% of 50 doubled TCGA LUAD tumours (exploratory)". The share is prevalence
+    in the cohort, not a prediction for this tumour."""
+    text = f"{row['event']}: {next_event_display(r, row)}"
+    return f"{text} ({row['badge']})" if row["badge"] else text
+
+
+def next_events_heading(r: EvolutionReading) -> str:
+    """Heading for the next-event rows: what the share is (prevalence among doubled TCGA
+    tumours of the type), not a forecast."""
+    text = (
+        f"After-doubling events common in doubled TCGA {r.cancer_type} tumours "
+        "that this tumour lacks"
+    )
+    return f"{text} ({EXPLORATORY})" if r.next_events_exploratory else text
 
 
 def evolution_notes(r: EvolutionReading) -> list[str]:
@@ -147,8 +170,8 @@ def evolution_markdown(r: EvolutionReading | None) -> list[str]:
         if rows := evidence_table_rows(r):
             lines += [*_table_markdown(rows), ""]
         if nxt := next_event_rows(r):
-            lines += ["Likely next events among comparable tumours:", ""]
-            lines += [f"- {next_event_sentence(x)}" for x in nxt] + [""]
+            lines += [f"{next_events_heading(r)}:", ""]
+            lines += [f"- {next_event_sentence(r, x)}" for x in nxt] + [""]
         if r.context:
             lines += ["Published context:", ""] + [f"- {c}" for c in r.context] + [""]
     lines += [RESEARCH_LINE, ""]

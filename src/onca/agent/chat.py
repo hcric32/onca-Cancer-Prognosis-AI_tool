@@ -114,10 +114,13 @@ were not run, say so rather than implying the input is good.
 
 """
     "When you discuss the evolution path, say which labels are not validated and that "
-    "'what comes next' is exploratory; never give treatment advice.\n"
+    "'what comes next' is exploratory: it is how common each after-doubling event is among "
+    "doubled TCGA tumours of the type, not a prediction for this tumour; never give "
+    "treatment advice.\n"
     """The <analysis> JSON has an `evolution` list;
-evolution_path() gives each event's label, badge and reason and the exploratory next-event
-shares, with numbers as {slots}.
+evolution_path() gives each event's label, badge and reason and, for after-doubling events
+the tumour lacks, the exploratory share of doubled TCGA tumours of the type that have each event
+(prevalence in the cohort, not a prediction for this tumour), with numbers as {slots}.
 
 The draw tool, when offered, writes figures to disk and opens them; you never see the images.
 Say what was drawn only from the draw result's `figures`, `zoom` and `options`. Never claim
@@ -389,8 +392,9 @@ def evolution_tool_spec() -> ToolSpec:
         name="evolution_path",
         description=(
             "The evolution-path reading: each event's timing label against genome doubling, "
-            "whether it is validated, the reason when ambiguous, and the exploratory share of "
-            "comparable tumours that gain each event next."
+            "whether it is validated, the reason when ambiguous, and, for after-doubling events "
+            "this tumour lacks, the exploratory share of doubled TCGA tumours of its cancer type "
+            "that have each event (prevalence, not a prediction)."
         ),
         input_schema={"type": "object", "properties": {}, "additionalProperties": False},
     )

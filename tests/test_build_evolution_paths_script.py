@@ -76,3 +76,32 @@ def test_wilson_interval_contains_the_observed_fraction_at_the_edges() -> None:
             assert 0.0 <= lo <= k / n <= hi <= 1.0
     lo, hi = build_evolution_paths.wilson(30, 40)
     assert lo < 0.75 < hi
+
+
+def test_tied_event_gets_no_tier() -> None:
+    n = 40
+    df = pd.DataFrame(
+        {
+            "case": [f"c{i}" for i in range(n)],
+            "cancer_type": ["AAA"] * n,
+            "wgd": [True] * n,
+            "qc_verdict": ["passes"] * n,
+            "ploidy": [3.0] * n,
+            "ev:1q_gain": ["before"] * 20 + ["after"] * 20,  # tie
+            "ev:8q_gain": ["after"] * 30 + ["before"] * 10,
+            "ev:5p_gain": ["ambiguous"] * 5 + [None] * 35,  # no vote
+        }
+    )
+    paths, stats = build_evolution_paths.aggregate(df)
+    ids = {e.event_id: e for e in paths["AAA"].events}
+    assert "1q_gain" not in ids and "5p_gain" not in ids
+    assert ids["8q_gain"].tier == "after"
+    assert stats["AAA"]["events_tied_no_tier"] == 1
+    assert stats["AAA"]["events_no_timed_label"] == 1
+
+
+def test_approval_commit_is_read_from_the_registry() -> None:
+    from onca.evolution.registry import load_evolution_registry
+
+    assert not hasattr(build_evolution_paths, "APPROVAL_COMMIT")
+    assert load_evolution_registry().approval_commit == "7bd4ee3"

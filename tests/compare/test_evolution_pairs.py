@@ -12,7 +12,7 @@ from onca.compare.output import (
     write_comparison,
 )
 from onca.compare.tumourset import Tumour, TumourSet, load_tumour_set
-from onca.evolution.display import NOT_RUN_TEXT, RESEARCH_LINE, evolution_line
+from onca.evolution.display import DRIVERS_NOTE, NOT_RUN_TEXT, RESEARCH_LINE, evolution_line
 from onca.evolution.model import PathEvent
 from onca.evolution.reading import EvolutionReading
 from tests.compare.helpers import analysed
@@ -72,12 +72,14 @@ B_READ = _reading(
 
 
 def test_two_placed_tumours_give_lines_and_gained(tmp_path: Path) -> None:
-    assert "(1 before-doubling, 0 after-doubling events)" in evolution_line(A_READ)
+    assert "(1 before-doubling, 0 after-doubling events counted)" in evolution_line(A_READ)
     a, b = _tumours(tmp_path, A_READ, B_READ)
     cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
     assert cf.evolution == [
         "A: " + evolution_line(A_READ),
+        f"A: Note: {DRIVERS_NOTE}",
         "B: " + evolution_line(B_READ),
+        f"B: Note: {DRIVERS_NOTE}",
         "Gained since A: 9p LOH, MYC amplification",
         RESEARCH_LINE,
     ]
@@ -107,7 +109,7 @@ def test_pre_stage_tumour_says_not_run_and_has_no_gained(tmp_path: Path) -> None
 def test_no_baseline_omits_gained(tmp_path: Path) -> None:
     a, b = _tumours(tmp_path, A_READ, B_READ)
     cf = build_comparison(TumourSet((a, b), None, True), PARAMS)
-    assert len(cf.evolution) == 3 and not any(x.startswith("Gained") for x in cf.evolution)
+    assert len(cf.evolution) == 5 and not any(x.startswith("Gained") for x in cf.evolution)
 
 
 def test_old_comparison_without_evolution_loads(tmp_path: Path) -> None:
@@ -121,3 +123,68 @@ def test_old_comparison_without_evolution_loads(tmp_path: Path) -> None:
     old = read_comparison(path)
     assert old.evolution == []
     assert "Evolution path" not in summary_text(old)
+
+
+def _gained(lines: list[str]) -> list[str]:
+    return [x for x in lines if x.startswith("Gained since")]
+
+
+def test_unrelated_tumours_have_no_gained_line(tmp_path: Path) -> None:
+    a, b = _tumours(tmp_path, A_READ, B_READ)
+    cf = build_comparison(TumourSet((a, b), "A", False), PARAMS)
+    assert _gained(cf.evolution) == []
+
+
+def test_no_doubling_baseline_has_no_gained_line(tmp_path: Path) -> None:
+    undoubled = _reading().model_copy(
+        update={"status": "no_doubling", "message": "Evolution path not available: no doubling."}
+    )
+    a, b = _tumours(tmp_path, undoubled, B_READ)
+    cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
+    assert _gained(cf.evolution) == []
+    a, b = _tumours(tmp_path, A_READ, undoubled)
+    cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
+    assert _gained(cf.evolution) == []
+
+
+def test_baseline_without_reading_has_no_gained_line(tmp_path: Path) -> None:
+    a, b = _tumours(tmp_path, None, B_READ)
+    cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
+    assert _gained(cf.evolution) == []
+
+
+def test_event_ambiguous_in_baseline_is_not_gained(tmp_path: Path) -> None:
+    base = _reading(_event("9p_loh", "loh", "ambiguous", False))
+    a, b = _tumours(tmp_path, base, B_READ)
+    cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
+    assert _gained(cf.evolution) == ["Gained since A: 17p loss, MYC amplification"]
+
+
+def test_labels_only_readings_get_a_gained_line(tmp_path: Path) -> None:
+    lo = {"status": "labels_only", "message": "Cancer-type path not available."}
+    a, b = _tumours(tmp_path, A_READ.model_copy(update=lo), B_READ.model_copy(update=lo))
+    cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
+    assert _gained(cf.evolution) == ["Gained since A: 9p LOH, MYC amplification"]
+
+
+def test_three_tumours_name_each_branch(tmp_path: Path) -> None:
+    ts = load_tumour_set([(x, analysed(tmp_path, x)) for x in ("A", "B", "C")], "A", True)
+    reads = {"A": A_READ, "B": B_READ, "C": _reading(_event("1q_gain", "gain", "after"))}
+    tumours = tuple(
+        replace(t, results=t.results.model_copy(update={"evolution": reads[t.label]}))
+        for t in ts.tumours
+    )
+    cf = build_comparison(TumourSet(tumours, "A", True), PARAMS)
+    assert _gained(cf.evolution) == [
+        "Gained since A in B: 9p LOH, MYC amplification",
+        "Gained since A in C: 1q gain",
+    ]
+
+
+def test_per_tumour_lines_carry_the_quality_note(tmp_path: Path) -> None:
+    from onca.evolution.display import QC_NOTE
+
+    a, b = _tumours(tmp_path, A_READ, B_READ.model_copy(update={"qc_unreliable": True}))
+    cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
+    assert f"B: Note: {QC_NOTE}" in cf.evolution
+    assert f"A: Note: {QC_NOTE}" not in cf.evolution

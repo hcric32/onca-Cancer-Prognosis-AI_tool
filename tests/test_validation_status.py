@@ -87,7 +87,9 @@ DOUBLING_CAVEAT = (
 # Validated after their independent-reference checks passed (results log 2026-11-10).
 VALIDATED_2026_11_10 = {"wgii", "ploidy.fraction_genome_altered", "wgd.fraction_major_cn_ge_2"}
 # Validated after the evolution-path checks 0 and 1 passed (results log 2026-11-21).
-VALIDATED_2026_11_21 = {"evolution.arm_loh", "evolution.timing.gain"}
+# evolution.timing.gain was validated on 2026-11-21 (check 1 pass at n 100) and withdrawn on
+# 2026-11-28: after the doubled-genome label correction check 1 has 89 clear events (< 100).
+VALIDATED_2026_11_21 = {"evolution.arm_loh"}
 
 
 def test_shipped_status_matches_owner_decision_2026_10_01() -> None:
@@ -399,3 +401,10 @@ def test_wgii_carries_doubling_caveat_owner_decision_2026_11_10() -> None:
     res = run_analysis(uniform_profile(2, 2), [WgiiTool()]).tool_results["wgii"]
     assert res.summary.endswith(f" Caveat: {DOUBLING_CAVEAT}")
     assert "method_not_validated" not in res.qc_flags
+
+
+def test_timing_gain_withdrawn_after_label_correction_2026_11_28() -> None:
+    entry = vs.load_validation_status()["evolution.timing.gain"]
+    assert entry.validated is False
+    assert entry.date == "2026-11-28"
+    assert "NOT ENOUGH DATA" in entry.evidence and "89" in entry.evidence

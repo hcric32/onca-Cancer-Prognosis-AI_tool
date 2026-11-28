@@ -204,7 +204,9 @@ def deterministic_caveats(results: AnalysisResults) -> list[str]:
     if results.evolution is not None:
         out += evolution_notes(results.evolution)
         out += [evidence_sentence(x) for x in evidence_table_rows(results.evolution)]
-        out += [next_event_sentence(x) for x in next_event_rows(results.evolution)]
+        out += [
+            next_event_sentence(results.evolution, x) for x in next_event_rows(results.evolution)
+        ]
         out += results.evolution.context
     out.append(RESEARCH_LINE)
     return list(dict.fromkeys(out))

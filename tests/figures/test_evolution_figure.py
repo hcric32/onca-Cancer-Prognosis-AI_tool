@@ -25,7 +25,8 @@ def test_fig5_written_for_placed_tumour(tmp_path: Path, monkeypatch: pytest.Monk
     rep = render.write_figures(t, opts, results_path, ())
     assert "fig5.vl.json" in rep.written
     spec = (rep.folder / "fig5.vl.json").read_text(encoding="utf-8")
-    assert "17p loss" in spec and "next" in spec.lower()
+    assert "17p loss" in spec and "Doubled TCGA tumours with the event (%)" in spec
+    assert "event next" not in spec
     assert "Versus doubling" in spec  # header row
     assert "TCGA LUAD, n = 50" in spec  # cohort and n in the title block
     notes = (rep.folder / "notes.txt").read_text(encoding="utf-8")

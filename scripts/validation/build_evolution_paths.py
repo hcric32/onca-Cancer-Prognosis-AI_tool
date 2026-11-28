@@ -40,8 +40,7 @@ from scripts.validation._common import raw_dir
 
 log = logging.getLogger(__name__)
 
-VERSION = "2026-11-28.1"
-APPROVAL_COMMIT = "7bd4ee3"  # the registry approval covers the path-building parameters
+VERSION = "2026-11-28.2"
 PROGRESS_EVERY = 500
 Z95 = 1.959964
 PACKAGED_PATHS = Path(__file__).resolve().parents[2] / "src/onca/data/evolution_paths.json"
@@ -147,7 +146,7 @@ def aggregate(df: pd.DataFrame) -> tuple[dict[str, CancerTypePath], dict[str, di
         doubled_all = g[g["wgd"] == True]  # noqa: E712
         d = doubled_all[doubled_all["excluded"] == ""]
         n_doubled = len(d)
-        dropped = 0
+        dropped = tied = 0
         events: list[TierEvent] = []
         for col in ev_cols:
             labels = d[col].dropna()
@@ -158,6 +157,9 @@ def aggregate(df: pd.DataFrame) -> tuple[dict[str, CancerTypePath], dict[str, di
             n_vote = n_b + n_a
             if n_vote == 0:
                 dropped += 1
+                continue
+            if n_b == n_a:  # a tie has no majority side: no tier, like an event with no vote
+                tied += 1
                 continue
             k = max(n_b, n_a)
             lo, hi = wilson(k, n_vote)
@@ -181,6 +183,7 @@ def aggregate(df: pd.DataFrame) -> tuple[dict[str, CancerTypePath], dict[str, di
             "excluded_high_ploidy": int((doubled_all["excluded"] == "high_ploidy").sum()),
             "n_doubled": n_doubled,
             "events_no_timed_label": dropped,
+            "events_tied_no_tier": tied,
             "path_built": int(built),
         }
         if built:
@@ -201,7 +204,8 @@ def paths_from_rows(df: pd.DataFrame, raw: Path) -> tuple[EvolutionPaths, pd.Dat
     sha = hashlib.sha256((raw / "summary.tsv").read_bytes()).hexdigest()[:12]
     built = EvolutionPaths(
         version=VERSION,
-        approval_commit=APPROVAL_COMMIT,
+        # the registry approval covers the path-building parameters
+        approval_commit=reg.approval_commit,
         built_from=f"ASCAT TCGA hg19 release (raw summary.tsv sha256 {sha})",
         onca_version=__version__,
         paths=paths,

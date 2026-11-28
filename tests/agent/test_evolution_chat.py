@@ -81,7 +81,8 @@ def test_lookup_not_run() -> None:
 def test_system_prompt_line() -> None:
     assert (
         "When you discuss the evolution path, say which labels are not validated and that "
-        "'what comes next' is exploratory; never give treatment advice." in CHAT_SYSTEM
+        "'what comes next' is exploratory: it is how common each after-doubling event is among "
+        in CHAT_SYSTEM
     )
 
 

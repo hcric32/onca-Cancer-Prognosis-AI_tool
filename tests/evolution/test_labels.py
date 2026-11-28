@@ -107,3 +107,71 @@ def test_copy_neutral_loh_flag():
 def test_low_coverage_loh_not_called():
     st = {s.arm: s for s in _states([_seg(_arm("9p"), 0, 0.3, 2, 0)], {})}
     assert st["9p"].loh_call == "not_called"
+
+
+# ---- doubled-genome rule (owner decision 2026-11-28): gains and losses are timed against the
+# doubled genome (2:2), not against round(ploidy) -----------------------------------------------
+
+DOUBLED_GAIN = "gain relative to ploidy only; no allele is above the doubled genome's 2 copies"
+DOUBLED_LOSS = "loss relative to ploidy only; the arm keeps at least the doubled genome's 4 copies"
+UNTESTED = "outside the allele states the timing check tested (major copy number 3-4)"
+
+
+@pytest.mark.parametrize(
+    "state,label,reason",
+    [
+        ((2, 2), "ambiguous", DOUBLED_GAIN),  # the doubled genome itself (1:1 -> 2:2)
+        ((2, 1), "ambiguous", DOUBLED_GAIN),
+        ((4, 2), "before", None),
+        ((4, 4), "before", None),
+        ((3, 1), "after", None),
+        ((3, 2), "after", None),
+        ((3, 0), "after", None),
+        ((4, 1), "ambiguous", "more than one route explains this state"),
+        ((5, 1), "after", UNTESTED),
+        ((5, 0), "after", UNTESTED),
+        ((5, 3), "after", UNTESTED),
+        ((6, 2), "before", UNTESTED),
+    ],
+)
+def test_gain_state_table(state, label, reason):
+    assert label_gain(_state("8q", *state, "gain")) == (label, reason)
+
+
+@pytest.mark.parametrize(
+    "state,label,reason",
+    [
+        ((4, 0), "ambiguous", DOUBLED_LOSS),
+        ((2, 2), "ambiguous", DOUBLED_LOSS),  # 2:2 on a high (e.g. 5) baseline
+        ((3, 1), "ambiguous", DOUBLED_LOSS),
+        ((2, 1), "after", None),
+        ((2, 0), "before", None),
+        ((1, 1), "after", None),
+        ((3, 0), "after", None),
+    ],
+)
+def test_loss_state_table(state, label, reason):
+    assert label_loss(_state("17p", *state, "loss")) == (label, reason)
+
+
+@pytest.mark.parametrize("loh_call", ["loh", "no_loh", "not_called"])
+@pytest.mark.parametrize("state", [(4, 0), (6, 0)])
+def test_gain_called_even_major_no_minor_is_cnloh_before(state, loh_call):
+    events = arm_events([_state("9p", *state, "gain", loh_call)], ploidy=3.0)
+    assert [(e.event_id, e.kind, e.label, e.reason) for e in events] == [
+        ("9p_loh", "loh", "before", None)
+    ]
+
+
+def test_doubled_genome_gain_and_loss_events_never_count():
+    states = [_state("1q", 2, 2, "gain"), _state("13q", 2, 2, "loss")]
+    events = {e.event_id: e for e in arm_events(states, ploidy=3.0)}
+    assert events["1q_gain"].label == "ambiguous" and events["1q_gain"].reason == DOUBLED_GAIN
+    assert events["13q_loss"].label == "ambiguous" and events["13q_loss"].reason == DOUBLED_LOSS
+    assert not any(e.counts for e in events.values())
+
+
+def test_doubled_genome_profile_called_gain_on_baseline_three():
+    a = _arm("5p")
+    ev = _events([_seg(a, 0, 1, 2, 2)], {"5p": "gain"}, ploidy=3.0)
+    assert ev["5p_gain"].label == "ambiguous" and ev["5p_gain"].reason == DOUBLED_GAIN

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from importlib.resources import files
 
 from onca import validation_status as vs
@@ -30,10 +31,9 @@ def _ev(eid: str, kind: EventKind, counts: bool) -> PathEvent:
     )
 
 
-def test_registry_loads_draft_values() -> None:
+def test_registry_loads_approved_values() -> None:
     reg = load_evolution_registry()
     raw = json.loads(files("onca").joinpath("data", "evolution_checks.json").read_text())
-    assert reg.approval_commit is None
     assert (reg.arm_state_dominant_fraction, reg.loh_altered, reg.loh_neutral) == (0.8, 0.8, 0.2)
     assert reg.high_ploidy == 5.5
     assert isinstance(reg.min_doubled_per_cancer_type, int)
@@ -42,9 +42,15 @@ def test_registry_loads_draft_values() -> None:
     assert sorted({c.group for c in reg.checks}) == ["0", "1", "2", "3", "3a"]
 
 
-def test_paths_file_is_empty() -> None:
+def test_registry_and_paths_approved() -> None:
+    reg = load_evolution_registry()
     paths = load_evolution_paths()
-    assert paths.paths == {} and paths.version == "0" and paths.approval_commit is None
+    for commit in (reg.approval_commit, paths.approval_commit):
+        assert commit is not None
+        assert re.fullmatch(r"[0-9a-f]{7,40}", commit)
+    assert paths.paths  # the approved registry's paths are built, not empty
+    assert paths.version != "0"
+    assert all(p.n_doubled >= reg.min_doubled_per_cancer_type for p in paths.paths.values())
 
 
 def test_place_matches_counted_events_only_and_suggests_missing() -> None:

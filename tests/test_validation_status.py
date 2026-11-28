@@ -5,6 +5,7 @@ import pytest
 
 from onca import validation_status as vs
 from onca.analysis import run_analysis
+from onca.evolution.registry import load_evolution_registry
 from onca.independent_reference import active_ir_checks, load_ir_checks
 from onca.known_biology import CheckOutcome
 from onca.tools.base import ToolStatus
@@ -85,6 +86,8 @@ DOUBLING_CAVEAT = (
 
 # Validated after their independent-reference checks passed (results log 2026-11-10).
 VALIDATED_2026_11_10 = {"wgii", "ploidy.fraction_genome_altered", "wgd.fraction_major_cn_ge_2"}
+# Validated after the evolution-path checks 0 and 1 passed (results log 2026-11-21).
+VALIDATED_2026_11_21 = {"evolution.arm_loh", "evolution.timing.gain"}
 
 
 def test_shipped_status_matches_owner_decision_2026_10_01() -> None:
@@ -98,6 +101,7 @@ def test_shipped_status_matches_owner_decision_2026_10_01() -> None:
         "cin_signatures",
         "gene_cn.amplification",
         *VALIDATED_2026_11_10,
+        *VALIDATED_2026_11_21,
     }
     assert {"gene_cn", "wgii", "cin_signatures"} <= set(status)
     for name in ("ploidy", "wgd"):
@@ -321,9 +325,27 @@ def test_packaged_status_records_existing_caller_checks() -> None:
     # Everything else is a caller check, apart from the independent-reference records.
     others = {c.kind for e in s.values() for c in e.checks if c.kind != "caller"}
     assert others <= {"independent_reference"}
-    ir = {c.id for e in s.values() for c in e.checks if c.kind == "independent_reference"}
+    ir = {
+        c.id
+        for k, e in s.items()
+        if not k.startswith("evolution.")
+        for c in e.checks
+        if c.kind == "independent_reference"
+    }
     approved = {c.id for c in active_ir_checks(load_ir_checks()) if c.approval_commit}
     assert ir == approved
+    # The evolution-path records come from its own registry (recorded 2026-11-28).
+    evolution = {c.id for k, e in s.items() if k.startswith("evolution.") for c in e.checks}
+    assert evolution == {
+        "arm_loh_vs_absolute_agreement",
+        "arm_loh_vs_absolute_kappa",
+        "timing_gain_agreement",
+        "timing_gain_kappa",
+        "next_events_vs_relapse_shuffle",
+    }
+    assert {
+        c.approval_commit for k, e in s.items() if k.startswith("evolution.") for c in e.checks
+    } == {load_evolution_registry().approval_commit}
 
 
 def test_packaged_validated_set_unchanged_and_nothing_blocks() -> None:
@@ -336,6 +358,7 @@ def test_packaged_validated_set_unchanged_and_nothing_blocks() -> None:
         "loh",
         "gene_cn.amplification",
         *VALIDATED_2026_11_10,
+        *VALIDATED_2026_11_21,
     }
     assert all(not vs.blocking_checks(e) for e in s.values() if e.validated)
     # deep deletion stays unvalidated: its GISTIC check still blocks

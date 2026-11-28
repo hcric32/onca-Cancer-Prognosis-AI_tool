@@ -16,6 +16,7 @@ from onca.agent.summaries import build_summary
 from onca.annotation import gene_panel
 from onca.evidence.build import finalise_findings, run_analysis_with_evidence
 from onca.evidence.model import EvidenceBundle, Finding
+from onca.evolution.display import RESEARCH_LINE, evolution_line
 from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.results import AnalysisResults
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION
@@ -175,9 +176,15 @@ def test_old_results_without_flag_unchanged(monkeypatch: pytest.MonkeyPatch) -> 
     expected = json.loads(PRE_SPLIT.read_text(encoding="utf-8"))
     # The capture also predates the input-quality verdict (2026-11-12).
     results = _strip_flag(_run()[0]).model_copy(update={"qc": None})
-    assert deterministic_caveats(results) == expected["caveats"]
+    # It also predates the evolution-path stage (2026-11-20): drop that stage's two caveat lines
+    # and its summary entry; everything else must be unchanged.
+    assert results.evolution is not None
+    evolution_lines = {evolution_line(results.evolution), RESEARCH_LINE}
+    caveats = [c for c in deterministic_caveats(results) if c not in evolution_lines]
+    assert caveats == expected["caveats"]
     summary, values = build_summary(results, Pseudonyms())
     dumped = summary.model_dump(mode="json")
+    assert dumped.pop("evolution") == [evolution_line(results.evolution)]
     # The capture also predates the summary's `quality` lines; only that entry is added.
     assert dumped.pop("quality") == ["Input quality: quality checks not run"]
     assert dumped == expected["summary"]

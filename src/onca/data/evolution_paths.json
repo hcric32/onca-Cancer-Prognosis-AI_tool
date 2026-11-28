@@ -1,6 +1,6 @@
 {
-  "version": "2026-11-20.1",
-  "approval_commit": null,
+  "version": "2026-11-28.1",
+  "approval_commit": "7bd4ee3",
   "built_from": "ASCAT TCGA hg19 release (raw summary.tsv sha256 4e0cc0c8948d)",
   "onca_version": "0.1.0",
   "paths": {
@@ -25,7 +25,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.862023793448672,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.44,
           "n_with_event": 33
         },
@@ -245,7 +245,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8984854444077807,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.5466666666666666,
           "n_with_event": 41
         },
@@ -275,7 +275,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.10666666666666667,
           "n_with_event": 8
         },
@@ -325,7 +325,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.05333333333333334,
           "n_with_event": 4
         },
@@ -385,7 +385,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.06666666666666667,
           "n_with_event": 5
         },
@@ -575,7 +575,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.17333333333333334,
           "n_with_event": 13
         },
@@ -665,7 +665,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9197043950765086,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.7866666666666666,
           "n_with_event": 59
         },
@@ -725,7 +725,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9197043950765086,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.7066666666666667,
           "n_with_event": 53
         },
@@ -995,7 +995,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.13333333333333333,
           "n_with_event": 10
         },
@@ -1055,7 +1055,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8318207737404363,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.3466666666666667,
           "n_with_event": 26
         },
@@ -1242,7 +1242,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9378821432937142,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.32669322709163345,
           "n_with_event": 82
         },
@@ -1392,7 +1392,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.862023793448672,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.1952191235059761,
           "n_with_event": 49
         },
@@ -1512,7 +1512,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9590643738163189,
-          "ci_high": 0.9999999999999998,
+          "ci_high": 1.0,
           "prevalence": 0.5896414342629482,
           "n_with_event": 148
         },
@@ -1602,7 +1602,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.921348400123914,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.2868525896414343,
           "n_with_event": 72
         },
@@ -1902,7 +1902,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8830301998708162,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.16733067729083664,
           "n_with_event": 42
         },
@@ -2112,7 +2112,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.11553784860557768,
           "n_with_event": 29
         },
@@ -2172,7 +2172,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.027888446215139442,
           "n_with_event": 7
         },
@@ -2182,7 +2182,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.04780876494023904,
           "n_with_event": 12
         },
@@ -2202,7 +2202,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.06772908366533864,
           "n_with_event": 17
         },
@@ -2262,7 +2262,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.055776892430278883,
           "n_with_event": 14
         },
@@ -2389,7 +2389,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9378821432937142,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.1621129326047359,
           "n_with_event": 89
         },
@@ -2419,7 +2419,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9286523998213857,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.13296903460837886,
           "n_with_event": 73
         },
@@ -2449,7 +2449,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9577124924169734,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.24043715846994534,
           "n_with_event": 132
         },
@@ -2539,7 +2539,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9689808331071251,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.3679417122040073,
           "n_with_event": 202
         },
@@ -2569,7 +2569,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9518864142123544,
-          "ci_high": 0.9999999999999998,
+          "ci_high": 1.0,
           "prevalence": 0.22404371584699453,
           "n_with_event": 123
         },
@@ -2599,7 +2599,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.944198467845955,
-          "ci_high": 0.9999999999999998,
+          "ci_high": 1.0,
           "prevalence": 0.22586520947176686,
           "n_with_event": 124
         },
@@ -2719,7 +2719,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9299533790738349,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.30965391621129323,
           "n_with_event": 170
         },
@@ -2899,7 +2899,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.029143897996357013,
           "n_with_event": 16
         },
@@ -2909,7 +2909,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.007285974499089253,
           "n_with_event": 4
         },
@@ -3289,7 +3289,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.862023793448672,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.07832422586520947,
           "n_with_event": 43
         },
@@ -3616,7 +3616,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.17037037037037037,
           "n_with_event": 23
         },
@@ -3646,7 +3646,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.13333333333333333,
           "n_with_event": 18
         },
@@ -3886,7 +3886,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.06666666666666667,
           "n_with_event": 9
         },
@@ -4036,7 +4036,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.07407407407407407,
           "n_with_event": 10
         },
@@ -4066,7 +4066,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.044444444444444446,
           "n_with_event": 6
         },
@@ -4306,7 +4306,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.07407407407407407,
           "n_with_event": 10
         },
@@ -4326,7 +4326,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.02962962962962963,
           "n_with_event": 4
         },
@@ -4406,7 +4406,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.07407407407407407,
           "n_with_event": 10
         },
@@ -4486,7 +4486,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8957300009841286,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.2814814814814815,
           "n_with_event": 38
         },
@@ -4546,7 +4546,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.037037037037037035,
           "n_with_event": 5
         },
@@ -4733,7 +4733,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.10194174757281553,
           "n_with_event": 21
         },
@@ -4853,7 +4853,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.12135922330097088,
           "n_with_event": 25
         },
@@ -4883,7 +4883,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.03398058252427184,
           "n_with_event": 7
         },
@@ -5063,7 +5063,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8830301998708162,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.19902912621359223,
           "n_with_event": 41
         },
@@ -5093,7 +5093,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9590643738163189,
-          "ci_high": 0.9999999999999998,
+          "ci_high": 1.0,
           "prevalence": 0.5388349514563107,
           "n_with_event": 111
         },
@@ -5183,7 +5183,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.05825242718446602,
           "n_with_event": 12
         },
@@ -5273,7 +5273,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8318207737404363,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.16019417475728157,
           "n_with_event": 33
         },
@@ -5443,7 +5443,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8318207737404363,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.11165048543689321,
           "n_with_event": 23
         },
@@ -5473,7 +5473,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.06796116504854369,
           "n_with_event": 14
         },
@@ -5563,7 +5563,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.08737864077669903,
           "n_with_event": 18
         },
@@ -5653,7 +5653,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.11165048543689321,
           "n_with_event": 23
         },
@@ -5950,7 +5950,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8318207737404363,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.20161290322580644,
           "n_with_event": 25
         },
@@ -6100,7 +6100,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8318207737404363,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.25,
           "n_with_event": 31
         },
@@ -6280,7 +6280,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.862023793448672,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.3870967741935484,
           "n_with_event": 48
         },
@@ -6610,7 +6610,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9197043950765086,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.5483870967741935,
           "n_with_event": 68
         },
@@ -6730,7 +6730,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.1935483870967742,
           "n_with_event": 24
         },
@@ -6790,7 +6790,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.20161290322580644,
           "n_with_event": 25
         },
@@ -6850,7 +6850,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.07258064516129033,
           "n_with_event": 9
         },
@@ -7037,7 +7037,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9619059568959835,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.6586826347305389,
           "n_with_event": 110
         },
@@ -7237,7 +7237,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8830301998708162,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.20359281437125748,
           "n_with_event": 34
         },
@@ -7537,7 +7537,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.04790419161676647,
           "n_with_event": 8
         },
@@ -7597,7 +7597,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.03592814371257485,
           "n_with_event": 6
         },
@@ -7727,7 +7727,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.09580838323353294,
           "n_with_event": 16
         },
@@ -7757,7 +7757,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.09580838323353294,
           "n_with_event": 16
         },
@@ -7837,7 +7837,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.0658682634730539,
           "n_with_event": 11
         },
@@ -8047,7 +8047,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.023952095808383235,
           "n_with_event": 4
         },
@@ -8167,7 +8167,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8318207737404363,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.1317365269461078,
           "n_with_event": 22
         },
@@ -8294,7 +8294,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8984854444077807,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.16,
           "n_with_event": 40
         },
@@ -8444,7 +8444,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8318207737404363,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.12,
           "n_with_event": 30
         },
@@ -8594,7 +8594,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.862023793448672,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.14,
           "n_with_event": 35
         },
@@ -8774,7 +8774,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.068,
           "n_with_event": 17
         },
@@ -8834,7 +8834,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9286523998213857,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.252,
           "n_with_event": 63
         },
@@ -8984,7 +8984,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.06,
           "n_with_event": 15
         },
@@ -8994,7 +8994,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.016,
           "n_with_event": 4
         },
@@ -9044,7 +9044,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8957300009841286,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.228,
           "n_with_event": 57
         },
@@ -9134,7 +9134,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.862023793448672,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.168,
           "n_with_event": 42
         },
@@ -9360,1083 +9360,6 @@
         }
       ]
     },
-    "KICH": {
-      "cancer_type": "KICH",
-      "n_doubled": 35,
-      "n_total": 65,
-      "events": [
-        {
-          "event_id": "10p_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.6666666666666666,
-          "ci_low": 0.2076595988078242,
-          "ci_high": 0.9385080559790691,
-          "prevalence": 0.08571428571428572,
-          "n_with_event": 3
-        },
-        {
-          "event_id": "10p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.866807747239609,
-          "ci_high": 1.0,
-          "prevalence": 0.8,
-          "n_with_event": 28
-        },
-        {
-          "event_id": "10p_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.8064516129032258,
-          "ci_low": 0.6371974203979117,
-          "ci_high": 0.9081299169197515,
-          "prevalence": 0.8857142857142857,
-          "n_with_event": 31
-        },
-        {
-          "event_id": "10q_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.5,
-          "ci_low": 0.09453120463920084,
-          "ci_high": 0.9054687953607992,
-          "prevalence": 0.05714285714285714,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "10q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.862023793448672,
-          "ci_high": 0.9999999999999999,
-          "prevalence": 0.8,
-          "n_with_event": 28
-        },
-        {
-          "event_id": "10q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.7741935483870968,
-          "ci_low": 0.6018758146999086,
-          "ci_high": 0.8860486450053691,
-          "prevalence": 0.8857142857142857,
-          "n_with_event": 31
-        },
-        {
-          "event_id": "11p_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8947368421052632,
-          "ci_low": 0.6860591708809097,
-          "ci_high": 0.9706414399668032,
-          "prevalence": 0.5428571428571428,
-          "n_with_event": 19
-        },
-        {
-          "event_id": "11p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.6096657083436265,
-          "ci_high": 1.0,
-          "prevalence": 0.2571428571428571,
-          "n_with_event": 9
-        },
-        {
-          "event_id": "11p_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.8333333333333334,
-          "ci_low": 0.4364971749742326,
-          "ci_high": 0.969946630588185,
-          "prevalence": 0.2,
-          "n_with_event": 7
-        },
-        {
-          "event_id": "11q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8695652173913043,
-          "ci_low": 0.6787251755146014,
-          "ci_high": 0.9546234094181704,
-          "prevalence": 0.6571428571428571,
-          "n_with_event": 23
-        },
-        {
-          "event_id": "11q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
-          "prevalence": 0.14285714285714285,
-          "n_with_event": 5
-        },
-        {
-          "event_id": "11q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.8,
-          "ci_low": 0.375534627029995,
-          "ci_high": 0.9637758917743693,
-          "prevalence": 0.14285714285714285,
-          "n_with_event": 5
-        },
-        {
-          "event_id": "12p_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8518518518518519,
-          "ci_low": 0.6752131440996219,
-          "ci_high": 0.940840722649291,
-          "prevalence": 0.7714285714285715,
-          "n_with_event": 27
-        },
-        {
-          "event_id": "12q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8571428571428571,
-          "ci_low": 0.6851019767727087,
-          "ci_high": 0.9430099471990978,
-          "prevalence": 0.8,
-          "n_with_event": 28
-        },
-        {
-          "event_id": "13q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.5655175313406071,
-          "ci_high": 1.0,
-          "prevalence": 0.14285714285714285,
-          "n_with_event": 5
-        },
-        {
-          "event_id": "13q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.8568833796149266,
-          "ci_high": 1.0,
-          "prevalence": 0.8,
-          "n_with_event": 28
-        },
-        {
-          "event_id": "13q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.8214285714285714,
-          "ci_low": 0.6440857505322257,
-          "ci_high": 0.9212149810424002,
-          "prevalence": 0.8,
-          "n_with_event": 28
-        },
-        {
-          "event_id": "14q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.896551724137931,
-          "ci_low": 0.7361491875205077,
-          "ci_high": 0.9641851089287603,
-          "prevalence": 0.8285714285714286,
-          "n_with_event": 29
-        },
-        {
-          "event_id": "14q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.02857142857142857,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "14q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.02857142857142857,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "15q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8571428571428571,
-          "ci_low": 0.6851019767727087,
-          "ci_high": 0.9430099471990978,
-          "prevalence": 0.8,
-          "n_with_event": 28
-        },
-        {
-          "event_id": "15q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.43850296436068037,
-          "ci_high": 1.0,
-          "prevalence": 0.08571428571428572,
-          "n_with_event": 3
-        },
-        {
-          "event_id": "15q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.43850296436068037,
-          "ci_high": 1.0,
-          "prevalence": 0.08571428571428572,
-          "n_with_event": 3
-        },
-        {
-          "event_id": "16p_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8666666666666667,
-          "ci_low": 0.7031867316460598,
-          "ci_high": 0.9469034455288754,
-          "prevalence": 0.8571428571428571,
-          "n_with_event": 30
-        },
-        {
-          "event_id": "16p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.02857142857142857,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "16p_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.02857142857142857,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "16q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8666666666666667,
-          "ci_low": 0.7031867316460598,
-          "ci_high": 0.9469034455288754,
-          "prevalence": 0.8571428571428571,
-          "n_with_event": 30
-        },
-        {
-          "event_id": "16q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.43850296436068037,
-          "ci_high": 1.0,
-          "prevalence": 0.11428571428571428,
-          "n_with_event": 4
-        },
-        {
-          "event_id": "16q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.3423802239546494,
-          "ci_high": 1.0,
-          "prevalence": 0.08571428571428572,
-          "n_with_event": 3
-        },
-        {
-          "event_id": "17p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.886486605238548,
-          "ci_high": 1.0,
-          "prevalence": 0.9714285714285714,
-          "n_with_event": 34
-        },
-        {
-          "event_id": "17p_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.8787878787878788,
-          "ci_low": 0.7267449468380163,
-          "ci_high": 0.9518383872408687,
-          "prevalence": 0.9428571428571428,
-          "n_with_event": 33
-        },
-        {
-          "event_id": "17q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.8830301998708162,
-          "ci_high": 0.9999999999999999,
-          "prevalence": 0.9714285714285714,
-          "n_with_event": 34
-        },
-        {
-          "event_id": "17q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.9032258064516129,
-          "ci_low": 0.7510006140569959,
-          "ci_high": 0.9665353560978241,
-          "prevalence": 0.8857142857142857,
-          "n_with_event": 31
-        },
-        {
-          "event_id": "18p_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8,
-          "ci_low": 0.6086904946512343,
-          "ci_high": 0.9113941536925313,
-          "prevalence": 0.7142857142857143,
-          "n_with_event": 25
-        },
-        {
-          "event_id": "18p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.5655175313406071,
-          "ci_high": 1.0,
-          "prevalence": 0.17142857142857143,
-          "n_with_event": 6
-        },
-        {
-          "event_id": "18p_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.5655175313406071,
-          "ci_high": 1.0,
-          "prevalence": 0.14285714285714285,
-          "n_with_event": 5
-        },
-        {
-          "event_id": "18q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8260869565217391,
-          "ci_low": 0.6286235218500337,
-          "ci_high": 0.9302134648553532,
-          "prevalence": 0.6571428571428571,
-          "n_with_event": 23
-        },
-        {
-          "event_id": "18q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.5655175313406071,
-          "ci_high": 1.0,
-          "prevalence": 0.17142857142857143,
-          "n_with_event": 6
-        },
-        {
-          "event_id": "18q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.8333333333333334,
-          "ci_low": 0.4364971749742326,
-          "ci_high": 0.969946630588185,
-          "prevalence": 0.17142857142857143,
-          "n_with_event": 6
-        },
-        {
-          "event_id": "19p_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.88,
-          "ci_low": 0.7004420590811532,
-          "ci_high": 0.9583318288209496,
-          "prevalence": 0.7142857142857143,
-          "n_with_event": 25
-        },
-        {
-          "event_id": "19p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.02857142857142857,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "19p_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.02857142857142857,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "19q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.875,
-          "ci_low": 0.6899611855484453,
-          "ci_high": 0.9565566595380588,
-          "prevalence": 0.6857142857142857,
-          "n_with_event": 24
-        },
-        {
-          "event_id": "19q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.3423802239546494,
-          "ci_high": 1.0,
-          "prevalence": 0.05714285714285714,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "19q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.6666666666666666,
-          "ci_low": 0.2076595988078242,
-          "ci_high": 0.9385080559790691,
-          "prevalence": 0.08571428571428572,
-          "n_with_event": 3
-        },
-        {
-          "event_id": "1p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.8793566935605293,
-          "ci_high": 1.0,
-          "prevalence": 0.9142857142857143,
-          "n_with_event": 32
-        },
-        {
-          "event_id": "1p_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.8181818181818182,
-          "ci_low": 0.6561176822135057,
-          "ci_high": 0.9138923184127576,
-          "prevalence": 0.9428571428571428,
-          "n_with_event": 33
-        },
-        {
-          "event_id": "1q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.8754449685379289,
-          "ci_high": 1.0,
-          "prevalence": 0.8571428571428571,
-          "n_with_event": 30
-        },
-        {
-          "event_id": "1q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.8125,
-          "ci_low": 0.6469084465243861,
-          "ci_high": 0.9111045536226888,
-          "prevalence": 0.9142857142857143,
-          "n_with_event": 32
-        },
-        {
-          "event_id": "20p_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8928571428571429,
-          "ci_low": 0.7280414829086315,
-          "ci_high": 0.962881633460356,
-          "prevalence": 0.8285714285714286,
-          "n_with_event": 29
-        },
-        {
-          "event_id": "20p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.05714285714285714,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "20p_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.5,
-          "ci_low": 0.09453120463920084,
-          "ci_high": 0.9054687953607992,
-          "prevalence": 0.05714285714285714,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "20q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.896551724137931,
-          "ci_low": 0.7361491875205077,
-          "ci_high": 0.9641851089287603,
-          "prevalence": 0.8571428571428571,
-          "n_with_event": 30
-        },
-        {
-          "event_id": "20q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.05714285714285714,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "20q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.5,
-          "ci_low": 0.09453120463920084,
-          "ci_high": 0.9054687953607992,
-          "prevalence": 0.05714285714285714,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "21q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8,
-          "ci_low": 0.375534627029995,
-          "ci_high": 0.9637758917743693,
-          "prevalence": 0.14285714285714285,
-          "n_with_event": 5
-        },
-        {
-          "event_id": "21q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.8453609790128563,
-          "ci_high": 1.0,
-          "prevalence": 0.6857142857142857,
-          "n_with_event": 24
-        },
-        {
-          "event_id": "21q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.875,
-          "ci_low": 0.6899611855484453,
-          "ci_high": 0.9565566595380588,
-          "prevalence": 0.6857142857142857,
-          "n_with_event": 24
-        },
-        {
-          "event_id": "22q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8636363636363636,
-          "ci_low": 0.6666501265111675,
-          "ci_high": 0.9525099632305449,
-          "prevalence": 0.6285714285714286,
-          "n_with_event": 22
-        },
-        {
-          "event_id": "22q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.3423802239546494,
-          "ci_high": 1.0,
-          "prevalence": 0.05714285714285714,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "22q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.5,
-          "ci_low": 0.15003898774401986,
-          "ci_high": 0.8499610122559802,
-          "prevalence": 0.11428571428571428,
-          "n_with_event": 4
-        },
-        {
-          "event_id": "2p_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.3423802239546494,
-          "ci_high": 1.0,
-          "prevalence": 0.05714285714285714,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "2p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.8754449685379289,
-          "ci_high": 1.0,
-          "prevalence": 0.8857142857142857,
-          "n_with_event": 31
-        },
-        {
-          "event_id": "2p_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.8666666666666667,
-          "ci_low": 0.7031867316460598,
-          "ci_high": 0.9469034455288754,
-          "prevalence": 0.8571428571428571,
-          "n_with_event": 30
-        },
-        {
-          "event_id": "2q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.02857142857142857,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "2q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.866807747239609,
-          "ci_high": 1.0,
-          "prevalence": 0.8857142857142857,
-          "n_with_event": 31
-        },
-        {
-          "event_id": "2q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.8333333333333334,
-          "ci_low": 0.6643564934133498,
-          "ci_high": 0.9266345767456822,
-          "prevalence": 0.8571428571428571,
-          "n_with_event": 30
-        },
-        {
-          "event_id": "3p_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.9333333333333333,
-          "ci_low": 0.7018346989112435,
-          "ci_high": 0.9881331046384677,
-          "prevalence": 0.45714285714285713,
-          "n_with_event": 16
-        },
-        {
-          "event_id": "3p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
-          "prevalence": 0.3142857142857143,
-          "n_with_event": 11
-        },
-        {
-          "event_id": "3p_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.9,
-          "ci_low": 0.5958499704752279,
-          "ci_high": 0.982123787103926,
-          "prevalence": 0.2857142857142857,
-          "n_with_event": 10
-        },
-        {
-          "event_id": "3q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.875,
-          "ci_low": 0.6397717251782153,
-          "ci_high": 0.9650225125737311,
-          "prevalence": 0.45714285714285713,
-          "n_with_event": 16
-        },
-        {
-          "event_id": "3q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
-          "prevalence": 0.3142857142857143,
-          "n_with_event": 11
-        },
-        {
-          "event_id": "3q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.9,
-          "ci_low": 0.5958499704752279,
-          "ci_high": 0.982123787103926,
-          "prevalence": 0.2857142857142857,
-          "n_with_event": 10
-        },
-        {
-          "event_id": "4p_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8333333333333334,
-          "ci_low": 0.6643564934133498,
-          "ci_high": 0.9266345767456822,
-          "prevalence": 0.8857142857142857,
-          "n_with_event": 31
-        },
-        {
-          "event_id": "4p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.02857142857142857,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "4p_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.02857142857142857,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "4q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8709677419354839,
-          "ci_low": 0.7114759359315365,
-          "ci_high": 0.948657156610898,
-          "prevalence": 0.8857142857142857,
-          "n_with_event": 31
-        },
-        {
-          "event_id": "4q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.02857142857142857,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "4q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.02857142857142857,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "5p_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8421052631578947,
-          "ci_low": 0.6243452453548595,
-          "ci_high": 0.9447952840464915,
-          "prevalence": 0.5714285714285714,
-          "n_with_event": 20
-        },
-        {
-          "event_id": "5p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.6456695613241317,
-          "ci_high": 1.0,
-          "prevalence": 0.22857142857142856,
-          "n_with_event": 8
-        },
-        {
-          "event_id": "5p_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.7777777777777778,
-          "ci_low": 0.4525889666922117,
-          "ci_high": 0.9367748934594303,
-          "prevalence": 0.2571428571428571,
-          "n_with_event": 9
-        },
-        {
-          "event_id": "5q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8823529411764706,
-          "ci_low": 0.6566364919396065,
-          "ci_high": 0.9671202265340099,
-          "prevalence": 0.5142857142857142,
-          "n_with_event": 18
-        },
-        {
-          "event_id": "5q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.6456695613241317,
-          "ci_high": 1.0,
-          "prevalence": 0.22857142857142856,
-          "n_with_event": 8
-        },
-        {
-          "event_id": "5q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.7777777777777778,
-          "ci_low": 0.4525889666922117,
-          "ci_high": 0.9367748934594303,
-          "prevalence": 0.2571428571428571,
-          "n_with_event": 9
-        },
-        {
-          "event_id": "6p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.8754449685379289,
-          "ci_high": 1.0,
-          "prevalence": 0.9142857142857143,
-          "n_with_event": 32
-        },
-        {
-          "event_id": "6p_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.84375,
-          "ci_low": 0.6824585025525295,
-          "ci_high": 0.9313557976092527,
-          "prevalence": 0.9142857142857143,
-          "n_with_event": 32
-        },
-        {
-          "event_id": "6q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.8754449685379289,
-          "ci_high": 1.0,
-          "prevalence": 0.9428571428571428,
-          "n_with_event": 33
-        },
-        {
-          "event_id": "6q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.8181818181818182,
-          "ci_low": 0.6561176822135057,
-          "ci_high": 0.9138923184127576,
-          "prevalence": 0.9714285714285714,
-          "n_with_event": 34
-        },
-        {
-          "event_id": "7p_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8709677419354839,
-          "ci_low": 0.7114759359315365,
-          "ci_high": 0.948657156610898,
-          "prevalence": 0.8857142857142857,
-          "n_with_event": 31
-        },
-        {
-          "event_id": "7p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.02857142857142857,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "7p_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.02857142857142857,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "7q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8620689655172413,
-          "ci_low": 0.6944100612340133,
-          "ci_high": 0.9450256007414052,
-          "prevalence": 0.9142857142857143,
-          "n_with_event": 32
-        },
-        {
-          "event_id": "7q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.02857142857142857,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "7q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.02857142857142857,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "8p_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8181818181818182,
-          "ci_low": 0.6148339238492879,
-          "ci_high": 0.9269311546747105,
-          "prevalence": 0.6285714285714286,
-          "n_with_event": 22
-        },
-        {
-          "event_id": "8p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.6755924316585924,
-          "ci_high": 1.0,
-          "prevalence": 0.22857142857142856,
-          "n_with_event": 8
-        },
-        {
-          "event_id": "8p_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.6096657083436265,
-          "ci_high": 1.0,
-          "prevalence": 0.17142857142857143,
-          "n_with_event": 6
-        },
-        {
-          "event_id": "8q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.7916666666666666,
-          "ci_low": 0.5952954657887158,
-          "ci_high": 0.9075517470563429,
-          "prevalence": 0.7142857142857143,
-          "n_with_event": 25
-        },
-        {
-          "event_id": "8q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.6096657083436265,
-          "ci_high": 1.0,
-          "prevalence": 0.2,
-          "n_with_event": 7
-        },
-        {
-          "event_id": "8q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.5655175313406071,
-          "ci_high": 1.0,
-          "prevalence": 0.14285714285714285,
-          "n_with_event": 5
-        },
-        {
-          "event_id": "9p_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.85,
-          "ci_low": 0.6395811333571357,
-          "ci_high": 0.9476312545132735,
-          "prevalence": 0.5714285714285714,
-          "n_with_event": 20
-        },
-        {
-          "event_id": "9p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.7575059904469021,
-          "ci_high": 1.0,
-          "prevalence": 0.4,
-          "n_with_event": 14
-        },
-        {
-          "event_id": "9p_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.8461538461538461,
-          "ci_low": 0.5776536874893673,
-          "ci_high": 0.9567418220347709,
-          "prevalence": 0.37142857142857144,
-          "n_with_event": 13
-        },
-        {
-          "event_id": "9q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.8333333333333334,
-          "ci_low": 0.6077796169796655,
-          "ci_high": 0.9416342323981449,
-          "prevalence": 0.5142857142857142,
-          "n_with_event": 18
-        },
-        {
-          "event_id": "9q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.7575059904469021,
-          "ci_high": 1.0,
-          "prevalence": 0.37142857142857144,
-          "n_with_event": 13
-        },
-        {
-          "event_id": "9q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.9166666666666666,
-          "ci_low": 0.6461200862787544,
-          "ci_high": 0.9851349057603305,
-          "prevalence": 0.34285714285714286,
-          "n_with_event": 12
-        }
-      ]
-    },
     "KIRC": {
       "cancer_type": "KIRC",
       "n_doubled": 143,
@@ -10548,7 +9471,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.03496503496503497,
           "n_with_event": 5
         },
@@ -10588,7 +9511,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.027972027972027972,
           "n_with_event": 4
         },
@@ -10638,7 +9561,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.13286713286713286,
           "n_with_event": 19
         },
@@ -11208,7 +10131,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.95626827092561,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.7062937062937062,
           "n_with_event": 101
         },
@@ -11298,7 +10221,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.03496503496503497,
           "n_with_event": 5
         },
@@ -11328,7 +10251,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.03496503496503497,
           "n_with_event": 5
         },
@@ -11665,7 +10588,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.25,
           "n_with_event": 11
         },
@@ -11955,7 +10878,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.11363636363636363,
           "n_with_event": 5
         },
@@ -12135,7 +11058,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.3181818181818182,
           "n_with_event": 14
         },
@@ -12255,7 +11178,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.09090909090909091,
           "n_with_event": 4
         },
@@ -12295,7 +11218,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.11363636363636363,
           "n_with_event": 5
         },
@@ -12445,7 +11368,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.22727272727272727,
           "n_with_event": 10
         },
@@ -12545,7 +11468,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.3409090909090909,
           "n_with_event": 15
         },
@@ -12675,7 +11598,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.3409090909090909,
           "n_with_event": 15
         },
@@ -12742,7 +11665,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.11678832116788321,
           "n_with_event": 16
         },
@@ -12922,7 +11845,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.0948905109489051,
           "n_with_event": 13
         },
@@ -13212,7 +12135,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9197043950765086,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.3284671532846715,
           "n_with_event": 45
         },
@@ -13342,7 +12265,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.029197080291970802,
           "n_with_event": 4
         },
@@ -13582,7 +12505,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.029197080291970802,
           "n_with_event": 4
         },
@@ -13612,7 +12535,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.08759124087591241,
           "n_with_event": 12
         },
@@ -13792,7 +12715,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.043795620437956206,
           "n_with_event": 6
         },
@@ -14019,7 +12942,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.046357615894039736,
           "n_with_event": 7
         },
@@ -14049,7 +12972,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8318207737404363,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.23178807947019867,
           "n_with_event": 35
         },
@@ -14289,7 +13212,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.12582781456953643,
           "n_with_event": 19
         },
@@ -14319,7 +13242,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.08609271523178808,
           "n_with_event": 13
         },
@@ -14489,7 +13412,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8318207737404363,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.15894039735099338,
           "n_with_event": 24
         },
@@ -14849,7 +13772,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.026490066225165563,
           "n_with_event": 4
         },
@@ -14939,7 +13862,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.033112582781456956,
           "n_with_event": 5
         },
@@ -15156,7 +14079,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.921348400123914,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.2435064935064935,
           "n_with_event": 75
         },
@@ -15246,7 +14169,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.862023793448672,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.14935064935064934,
           "n_with_event": 46
         },
@@ -15276,7 +14199,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9299533790738349,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.275974025974026,
           "n_with_event": 85
         },
@@ -15456,7 +14379,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9378821432937142,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.3181818181818182,
           "n_with_event": 98
         },
@@ -15486,7 +14409,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9668386524272592,
-          "ci_high": 0.9999999999999998,
+          "ci_high": 1.0,
           "prevalence": 0.5194805194805194,
           "n_with_event": 160
         },
@@ -15586,7 +14509,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.016233766233766232,
           "n_with_event": 5
         },
@@ -15786,7 +14709,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9541818697747756,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.38311688311688313,
           "n_with_event": 118
         },
@@ -15996,7 +14919,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9577124924169734,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.38311688311688313,
           "n_with_event": 118
         },
@@ -16056,7 +14979,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.09740259740259741,
           "n_with_event": 30
         },
@@ -16176,7 +15099,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9500079912950344,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.35714285714285715,
           "n_with_event": 110
         },
@@ -16273,7 +15196,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9197043950765086,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.19572953736654805,
           "n_with_event": 55
         },
@@ -16573,7 +15496,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8830301998708162,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.30604982206405695,
           "n_with_event": 86
         },
@@ -16663,7 +15586,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9299533790738349,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.2669039145907473,
           "n_with_event": 75
         },
@@ -16873,7 +15796,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8318207737404363,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.12455516014234876,
           "n_with_event": 35
         },
@@ -16903,7 +15826,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.05338078291814947,
           "n_with_event": 15
         },
@@ -16953,7 +15876,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9783995312147092,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.8398576512455516,
           "n_with_event": 236
         },
@@ -16983,7 +15906,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.060498220640569395,
           "n_with_event": 17
         },
@@ -17223,7 +16146,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.07473309608540925,
           "n_with_event": 21
         },
@@ -17343,7 +16266,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9577124924169734,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.5231316725978647,
           "n_with_event": 147
         },
@@ -17440,7 +16363,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9197043950765086,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.20270270270270271,
           "n_with_event": 75
         },
@@ -17530,7 +16453,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.862023793448672,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.16756756756756758,
           "n_with_event": 62
         },
@@ -17620,7 +16543,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.944198467845955,
-          "ci_high": 0.9999999999999998,
+          "ci_high": 1.0,
           "prevalence": 0.32432432432432434,
           "n_with_event": 120
         },
@@ -17680,7 +16603,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.944198467845955,
-          "ci_high": 0.9999999999999998,
+          "ci_high": 1.0,
           "prevalence": 0.3081081081081081,
           "n_with_event": 114
         },
@@ -17770,7 +16693,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.921348400123914,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.22432432432432434,
           "n_with_event": 83
         },
@@ -17800,7 +16723,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.921348400123914,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.23243243243243245,
           "n_with_event": 86
         },
@@ -17980,7 +16903,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.02702702702702703,
           "n_with_event": 10
         },
@@ -18170,7 +17093,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.013513513513513514,
           "n_with_event": 5
         },
@@ -18220,7 +17143,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9500079912950344,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.33783783783783783,
           "n_with_event": 125
         },
@@ -18280,7 +17203,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9197043950765086,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.3216216216216216,
           "n_with_event": 119
         },
@@ -18430,7 +17353,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9197043950765086,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.3216216216216216,
           "n_with_event": 119
         },
@@ -18490,7 +17413,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9286523998213857,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.22702702702702704,
           "n_with_event": 84
         },
@@ -18587,7 +17510,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.2619047619047619,
           "n_with_event": 11
         },
@@ -18737,7 +17660,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.19047619047619047,
           "n_with_event": 8
         },
@@ -18767,7 +17690,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.09523809523809523,
           "n_with_event": 4
         },
@@ -18947,7 +17870,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.09523809523809523,
           "n_with_event": 4
         },
@@ -18957,7 +17880,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.09523809523809523,
           "n_with_event": 4
         },
@@ -18987,7 +17910,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.11904761904761904,
           "n_with_event": 5
         },
@@ -18997,7 +17920,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.09523809523809523,
           "n_with_event": 4
         },
@@ -19047,7 +17970,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.2619047619047619,
           "n_with_event": 11
         },
@@ -19077,7 +18000,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.14285714285714285,
           "n_with_event": 6
         },
@@ -19157,7 +18080,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.2857142857142857,
           "n_with_event": 12
         },
@@ -19307,7 +18230,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.16666666666666666,
           "n_with_event": 7
         },
@@ -19663,903 +18586,6 @@
         }
       ]
     },
-    "PCPG": {
-      "cancer_type": "PCPG",
-      "n_doubled": 31,
-      "n_total": 167,
-      "events": [
-        {
-          "event_id": "10p_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.625,
-          "ci_low": 0.30574239265377096,
-          "ci_high": 0.8631557152608771,
-          "prevalence": 0.25806451612903225,
-          "n_with_event": 8
-        },
-        {
-          "event_id": "10q_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.5714285714285714,
-          "ci_low": 0.25045836275303557,
-          "ci_high": 0.8417801460075546,
-          "prevalence": 0.22580645161290322,
-          "n_with_event": 7
-        },
-        {
-          "event_id": "11p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
-          "prevalence": 0.45161290322580644,
-          "n_with_event": 14
-        },
-        {
-          "event_id": "11p_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.6666666666666666,
-          "ci_low": 0.4171354755711991,
-          "ci_high": 0.8482367565633053,
-          "prevalence": 0.4838709677419355,
-          "n_with_event": 15
-        },
-        {
-          "event_id": "11q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.03225806451612903,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "11q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.5655175313406071,
-          "ci_high": 1.0,
-          "prevalence": 0.2903225806451613,
-          "n_with_event": 9
-        },
-        {
-          "event_id": "11q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.5833333333333334,
-          "ci_low": 0.31951131084242423,
-          "ci_high": 0.8067396875653928,
-          "prevalence": 0.3870967741935484,
-          "n_with_event": 12
-        },
-        {
-          "event_id": "12p_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.625,
-          "ci_low": 0.30574239265377096,
-          "ci_high": 0.8631557152608771,
-          "prevalence": 0.2903225806451613,
-          "n_with_event": 9
-        },
-        {
-          "event_id": "12p_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.03225806451612903,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "12q_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.5,
-          "ci_low": 0.21521606069626764,
-          "ci_high": 0.7847839393037324,
-          "prevalence": 0.25806451612903225,
-          "n_with_event": 8
-        },
-        {
-          "event_id": "13q_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.7142857142857143,
-          "ci_low": 0.3589344495310541,
-          "ci_high": 0.9177810767507166,
-          "prevalence": 0.22580645161290322,
-          "n_with_event": 7
-        },
-        {
-          "event_id": "13q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.3423802239546494,
-          "ci_high": 1.0,
-          "prevalence": 0.06451612903225806,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "14q_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.75,
-          "ci_low": 0.3006418400969081,
-          "ci_high": 0.954412739704631,
-          "prevalence": 0.12903225806451613,
-          "n_with_event": 4
-        },
-        {
-          "event_id": "14q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.3423802239546494,
-          "ci_high": 1.0,
-          "prevalence": 0.06451612903225806,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "14q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.8,
-          "ci_low": 0.375534627029995,
-          "ci_high": 0.9637758917743693,
-          "prevalence": 0.16129032258064516,
-          "n_with_event": 5
-        },
-        {
-          "event_id": "15q_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.5,
-          "ci_low": 0.21521606069626764,
-          "ci_high": 0.7847839393037324,
-          "prevalence": 0.25806451612903225,
-          "n_with_event": 8
-        },
-        {
-          "event_id": "16p_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.6,
-          "ci_low": 0.23072427940911855,
-          "ci_high": 0.8823792268590028,
-          "prevalence": 0.16129032258064516,
-          "n_with_event": 5
-        },
-        {
-          "event_id": "16p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.03225806451612903,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "16p_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.6666666666666666,
-          "ci_low": 0.2076595988078242,
-          "ci_high": 0.9385080559790691,
-          "prevalence": 0.0967741935483871,
-          "n_with_event": 3
-        },
-        {
-          "event_id": "16q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.6,
-          "ci_low": 0.23072427940911855,
-          "ci_high": 0.8823792268590028,
-          "prevalence": 0.16129032258064516,
-          "n_with_event": 5
-        },
-        {
-          "event_id": "16q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.3423802239546494,
-          "ci_high": 1.0,
-          "prevalence": 0.06451612903225806,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "17p_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.03225806451612903,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "17p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
-          "prevalence": 0.12903225806451613,
-          "n_with_event": 4
-        },
-        {
-          "event_id": "17p_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.6,
-          "ci_low": 0.3126737679211953,
-          "ci_high": 0.831819671473593,
-          "prevalence": 0.3225806451612903,
-          "n_with_event": 10
-        },
-        {
-          "event_id": "17q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.6666666666666666,
-          "ci_low": 0.2076595988078242,
-          "ci_high": 0.9385080559790691,
-          "prevalence": 0.0967741935483871,
-          "n_with_event": 3
-        },
-        {
-          "event_id": "17q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.3423802239546494,
-          "ci_high": 1.0,
-          "prevalence": 0.06451612903225806,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "17q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.6666666666666666,
-          "ci_low": 0.29999331299474324,
-          "ci_high": 0.9032285897864654,
-          "prevalence": 0.1935483870967742,
-          "n_with_event": 6
-        },
-        {
-          "event_id": "18p_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.6,
-          "ci_low": 0.23072427940911855,
-          "ci_high": 0.8823792268590028,
-          "prevalence": 0.16129032258064516,
-          "n_with_event": 5
-        },
-        {
-          "event_id": "18p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.03225806451612903,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "18p_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.75,
-          "ci_low": 0.3006418400969081,
-          "ci_high": 0.954412739704631,
-          "prevalence": 0.12903225806451613,
-          "n_with_event": 4
-        },
-        {
-          "event_id": "18q_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.6666666666666666,
-          "ci_low": 0.29999331299474324,
-          "ci_high": 0.9032285897864654,
-          "prevalence": 0.1935483870967742,
-          "n_with_event": 6
-        },
-        {
-          "event_id": "18q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.3423802239546494,
-          "ci_high": 1.0,
-          "prevalence": 0.06451612903225806,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "19p_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.5384615384615384,
-          "ci_low": 0.29143795558562896,
-          "ci_high": 0.7679393232503864,
-          "prevalence": 0.41935483870967744,
-          "n_with_event": 13
-        },
-        {
-          "event_id": "19q_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.7142857142857143,
-          "ci_low": 0.3589344495310541,
-          "ci_high": 0.9177810767507166,
-          "prevalence": 0.22580645161290322,
-          "n_with_event": 7
-        },
-        {
-          "event_id": "1p_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.03225806451612903,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "1p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.8063923170025951,
-          "ci_high": 1.0,
-          "prevalence": 0.5483870967741935,
-          "n_with_event": 17
-        },
-        {
-          "event_id": "1p_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 0.7619047619047619,
-          "ci_low": 0.5490882614178733,
-          "ci_high": 0.8937198704460038,
-          "prevalence": 0.6774193548387096,
-          "n_with_event": 21
-        },
-        {
-          "event_id": "1q_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.75,
-          "ci_low": 0.3006418400969081,
-          "ci_high": 0.954412739704631,
-          "prevalence": 0.12903225806451613,
-          "n_with_event": 4
-        },
-        {
-          "event_id": "1q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.3423802239546494,
-          "ci_high": 1.0,
-          "prevalence": 0.06451612903225806,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "1q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.6,
-          "ci_low": 0.23072427940911855,
-          "ci_high": 0.8823792268590028,
-          "prevalence": 0.16129032258064516,
-          "n_with_event": 5
-        },
-        {
-          "event_id": "20p_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.6666666666666666,
-          "ci_low": 0.29999331299474324,
-          "ci_high": 0.9032285897864654,
-          "prevalence": 0.1935483870967742,
-          "n_with_event": 6
-        },
-        {
-          "event_id": "20p_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.03225806451612903,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "20q_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.5714285714285714,
-          "ci_low": 0.25045836275303557,
-          "ci_high": 0.8417801460075546,
-          "prevalence": 0.22580645161290322,
-          "n_with_event": 7
-        },
-        {
-          "event_id": "20q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.03225806451612903,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "21q_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.5,
-          "ci_low": 0.09453120463920084,
-          "ci_high": 0.9054687953607992,
-          "prevalence": 0.06451612903225806,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "21q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.5655175313406071,
-          "ci_high": 1.0,
-          "prevalence": 0.1935483870967742,
-          "n_with_event": 6
-        },
-        {
-          "event_id": "21q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.5833333333333334,
-          "ci_low": 0.31951131084242423,
-          "ci_high": 0.8067396875653928,
-          "prevalence": 0.3870967741935484,
-          "n_with_event": 12
-        },
-        {
-          "event_id": "22q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.6666666666666666,
-          "ci_low": 0.2076595988078242,
-          "ci_high": 0.9385080559790691,
-          "prevalence": 0.0967741935483871,
-          "n_with_event": 3
-        },
-        {
-          "event_id": "22q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.5655175313406071,
-          "ci_high": 1.0,
-          "prevalence": 0.16129032258064516,
-          "n_with_event": 5
-        },
-        {
-          "event_id": "22q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.5,
-          "ci_low": 0.23659308901147935,
-          "ci_high": 0.7634069109885206,
-          "prevalence": 0.3225806451612903,
-          "n_with_event": 10
-        },
-        {
-          "event_id": "2p_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.5655175313406071,
-          "ci_high": 1.0,
-          "prevalence": 0.16129032258064516,
-          "n_with_event": 5
-        },
-        {
-          "event_id": "2p_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.43850296436068037,
-          "ci_high": 1.0,
-          "prevalence": 0.0967741935483871,
-          "n_with_event": 3
-        },
-        {
-          "event_id": "2q_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
-          "prevalence": 0.12903225806451613,
-          "n_with_event": 4
-        },
-        {
-          "event_id": "2q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.3423802239546494,
-          "ci_high": 1.0,
-          "prevalence": 0.06451612903225806,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "2q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.6666666666666666,
-          "ci_low": 0.29999331299474324,
-          "ci_high": 0.9032285897864654,
-          "prevalence": 0.1935483870967742,
-          "n_with_event": 6
-        },
-        {
-          "event_id": "3p_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.5,
-          "ci_low": 0.09453120463920084,
-          "ci_high": 0.9054687953607992,
-          "prevalence": 0.06451612903225806,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "3p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
-          "prevalence": 0.22580645161290322,
-          "n_with_event": 7
-        },
-        {
-          "event_id": "3p_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.7333333333333333,
-          "ci_low": 0.48049565748447975,
-          "ci_high": 0.8910254675038264,
-          "prevalence": 0.4838709677419355,
-          "n_with_event": 15
-        },
-        {
-          "event_id": "3q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.700854948272956,
-          "ci_high": 1.0,
-          "prevalence": 0.3870967741935484,
-          "n_with_event": 12
-        },
-        {
-          "event_id": "3q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.5714285714285714,
-          "ci_low": 0.36546554224185784,
-          "ci_high": 0.7553003119028359,
-          "prevalence": 0.6774193548387096,
-          "n_with_event": 21
-        },
-        {
-          "event_id": "4p_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.75,
-          "ci_low": 0.3006418400969081,
-          "ci_high": 0.954412739704631,
-          "prevalence": 0.12903225806451613,
-          "n_with_event": 4
-        },
-        {
-          "event_id": "4p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.3423802239546494,
-          "ci_high": 1.0,
-          "prevalence": 0.06451612903225806,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "4p_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.6666666666666666,
-          "ci_low": 0.29999331299474324,
-          "ci_high": 0.9032285897864654,
-          "prevalence": 0.1935483870967742,
-          "n_with_event": 6
-        },
-        {
-          "event_id": "4q_gain",
-          "kind": "gain",
-          "tier": "before",
-          "fraction_in_tier": 0.6666666666666666,
-          "ci_low": 0.2076595988078242,
-          "ci_high": 0.9385080559790691,
-          "prevalence": 0.12903225806451613,
-          "n_with_event": 4
-        },
-        {
-          "event_id": "4q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.03225806451612903,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "4q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.8333333333333334,
-          "ci_low": 0.4364971749742326,
-          "ci_high": 0.969946630588185,
-          "prevalence": 0.1935483870967742,
-          "n_with_event": 6
-        },
-        {
-          "event_id": "5p_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.6,
-          "ci_low": 0.3126737679211953,
-          "ci_high": 0.831819671473593,
-          "prevalence": 0.3548387096774194,
-          "n_with_event": 11
-        },
-        {
-          "event_id": "5p_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.3423802239546494,
-          "ci_high": 1.0,
-          "prevalence": 0.06451612903225806,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "5q_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.7142857142857143,
-          "ci_low": 0.3589344495310541,
-          "ci_high": 0.9177810767507166,
-          "prevalence": 0.22580645161290322,
-          "n_with_event": 7
-        },
-        {
-          "event_id": "5q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.03225806451612903,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "5q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.6666666666666666,
-          "ci_low": 0.2076595988078242,
-          "ci_high": 0.9385080559790691,
-          "prevalence": 0.0967741935483871,
-          "n_with_event": 3
-        },
-        {
-          "event_id": "6p_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.7142857142857143,
-          "ci_low": 0.3589344495310541,
-          "ci_high": 0.9177810767507166,
-          "prevalence": 0.22580645161290322,
-          "n_with_event": 7
-        },
-        {
-          "event_id": "6q_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.7142857142857143,
-          "ci_low": 0.3589344495310541,
-          "ci_high": 0.9177810767507166,
-          "prevalence": 0.22580645161290322,
-          "n_with_event": 7
-        },
-        {
-          "event_id": "7p_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.6923076923076923,
-          "ci_low": 0.42369342985078007,
-          "ci_high": 0.8731929643292967,
-          "prevalence": 0.41935483870967744,
-          "n_with_event": 13
-        },
-        {
-          "event_id": "7q_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.7272727272727273,
-          "ci_low": 0.4343546966810743,
-          "ci_high": 0.9025394078669138,
-          "prevalence": 0.3548387096774194,
-          "n_with_event": 11
-        },
-        {
-          "event_id": "7q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.3423802239546494,
-          "ci_high": 1.0,
-          "prevalence": 0.06451612903225806,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "7q_loss",
-          "kind": "loss",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.3423802239546494,
-          "ci_high": 1.0,
-          "prevalence": 0.06451612903225806,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "8p_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.625,
-          "ci_low": 0.30574239265377096,
-          "ci_high": 0.8631557152608771,
-          "prevalence": 0.25806451612903225,
-          "n_with_event": 8
-        },
-        {
-          "event_id": "8p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.43850296436068037,
-          "ci_high": 1.0,
-          "prevalence": 0.0967741935483871,
-          "n_with_event": 3
-        },
-        {
-          "event_id": "8p_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.6666666666666666,
-          "ci_low": 0.35420213352505864,
-          "ci_high": 0.8794161825659264,
-          "prevalence": 0.2903225806451613,
-          "n_with_event": 9
-        },
-        {
-          "event_id": "8q_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.7777777777777778,
-          "ci_low": 0.4525889666922117,
-          "ci_high": 0.9367748934594303,
-          "prevalence": 0.2903225806451613,
-          "n_with_event": 9
-        },
-        {
-          "event_id": "8q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.3423802239546494,
-          "ci_high": 1.0,
-          "prevalence": 0.06451612903225806,
-          "n_with_event": 2
-        },
-        {
-          "event_id": "8q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.6666666666666666,
-          "ci_low": 0.29999331299474324,
-          "ci_high": 0.9032285897864654,
-          "prevalence": 0.1935483870967742,
-          "n_with_event": 6
-        },
-        {
-          "event_id": "9p_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.75,
-          "ci_low": 0.3006418400969081,
-          "ci_high": 0.954412739704631,
-          "prevalence": 0.16129032258064516,
-          "n_with_event": 5
-        },
-        {
-          "event_id": "9p_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.2065493117918027,
-          "ci_high": 1.0,
-          "prevalence": 0.03225806451612903,
-          "n_with_event": 1
-        },
-        {
-          "event_id": "9p_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.75,
-          "ci_low": 0.3006418400969081,
-          "ci_high": 0.954412739704631,
-          "prevalence": 0.12903225806451613,
-          "n_with_event": 4
-        },
-        {
-          "event_id": "9q_gain",
-          "kind": "gain",
-          "tier": "after",
-          "fraction_in_tier": 0.75,
-          "ci_low": 0.3006418400969081,
-          "ci_high": 0.954412739704631,
-          "prevalence": 0.12903225806451613,
-          "n_with_event": 4
-        },
-        {
-          "event_id": "9q_loh",
-          "kind": "loh",
-          "tier": "before",
-          "fraction_in_tier": 1.0,
-          "ci_low": 0.43850296436068037,
-          "ci_high": 1.0,
-          "prevalence": 0.0967741935483871,
-          "n_with_event": 3
-        },
-        {
-          "event_id": "9q_loss",
-          "kind": "loss",
-          "tier": "after",
-          "fraction_in_tier": 0.6,
-          "ci_low": 0.23072427940911855,
-          "ci_high": 0.8823792268590028,
-          "prevalence": 0.16129032258064516,
-          "n_with_event": 5
-        }
-      ]
-    },
     "PRAD": {
       "cancer_type": "PRAD",
       "n_doubled": 105,
@@ -20641,7 +18667,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.06666666666666667,
           "n_with_event": 7
         },
@@ -20731,7 +18757,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.11428571428571428,
           "n_with_event": 12
         },
@@ -20811,7 +18837,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.047619047619047616,
           "n_with_event": 5
         },
@@ -20951,7 +18977,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.1523809523809524,
           "n_with_event": 16
         },
@@ -21341,7 +19367,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.047619047619047616,
           "n_with_event": 5
         },
@@ -21638,7 +19664,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.06896551724137931,
           "n_with_event": 6
         },
@@ -21898,7 +19924,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9388706285678009,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.8390804597701149,
           "n_with_event": 73
         },
@@ -21978,7 +20004,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9197043950765086,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.7471264367816092,
           "n_with_event": 65
         },
@@ -22068,7 +20094,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.19540229885057472,
           "n_with_event": 17
         },
@@ -22318,7 +20344,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.05747126436781609,
           "n_with_event": 5
         },
@@ -22348,7 +20374,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.1724137931034483,
           "n_with_event": 15
         },
@@ -22498,7 +20524,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.13793103448275862,
           "n_with_event": 12
         },
@@ -22705,7 +20731,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8830301998708162,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.36129032258064514,
           "n_with_event": 56
         },
@@ -22765,7 +20791,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9197043950765086,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.3870967741935484,
           "n_with_event": 60
         },
@@ -22935,7 +20961,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.1032258064516129,
           "n_with_event": 16
         },
@@ -22965,7 +20991,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8957300009841286,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.2645161290322581,
           "n_with_event": 41
         },
@@ -23475,7 +21501,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8318207737404363,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.2129032258064516,
           "n_with_event": 33
         },
@@ -23535,7 +21561,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.862023793448672,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.25161290322580643,
           "n_with_event": 39
         },
@@ -23655,7 +21681,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8318207737404363,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.17419354838709677,
           "n_with_event": 27
         },
@@ -23715,7 +21741,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.1032258064516129,
           "n_with_event": 16
         },
@@ -23745,7 +21771,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.862023793448672,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.25806451612903225,
           "n_with_event": 40
         },
@@ -23872,7 +21898,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9493488266449553,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.41150442477876104,
           "n_with_event": 93
         },
@@ -23902,7 +21928,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9577124924169734,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.4778761061946903,
           "n_with_event": 108
         },
@@ -23962,7 +21988,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.921348400123914,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.23008849557522124,
           "n_with_event": 52
         },
@@ -24202,7 +22228,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9388706285678009,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.3141592920353982,
           "n_with_event": 71
         },
@@ -24262,7 +22288,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8830301998708162,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.17699115044247787,
           "n_with_event": 40
         },
@@ -24322,7 +22348,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.0752212389380531,
           "n_with_event": 17
         },
@@ -24382,7 +22408,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8318207737404363,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.12831858407079647,
           "n_with_event": 29
         },
@@ -24672,7 +22698,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8318207737404363,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.13274336283185842,
           "n_with_event": 30
         },
@@ -24702,7 +22728,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.862023793448672,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.14601769911504425,
           "n_with_event": 33
         },
@@ -24762,7 +22788,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8984854444077807,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.18584070796460178,
           "n_with_event": 42
         },
@@ -24882,7 +22908,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.04424778761061947,
           "n_with_event": 10
         },
@@ -24912,7 +22938,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.862023793448672,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.1592920353982301,
           "n_with_event": 36
         },
@@ -25002,7 +23028,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9541818697747756,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.4690265486725664,
           "n_with_event": 106
         },
@@ -25129,7 +23155,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8830301998708162,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.2511415525114155,
           "n_with_event": 55
         },
@@ -25459,7 +23485,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9286523998213857,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.4018264840182648,
           "n_with_event": 88
         },
@@ -25579,7 +23605,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.1232876712328767,
           "n_with_event": 27
         },
@@ -25609,7 +23635,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.1461187214611872,
           "n_with_event": 32
         },
@@ -25779,7 +23805,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.0273972602739726,
           "n_with_event": 6
         },
@@ -25849,7 +23875,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.9299533790738349,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.3607305936073059,
           "n_with_event": 79
         },
@@ -25939,7 +23965,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.921348400123914,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.3698630136986301,
           "n_with_event": 81
         },
@@ -25999,7 +24025,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8318207737404363,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.2100456621004566,
           "n_with_event": 46
         },
@@ -26276,7 +24302,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.862023793448672,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.22962962962962963,
           "n_with_event": 31
         },
@@ -26336,7 +24362,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8984854444077807,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.28888888888888886,
           "n_with_event": 39
         },
@@ -26456,7 +24482,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.1111111111111111,
           "n_with_event": 15
         },
@@ -26626,7 +24652,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.1111111111111111,
           "n_with_event": 15
         },
@@ -26716,7 +24742,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.0962962962962963,
           "n_with_event": 13
         },
@@ -26776,7 +24802,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.07407407407407407,
           "n_with_event": 10
         },
@@ -26866,7 +24892,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.07407407407407407,
           "n_with_event": 10
         },
@@ -26956,7 +24982,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.862023793448672,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.2222222222222222,
           "n_with_event": 30
         },
@@ -26986,7 +25012,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.8830301998708162,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.25925925925925924,
           "n_with_event": 35
         },
@@ -27076,7 +25102,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.05185185185185185,
           "n_with_event": 7
         },
@@ -27136,7 +25162,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.037037037037037035,
           "n_with_event": 5
         },
@@ -27413,7 +25439,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.1875,
           "n_with_event": 27
         },
@@ -27703,7 +25729,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.09722222222222222,
           "n_with_event": 14
         },
@@ -27763,7 +25789,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.10416666666666667,
           "n_with_event": 15
         },
@@ -27853,7 +25879,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.034722222222222224,
           "n_with_event": 5
         },
@@ -27913,7 +25939,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.041666666666666664,
           "n_with_event": 6
         },
@@ -27933,7 +25959,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.10416666666666667,
           "n_with_event": 15
         },
@@ -28003,7 +26029,7 @@
           "tier": "after",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.027777777777777776,
           "n_with_event": 4
         },
@@ -28470,7 +26496,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.11904761904761904,
           "n_with_event": 5
         },
@@ -28550,7 +26576,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7224671969739421,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.35714285714285715,
           "n_with_event": 15
         },
@@ -28670,7 +26696,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.5101091596030786,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.16666666666666666,
           "n_with_event": 7
         },
@@ -28790,7 +26816,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.862023793448672,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.6666666666666666,
           "n_with_event": 28
         },
@@ -29090,7 +27116,7 @@
           "tier": "before",
           "fraction_in_tier": 1.0,
           "ci_low": 0.7846891945970195,
-          "ci_high": 0.9999999999999999,
+          "ci_high": 1.0,
           "prevalence": 0.38095238095238093,
           "n_with_event": 16
         },

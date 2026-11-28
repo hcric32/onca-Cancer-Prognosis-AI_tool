@@ -51,7 +51,7 @@ def test_aaa_gets_before_tier_loss_and_bbb_no_path(tmp_path: Path) -> None:
     assert ev["17p_loss"].fraction_in_tier > 0.99
     assert ev["17p_loss"].prevalence == 1.0
     assert len(ev) == len(aaa.events)
-    assert paths.approval_commit is None
+    assert paths.approval_commit == "7bd4ee3"
 
 
 def test_main_writes_tsv_and_json(tmp_path: Path) -> None:
@@ -67,3 +67,12 @@ def test_main_writes_tsv_and_json(tmp_path: Path) -> None:
     data = json.loads(j.read_text())
     assert "AAA" in data["paths"]
     assert data["built_from"].startswith("ASCAT TCGA hg19 release (raw summary.tsv sha256 ")
+
+
+def test_wilson_interval_contains_the_observed_fraction_at_the_edges() -> None:
+    for n in (1, 5, 40, 500, 4517):
+        for k in (0, n):
+            lo, hi = build_evolution_paths.wilson(k, n)
+            assert 0.0 <= lo <= k / n <= hi <= 1.0
+    lo, hi = build_evolution_paths.wilson(30, 40)
+    assert lo < 0.75 < hi

@@ -30,6 +30,9 @@ ALLOWED_NETWORK_IMPORTS: dict[str, set[str]] = {
     "scripts/build_arms.py": {"httpx"},  # downloads public cytoband data
     "scripts/build_gene_panel.py": {"httpx"},  # downloads public gene lists
     "scripts/validation/fetch_cbioportal_fga.py": {"httpx"},  # downloads public cBioPortal FGA
+    "scripts/validation/fetch_mc3.py": {"httpx"},  # downloads the open TCGA MC3 MAF (GDC)
+    "scripts/validation/relapse_next_events.py": {"httpx"},  # downloads open GDC relapse files
+    "scripts/validation/source_concordance.py": {"httpx"},  # downloads open GDC hg38 segments
     "scripts/validation/pcawg_gate.py": {"httpx"},  # downloads public PCAWG open-bucket files
     "src/onca/ui/launch.py": {"socket"},  # probes 127.0.0.1 for a free port; no outbound traffic
 }

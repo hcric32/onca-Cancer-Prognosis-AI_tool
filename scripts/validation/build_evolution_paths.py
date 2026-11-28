@@ -1,4 +1,4 @@
-"""Build the draft per-cancer-type before/after-doubling event paths from the TCGA ASCAT cohort.
+"""Build the per-cancer-type before/after-doubling event paths from the TCGA ASCAT cohort.
 
 One QC-pass tumour at a time (no results object is kept): run only the tools the evolution reading
 needs (ploidy, wgd, aneuploidy, gene_cn; not the CIN signature tool), take every event's timing
@@ -40,7 +40,8 @@ from scripts.validation._common import raw_dir
 
 log = logging.getLogger(__name__)
 
-VERSION = "2026-11-20.1"
+VERSION = "2026-11-28.1"
+APPROVAL_COMMIT = "7bd4ee3"  # the registry approval covers the path-building parameters
 PROGRESS_EVERY = 500
 Z95 = 1.959964
 PACKAGED_PATHS = Path(__file__).resolve().parents[2] / "src/onca/data/evolution_paths.json"
@@ -53,7 +54,8 @@ def wilson(k: int, n: int, z: float = Z95) -> tuple[float, float]:
     d = 1 + z * z / n
     centre = (p + z * z / (2 * n)) / d
     half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
-    return max(0.0, centre - half), min(1.0, centre + half)
+    # Float noise can put the bound a hair on the wrong side of k/n at k == 0 or k == n.
+    return max(0.0, min(p, centre - half)), min(1.0, max(p, centre + half))
 
 
 def _kind(event_id: str) -> EventKind:
@@ -199,7 +201,7 @@ def paths_from_rows(df: pd.DataFrame, raw: Path) -> tuple[EvolutionPaths, pd.Dat
     sha = hashlib.sha256((raw / "summary.tsv").read_bytes()).hexdigest()[:12]
     built = EvolutionPaths(
         version=VERSION,
-        approval_commit=None,
+        approval_commit=APPROVAL_COMMIT,
         built_from=f"ASCAT TCGA hg19 release (raw summary.tsv sha256 {sha})",
         onca_version=__version__,
         paths=paths,

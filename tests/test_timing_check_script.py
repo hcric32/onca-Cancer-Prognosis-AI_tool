@@ -40,7 +40,8 @@ def _pool(
         pool_id=pool_id, kind=kind, arm="" if kind == "wgd" else pool_id[4:], major=major,
         minor=minor, status=status, n_snv_input=n, n_snv=n, n_clonal_snv=n, n_early=0, n_late=0,
         time=t, time_lo=lo, time_up=up, time_2nd=t2[0], time_2nd_lo=t2[1], time_2nd_up=t2[2],
-        timing_class="", timing_tier="", purity=0.8, tumour_n_snv=500, reads_per_clonal_copy=20.0, r_error=r_error,
+        timing_class="", timing_tier="", purity=0.8, tumour_n_snv=500,
+        reads_per_clonal_copy=20.0, r_error=r_error,
     )  # fmt: skip
 
 

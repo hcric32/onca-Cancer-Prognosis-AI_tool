@@ -105,7 +105,8 @@ def evolution_lines(ts: TumourSet) -> list[str]:
     "Gained since" is shown only for tumours declared related, and only between a baseline and
     a tumour that both have timing labels (placed or labels only). A gained event is a counted
     event of the later tumour that the baseline lacks among all its events, ambiguous ones
-    included (as ``place`` treats "have")."""
+    included (as ``place`` treats "have"). If the later tumour has no counted events at all the
+    line says "not assessed" rather than "none", so an empty list is never read as a finding."""
     lines: list[str] = []
     for t in ts.tumours:
         lines.append(f"{t.label}: {evolution_line(t.results.evolution)}")
@@ -119,9 +120,13 @@ def evolution_lines(ts: TumourSet) -> list[str]:
         for t in others:
             if not _has_labels(t):
                 continue
-            new = [e for e in _counted(t) if e not in have]
+            counted = _counted(t)
+            new = [e for e in counted if e not in have]
             where = f" in {t.label}" if len(others) > 1 else ""
-            names = ", ".join(event_name(e) for e in new) or "none"
+            if not counted:
+                names = f"not assessed (no event in {t.label} is validated to count yet)"
+            else:
+                names = ", ".join(event_name(e) for e in new) or "none"
             lines.append(f"Gained since {base.label}{where}: {names}")
     if any(t.results.evolution is not None for t in ts.tumours):
         lines.append(RESEARCH_LINE)

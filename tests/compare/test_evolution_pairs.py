@@ -92,6 +92,17 @@ def test_gained_none_when_nothing_new(tmp_path: Path) -> None:
     assert "Gained since A: none" in cf.evolution
 
 
+def test_gained_says_nothing_counted_when_later_tumour_has_no_counted_events(
+    tmp_path: Path,
+) -> None:
+    uncounted = _reading(_event("8q_gain", "gain", "after", False))
+    a, b = _tumours(tmp_path, A_READ, uncounted)
+    cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
+    assert _gained(cf.evolution) == [
+        "Gained since A: not assessed (no event in B is validated to count yet)"
+    ]
+
+
 def test_pre_stage_tumour_says_not_run_and_has_no_gained(tmp_path: Path) -> None:
     a, b = _tumours(tmp_path, A_READ, None)
     cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)

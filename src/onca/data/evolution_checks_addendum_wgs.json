@@ -13,7 +13,7 @@
       "basis": "onca_rule_of_thumb",
       "min_n": 100,
       "n_definition": "gain events labelled before/after by both sides, from at least 20 tumours and with at least 10 events in each mutation-timing class",
-      "reasoning": "Same question, method and marks as check 1, on an independent cohort (ICGC whole genomes, not TCGA exomes). At most one in five clear labels contradicted; a little below the arm-call bar (0.85) because GRITIC (Baker 2024) found 29.8% of posterior probability on gained segments of doubled tumours on non-parsimonious routes. At n = 100 and 0.80 the 95% Wilson interval is 0.71-0.87. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one.",
+      "reasoning": "Same question, code and marks as check 1, on an independent cohort (ICGC whole genomes, not TCGA exomes); same method except one declared deviation: no SNV-weighted pooling fallback (check 1 timing_pooling_fallback snv_weighted), because no per-segment PCAWG run exists; 0 of check 1's 89 clear gain events used that fallback. At most one in five clear labels contradicted; a little below the arm-call bar (0.85) because GRITIC (Baker 2024) found 29.8% of posterior probability on gained segments of doubled tumours on non-parsimonious routes. At n = 100 and 0.80 the 95% Wilson interval is 0.71-0.87. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one.",
       "on_fail": "Check 1w fails; under rule B gain timing stays 'not validated' and gains do not count toward placement or 'what comes next'; the result is shown. Too few events (below min_n) = 'not enough data'; a stopped data gate, a sanity gate failed twice or a missing input = 'not run'. Neither is a pass or a fail, and both leave gain timing not validated."
     },
     {
@@ -98,8 +98,8 @@
     "must_not_fail": "1",
     "blocking_outcomes_of_1": ["fail", "kappa_undefined"],
     "decision_date": "2026-12-02",
-    "owner_exception": "Owner exception (rule B, approved by Harry on 2026-12-02, for evolution.timing.gain only): check 1 (TCGA exome) stays 'not enough data (89/100)' and its marks and result are unchanged. Gain timing is validated because check 1w passed on PCAWG whole genomes (agreement {agreement}, kappa {kappa}; {n_events} gains in {n_tumours} tumours) and check 1 did not fail.",
-    "user_text_validated": "Before/after-doubling labels for arm gains are validated under a written owner exception (rule B, approved 2026-12-02): they passed the whole-genome check on PCAWG (agreement {agreement} of {n_events} gains in {n_tumours} tumours, kappa {kappa}) and the exome check on TCGA did not fail. The exome check is still shown with its own result. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. (see docs/validation/evolution-checks.md)",
+    "owner_exception": "Owner exception (rule B, approved by Harry on 2026-12-02, for evolution.timing.gain only): check 1 (TCGA exome) stays 'not enough data (89/100)' and its marks and result are unchanged. Gain timing is validated because check 1w passed on PCAWG whole genomes (agreement {agreement}, kappa {kappa}; {n_events} gains in {n_tumours} tumours) and check 1 did not fail or come out undefined (kappa).",
+    "user_text_validated": "Before/after-doubling labels for arm gains are validated under a written owner exception (rule B, approved 2026-12-02): they passed the whole-genome check on PCAWG (agreement {agreement} of {n_events} gains in {n_tumours} tumours, kappa {kappa}) and the exome check on TCGA did not fail or come out undefined (kappa). The exome check is still shown with its own result. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. (see docs/validation/evolution-checks.md)",
     "user_text_blocked_by_check1": "Before/after-doubling labels for arm gains are not validated: they passed the whole-genome check on PCAWG, but the exome check on TCGA did not pass cleanly (it failed, or its kappa could not be computed), and the rule needs both. Gain labels are shown but do not count toward the path. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. (see docs/validation/evolution-checks.md)"
   },
   "sanity_gate": {
@@ -111,7 +111,14 @@
     "published_column": "WGD.time",
     "published_unit": "years before diagnosis (inferred at the data gate 2026-12-02; no file states the unit)",
     "transform": "1 - WGD.time / age",
-    "transform_caveat": "Approximate molecular time assuming a constant mutation rate from birth. It ignores PCAWG's rate-acceleration column (accel: 2.5x, 5x or 7.5x by histology) and PCAWG's real-time estimate is built from CpG>TpG mutations only, whereas our WGD-pool time uses all SNVs; both lower rho for reasons that are not adapter errors.",
+    "transform_caveat": "Approximate molecular time. (a) Assumes a constant mutation rate from birth and ignores PCAWG's rate-acceleration column (accel: 2.5x, 5x or 7.5x by histology). (b) PCAWG's real-time estimate uses CpG>TpG mutations only; ours uses all SNVs. (c) PCAWG used the consensus subclonal clusters; ours assumes one clonal cluster at purity (late bias varying per tumour). (d) PCAWG's WGD time is computeWgdParamDeam's main-cluster pooled major-copy-2 estimate; ours is the pooled 2:2 segment only. A correct pipeline may land near or below 0.80; under the bug-only fix round a no-bug fail leaves gain timing not validated.",
+    "min_rho_status": "drafted 0.8; open choice FOR APPROVAL among mark_options",
+    "mark_options": [
+      "(i) keep rho >= 0.80",
+      "(ii) rho >= 0.70 (still catches gross adapter bugs, typically rho 0-0.4; rule of thumb)",
+      "(iii) exact inversion of PCAWG's real-time model with accel and pinned PCAWG-final.R; feasibility not settled from local files (code and 2018_05_acceleration.txt not local); removes caveat (a) only",
+      "(iv) decide on within-accel stratified rho (combination rule to be fixed at approval)"
+    ],
     "reported_only": "rho within each accel group (2.5x, 5x, 7.5x)",
     "max_attempts": 2
   },

@@ -752,8 +752,8 @@ sha256).
 
 Check 1's question, asked again on a new and independent cohort: do Onca's copy-number-only
 "before doubling" / "after doubling" labels for arm gains agree with mutation-based timing
-(MutationTimeR, which reads SNV allele fractions)? Same method, same code and same marks as check
-1. The cohort is the open ICGC part of PCAWG: whole genomes (not exomes), GRCh37, no TCGA donors.
+(MutationTimeR, which reads SNV allele fractions)? Same code and same marks as check 1, and the
+same method except one declared deviation: no SNV-weighted fallback (step 4). The cohort is the open ICGC part of PCAWG: whole genomes (not exomes), GRCh37, no TCGA donors.
 Onca's labels never use mutations, so the two sides stay independent.
 
 ### Data gate counts (Tasks 1–3; no timing)
@@ -856,7 +856,8 @@ dropped and counted. `star` (consensus confidence) is kept as a column, never fi
 - SNV rule: `Variant_Type == SNP` (no MNVs or indels), with `t_ref_count` and `t_alt_count`
   present. The file is already PASS-only consensus (≥ 2 of 4 callers), so there is no extra
   caller filter. GRCh37, no liftover, "chr" prefix stripped.
-- Timing: `mutation_timing_pooled.py` / `.R`, unchanged in method. That means pooling, ≥ 20
+- Timing: `mutation_timing_pooled.py` / `.R`, unchanged in method except for the fallback
+  deviation below. That means pooling, ≥ 20
   clonal SNVs per pooled arm and for the pooled 2:2 WGD segment, ≥ 5 reads per clonal copy, arm
   coverage ≥ 0.5, dominant state ≥ 0.8, gain column by major copy number (3 → `time_2nd`, 4 →
   `time`), and `n.boot` 200. It is fed the same consensus segments and purity the labels came
@@ -866,36 +867,75 @@ dropped and counted. `star` (consensus confidence) is kept as a column, never fi
   consequence of the rule, not a reason to change it.
 - Only the 496 usable Onca-doubled tumours are timed. Outputs go to
   `validation/pcawg/mutation_timing_pooled/`; the MC3 outputs are untouched.
-- No weighted fallback: no per-segment run exists for PCAWG. A tumour whose pooling fails is
-  counted as an exclusion.
+- **Deviation from check 1 — no weighted fallback — FOR APPROVAL.** Check 1's frozen registry
+  sets `timing_pooling_fallback: "snv_weighted"`: if pooling fails for a tumour, the SNV-weighted
+  mean of per-segment times is used and flagged. 1w has no per-segment MutationTimeR run for
+  PCAWG, so it has no fallback. A tumour or arm whose pooling fails is counted as an exclusion
+  instead. How much this matters for the comparison with check 1: of check 1's 89 clear gain
+  events (66 tumours), **0 events from 0 tumours** used the fallback. All 89 have
+  `time_method` and `wgd_method` = `pooled`. This was counted from
+  `~/onca-data/validation/timing_check_events.tsv` (rows with `kind == gain` and both labels
+  before/after) on 2026-12-02. So check 1's result rests on pooled times only, the same estimator
+  1w will use.
 
 **Step 5 — pipeline sanity gate (blinded) — FOR APPROVAL (mark, column, transform).**
 - Before any Onca label is compared with any timing, **our** WGD-pool `time` (rows `kind ==
   "wgd"`, `status == "ok"`) is compared with the published `WGD.time` for tumours in both. The
   join is the published `uuid` = aliquot name. The gate never reads labels or arm rows.
-- **Statistic and mark:** Spearman ρ ≥ **0.80** on ≥ **50** tumours (Onca rule of thumb). At most
-  313 tumours are available; fewer will remain after the timing filters.
+- **Statistic and mark:** Spearman ρ on ≥ **50** tumours. The mark is drafted at ρ ≥ **0.80**
+  (Onca rule of thumb, from the design). It is an open choice for Harry: see "Choosing the mark"
+  below. At most 313 tumours are available; fewer will remain after the timing filters.
 - **Column and transform:** `WGD.time` with `transform = 1 - WGD.time / age`. This turns years
   before diagnosis into an approximate molecular time (0 = birth, 1 = diagnosis).
 - **Why a transform is needed even with ranks.** Spearman ignores units only under one monotone
   map shared by all tumours. Here the map differs per tumour, because each has its own age (and
   its own `accel`). Raw years would rank an older patient's doubling as "earlier" just because
   the patient is older.
-- **Caveats, stated now so they cannot be used as excuses later:**
-  - The transform assumes a constant mutation rate from birth and ignores `accel` (2.5x / 5x /
-    7.5x).
-  - PCAWG's real-time estimate counts CpG>TpG mutations only; our time uses all SNVs.
-  - Both lower ρ for reasons other than an adapter bug. So a gate fail is a reason to look for a
-    bug, not proof of one.
-  - The mark is not lowered for these reasons.
-- **Reported only:** ρ within each `accel` group.
+- **Caveats, stated now so they cannot be used as excuses later.** Even with a correct pipeline,
+  the two times differ in four ways:
+  - (a) The transform assumes a constant mutation rate from birth and ignores `accel` (2.5x / 5x
+    / 7.5x).
+  - (b) PCAWG's real-time estimate counts CpG>TpG mutations only; our time uses all SNVs.
+  - (c) PCAWG's timing used the consensus subclonal clusters. Ours assumes one clonal cluster at
+    purity: the open files carry no subclonal reconstruction, which is controlled. Subclonal
+    SNVs are then forced to multiplicity 1, which biases our time late. The size of that bias
+    varies per tumour with its subclonal share.
+  - (d) PCAWG's WGD time is `computeWgdParamDeam`'s main-cluster estimate. That estimate takes
+    segments whose interval includes the main cluster of segment times and pools their
+    major-copy-2 states (2:2, 2:1, 2:0). Ours is the pooled 2:2 segment only, with no
+    main-cluster filter. These are different estimators.
+- **What this means.** A correct pipeline may still land near or below 0.80. The frozen rules say
+  the fix round is for a bug only and that nothing is relaxed. So a fail with no bug behind it
+  would make 1w "not run", and gain timing would stay not validated. Harry should choose the mark
+  knowing this.
+- **Choosing the mark — FOR APPROVAL (no option is picked here).**
+  - (i) **Keep ρ ≥ 0.80** (the design's draft and the addendum's current value). This is the
+    strictest. It carries the risk above of a no-bug fail.
+  - (ii) **ρ ≥ 0.70.** It still catches gross adapter bugs, such as wrong units, swapped purity or
+    shifted coordinates, which typically give ρ of about 0–0.4. That figure is a rule of thumb,
+    not measured here. It leaves room for caveats (a)–(d).
+  - (iii) **Exact inversion of PCAWG's real-time model**, using `accel` and the PCAWG-final.R code
+    at a pinned commit. **Feasibility is not settled from local files.**
+    - The code is not in the repo or under `~/onca-data`. The open
+      `2018_05_acceleration.txt` was listed in the bucket but not downloaded.
+    - The timing table does carry `age`, `accel`, `CpG_TpG_trunk_pwradj` and
+      `WGD.CpG_TpG_total`. Whether the model needs further parameters that are not open is
+      unknown until the code is read.
+    - Even an exact inversion would only remove caveat (a). It would recover PCAWG's CpG>TpG,
+      subclone-aware, main-cluster molecular time, so caveats (b)–(d) would remain.
+  - (iv) **Decide on the within-`accel` stratified ρ.** Compute ρ inside each `accel` group, which
+    removes most of caveat (a)'s distortion between groups. The rule for combining groups would
+    need fixing now, for example every group with ≥ 20 tumours meeting the mark. Groups now:
+    5x 216, 7.5x 84, 2.5x 13 tumours before timing filters, so the 2.5x group would likely be
+    too small.
+- **Reported only (whatever is chosen):** ρ within each `accel` group.
 - **Outcomes.** Pass: go to step 6. Fail: 1w is not run. One documented fix round is allowed, for
   a pipeline bug only (units, purity, coordinates). It is logged in the methods log before any
   label–timing comparison, and the gate is re-run once. A second fail, or fewer than 50 tumours
   at the gate, means 1w = **not run**, recorded with the reason.
 
 **Step 6 — check 1w (decides).** `timing_check.py`'s event table and `check1` logic run unchanged
-on the PCAWG labels and timings. That includes the clarity rule (arm interval entirely below the
+on the PCAWG labels and timings, with no fallback timing input (the step 4 deviation). That includes the clarity rule (arm interval entirely below the
 WGD interval → before, entirely above → after, otherwise ambiguous), the excluded categories and
 `_kind_stats`. **Marks, check 1's verbatim:** agreement ≥ 0.80 **and** κ ≥ 0.60, on ≥ 100 clear
 gain events from ≥ 20 tumours, with ≥ 10 per mutation-timing class. Below that: "not enough
@@ -943,14 +983,15 @@ How it is recorded:
 > Owner exception (rule B, approved by Harry on 2026-12-02, for evolution.timing.gain only): check
 > 1 (TCGA exome) stays 'not enough data (89/100)' and its marks and result are unchanged. Gain
 > timing is validated because check 1w passed on PCAWG whole genomes (agreement {agreement},
-> kappa {kappa}; {n_events} gains in {n_tumours} tumours) and check 1 did not fail.
+> kappa {kappa}; {n_events} gains in {n_tumours} tumours) and check 1 did not fail or come out
+> undefined (kappa).
 
 What users see for each combination:
 - **1w pass, check 1 pass or not enough data → validated:**
   - "Before/after-doubling labels for arm gains are validated under a written owner exception
     (rule B, approved 2026-12-02): they passed the whole-genome check on PCAWG (agreement
     {agreement} of {n_events} gains in {n_tumours} tumours, kappa {kappa}) and the exome check on
-    TCGA did not fail. The exome check is still shown with its own result. *[circular sentence]*
+    TCGA did not fail or come out undefined (kappa). The exome check is still shown with its own result. *[circular sentence]*
     (see …)"
   - Check 1 is still shown as "not enough data (89/100)" with its own wording.
 - **1w pass, check 1 fail or kappa undefined → not validated:** "Before/after-doubling labels for

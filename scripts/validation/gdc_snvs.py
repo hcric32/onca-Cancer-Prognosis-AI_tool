@@ -38,10 +38,11 @@ MIN_CALLERS = 2
 CHAIN_URL = "https://hgdownload.soe.ucsc.edu/goldenPath/hg38/liftOver/hg38ToHg19.over.chain.gz"
 CHAIN_NAME = "hg38ToHg19.over.chain.gz"
 SNV_RULE = (
-    'Variant_Type == "SNP", FILTER == "PASS", numeric t_ref_count and t_alt_count, '
+    'Variant_Type == "SNP", GDC_FILTER empty (open masked MAFs have no FILTER column; GDC_FILTER '
+    'flags gdc_pon and NonExonic), numeric t_ref_count and t_alt_count, '
     f">= {MIN_CALLERS} callers (callers split on ';')"
 )
-REQUIRED_COLUMNS = ("callers", "FILTER", "t_ref_count", "t_alt_count")
+REQUIRED_COLUMNS = ("callers", "GDC_FILTER", "t_ref_count", "t_alt_count")
 SNV_COLUMNS = ["chr", "pos", "ref", "alt", "t_ref_count", "t_alt_count"]
 LIFT_DROPS = ("unmapped", "other_chromosome", "minus_strand")
 _FIELDS = (
@@ -184,7 +185,7 @@ def untimed_targets(
 
 
 def parse_maf(path: Path) -> pd.DataFrame:
-    """PASS SNVs called by at least MIN_CALLERS callers, hg38, chr prefix stripped."""
+    """Unflagged SNVs called by at least MIN_CALLERS callers, hg38, chr prefix stripped."""
     maf = pd.read_csv(path, sep="\t", comment="#", dtype=str, low_memory=False)
     missing = [c for c in REQUIRED_COLUMNS if c not in maf.columns]
     if missing:
@@ -194,7 +195,7 @@ def parse_maf(path: Path) -> pd.DataFrame:
     n_callers = maf["callers"].fillna("").str.split(";").map(lambda c: len([x for x in c if x]))
     keep = (
         (maf["Variant_Type"] == "SNP")
-        & (maf["FILTER"] == "PASS")
+        & maf["GDC_FILTER"].fillna("").isin(["", "PASS"])
         & ref.notna()
         & alt.notna()
         & (n_callers >= MIN_CALLERS)

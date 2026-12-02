@@ -168,7 +168,7 @@ def test_fetch_listing_filter_and_truncation_guard():
 
 _COLS = [
     "Chromosome", "Start_Position", "Reference_Allele", "Tumor_Seq_Allele2", "Variant_Type",
-    "FILTER", "t_ref_count", "t_alt_count", "callers",
+    "GDC_FILTER", "t_ref_count", "t_alt_count", "callers",
 ]  # fmt: skip
 
 
@@ -180,11 +180,11 @@ def _write_maf(path: Path, rows: list[list[str]], cols: list[str] = _COLS) -> Pa
 
 
 _ROWS = [
-    ["chr1", "100", "A", "G", "SNP", "PASS", "20", "10", "mutect2;varscan2;muse"],
-    ["chr1", "200", "A", "G", "SNP", "PASS", "20", "10", "mutect2"],
-    ["chr1", "300", "A", "G", "SNP", "panel_of_normals", "20", "10", "mutect2;muse"],
-    ["chr1", "400", "AC", "GT", "DNP", "PASS", "20", "10", "mutect2;muse"],
-    ["chr1", "500", "A", "G", "SNP", "PASS", "20", "", "mutect2;muse"],
+    ["chr1", "100", "A", "G", "SNP", "", "20", "10", "mutect2;varscan2;muse"],
+    ["chr1", "200", "A", "G", "SNP", "", "20", "10", "mutect2"],
+    ["chr1", "300", "A", "G", "SNP", "gdc_pon", "20", "10", "mutect2;muse"],
+    ["chr1", "400", "AC", "GT", "DNP", "", "20", "10", "mutect2;muse"],
+    ["chr1", "500", "A", "G", "SNP", "", "20", "", "mutect2;muse"],
 ]
 
 
@@ -251,7 +251,7 @@ def _pick(code, file_id):
 
 
 def test_build_parquet_keeps_most_snv_maf_per_tumour(tmp_path):
-    good = ["chr1", "{p}", "A", "G", "SNP", "PASS", "20", "10", "mutect2;muse"]
+    good = ["chr1", "{p}", "A", "G", "SNP", "", "20", "10", "mutect2;muse"]
     maf_dir = tmp_path / "mafs"
     maf_dir.mkdir()
     _write_maf(maf_dir / "f1.maf.gz", [[*good[:1], "100", *good[2:]]])

@@ -66,22 +66,26 @@ def select_pcawg(cohort: pd.DataFrame, labels: pd.DataFrame, snvs: pd.DataFrame)
     return s[SELECT_COLUMNS].sort_values("name").reset_index(drop=True)
 
 
-def _our_wgd_times(pooled_dir: Path) -> pd.DataFrame:
-    """(name, time) of every tumour whose WGD pool was timed.
+def _our_wgd_times(pooled_dir: Path, selected: set[str] | None = None) -> tuple[pd.DataFrame, int]:
+    """((name, time) of every tumour whose WGD pool was timed, number dropped for > 1 such row).
 
     BLINDING: only rows with kind == "wgd" and status == "ok" are kept, and only the kind, status
     and time columns are read. Arm rows and Onca labels are never read here, so the gate cannot
-    see how any label compares with any timing.
+    see how any label compares with any timing. `selected` (tumour names) limits the files read
+    to the tumours selected for timing; it carries names only, no labels.
     """
     rows = []
+    n_multi = 0
     for f in sorted(pooled_dir.glob("*.tsv")):
-        if f.stat().st_size == 0:
+        if f.stat().st_size == 0 or (selected is not None and f.stem not in selected):
             continue
-        t = pd.read_csv(f, sep="\t", usecols=["kind", "status", "time"])
+        t = pd.read_csv(f, sep="	", usecols=["kind", "status", "time"])
         w = t[(t["kind"] == "wgd") & (t["status"] == "ok")]
         if len(w) == 1:
             rows.append({"name": f.stem, "time": float(w["time"].iloc[0])})
-    return pd.DataFrame(rows, columns=["name", "time"])
+        elif len(w) > 1:
+            n_multi += 1
+    return pd.DataFrame(rows, columns=["name", "time"]), n_multi
 
 
 def _published_value(published: pd.DataFrame, cfg: dict[str, Any]) -> pd.Series:
@@ -97,10 +101,34 @@ def _published_value(published: pd.DataFrame, cfg: dict[str, Any]) -> pd.Series:
 
 
 def _rho(a: pd.Series, b: pd.Series) -> float | None:
+    """Unrounded Spearman rho; None when it is undefined. Round only for output."""
     if len(a) < 3 or a.nunique() < 2 or b.nunique() < 2:
         return None
     r = float(spearmanr(a, b).statistic)
-    return None if np.isnan(r) else round(r, 4)
+    return None if np.isnan(r) else r
+
+
+def _r4(x: float | None) -> float | None:
+    return None if x is None else round(x, 4)
+
+
+def _check_attempt(out: Path, attempt: int, max_attempts: int) -> None:
+    """Enforce the approved attempt limit (addendum sanity_gate.max_attempts) before any work."""
+    if attempt < 1 or attempt > max_attempts:
+        raise ValueError(f"sanity gate attempt {attempt} not allowed (1..{max_attempts})")
+    mine = out.with_name(f"{out.stem}_attempt{attempt}.json")
+    if mine.exists():
+        raise ValueError(f"sanity gate attempt {attempt} already run ({mine}); refusing to re-run")
+    if attempt > 1:
+        prev = out.with_name(f"{out.stem}_attempt{attempt - 1}.json")
+        if not prev.exists():
+            raise ValueError(f"sanity gate attempt {attempt} needs attempt {attempt - 1} first")
+        prior = json.loads(prev.read_text()).get("outcome")
+        if prior not in ("fail", "not_enough_data"):
+            raise ValueError(
+                f"sanity gate attempt {attempt} allowed only after attempt {attempt - 1} "
+                f"failed or had not enough data (it was {prior!r})"
+            )
 
 
 def sanity_gate(
@@ -109,12 +137,16 @@ def sanity_gate(
     cfg: dict[str, Any],
     attempt: int,
     out: Path | None = None,
+    selected: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Blinded pipeline sanity gate (check 1w step 5); writes and returns the result."""
-    max_attempts = int(cfg["max_attempts"])
-    if attempt < 1 or attempt > max_attempts:
-        raise ValueError(f"sanity gate attempt {attempt} not allowed (1..{max_attempts})")
-    ours = _our_wgd_times(pooled_dir)
+    """Blinded pipeline sanity gate (check 1w step 5); writes and returns the result.
+
+    Raises ValueError, writing nothing, if the attempt is out of range, was already run, or is
+    attempt 2 without a failed / not-enough-data attempt 1.
+    """
+    out = out or pcawg_dir() / "sanity_gate.json"
+    _check_attempt(out, attempt, int(cfg["max_attempts"]))
+    ours, n_multi = _our_wgd_times(pooled_dir, selected)
     pub = pd.DataFrame(
         {
             "name": published["uuid"].astype(str),
@@ -122,8 +154,10 @@ def sanity_gate(
             "accel": published["accel"].astype(str) if "accel" in published else "",
         }
     )
-    joined = ours.merge(pub, on="name", how="inner")
-    joined = joined[np.isfinite(joined["time"]) & np.isfinite(joined["published"])]
+    joined_all = ours.merge(pub, on="name", how="inner")
+    bad_pub = ~np.isfinite(joined_all["published"])  # missing / <= 0 age, non-numeric WGD.time
+    bad_ours = ~np.isfinite(joined_all["time"]) & ~bad_pub
+    joined = joined_all[~bad_pub & ~bad_ours]
     n = len(joined)
     rho = _rho(joined["time"], joined["published"])
     if n < int(cfg["min_n"]):
@@ -133,20 +167,25 @@ def sanity_gate(
     else:
         outcome = "fail"
     by_accel = {
-        str(g): {"n": len(d), "rho": _rho(d["time"], d["published"])}
+        str(g): {"n": len(d), "rho": _r4(_rho(d["time"], d["published"]))}
         for g, d in joined.groupby("accel")
         if g not in ("", "nan")
     }
     result: dict[str, Any] = {
         "attempt": attempt,
         "n": n,
-        "rho": rho,
+        "rho": _r4(rho),
         "outcome": outcome,
         "column": cfg["published_column"],
         "transform": cfg.get("transform"),
         "min_rho": cfg["min_rho"],
         "min_n": cfg["min_n"],
         "n_our_wgd_ok": len(ours),
+        "n_joined": len(joined_all),
+        "n_excluded_invalid": int(bad_pub.sum()),
+        "n_excluded_our_time_missing": int(bad_ours.sum()),
+        "n_multi_wgd_dropped": n_multi,
+        "n_selected": None if selected is None else len(selected),
         "n_published": int(pub["published"].notna().sum()),
         "rho_by_accel": by_accel,
         "rho_by_accel_note": "reported only (addendum sanity_gate.reported_only); never decides",
@@ -155,7 +194,6 @@ def sanity_gate(
     if outcome == "not_enough_data":
         # check 1w is then not_run with this reason
         result["not_run_reason"] = NOT_ENOUGH_REASON
-    out = out or pcawg_dir() / "sanity_gate.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(result, indent=2) + "\n"
     out.with_name(f"{out.stem}_attempt{attempt}.json").write_text(text)
@@ -174,6 +212,12 @@ def _refuse_unapproved() -> bool:
     return False
 
 
+def _cohort_and_labels(src: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    cohort = pd.read_csv(src / "cohort" / "cohort.tsv", sep="	", dtype={"name": str})
+    labels = pd.read_csv(src / "evolution_labels_pcawg.tsv", sep="	", dtype={"case": str})
+    return cohort, labels
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -188,8 +232,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     src = pcawg_dir()
     if args.cmd == "run":
-        cohort = pd.read_csv(src / "cohort" / "cohort.tsv", sep="\t", dtype={"name": str})
-        labels = pd.read_csv(src / "evolution_labels_pcawg.tsv", sep="\t", dtype={"case": str})
+        cohort, labels = _cohort_and_labels(src)
         snvs = pd.read_parquet(src / "cohort" / "pcawg_snvs.parquet")
         print(f"PCAWG SNVs: {len(snvs)} in {snvs['barcode16'].nunique()} tumours", flush=True)
         selected = select_pcawg(cohort, labels, snvs)
@@ -207,7 +250,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     cfg = load_wgs_addendum().sanity_gate
     published = pd.read_csv(src / cfg["published_file"], sep="\t")
-    res = sanity_gate(timing_dir(), published, cfg, args.attempt)
+    cohort, labels = _cohort_and_labels(src)
+    snvs = pd.read_parquet(
+        src / "cohort" / "pcawg_snvs.parquet", columns=["barcode16", "t_ref_count", "t_alt_count"]
+    )
+    # names of the tumours selected for timing (same rule as `run`); no label reaches the gate
+    names = set(select_pcawg(cohort, labels, snvs)["name"].astype(str))
+    del snvs
+    try:
+        res = sanity_gate(timing_dir(), published, cfg, args.attempt, selected=names)
+    except ValueError as exc:
+        print(f"refusing to run: {exc}", file=sys.stderr)
+        return 2
     print(json.dumps(res, indent=2), flush=True)
     return 0
 

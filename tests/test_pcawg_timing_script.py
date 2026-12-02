@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -119,7 +120,7 @@ def test_sanity_gate_pass_fail_and_min_n(tmp_path: Path) -> None:
     tp = tmp_path / "n49"
     tp.mkdir()
     res = pt.sanity_gate(
-        _pooled(tp, list(mol[:49])), _published(49, list(mol[:49])), CFG, 1, out=out
+        _pooled(tp, list(mol[:49])), _published(49, list(mol[:49])), CFG, 1, out=tp / "s.json"
     )
     assert res["outcome"] == "not_enough_data"
     assert res["n"] == 49
@@ -129,7 +130,11 @@ def test_sanity_gate_pass_fail_and_min_n(tmp_path: Path) -> None:
     ts = tmp_path / "shuf"
     ts.mkdir()
     res = pt.sanity_gate(
-        _pooled(ts, list(rng.permutation(mol))), _published(50, list(mol)), CFG, 1, out=out
+        _pooled(ts, list(rng.permutation(mol))),
+        _published(50, list(mol)),
+        CFG,
+        1,
+        out=ts / "s.json",
     )
     assert res["outcome"] == "fail"
     assert res["rho"] < CFG["min_rho"]
@@ -182,3 +187,62 @@ def test_run_refuses_without_approved_addendum(
     assert pt.main(["run", "--limit", "1"]) == 2
     assert "approval" in capsys.readouterr().err
     assert pt.main(["sanity", "--attempt", "1"]) == 2
+
+
+def _gate_inputs(tmp_path: Path, n: int = 60) -> tuple[Path, pd.DataFrame]:
+    mol = np.linspace(0.1, 0.9, n)
+    return _pooled(tmp_path, list(mol)), _published(n, list(mol))
+
+
+def test_sanity_refuses_rerun_of_same_attempt(tmp_path: Path) -> None:
+    d, pub = _gate_inputs(tmp_path)
+    out = tmp_path / "sanity_gate.json"
+    pt.sanity_gate(d, pub, CFG, 1, out=out)
+    before = (tmp_path / "sanity_gate_attempt1.json").read_text()
+    out.unlink()
+    with pytest.raises(ValueError, match="already run"):
+        pt.sanity_gate(d, pub, CFG, 1, out=out)
+    assert not out.exists()  # nothing written
+    assert (tmp_path / "sanity_gate_attempt1.json").read_text() == before
+
+
+def test_sanity_attempt_2_needs_failed_attempt_1(tmp_path: Path) -> None:
+    d, pub = _gate_inputs(tmp_path)
+    out = tmp_path / "sanity_gate.json"
+    with pytest.raises(ValueError, match="needs attempt 1"):
+        pt.sanity_gate(d, pub, CFG, 2, out=out)
+    assert not out.exists() and not (tmp_path / "sanity_gate_attempt2.json").exists()
+    assert pt.sanity_gate(d, pub, CFG, 1, out=out)["outcome"] == "pass"
+    with pytest.raises(ValueError, match="failed or had not enough data"):
+        pt.sanity_gate(d, pub, CFG, 2, out=out)
+    assert not (tmp_path / "sanity_gate_attempt2.json").exists()
+    # after a failed attempt 1, attempt 2 runs
+    a1 = tmp_path / "sanity_gate_attempt1.json"
+    a1.write_text(json.dumps({**json.loads(a1.read_text()), "outcome": "fail"}))
+    assert pt.sanity_gate(d, pub, CFG, 2, out=out)["attempt"] == 2
+    assert (tmp_path / "sanity_gate_attempt2.json").exists()
+
+
+def test_sanity_compares_unrounded_rho(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    d, pub = _gate_inputs(tmp_path)
+    monkeypatch.setattr(pt, "spearmanr", lambda a, b: SimpleNamespace(statistic=0.69996))
+    res = pt.sanity_gate(d, pub, CFG, 1, out=tmp_path / "s.json")
+    assert res["rho"] == pytest.approx(0.7)  # rounded for output only
+    assert res["outcome"] == "fail"
+
+
+def test_sanity_counts_exclusions_and_selected_only(tmp_path: Path) -> None:
+    d, pub = _gate_inputs(tmp_path)
+    pub.loc[0, "age"] = 0  # t0: age <= 0
+    pub["WGD.time"] = pub["WGD.time"].astype(object)
+    pub.loc[1, "WGD.time"] = "NA"  # t1: non-numeric
+    two = pd.read_csv(d / "t2.tsv", sep="\t")  # t2: two wgd-ok rows
+    pd.concat([two, two.iloc[[0]]]).to_csv(d / "t2.tsv", sep="\t", index=False)
+    selected = {f"t{i}" for i in range(59)}  # t59 was not selected
+    res = pt.sanity_gate(d, pub, CFG, 1, out=tmp_path / "s.json", selected=selected)
+    assert res["n_multi_wgd_dropped"] == 1
+    assert res["n_our_wgd_ok"] == 58  # 60 files - t59 (not selected) - t2 (two rows)
+    assert res["n_joined"] == 58
+    assert res["n_excluded_invalid"] == 2
+    assert res["n"] == 56
+    assert res["n_selected"] == 59

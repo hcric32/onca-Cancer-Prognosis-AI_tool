@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from functools import cache
 from importlib.resources import files
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -38,10 +38,20 @@ class EvolutionCheck(BaseModel):
     reasoning: str = ""
     on_fail: str = ""
     requires: list[str] = Field(default_factory=list)  # groups that must pass first
+    # Set by load_wgs_addendum on addendum checks; None means the registry's approval_commit.
+    approval_commit: str | None = None
+    # Outcome when the check's summary file is missing (addendum checks: "not_run").
+    missing_summary_outcome: Literal["not_enough_data", "not_run"] = "not_enough_data"
 
 
 OutcomeKind = Literal[
-    "pass", "fail", "not_enough_data", "not_interpretable", "not_evaluable", "kappa_undefined"
+    "pass",
+    "fail",
+    "not_enough_data",
+    "not_interpretable",
+    "not_evaluable",
+    "kappa_undefined",
+    "not_run",  # check 1w: data gate stopped, sanity gate failed twice, or an input missing
 ]
 
 
@@ -121,3 +131,46 @@ class EvolutionRegistry(BaseModel):
 def load_evolution_registry() -> EvolutionRegistry:
     text = files("onca").joinpath("data", "evolution_checks.json").read_text()
     return EvolutionRegistry.model_validate(json.loads(text))
+
+
+class WgsAddendum(BaseModel):
+    """Check 1w (PCAWG whole-genome gain timing) registry addendum, approved separately from
+    the frozen registry (``evolution_checks_addendum_wgs.json``). ``rule_b``, ``sanity_gate``
+    and ``gritic`` are kept whole as dicts: they carry approved free-form keys (wording,
+    caveats, mark options) that the code reads by name."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: str
+    approval_commit: str | None
+    checks: list[EvolutionCheck]
+    check_outcomes: list[CheckOutcomeText]
+    rule_b: dict[str, Any]
+    sanity_gate: dict[str, Any]
+    gritic: dict[str, Any]
+
+
+@cache
+def load_wgs_addendum() -> WgsAddendum:
+    """The check 1w addendum. Each of its checks is stamped with the addendum's
+    ``approval_commit`` and judged ``not_run`` when its summary file is missing."""
+    text = files("onca").joinpath("data", "evolution_checks_addendum_wgs.json").read_text()
+    add = WgsAddendum.model_validate(json.loads(text))
+    stamped = [
+        c.model_copy(
+            update={"approval_commit": add.approval_commit, "missing_summary_outcome": "not_run"}
+        )
+        for c in add.checks
+    ]
+    return add.model_copy(update={"checks": stamped})
+
+
+def merged_registry(reg: EvolutionRegistry, add: WgsAddendum) -> EvolutionRegistry:
+    """A copy of ``reg`` with the addendum's checks and outcome wordings appended; ``reg``
+    itself (the frozen registry) is not changed."""
+    return reg.model_copy(
+        update={
+            "checks": [*reg.checks, *add.checks],
+            "check_outcomes": [*reg.check_outcomes, *add.check_outcomes],
+        }
+    )

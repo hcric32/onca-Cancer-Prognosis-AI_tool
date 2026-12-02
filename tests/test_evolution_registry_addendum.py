@@ -12,7 +12,13 @@ from pathlib import Path
 
 import pytest
 
-from onca.evolution.registry import CheckOutcomeText, EvolutionCheck, load_evolution_registry
+from onca.evolution.registry import (
+    CheckOutcomeText,
+    EvolutionCheck,
+    load_evolution_registry,
+    load_wgs_addendum,
+    merged_registry,
+)
 
 # sha256 of src/onca/data/evolution_checks.json on main (registry approval 7bd4ee3), 2026-12-02.
 FROZEN_SHA256 = "6f8b0332476d8832787a819e211bf4f1ee93c0df9269585bf7282fc17cff0851"
@@ -50,7 +56,7 @@ def test_addendum_marks_equal_check1() -> None:
         ["pass", "fail", "not_enough_data", "kappa_undefined", "not_run"]
     )
     for r in rows:
-        assert set(r) == set(CheckOutcomeText.model_fields)
+        CheckOutcomeText.model_validate(r)
         assert r["group"] == "1w" and r["status_key"] == "evolution.timing.gain"
         assert "Partly circular" in r["evidence"] and "Partly circular" in r["user_text"]
     assert add["approval_commit"] is None or isinstance(add["approval_commit"], str)
@@ -71,3 +77,32 @@ def test_addendum_marks_equal_check1() -> None:
     if main.returncode != 0:
         pytest.skip("main branch not available for the comparison")
     assert hashlib.sha256(main.stdout).hexdigest() == hashlib.sha256(data).hexdigest()
+
+
+def test_load_wgs_addendum_stamps_checks_and_keeps_every_key() -> None:
+    raw = _addendum()
+    add = load_wgs_addendum()
+    assert add.approval_commit == raw["approval_commit"] == "5818048"
+    assert add.version == raw["version"]
+    assert [c.id for c in add.checks] == [c["id"] for c in raw["checks"]]
+    for c in add.checks:
+        assert c.approval_commit == add.approval_commit
+        assert c.missing_summary_outcome == "not_run"
+    assert len(add.check_outcomes) == len(raw["check_outcomes"])
+    # the blocks with free-form keys come through whole
+    assert add.rule_b == raw["rule_b"]
+    assert add.sanity_gate == raw["sanity_gate"]
+    assert add.gritic == raw["gritic"]
+    # the frozen registry's checks keep the defaults
+    for c in load_evolution_registry().checks:
+        assert c.approval_commit is None and c.missing_summary_outcome == "not_enough_data"
+
+
+def test_merged_registry_appends_without_touching_the_frozen_one() -> None:
+    reg, add = load_evolution_registry(), load_wgs_addendum()
+    before = (list(reg.checks), list(reg.check_outcomes))
+    merged = merged_registry(reg, add)
+    assert merged.checks == [*reg.checks, *add.checks]
+    assert merged.check_outcomes == [*reg.check_outcomes, *add.check_outcomes]
+    assert merged.approval_commit == reg.approval_commit
+    assert (reg.checks, reg.check_outcomes) == before

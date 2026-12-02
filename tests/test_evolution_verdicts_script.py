@@ -2,13 +2,19 @@
 read from the registry, so every expectation below is derived from the registry entry it cites."""
 
 import json
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from onca.evolution.registry import EvolutionCheck, load_evolution_registry
-from onca.validation_status import RecordedCheck
+from onca.evolution.registry import (
+    CheckOutcomeText,
+    EvolutionCheck,
+    load_evolution_registry,
+    load_wgs_addendum,
+)
+from onca.validation_status import FeatureStatus, RecordedCheck, _load
 from scripts.validation import evolution_verdicts as ev
 
 REG = load_evolution_registry()
@@ -378,14 +384,188 @@ def test_main_reads_summaries_and_writes_verdicts_json(tmp_path: Path) -> None:
     sc_file.write_text(json.dumps(source()))
     assert ev.main(["--dir", str(tmp_path)]) == 0
     out = json.loads((tmp_path / "evolution_verdicts.json").read_text())
-    assert {g: d["outcome"] for g, d in out["groups"].items()} == dict.fromkeys(
-        ["0", "1", "2", "3", "3a"], "pass"
-    )
+    assert {g: d["outcome"] for g, d in out["groups"].items()} == {
+        **dict.fromkeys(["0", "1", "2", "3", "3a"], "pass"),
+        "1w": "not_run",  # no pcawg/timing_check_summary.json in the directory
+    }
     assert out["registry"]["version"] == REG.version
+    assert out["addendum"]["approval_commit"] == load_wgs_addendum().approval_commit
+    assert out["rule_b"]["validated"] is False
+    assert out["inputs"]["1w"]["sha256"] is None
     assert len(out["inputs"]["0"]["sha256"]) == 64
+    (tmp_path / "pcawg").mkdir()
+    (tmp_path / "pcawg" / "timing_check_summary.json").write_text(json.dumps(timing()))
+    assert ev.main(["--dir", str(tmp_path), "--out", str(tmp_path / "with_1w.json")]) == 0
+    with_1w = json.loads((tmp_path / "with_1w.json").read_text())
+    assert with_1w["groups"]["1w"]["outcome"] == "pass" and with_1w["rule_b"]["validated"]
+    (tmp_path / "pcawg" / "timing_check_summary.json").unlink()
     sc_file.unlink()
     assert ev.main(["--dir", str(tmp_path), "--out", str(tmp_path / "again.json")]) == 0
     again = json.loads((tmp_path / "again.json").read_text())
     assert again["groups"]["3a"]["outcome"] == "not_enough_data"
     assert again["groups"]["3"]["outcome"] == "not_interpretable"
     assert again["inputs"]["3a"]["sha256"] is None
+
+
+# ------------------------------------------------------------------ check 1w and rule B (addendum)
+
+ADD = load_wgs_addendum()
+GROUP1_IDS = {"timing_gain_agreement", "timing_gain_kappa"}
+
+
+def timing_with(wanted: str) -> dict[str, Any]:
+    """A synthetic timing summary giving one outcome for check 1 or 1w."""
+    if wanted == "pass":
+        return timing()
+    if wanted == "fail":
+        return timing(agreement=0.5)
+    if wanted == "not_enough_data":
+        return timing(n_events=89)
+    if wanted == "kappa_undefined":
+        s = timing()
+        s["check1"]["gain"]["kappa"] = None
+        return s
+    if wanted == "not_run":
+        return {"not_run": "data gate stopped"}
+    raise ValueError(wanted)
+
+
+def decide_with_1w(**over: Any) -> dict[str, Any]:
+    base = summaries(**{"1w": timing()})
+    base.update(over)
+    return ev.decide_all(base, REG, run_date="2026-12-03", addendum=ADD)
+
+
+@pytest.mark.parametrize(
+    "o1w,o1,valid",
+    [
+        ("pass", "not_enough_data", True),
+        ("pass", "pass", True),
+        ("pass", "fail", False),
+        ("pass", "kappa_undefined", False),
+        ("fail", "pass", False),
+        ("not_enough_data", "pass", False),
+        ("not_run", "pass", False),
+    ],
+)
+def test_rule_b_matrix(o1w: str, o1: str, valid: bool) -> None:
+    res = decide_with_1w(**{"1w": timing_with(o1w), "1": timing_with(o1)})
+    assert res["groups"]["1w"]["outcome"] == o1w
+    assert res["groups"]["1"]["outcome"] == o1
+    rb = res["rule_b"]
+    assert rb["status_key"] == "evolution.timing.gain"
+    assert (rb["validated"], rb["outcome_1w"], rb["outcome_1"]) == (valid, o1w, o1)
+    records = res["validation_status_entries"]["evolution.timing.gain"]
+    group1 = [r for r in records if r["id"] in GROUP1_IDS]
+    assert len(group1) == 2
+    if valid:
+        assert all(r["owner_exception"] for r in group1)
+        assert rb["reason"] == "validated under rule B: 1w passed and check 1 did not fail"
+        assert "{" not in rb["user_text"]
+        assert "validated under a written owner exception" in rb["user_text"]
+    else:
+        assert all(r.get("owner_exception") is None for r in group1)
+        assert rb["reason"].startswith("not validated under rule B")
+        assert "not validated" in rb["user_text"]
+    if o1w == "pass" and not valid:
+        assert rb["user_text"] == ADD.rule_b["user_text_blocked_by_check1"]
+    if o1w != "pass":
+        assert rb["user_text"] == res["groups"]["1w"]["user_text"]
+    # the key's evidence: 1w evidence | check 1 evidence | the rule-B sentence
+    assert rb["evidence"] == " | ".join(
+        [res["groups"]["1w"]["evidence"], res["groups"]["1"]["evidence"], rb["reason"]]
+    )
+    assert res["groups"]["1w"]["validated_suggestion"] is valid
+    assert res["groups"]["1"]["validated_suggestion"] is valid
+
+
+def test_summary_not_run_field_gives_not_run() -> None:
+    res = decide_with_1w(**{"1w": {"not_run": "sanity gate failed twice"}})
+    g = res["groups"]["1w"]
+    assert g["outcome"] == "not_run"
+    assert "sanity gate failed twice" in g["reasons"]
+    for s in g["statistics"]:
+        assert s["outcome"] == "not_run" and s["reasons"] == ["sanity gate failed twice"]
+    assert "NOT RUN" in g["evidence"] and "could not be run" in g["user_text"]
+    statuses = {
+        r["id"]: r["status"]
+        for r in res["validation_status_entries"]["evolution.timing.gain"]
+        if r["id"].startswith("wgs_")
+    }
+    assert statuses == dict.fromkeys(
+        ["wgs_timing_gain_agreement", "wgs_timing_gain_kappa"], "not checked"
+    )
+
+
+def test_missing_1w_summary_is_not_run_but_missing_group_1_stays_not_enough_data() -> None:
+    res = decide_with_1w(**{"1w": None, "1": None})
+    assert res["groups"]["1w"]["outcome"] == "not_run"
+    assert res["groups"]["1"]["outcome"] == "not_enough_data"
+    assert res["rule_b"]["validated"] is False
+    # without the addendum nothing about check 1 changes
+    plain = ev.decide_all(summaries(**{"1": None}), REG)
+    assert "1w" not in plain["groups"] and "rule_b" not in plain
+    assert plain["groups"]["1"]["outcome"] == "not_enough_data"
+
+
+def test_rule_b_records_load(tmp_path: Path) -> None:
+    res = decide_with_1w(
+        **{
+            "1w": timing(agreement=0.9123, kappa=0.7777, n_events=321),
+            "1": timing_with("not_enough_data"),
+        }
+    )
+    key = ADD.rule_b["status_key"]
+    records = res["validation_status_entries"][key]
+
+    def write(recs: list[dict[str, Any]]) -> Path:
+        entry = FeatureStatus(
+            validated=True,
+            evidence=res["rule_b"]["evidence"],
+            date="2026-12-03",
+            checks=[RecordedCheck.model_validate(r) for r in recs],
+        )
+        path = tmp_path / "status.json"
+        path.write_text(json.dumps({key: entry.model_dump()}))
+        return path
+
+    loaded = _load(write(records))[key]
+    expected = ev._fill(ADD.rule_b["owner_exception"], res["groups"]["1w"]["values"])
+    assert "0.91" in expected and "0.78" in expected and "321" in expected
+    assert "{" not in expected
+    assert {c.id for c in loaded.checks} == GROUP1_IDS | {
+        "wgs_timing_gain_agreement",
+        "wgs_timing_gain_kappa",
+    }
+    for c in loaded.checks:
+        if c.id in GROUP1_IDS:
+            assert c.status == "not checked"
+            assert c.owner_exception == expected
+            assert c.approval_commit == REG.approval_commit
+        else:
+            assert c.status == "passed"
+            assert c.approval_commit == ADD.approval_commit
+            assert c.owner_exception is None
+    # without the exception the same records are refused
+    stripped = [{**r, "owner_exception": None} for r in records]
+    with pytest.raises(ValueError, match="not checked"):
+        _load(write(stripped))
+
+
+def test_frozen_registry_untouched() -> None:
+    decide_with_1w()
+    raw = json.loads(files("onca").joinpath("data", "evolution_checks.json").read_text())
+    reg = load_evolution_registry()
+    assert reg.checks == [EvolutionCheck.model_validate(c) for c in raw["checks"]]
+    assert reg.check_outcomes == [CheckOutcomeText.model_validate(c) for c in raw["check_outcomes"]]
+    assert all(c.group != "1w" for c in reg.checks)
+
+
+def test_main_refuses_an_unapproved_addendum(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    unapproved = ADD.model_copy(update={"approval_commit": None})
+    monkeypatch.setattr(ev, "load_wgs_addendum", lambda: unapproved)
+    assert ev.main(["--dir", str(tmp_path)]) == 2
+    assert "approval_commit" in capsys.readouterr().err
+    assert not (tmp_path / "evolution_verdicts.json").exists()

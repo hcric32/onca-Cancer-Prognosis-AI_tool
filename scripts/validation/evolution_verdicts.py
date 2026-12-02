@@ -5,6 +5,13 @@ Inputs (default ONCA_DATA_DIR/validation/...):
 - checks 1+2 timing_check_summary.json                 (timing_check.py)
 - check 3   relapse_next_events_summary.json           (relapse_next_events.py)
 - check 3a  source_concordance/source_concordance_summary.json (source_concordance.py)
+- check 1w  pcawg/timing_check_summary.json            (PCAWG whole genomes; addendum)
+
+Check 1w lives in its own approved addendum (``evolution_checks_addendum_wgs.json``), merged in
+at run time; the frozen registry file is never changed. ``main`` refuses to run while the
+addendum has no ``approval_commit``. Rule B (addendum ``rule_b``) then decides
+``evolution.timing.gain``: validated iff 1w passed and check 1 neither failed nor came out
+kappa_undefined; when it validates, check 1's records carry the filled ``owner_exception``.
 
 For every registry check entry that counts toward status (``counts_toward_status``) it takes the
 statistic out of the summary and compares it with the entry's ``min_value`` / ``max_value`` with
@@ -23,8 +30,12 @@ Outcomes per statistic and per check group:
   kappa cannot be computed because Onca put every clearly timed gain in one class; not passed,
   recorded as failed, with its own wording;
 - ``not_evaluable``: nothing to score (check 3 with no counted event; a counting registry entry
-  this runner has no extractor for).
-Precedence for a group: not_interpretable, not_evaluable, fail, kappa_undefined,
+  this runner has no extractor for);
+- ``not_run``: the summary says the check was not run (a truthy ``"not_run"`` reason: data gate
+  stopped, sanity gate failed twice), or the summary is missing for a check whose
+  ``missing_summary_outcome`` is ``not_run`` (check 1w). Recorded as not checked; under rule B it
+  counts like not_enough_data.
+Precedence for a group: not_interpretable, not_evaluable, not_run, fail, kappa_undefined,
 not_enough_data, pass.
 
 Output evolution_verdicts.json: per group the outcome, each statistic's verdict, the registry's
@@ -49,7 +60,14 @@ from pathlib import Path
 from typing import Any
 
 from onca.config import data_dir
-from onca.evolution.registry import EvolutionCheck, EvolutionRegistry, load_evolution_registry
+from onca.evolution.registry import (
+    EvolutionCheck,
+    EvolutionRegistry,
+    WgsAddendum,
+    load_evolution_registry,
+    load_wgs_addendum,
+    merged_registry,
+)
 
 OUTCOMES = (
     "pass",
@@ -58,10 +76,12 @@ OUTCOMES = (
     "not_interpretable",
     "not_evaluable",
     "kappa_undefined",
+    "not_run",
 )
 PRECEDENCE = (
     "not_interpretable",
     "not_evaluable",
+    "not_run",
     "fail",
     "kappa_undefined",
     "not_enough_data",
@@ -225,6 +245,9 @@ EXTRACTORS: dict[str, Extractor] = {
     "source_concordance_event_kappa": _events("kappa"),
     "source_concordance_one_sided_events": _one_sided,
     "source_concordance_min_tumours": _min_tumours,
+    # check 1w: same summary layout and floors as check 1 (PCAWG timing_check_summary.json)
+    "wgs_timing_gain_agreement": _gain("agreement"),
+    "wgs_timing_gain_kappa": _gain("kappa"),
 }
 # group -> the summary file it reads (relative to the validation directory)
 SUMMARY_FILES = {
@@ -233,6 +256,7 @@ SUMMARY_FILES = {
     "2": "timing_check_summary.json",
     "3": "relapse_next_events_summary.json",
     "3a": "source_concordance/source_concordance_summary.json",
+    "1w": "pcawg/timing_check_summary.json",
 }
 
 
@@ -273,7 +297,8 @@ def _registry_cite(c: EvolutionCheck) -> dict[str, Any]:
 def judge_statistic(
     check: EvolutionCheck, summary: dict[str, Any] | None, reg: EvolutionRegistry
 ) -> StatVerdict:
-    """pass / fail / not_enough_data / not_evaluable for one counting registry entry."""
+    """pass / fail / not_enough_data / not_evaluable / not_run for one counting registry
+    entry."""
     cite = _registry_cite(check)
 
     def done(outcome: str, r: Reading | None, reasons: list[str]) -> StatVerdict:
@@ -291,7 +316,9 @@ def judge_statistic(
     if extractor is None:
         return done("not_evaluable", None, [f"no extractor for registry entry {check.id}"])
     if summary is None:
-        return done("not_enough_data", None, ["summary file not found"])
+        return done(check.missing_summary_outcome, None, ["summary file not found"])
+    if summary.get("not_run"):
+        return done("not_run", None, [str(summary["not_run"])])
     r = extractor(summary, reg)
     if r.not_evaluable:
         return done("not_evaluable", r, [r.not_evaluable])
@@ -368,6 +395,9 @@ def decide_group(
     required = sorted({g for c in checks for g in c.requires})
     unmet = [g for g in required if decide_group(g, summaries, reg, decided)["outcome"] != "pass"]
     reasons: list[str] = []
+    if outcome == "not_run":
+        # why it was not run belongs in the verdict (the wording row has no reason placeholder)
+        reasons = list(dict.fromkeys(r for s in stats if s.outcome == "not_run" for r in s.reasons))
     if unmet:
         outcome = "not_interpretable"
         reasons = [
@@ -407,7 +437,7 @@ def _values(group: str, summary: dict[str, Any] | None, decided: dict[str, Any])
             "n_tumours": a.get("n_tumours"),
             "n_arms": a.get("n_arms"),
         }
-    elif group == "1":
+    elif group in ("1", "1w"):  # 1w: same layout as check 1, from the PCAWG summary
         g = _get(s, "check1", "gain") or {}
         v = {
             "agreement": g.get("agreement"),
@@ -469,7 +499,9 @@ def _expected(c: EvolutionCheck) -> str:
 def _record(
     c: EvolutionCheck, v: dict[str, Any], run_date: str, reg: EvolutionRegistry
 ) -> dict[str, Any]:
-    """A RecordedCheck-shaped dict (onca.validation_status) for one counting statistic."""
+    """A RecordedCheck-shaped dict (onca.validation_status) for one counting statistic.
+    not_run (like not_enough_data) is "not checked"; an addendum check cites its own
+    approval commit."""
     status = {"pass": "passed", "fail": "failed", "kappa_undefined": "failed"}.get(
         v["outcome"], "not checked"
     )
@@ -488,7 +520,7 @@ def _record(
         "run_date": run_date,
         "source": "docs/validation/evolution-checks.md, evolution_verdicts.json",
         "counts_toward_status": c.counts_toward_status,
-        "approval_commit": reg.approval_commit,
+        "approval_commit": c.approval_commit or reg.approval_commit,
     }
 
 
@@ -501,12 +533,63 @@ def source_concordance_outcome(path: Path) -> str:
     )
 
 
+def apply_rule_b(result: dict[str, Any], add: WgsAddendum) -> dict[str, Any]:
+    """Rule B (addendum ``rule_b``, Harry 2026-12-02): the status key is validated iff the
+    deciding group (1w) passed and the must-not-fail group (1) is not in
+    ``blocking_outcomes_of_1``. Adds ``result["rule_b"]``; when validated, every record of the
+    must-not-fail group under the key gets the owner exception filled with the deciding group's
+    figures. The two groups' ``validated_suggestion`` follow rule B."""
+    rb = add.rule_b
+    key, decides, must = rb["status_key"], rb["decides"], rb["must_not_fail"]
+    blocking = list(rb["blocking_outcomes_of_1"])
+    g_dec, g_must = result["groups"][decides], result["groups"][must]
+    o_dec, o_must = g_dec["outcome"], g_must["outcome"]
+    validated = o_dec == "pass" and o_must not in blocking
+    values = g_dec["values"]
+    if validated:
+        reason = f"validated under rule B: {decides} passed and check {must} did not fail"
+        user_text = _fill(rb["user_text_validated"], values)
+        exception = _fill(rb["owner_exception"], values)
+        must_ids = {s["id"] for s in g_must["statistics"]}
+        for rec in result["validation_status_entries"].get(key, []):
+            if rec["id"] in must_ids:
+                rec["owner_exception"] = exception
+    elif o_dec == "pass":
+        reason = (
+            f"not validated under rule B: {decides} passed but check {must} is {o_must} "
+            f"(rule B needs check {must} not {' or '.join(blocking)})"
+        )
+        user_text = rb["user_text_blocked_by_check1"]
+    else:
+        reason = f"not validated under rule B: check {decides} is {o_dec} (only a pass validates)"
+        user_text = g_dec["user_text"]
+    for g in (g_dec, g_must):
+        g["validated_suggestion"] = validated
+    evidence = " | ".join(str(e) for e in (g_dec["evidence"], g_must["evidence"], reason))
+    result["rule_b"] = {
+        "status_key": key,
+        "validated": validated,
+        "outcome_1w": o_dec,
+        "outcome_1": o_must,
+        "reason": reason,
+        "evidence": evidence,
+        "user_text": user_text,
+        "decision_date": rb.get("decision_date"),
+    }
+    return result
+
+
 def decide_all(
     summaries: dict[str, dict[str, Any] | None],
     reg: EvolutionRegistry | None = None,
     run_date: str | None = None,
+    addendum: WgsAddendum | None = None,
 ) -> dict[str, Any]:
+    """Every group's verdict. With ``addendum`` (check 1w) the addendum is merged into a copy of
+    the registry first and rule B is applied to the result."""
     reg = reg or load_evolution_registry()
+    if addendum is not None:
+        reg = merged_registry(reg, addendum)
     run_date = run_date or datetime.date.today().isoformat()
     decided: dict[str, dict[str, Any]] = {}
     groups = groups_of(reg)
@@ -553,7 +636,7 @@ def decide_all(
                 if s["id"] in by_id
             )
         out_groups[g] = d
-    return {
+    result: dict[str, Any] = {
         "run_date": run_date,
         "registry": {"version": reg.version, "approval_commit": reg.approval_commit},
         "precedence": list(PRECEDENCE),
@@ -565,6 +648,13 @@ def decide_all(
             "every check: CheckKind has no value for relapse or timing checks yet."
         ),
     }
+    if addendum is not None:
+        result["addendum"] = {
+            "version": addendum.version,
+            "approval_commit": addendum.approval_commit,
+        }
+        apply_rule_b(result, addendum)
+    return result
 
 
 def _load(path: Path) -> dict[str, Any] | None:
@@ -579,11 +669,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         ap.add_argument(f"--summary-{group}", type=Path, default=None, help=f"default: {name}")
     ap.add_argument("--out", type=Path, default=None, help="default: <dir>/evolution_verdicts.json")
     args = ap.parse_args(argv)
+    addendum = load_wgs_addendum()
+    if addendum.approval_commit is None:
+        print(
+            "refusing to run: the check 1w addendum (evolution_checks_addendum_wgs.json) has no "
+            "approval_commit; it must be approved before any verdict is written",
+            file=sys.stderr,
+        )
+        return 2
     paths = {
         g: getattr(args, f"summary_{g}") or args.dir / name for g, name in SUMMARY_FILES.items()
     }
     summaries = {g: _load(p) for g, p in paths.items()}
-    result = decide_all(summaries)
+    result = decide_all(summaries, addendum=addendum)
     result["inputs"] = {
         g: {
             "path": str(p),

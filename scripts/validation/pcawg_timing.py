@@ -1,0 +1,216 @@
+"""Check 1w steps 4-5: pooled MutationTimeR on PCAWG ICGC whole genomes; blinded sanity gate.
+
+`run` times the Onca-doubled, not-excluded PCAWG tumours with at least one SNV, using
+scripts/validation/mutation_timing_pooled.run_all unchanged (same pooling, filters and n.boot as
+check 1). Outputs go to ONCA_DATA_DIR/validation/pcawg/mutation_timing_pooled/ (resumable: a
+tumour with a non-empty result file is skipped).
+
+`sanity --attempt {1,2}` is the pipeline sanity gate (docs/validation/evolution-checks.md, check 1w
+step 5; addendum `sanity_gate`): Spearman rho between OUR WGD-pool `time` and the published
+`WGD.time` after the approved transform (1 - WGD.time / age), joined on published uuid = aliquot
+name. It reads only the WGD-pool rows of the timing files; it never reads Onca labels or arm rows
+(that is the blinding). Writes ONCA_DATA_DIR/validation/pcawg/sanity_gate.json.
+
+Both commands refuse to run unless the check 1w addendum carries an approval_commit.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+from scipy.stats import spearmanr
+
+from onca.evolution.registry import load_wgs_addendum
+from scripts.validation.mutation_timing_pooled import run_all
+from scripts.validation.pcawg_gate import pcawg_dir
+
+log = logging.getLogger(__name__)
+
+SELECT_COLUMNS = ["name", "barcode16", "purity", "ploidy", "cancer_type", "n_snv", "sex"]
+SUPPORTED_TRANSFORM = "1 - WGD.time / age"
+NOT_ENOUGH_REASON = "sanity gate not enough data"
+
+
+def timing_dir() -> Path:
+    return pcawg_dir() / "mutation_timing_pooled"
+
+
+def _true(s: pd.Series) -> pd.Series:
+    return s.astype(str).str.strip().str.lower().eq("true")
+
+
+def select_pcawg(cohort: pd.DataFrame, labels: pd.DataFrame, snvs: pd.DataFrame) -> pd.DataFrame:
+    """Onca-doubled (`wgd` True), not-excluded PCAWG tumours with >= 1 SNV carrying both counts.
+
+    `barcode16` is set to the aliquot name (the PCAWG SNV table is keyed by aliquot uuid).
+    """
+    lab = labels.copy()
+    lab["excluded"] = lab["excluded"].fillna("").astype(str).str.strip()
+    keep = set(lab.loc[_true(lab["wgd"]) & lab["excluded"].eq(""), "case"].astype(str))
+    s = cohort.copy()
+    s["name"] = s["name"].astype(str)
+    s = s[s["name"].isin(keep)]
+    m = snvs[snvs["t_alt_count"].notna() & snvs["t_ref_count"].notna()]
+    counts = m["barcode16"].astype(str).value_counts()
+    s["barcode16"] = s["name"]
+    s["n_snv"] = s["barcode16"].map(counts).fillna(0).astype(int)
+    s = s[s["n_snv"] > 0].drop_duplicates("name")
+    return s[SELECT_COLUMNS].sort_values("name").reset_index(drop=True)
+
+
+def _our_wgd_times(pooled_dir: Path) -> pd.DataFrame:
+    """(name, time) of every tumour whose WGD pool was timed.
+
+    BLINDING: only rows with kind == "wgd" and status == "ok" are kept, and only the kind, status
+    and time columns are read. Arm rows and Onca labels are never read here, so the gate cannot
+    see how any label compares with any timing.
+    """
+    rows = []
+    for f in sorted(pooled_dir.glob("*.tsv")):
+        if f.stat().st_size == 0:
+            continue
+        t = pd.read_csv(f, sep="\t", usecols=["kind", "status", "time"])
+        w = t[(t["kind"] == "wgd") & (t["status"] == "ok")]
+        if len(w) == 1:
+            rows.append({"name": f.stem, "time": float(w["time"].iloc[0])})
+    return pd.DataFrame(rows, columns=["name", "time"])
+
+
+def _published_value(published: pd.DataFrame, cfg: dict[str, Any]) -> pd.Series:
+    col = cfg["published_column"]
+    raw = pd.Series(pd.to_numeric(published[col], errors="coerce"), index=published.index)
+    transform = cfg.get("transform")
+    if not transform:
+        return raw
+    if transform != SUPPORTED_TRANSFORM:
+        raise ValueError(f"unsupported sanity-gate transform: {transform!r}")
+    age = pd.Series(pd.to_numeric(published["age"], errors="coerce"), index=published.index)
+    return pd.Series(1 - raw / age.where(age > 0), index=published.index)
+
+
+def _rho(a: pd.Series, b: pd.Series) -> float | None:
+    if len(a) < 3 or a.nunique() < 2 or b.nunique() < 2:
+        return None
+    r = float(spearmanr(a, b).statistic)
+    return None if np.isnan(r) else round(r, 4)
+
+
+def sanity_gate(
+    pooled_dir: Path,
+    published: pd.DataFrame,
+    cfg: dict[str, Any],
+    attempt: int,
+    out: Path | None = None,
+) -> dict[str, Any]:
+    """Blinded pipeline sanity gate (check 1w step 5); writes and returns the result."""
+    max_attempts = int(cfg["max_attempts"])
+    if attempt < 1 or attempt > max_attempts:
+        raise ValueError(f"sanity gate attempt {attempt} not allowed (1..{max_attempts})")
+    ours = _our_wgd_times(pooled_dir)
+    pub = pd.DataFrame(
+        {
+            "name": published["uuid"].astype(str),
+            "published": _published_value(published, cfg),
+            "accel": published["accel"].astype(str) if "accel" in published else "",
+        }
+    )
+    joined = ours.merge(pub, on="name", how="inner")
+    joined = joined[np.isfinite(joined["time"]) & np.isfinite(joined["published"])]
+    n = len(joined)
+    rho = _rho(joined["time"], joined["published"])
+    if n < int(cfg["min_n"]):
+        outcome = "not_enough_data"
+    elif rho is not None and rho >= float(cfg["min_rho"]):
+        outcome = "pass"
+    else:
+        outcome = "fail"
+    by_accel = {
+        str(g): {"n": len(d), "rho": _rho(d["time"], d["published"])}
+        for g, d in joined.groupby("accel")
+        if g not in ("", "nan")
+    }
+    result: dict[str, Any] = {
+        "attempt": attempt,
+        "n": n,
+        "rho": rho,
+        "outcome": outcome,
+        "column": cfg["published_column"],
+        "transform": cfg.get("transform"),
+        "min_rho": cfg["min_rho"],
+        "min_n": cfg["min_n"],
+        "n_our_wgd_ok": len(ours),
+        "n_published": int(pub["published"].notna().sum()),
+        "rho_by_accel": by_accel,
+        "rho_by_accel_note": "reported only (addendum sanity_gate.reported_only); never decides",
+        "blinding": "read only kind == 'wgd', status == 'ok' rows; no labels, no arm rows",
+    }
+    if outcome == "not_enough_data":
+        # check 1w is then not_run with this reason
+        result["not_run_reason"] = NOT_ENOUGH_REASON
+    out = out or pcawg_dir() / "sanity_gate.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(result, indent=2) + "\n"
+    out.with_name(f"{out.stem}_attempt{attempt}.json").write_text(text)
+    out.write_text(text)
+    return result
+
+
+def _refuse_unapproved() -> bool:
+    if load_wgs_addendum().approval_commit is None:
+        print(
+            "refusing to run: the check 1w addendum (evolution_checks_addendum_wgs.json) has no "
+            "approval_commit; it must be approved before any SNV is timed",
+            file=sys.stderr,
+        )
+        return True
+    return False
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run", help="pooled MutationTimeR on the selected PCAWG tumours")
+    r.add_argument("--workers", type=int, default=4)
+    r.add_argument("--limit", type=int, default=None, help="only the first N selected tumours")
+    s = sub.add_parser("sanity", help="blinded sanity gate (WGD-pool time vs published)")
+    s.add_argument("--attempt", type=int, choices=[1, 2], required=True)
+    args = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO)
+    if _refuse_unapproved():
+        return 2
+    src = pcawg_dir()
+    if args.cmd == "run":
+        cohort = pd.read_csv(src / "cohort" / "cohort.tsv", sep="\t", dtype={"name": str})
+        labels = pd.read_csv(src / "evolution_labels_pcawg.tsv", sep="\t", dtype={"case": str})
+        snvs = pd.read_parquet(src / "cohort" / "pcawg_snvs.parquet")
+        print(f"PCAWG SNVs: {len(snvs)} in {snvs['barcode16'].nunique()} tumours", flush=True)
+        selected = select_pcawg(cohort, labels, snvs)
+        if args.limit is not None:
+            selected = selected.head(args.limit)
+        print(f"selected {len(selected)} tumours", flush=True)
+        result = run_all(selected, snvs, src / "cohort" / "segments", timing_dir(), args.workers)
+        brief = {
+            k: v
+            for k, v in result.items()
+            if k not in ("failures", "skipped_low_reads_per_clonal_copy", "field_notes")
+        }
+        brief["n_low_reads"] = len(result["skipped_low_reads_per_clonal_copy"])
+        print(json.dumps(brief), flush=True)
+        return 0
+    cfg = load_wgs_addendum().sanity_gate
+    published = pd.read_csv(src / cfg["published_file"], sep="\t")
+    res = sanity_gate(timing_dir(), published, cfg, args.attempt)
+    print(json.dumps(res, indent=2), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -218,14 +218,14 @@ def _wgd_time_weighted(
     return t, lo, up
 
 
-def _arm_timing_weighted(
+def arm_dominant_segments(
     seg: pd.DataFrame, arm: Arm, reg: EvolutionRegistry
-) -> tuple[tuple[float, float, float, float] | None, str, tuple[int, int] | None]:
-    """((time, lo, up, clonal SNVs), exclusion reason, dominant state) for one arm: FALLBACK only.
+) -> tuple[pd.DataFrame | None, str, tuple[int, int] | None]:
+    """(segments of the dominant state with overlap column `ov`, exclusion reason, state).
 
-    A segment that crosses the arm edge contributes only its overlap with the arm: weight and
-    clonal SNV count are scaled by overlap / segment length. Column by the dominant major copy
-    number (registry timing_gain_column_by_major).
+    The dominant-state rule of one arm: segments (columns chromosome, start, end, major, minor)
+    overlapping the arm must cover at least registry timing_min_arm_coverage of it, and one
+    (major, minor) state must hold at least registry arm_state_dominant_fraction of the overlap.
     """
     s = seg[seg["chromosome"].astype(str) == arm.chromosome].copy()
     s["ov"] = np.minimum(s["end"], arm.end) - np.maximum(s["start"], arm.start) + 1
@@ -242,10 +242,24 @@ def _arm_timing_weighted(
     state = (int(top[0]), int(top[1]))
     if share.max() / share.sum() < reg.arm_state_dominant_fraction:
         return None, "mixed_state", state
+    return s[(s["major"] == top[0]) & (s["minor"] == top[1])], "", state
+
+
+def _arm_timing_weighted(
+    seg: pd.DataFrame, arm: Arm, reg: EvolutionRegistry
+) -> tuple[tuple[float, float, float, float] | None, str, tuple[int, int] | None]:
+    """((time, lo, up, clonal SNVs), exclusion reason, dominant state) for one arm: FALLBACK only.
+
+    A segment that crosses the arm edge contributes only its overlap with the arm: weight and
+    clonal SNV count are scaled by overlap / segment length. Column by the dominant major copy
+    number (registry timing_gain_column_by_major).
+    """
+    d, reason, state = arm_dominant_segments(seg, arm, reg)
+    if d is None or state is None:
+        return None, reason, state
     cols = _gain_cols(reg, state[0])
     if cols is None:
         return None, "major_not_timed", state
-    d = s[(s["major"] == top[0]) & (s["minor"] == top[1])]
     if cols[0] == "time_2nd" and d["time_2nd"].isna().all():
         return None, "no_second_time", state
     if d[cols[0]].isna().all():

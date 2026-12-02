@@ -53,6 +53,15 @@ majority (strictly more of that label than the other) matches the tier; events w
 timing_min_tumours_per_event clear tumours are skipped. Pooled over types, each tier gets a
 one-sided sign test against 0.5 and a verdict (share mark, sign p < 0.05, at least min_n events).
 Writes ONCA_DATA_DIR/validation/timing_check_events.tsv and timing_check_summary.json.
+
+Check 1w (`--cohort pcawg`, docs/validation/evolution-checks.md "Check 1w" step 6): the same event
+table and check 1 logic on the PCAWG labels (pcawg/evolution_labels_pcawg.tsv) and pooled timings
+(pcawg/mutation_timing_pooled), with NO per-segment fallback input, and check 2 skipped (spec
+non-goal). It runs only when pcawg/sanity_gate.json says outcome "pass"; a missing or non-passing
+gate, or a missing input, writes only {"cohort": "pcawg", "not_run": "<reason>"} and no events
+file. Reported only (never decide), under "check1w_reported": gain events where PCAWG also calls
+the tumour doubled (doubling_agree), the same without wgd_uncertain tumours
+(doubling_agree_certain), and per histology. Writes into ONCA_DATA_DIR/validation/pcawg/.
 """
 
 from __future__ import annotations
@@ -78,6 +87,7 @@ from scripts.validation import _common
 from scripts.validation.build_evolution_paths import wilson
 from scripts.validation.mutation_timing import timing_dir
 from scripts.validation.mutation_timing_pooled import ARM_PREFIX, WGD_POOL, pooled_dir
+from scripts.validation.pcawg_gate import pcawg_dir
 
 log = logging.getLogger(__name__)
 
@@ -661,14 +671,81 @@ def check2(
     }
 
 
+# ---- check 1w (PCAWG) ---------------------------------------------------------------------------
+
+CHECK2_SKIPPED_PCAWG = {"skipped": "not run on PCAWG (spec non-goal)"}
+SUMMARY_FILE = "timing_check_summary.json"
+EVENTS_FILE = "timing_check_events.tsv"
+
+
+def sanity_gate_block(path: Path) -> str | None:
+    """None when the sanity gate passed; else the not_run reason (check 1w step 5)."""
+    if not path.exists():
+        return f"sanity gate not run ({path.name} missing); check 1w needs a passing gate"
+    try:
+        gate = json.loads(path.read_text())
+    except (ValueError, OSError) as exc:
+        return f"sanity gate result unreadable ({path.name}: {exc})"
+    outcome = gate.get("outcome")
+    if outcome == "pass":
+        return None
+    reason = f"sanity gate attempt {gate.get('attempt')} outcome {outcome}"
+    if gate.get("not_run_reason"):
+        reason += f" ({gate['not_run_reason']})"
+    return reason + "; check 1w runs only after a passing gate"
+
+
+def write_not_run(out_dir: Path, cohort: str, reason: str) -> dict[str, Any]:
+    """Only the not_run summary; a stale events file from an earlier run is removed."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stale = out_dir / EVENTS_FILE
+    if stale.exists():
+        log.warning("removing stale %s (check not run)", stale)
+        stale.unlink()
+    summary = {"cohort": cohort, "not_run": reason}
+    (out_dir / SUMMARY_FILE).write_text(json.dumps(summary, indent=2) + "\n")
+    return summary
+
+
+def _true_flag(v: object) -> bool:
+    return str(v).strip().lower() == "true"
+
+
+def check1w_reported(events: pd.DataFrame, labels: pd.DataFrame) -> dict[str, Any]:
+    """Reported-only subsets of the in-check gain events (never decide)."""
+    gain = events[~events["excluded"].isin(NOT_IN_CHECK) & (events["kind"] == "gain")]
+    lab = labels.assign(case=labels["case"].astype(str)).drop_duplicates("case").set_index("case")
+    case = gain["case"].astype(str)
+    pcawg_wgd = case.map(lab["wgd_status_pcawg"].astype(str)) == "wgd"
+    known = case.map(lab["wgd_uncertain"].notna() & (lab["wgd_uncertain"].astype(str) != ""))
+    uncertain = case.map(lab["wgd_uncertain"].map(_true_flag))
+    certain = pcawg_wgd & known.fillna(False).astype(bool) & ~uncertain.fillna(True).astype(bool)
+    return {
+        "note": "reported only; never decides the check 1w outcome",
+        "doubling_agree": _kind_stats(gain[pcawg_wgd]),
+        "doubling_agree_certain": _kind_stats(gain[certain]),
+        "by_histology": {
+            str(h): _kind_stats(g) for h, g in gain.groupby(gain["cancer_type"].astype(str))
+        },
+    }
+
+
 def write_outputs(
-    events: pd.DataFrame, tumours: dict[str, Any], paths: EvolutionPaths, out_dir: Path
+    events: pd.DataFrame,
+    tumours: dict[str, Any],
+    paths: EvolutionPaths,
+    out_dir: Path,
+    run_check2: bool = True,
+    cohort: str | None = None,
+    reported: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """`cohort` / `reported` are written only when given (PCAWG); the TCGA summary is unchanged."""
     out_dir.mkdir(parents=True, exist_ok=True)
     reg = load_evolution_registry()
     FALLBACKS_USED.clear()
-    events.to_csv(out_dir / "timing_check_events.tsv", sep="\t", index=False)
-    summary = {
+    events.to_csv(out_dir / EVENTS_FILE, sep="\t", index=False)
+    summary: dict[str, Any] = {} if cohort is None else {"cohort": cohort}
+    summary |= {
         "draft_note": reg.timing_check_draft_note,
         "circular_note": CIRCULAR_NOTE,
         "field_notes": FIELD_NOTES,
@@ -681,33 +758,67 @@ def write_outputs(
         "tumours": tumours,
         "check1": check1(events, reg),
         "qualifying_by_type": qualifying_by_type(events, tumours.get("doubled_by_type", {})),
-        "check2": check2(events, paths, reg),
+        "check2": check2(events, paths, reg) if run_check2 else CHECK2_SKIPPED_PCAWG,
     }
+    if reported is not None:
+        summary["check1w_reported"] = reported
     summary["fallbacks_used"] = sorted(FALLBACKS_USED)
-    (out_dir / "timing_check_summary.json").write_text(
-        json.dumps(summary, indent=2, allow_nan=False) + "\n"
-    )
+    (out_dir / SUMMARY_FILE).write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n")
     return summary
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--labels", type=Path, default=data_dir() / "validation/evolution_labels.tsv")
-    ap.add_argument("--timing", type=Path, default=pooled_dir(), help="pooled results directory")
     ap.add_argument(
-        "--segment-timing", type=Path, default=timing_dir(),
-        help="per-segment results, used only for the labelled weighted-mean fallback",
+        "--cohort", choices=("tcga", "pcawg"), default="tcga",
+        help="pcawg = check 1w (PCAWG defaults, sanity gate required, no fallback, no check 2)",
+    )  # fmt: skip
+    ap.add_argument("--labels", type=Path, default=None)
+    ap.add_argument("--timing", type=Path, default=None, help="pooled results directory")
+    ap.add_argument(
+        "--segment-timing", type=Path, default=None,
+        help="per-segment results, used only for the labelled weighted-mean fallback (TCGA only)",
     )  # fmt: skip
     ap.add_argument("--limit", type=int, default=None, help="smoke test: first N doubled tumours")
+    ap.add_argument("--out-dir", type=Path, default=None, help="use a temp dir for smoke runs")
     ap.add_argument(
-        "--out-dir", type=Path, default=data_dir() / "validation",
-        help="use a temp dir for smoke runs",
+        "--sanity-gate", type=Path, default=None,
+        help="PCAWG only: sanity gate result (default pcawg/sanity_gate.json)",
     )  # fmt: skip
     args = ap.parse_args(argv)
-    labels = pd.read_csv(args.labels, sep="\t", low_memory=False)
-    events, tumours = build_event_table(labels, args.timing, args.limit, args.segment_timing)
-    write_outputs(events, tumours, load_evolution_paths(), args.out_dir)
-    print(f"wrote {len(events)} events for {events['case'].nunique()} tumours")
+    if args.cohort == "tcga":
+        labels_path = args.labels or data_dir() / "validation/evolution_labels.tsv"
+        labels = pd.read_csv(labels_path, sep="\t", low_memory=False)
+        seg_dir = args.segment_timing or timing_dir()
+        events, tumours = build_event_table(
+            labels, args.timing or pooled_dir(), args.limit, seg_dir
+        )
+        out_dir = args.out_dir or data_dir() / "validation"
+        write_outputs(events, tumours, load_evolution_paths(), out_dir)
+        print(f"wrote {len(events)} events for {events['case'].nunique()} tumours")
+        return 0
+    if args.segment_timing is not None:
+        ap.error("--segment-timing is not allowed with --cohort pcawg (no fallback timing input)")
+    pdir = pcawg_dir()
+    labels_path = args.labels or pdir / "evolution_labels_pcawg.tsv"
+    tdir = args.timing or pdir / "mutation_timing_pooled"
+    out_dir = args.out_dir or pdir
+    # the sanity gate decides before any label-timing comparison (build_event_table)
+    reason = sanity_gate_block(args.sanity_gate or pdir / "sanity_gate.json")
+    if reason is None:
+        missing = [str(p) for p in (labels_path, tdir) if not p.exists()]
+        reason = f"missing input: {', '.join(missing)}" if missing else None
+    if reason is not None:
+        write_not_run(out_dir, "pcawg", reason)
+        print(f"check 1w not run: {reason}")
+        return 0
+    labels = pd.read_csv(labels_path, sep="\t", low_memory=False)
+    events, tumours = build_event_table(labels, tdir, args.limit, None)
+    write_outputs(
+        events, tumours, load_evolution_paths(), out_dir, run_check2=False, cohort="pcawg",
+        reported=check1w_reported(events, labels),
+    )  # fmt: skip
+    print(f"check 1w: wrote {len(events)} events for {events['case'].nunique()} tumours")
     return 0
 
 

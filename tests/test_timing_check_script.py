@@ -653,3 +653,116 @@ def test_registry_fallbacks_are_logged_and_recorded(tmp_path: Path) -> None:
     assert isinstance(s["fallbacks_used"], list)
     assert "approximate" in s["check2"]["sign_test_note"]
     assert "n_clonal_snv" in json.dumps(s["field_notes"])
+
+
+# ---- check 1w: PCAWG cohort option -------------------------------------------------------------
+
+
+def _pcawg_setup(tmp_path: Path, monkeypatch: Any, gate: dict | None) -> Path:
+    """Fixture PCAWG tree under ONCA_DATA_DIR=tmp_path; returns pcawg_dir()."""
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path))
+    pdir = tmp_path / "validation" / "pcawg"
+    tdir = pdir / "mutation_timing_pooled"
+    tdir.mkdir(parents=True)
+    _write_pooled(tdir, "A1", [_wgd(), _p("1q", 4, 2, 50, 0.1, 0.05, 0.2), _p("5p", 2, 0, 50,
+                  0.1, 0.05, 0.2, status="major_not_timed")])  # fmt: skip
+    _write_pooled(tdir, "A2", [_wgd(), _p("2p", 3, 2, 50, 0.5, 0.4, 0.6, t2=(0.9, 0.8, 1.0))])
+    _write_pooled(tdir, "A3", [_wgd(), _p("1q", 4, 2, 50, 0.1, 0.05, 0.2)])
+    rows = [
+        {"case": "A1", "cancer_type": "Liver-HCC", "wgd": True, "excluded": "",
+         "ev:1q_gain": "before", "ev:5p_loh": "before",
+         "wgd_status_pcawg": "wgd", "wgd_uncertain": False, "grey_listed": False},
+        {"case": "A2", "cancer_type": "Panc-AdenoCa", "wgd": True, "excluded": "",
+         "ev:2p_gain": "after",
+         "wgd_status_pcawg": "wgd", "wgd_uncertain": True, "grey_listed": False},
+        {"case": "A3", "cancer_type": "Liver-HCC", "wgd": True, "excluded": "",
+         "ev:1q_gain": "after",
+         "wgd_status_pcawg": "no_wgd", "wgd_uncertain": False, "grey_listed": False},
+    ]  # fmt: skip
+    _labels(rows).to_csv(pdir / "evolution_labels_pcawg.tsv", sep="\t", index=False)
+    if gate is not None:
+        (pdir / "sanity_gate.json").write_text(json.dumps(gate))
+    return pdir
+
+
+def test_pcawg_check_refuses_without_sanity_pass(tmp_path: Path, monkeypatch: Any) -> None:
+    pdir = _pcawg_setup(tmp_path, monkeypatch, None)
+    assert m.main(["--cohort", "pcawg"]) == 0
+    s = json.loads((pdir / "timing_check_summary.json").read_text())
+    assert set(s) == {"cohort", "not_run"} and s["cohort"] == "pcawg"
+    assert "sanity" in s["not_run"]
+    assert not (pdir / "timing_check_events.tsv").exists()
+
+    (pdir / "sanity_gate.json").write_text(
+        json.dumps({"attempt": 2, "outcome": "fail", "rho": 0.5, "n": 300})
+    )
+    assert m.main(["--cohort", "pcawg"]) == 0
+    s = json.loads((pdir / "timing_check_summary.json").read_text())
+    assert set(s) == {"cohort", "not_run"}
+    assert "attempt 2" in s["not_run"] and "fail" in s["not_run"]
+    assert not (pdir / "timing_check_events.tsv").exists()
+
+
+def test_pcawg_fail_on_attempt_one_is_not_run(tmp_path: Path, monkeypatch: Any) -> None:
+    gate = {"attempt": 1, "outcome": "fail", "rho": 0.5, "n": 300}
+    pdir = _pcawg_setup(tmp_path, monkeypatch, gate)
+    m.main(["--cohort", "pcawg"])
+    s = json.loads((pdir / "timing_check_summary.json").read_text())
+    assert "attempt 1" in s["not_run"] and not (pdir / "timing_check_events.tsv").exists()
+
+
+def test_pcawg_missing_input_is_not_run(tmp_path: Path, monkeypatch: Any) -> None:
+    gate = {"attempt": 1, "outcome": "pass", "rho": 0.8, "n": 300}
+    pdir = _pcawg_setup(tmp_path, monkeypatch, gate)
+    (pdir / "evolution_labels_pcawg.tsv").unlink()
+    m.main(["--cohort", "pcawg"])
+    s = json.loads((pdir / "timing_check_summary.json").read_text())
+    assert set(s) == {"cohort", "not_run"} and "missing input" in s["not_run"]
+
+
+def test_pcawg_summary_shape(tmp_path: Path, monkeypatch: Any) -> None:
+    gate = {"attempt": 1, "outcome": "pass", "rho": 0.8, "n": 300}
+    pdir = _pcawg_setup(tmp_path, monkeypatch, gate)
+    assert m.main(["--cohort", "pcawg"]) == 0
+    s = json.loads((pdir / "timing_check_summary.json").read_text())
+    assert s["cohort"] == "pcawg" and "not_run" not in s
+    assert s["check2"] == {"skipped": "not run on PCAWG (spec non-goal)"}
+    g = s["check1"]["gain"]
+    assert g["n_events"] == 3 and g["n_tumours"] == 3
+    assert g["agreement"] == 2 / 3 and g["verdict"]["outcome"] == "not_enough_data"
+    assert g["n_fallback_events"] == 0  # no per-segment fallback on PCAWG
+    assert s["check1"]["loh"]["verdict"]["outcome"] == "reported_only"
+    r = s["check1w_reported"]
+    assert r["doubling_agree"]["n_events"] == 2  # A1, A2 (A3 is PCAWG no_wgd)
+    assert r["doubling_agree_certain"]["n_events"] == 1  # A1 only (A2 wgd_uncertain)
+    assert r["doubling_agree_certain"]["agreement"] == 1.0
+    assert set(r["by_histology"]) == {"Liver-HCC", "Panc-AdenoCa"}
+    assert r["by_histology"]["Liver-HCC"]["n_events"] == 2
+    assert r["by_histology"]["Liver-HCC"]["agreement"] == 0.5
+    ev = pd.read_csv(pdir / "timing_check_events.tsv", sep="\t")
+    assert len(ev) == 4
+
+
+def test_pcawg_uncertain_as_strings(tmp_path: Path, monkeypatch: Any) -> None:
+    gate = {"attempt": 2, "outcome": "pass", "rho": 0.8, "n": 300}
+    pdir = _pcawg_setup(tmp_path, monkeypatch, gate)
+    lab = pd.read_csv(pdir / "evolution_labels_pcawg.tsv", sep="\t", dtype=str).fillna("")
+    lab["wgd_uncertain"] = lab["wgd_uncertain"].str.upper()  # "TRUE" / "FALSE"
+    lab.to_csv(pdir / "evolution_labels_pcawg.tsv", sep="\t", index=False)
+    m.main(["--cohort", "pcawg"])
+    s = json.loads((pdir / "timing_check_summary.json").read_text())
+    assert s["check1w_reported"]["doubling_agree_certain"]["n_events"] == 1
+
+
+def test_tcga_default_unchanged(tmp_path: Path, monkeypatch: Any) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path))
+    vdir = tmp_path / "validation"
+    tdir = vdir / "mutation_timing_pooled"
+    tdir.mkdir(parents=True)
+    _write_pooled(tdir, "T1", [_wgd(), _p("1q", 4, 2, 50, 0.1, 0.05, 0.2)])
+    _labels_one(("1q_gain", "before")).to_csv(vdir / "evolution_labels.tsv", sep="\t", index=False)
+    assert m.main(["--timing", str(tdir), "--segment-timing", str(tmp_path / "none")]) == 0
+    s = json.loads((vdir / "timing_check_summary.json").read_text())
+    assert "pooled" in s["check2"] and "cohort" not in s and "check1w_reported" not in s
+    assert s["check1"]["gain"]["n_events"] == 1
+    assert (vdir / "timing_check_events.tsv").exists()

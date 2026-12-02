@@ -1,6 +1,6 @@
 {
   "version": "2026-12-wgs.1",
-  "approval_commit": null,
+  "approval_commit": "5818048",
   "checks": [
     {
       "id": "wgs_timing_gain_agreement",

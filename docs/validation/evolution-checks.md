@@ -744,7 +744,7 @@ the data-gate counts (Tasks 1–3) and from reading the downloaded files. Items 
 
 Design: `docs/superpowers/specs/2026-12-02-onca-wgs-timing-check-design.md` (approved 2026-12-02).
 Machine-readable copy: `src/onca/data/evolution_checks_addendum_wgs.json` (version
-`2026-12-wgs.1`). Approval commit: recorded in the next commit. The frozen registry
+`2026-12-wgs.1`, `approval_commit: 5818048`). The frozen registry
 `src/onca/data/evolution_checks.json` is **not edited** (byte-identical to main; a test checks its
 sha256).
 

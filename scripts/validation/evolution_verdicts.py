@@ -11,7 +11,8 @@ Check 1w lives in its own approved addendum (``evolution_checks_addendum_wgs.jso
 at run time; the frozen registry file is never changed. ``main`` refuses to run while the
 addendum has no ``approval_commit``. Rule B (addendum ``rule_b``) then decides
 ``evolution.timing.gain``: validated iff 1w passed and check 1 neither failed nor came out
-kappa_undefined; when it validates, check 1's records carry the filled ``owner_exception``.
+kappa_undefined; when it validates, check 1's "not checked" records carry the filled
+``owner_exception``.
 
 For every registry check entry that counts toward status (``counts_toward_status``) it takes the
 statistic out of the summary and compares it with the entry's ``min_value`` / ``max_value`` with
@@ -536,9 +537,10 @@ def source_concordance_outcome(path: Path) -> str:
 def apply_rule_b(result: dict[str, Any], add: WgsAddendum) -> dict[str, Any]:
     """Rule B (addendum ``rule_b``, Harry 2026-12-02): the status key is validated iff the
     deciding group (1w) passed and the must-not-fail group (1) is not in
-    ``blocking_outcomes_of_1``. Adds ``result["rule_b"]``; when validated, every record of the
-    must-not-fail group under the key gets the owner exception filled with the deciding group's
-    figures. The two groups' ``validated_suggestion`` follow rule B."""
+    ``blocking_outcomes_of_1``. Adds ``result["rule_b"]``; when validated, every "not checked"
+    record of the must-not-fail group under the key gets the owner exception filled with the
+    deciding group's figures (a passed record needs none). The two groups'
+    ``validated_suggestion`` follow rule B."""
     rb = add.rule_b
     key, decides, must = rb["status_key"], rb["decides"], rb["must_not_fail"]
     blocking = list(rb["blocking_outcomes_of_1"])
@@ -552,7 +554,7 @@ def apply_rule_b(result: dict[str, Any], add: WgsAddendum) -> dict[str, Any]:
         exception = _fill(rb["owner_exception"], values)
         must_ids = {s["id"] for s in g_must["statistics"]}
         for rec in result["validation_status_entries"].get(key, []):
-            if rec["id"] in must_ids:
+            if rec["id"] in must_ids and rec["status"] == "not checked":
                 rec["owner_exception"] = exception
     elif o_dec == "pass":
         reason = (

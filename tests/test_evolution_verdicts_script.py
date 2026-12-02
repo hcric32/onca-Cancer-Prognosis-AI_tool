@@ -459,7 +459,12 @@ def test_rule_b_matrix(o1w: str, o1: str, valid: bool) -> None:
     group1 = [r for r in records if r["id"] in GROUP1_IDS]
     assert len(group1) == 2
     if valid:
-        assert all(r["owner_exception"] for r in group1)
+        # the exception goes only on records that are "not checked"; a passed record needs none
+        for r in group1:
+            if r["status"] == "not checked":
+                assert r["owner_exception"]
+            else:
+                assert r.get("owner_exception") is None
         assert rb["reason"] == "validated under rule B: 1w passed and check 1 did not fail"
         assert "{" not in rb["user_text"]
         assert "validated under a written owner exception" in rb["user_text"]
@@ -477,6 +482,27 @@ def test_rule_b_matrix(o1w: str, o1: str, valid: bool) -> None:
     )
     assert res["groups"]["1w"]["validated_suggestion"] is valid
     assert res["groups"]["1"]["validated_suggestion"] is valid
+
+
+def test_owner_exception_only_on_not_checked_group1_records() -> None:
+    res = decide_with_1w(**{"1w": timing_with("pass"), "1": timing_with("pass")})
+    assert res["rule_b"]["validated"] is True
+    group1 = [
+        r
+        for r in res["validation_status_entries"]["evolution.timing.gain"]
+        if r["id"] in GROUP1_IDS
+    ]
+    assert {r["status"] for r in group1} == {"passed"}
+    assert all(r.get("owner_exception") is None for r in group1)
+    # a check-1 record that is "not checked" does get it
+    res2 = decide_with_1w(**{"1w": timing_with("pass"), "1": timing_with("not_enough_data")})
+    g1 = [
+        r
+        for r in res2["validation_status_entries"]["evolution.timing.gain"]
+        if r["id"] in GROUP1_IDS
+    ]
+    assert {r["status"] for r in g1} == {"not checked"}
+    assert all(r["owner_exception"] for r in g1)
 
 
 def test_summary_not_run_field_gives_not_run() -> None:

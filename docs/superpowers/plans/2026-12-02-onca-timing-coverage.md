@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **STOPPED 2026-12-02 after Task 2 (data gate: 60 usable tumours, median 53 SNVs). Tasks 3–7 not built. See docs/validation/evolution-checks.md "Coverage addition 2026-12".**
+
 **Goal:** Time Onca-doubled TCGA tumours that have no MC3 PASS SNVs using GDC open masked SNVs (normal DNA only), gated by a pre-declared MC3-vs-GDC agreement check, then re-run evolution checks 1–2 with the frozen marks.
 
 **Architecture:** One new fetch/parse script turns GDC open aliquot MAFs into an hg19 SNV parquet with the same columns as the MC3 cache. The existing pooled MutationTimeR runner gains `--snvs` so it can time from that parquet into a separate folder. A new gate script compares MC3 and GDC timing on shared tumours. `timing_check` learns to read several timing folders (one source per tumour, MC3 first) and refuses GDC events unless the gate passed.

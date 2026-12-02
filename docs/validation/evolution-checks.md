@@ -1122,21 +1122,33 @@ What the low Onca–GRITIC κ means: it is the "partly by construction" caveat m
 MutationTimeR and Onca share the parsimony assumption (the simplest history: one route per allele
 state), and they agree closely (κ 0.926). GRITIC weighs many routes for the same state and often
 prefers a non-parsimonious one, so it agrees less with both, and least with Onca (κ 0.335 under
-its own rule; MutationTimeR 0.617). So check 1w's agreement with MutationTimeR confirms which
+its own rule; MutationTimeR 0.617). Those two κ values are not like-for-like: they come from
+different event sets (Onca vs GRITIC 348 events in 158 tumours; MutationTimeR vs GRITIC 178 in
+109, the arms MutationTimeR times clearly), so the gap is indicative, not a paired comparison.
+So check 1w's agreement with MutationTimeR confirms which
 side of doubling a gain falls on **under the parsimony assumption**, not that the simplest
 history is the true one. The GRITIC figures never change an outcome.
 
 **Rule B decision (copied from `evolution_verdicts.json`, `rule_b`):** 1w **pass**, check 1
-**not enough data** → `evolution.timing.gain` **validated** ("validated under rule B: 1w passed
-and check 1 did not fail"; decision date 2026-12-02).
+**not enough data** → `evolution.timing.gain` **validated under a written owner exception**
+("validated under rule B: 1w passed and check 1 did not fail"; decision date 2026-12-02).
 
+- **This is an owner exception, in so many words:** rule B is Harry's decision of 2026-12-02, an
+  exception to check 1's own n ≥ 100 floor. Check 1 alone would leave gain timing not validated
+  (89 of 100 clear events); the key is validated only because Harry decided in advance that a 1w
+  pass plus a check 1 that did not fail is enough.
 - Status change (copied from the runner into `src/onca/data/validation_status.json`; no sentence
   written by hand): `evolution.timing.gain` false → **true**, date 2026-12-03, evidence = the
   runner's rule-B evidence (1w evidence | check 1 evidence | rule-B sentence). Checks: check 1's
-  two records unchanged ("not checked", n 89, approval 7bd4ee3) except that each now carries the
-  rule-B `owner_exception` filled with 1w's figures; plus the two 1w records ("passed", n 409,
-  approval 5818048). The owner exception goes only on check-1 records that are "not checked" (a
-  passed record would need none). No other status key changed.
+  two records keep their 2026-11-28 run date and figures ("not checked", n 89, approval 7bd4ee3)
+  and gain only the rule-B `owner_exception`, filled with 1w's figures; plus the two 1w records
+  ("passed", n 409, approval 5818048, run date 2026-12-03). The owner exception goes only on
+  check-1 records that are "not checked" (a passed record would need none). No other status key
+  changed.
+- **One stated exception to "copy runner text only":** the runner stamps today's date on every
+  record, including check 1's, which was not re-run. Their `run_date` was set back to 2026-11-28
+  by hand, following the 2026-11-28 precedent (check 0 not re-run, its entries not rewritten).
+  Follow-up: the runner should carry over the source run date for checks it did not re-run.
 - Check 1 stays **not enough data (89/100)** with its own result and wording, shown beside 1w.
 - **"Partly by construction" caveat** (word for word in every 1w and rule-B sentence): "Partly
   circular: the mutation-timing model assumes the same order of events as Onca's rule, so it

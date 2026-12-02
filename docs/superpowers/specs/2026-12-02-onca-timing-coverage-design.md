@@ -1,6 +1,6 @@
 # Onca — mutation-timing coverage (GDC open SNVs) — design
 
-Status: DRAFT for Harry's approval, 2026-12-02. Branch `m1c-timing-coverage`.
+Status: APPROVED by Harry 2026-12-02 (calls accepted as drafted: >= 2 callers + PASS; gate 0.90 / κ 0.80 on >= 30 events; <= 300 overlap tumours, fixed seed). Branch `m1c-timing-coverage`.
 
 ## Why
 

@@ -1,0 +1,73 @@
+"""Check 1w registry addendum (PCAWG whole-genome gain timing): its marks must equal check 1's,
+and the frozen registry file must stay byte-identical to main."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import subprocess
+from importlib.resources import files
+from pathlib import Path
+
+import pytest
+
+from onca.evolution.registry import CheckOutcomeText, EvolutionCheck, load_evolution_registry
+
+# sha256 of src/onca/data/evolution_checks.json on main (registry approval 7bd4ee3), 2026-12-02.
+FROZEN_SHA256 = "6f8b0332476d8832787a819e211bf4f1ee93c0df9269585bf7282fc17cff0851"
+REPO = Path(__file__).resolve().parents[1]
+
+
+def _addendum() -> dict:
+    text = files("onca").joinpath("data", "evolution_checks_addendum_wgs.json").read_text()
+    return json.loads(text)
+
+
+def test_addendum_marks_equal_check1() -> None:
+    add = _addendum()
+    frozen = {c.id: c for c in load_evolution_registry().checks}
+    wgs = {c["id"]: EvolutionCheck.model_validate(c) for c in add["checks"]}
+    for new_id, old_id in (
+        ("wgs_timing_gain_agreement", "timing_gain_agreement"),
+        ("wgs_timing_gain_kappa", "timing_gain_kappa"),
+    ):
+        new, old = wgs[new_id], frozen[old_id]
+        assert new.group == "1w" and new.counts_toward_status
+        assert new.min_value == old.min_value
+        assert (new.max_value, new.min_n) == (old.max_value, old.min_n)
+        assert new.n_definition in (old.n_definition, "as for wgs_timing_gain_agreement")
+    assert {c.id for c in wgs.values() if c.counts_toward_status} == {
+        "wgs_timing_gain_agreement",
+        "wgs_timing_gain_kappa",
+    }
+    reg = load_evolution_registry()
+    assert (reg.check1_min_tumours, reg.check1_min_events_per_class) == (20, 10)
+
+    # One wording row per 1w outcome, all on the gain key, each with the circular caveat.
+    rows = add["check_outcomes"]
+    assert sorted(r["outcome"] for r in rows) == sorted(
+        ["pass", "fail", "not_enough_data", "kappa_undefined", "not_run"]
+    )
+    for r in rows:
+        assert set(r) == set(CheckOutcomeText.model_fields)
+        assert r["group"] == "1w" and r["status_key"] == "evolution.timing.gain"
+        assert "Partly circular" in r["evidence"] and "Partly circular" in r["user_text"]
+    assert add["approval_commit"] is None or isinstance(add["approval_commit"], str)
+    assert add["rule_b"]["decides"] == "1w" and add["rule_b"]["must_not_fail"] == "1"
+
+    # The frozen registry file is unchanged from main.
+    frozen_path = REPO / "src" / "onca" / "data" / "evolution_checks.json"
+    data = frozen_path.read_bytes()
+    assert hashlib.sha256(data).hexdigest() == FROZEN_SHA256
+    if shutil.which("git") is None:
+        pytest.skip("git not available for the main-branch comparison")
+    main = subprocess.run(
+        ["git", "show", "main:src/onca/data/evolution_checks.json"],
+        cwd=REPO,
+        capture_output=True,
+        check=False,
+    )
+    if main.returncode != 0:
+        pytest.skip("main branch not available for the comparison")
+    assert hashlib.sha256(main.stdout).hexdigest() == hashlib.sha256(data).hexdigest()

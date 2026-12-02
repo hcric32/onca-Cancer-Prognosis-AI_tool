@@ -1,0 +1,124 @@
+{
+  "version": "2026-12-wgs.1",
+  "approval_commit": null,
+  "checks": [
+    {
+      "id": "wgs_timing_gain_agreement",
+      "group": "1w",
+      "statement": "Onca's copy-number-only before/after-doubling labels for arm gains agree with mutation-based timing (MutationTimeR on PCAWG ICGC open-tier whole-genome consensus SNVs, same PCAWG consensus copy number and purity).",
+      "statistic": "agreement over gain events both sides label before or after (ambiguous on either side excluded and counted)",
+      "min_value": 0.8,
+      "source": "Check 1's mark (timing_gain_agreement in evolution_checks.json, approved by Harry 2026-11-21 (3)), reused verbatim on a new whole-genome cohort (design 2026-12-02, approved by Harry; Onca rule of thumb)",
+      "counts_toward_status": true,
+      "basis": "onca_rule_of_thumb",
+      "min_n": 100,
+      "n_definition": "gain events labelled before/after by both sides, from at least 20 tumours and with at least 10 events in each mutation-timing class",
+      "reasoning": "Same question, method and marks as check 1, on an independent cohort (ICGC whole genomes, not TCGA exomes). At most one in five clear labels contradicted; a little below the arm-call bar (0.85) because GRITIC (Baker 2024) found 29.8% of posterior probability on gained segments of doubled tumours on non-parsimonious routes. At n = 100 and 0.80 the 95% Wilson interval is 0.71-0.87. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one.",
+      "on_fail": "Check 1w fails; under rule B gain timing stays 'not validated' and gains do not count toward placement or 'what comes next'; the result is shown. Too few events (below min_n) = 'not enough data'; a stopped data gate, a sanity gate failed twice or a missing input = 'not run'. Neither is a pass or a fail, and both leave gain timing not validated."
+    },
+    {
+      "id": "wgs_timing_gain_kappa",
+      "group": "1w",
+      "statement": "As above, chance-corrected.",
+      "statistic": "Cohen's kappa (before/after) over the same events",
+      "min_value": 0.6,
+      "source": "Check 1's mark (timing_gain_kappa in evolution_checks.json; Landis & Koch 1977 band 'substantial' = 0.61-0.80, bands checked in secondary sources), reused verbatim (design 2026-12-02, approved by Harry; Onca rule of thumb)",
+      "counts_toward_status": true,
+      "basis": "onca_rule_of_thumb",
+      "min_n": 100,
+      "n_definition": "as for wgs_timing_gain_agreement",
+      "reasoning": "If most clear gains fall on one side, agreement alone can be high by chance; kappa corrects for that. 0.60 is the lower edge of 'substantial'. Kappa is not judged if either mutation-timing class has fewer than 10 events ('not enough data'). Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one.",
+      "on_fail": "As for wgs_timing_gain_agreement. If kappa cannot be computed (one class empty on a side), the outcome is 'kappa_undefined': not passed, worded as such."
+    },
+    {
+      "id": "wgs_timing_gain_reported",
+      "group": "1w",
+      "statement": "Reported only: share of timed gain events each side leaves ambiguous; qualifying tumours and arms; exclusions by reason; the 2x2 table; agreement on the subset where Onca's doubling call matches PCAWG wgd_status; the same excluding wgd_uncertain; per histology.",
+      "statistic": "shares, counts, agreement and kappa as for gains",
+      "min_value": null,
+      "source": "Design 2026-12-02, step 6 'Reported only (never decide)'",
+      "counts_toward_status": false,
+      "basis": "reported_only",
+      "reasoning": "Context for the decision, never part of it; per-histology and subset figures are not pre-registered tests.",
+      "on_fail": "Not applicable (reported only)."
+    },
+    {
+      "id": "wgs_timing_cn_loh_reported",
+      "group": "1w",
+      "statement": "Copy-neutral LOH labels vs mutation timing on PCAWG (reported, not counted; LOH timing stays not validated).",
+      "statistic": "agreement and kappa as for gains",
+      "min_value": null,
+      "source": "As timing_cn_loh_reported (Harry decision 2026-11-21 (4); MutationTimeR piToTime, pinned commit e4e266a): for a 2:0 segment the only duplication timed is the doubling itself.",
+      "counts_toward_status": false,
+      "basis": "reported_only",
+      "reasoning": "See source.",
+      "on_fail": "Not applicable (reported only)."
+    }
+  ],
+  "check_outcomes": [
+    {
+      "group": "1w",
+      "status_key": "evolution.timing.gain",
+      "outcome": "pass",
+      "evidence": "check 1w PASS: gain labels vs MutationTimeR (PCAWG ICGC open whole genomes) agreement {agreement}, kappa {kappa} ({n_events} gains, {n_tumours} tumours); bar 0.80 and 0.60 (check 1's marks). Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. Single clonal cluster at purity (no subclonal fractions in the open files): times may be biased late.",
+      "user_text": "Whole-genome check: before/after-doubling labels for arm gains agreed with mutation-based timing (MutationTimeR on PCAWG whole-genome mutations) on {agreement} of {n_events} gains in {n_tumours} tumours (kappa {kappa}), meeting the pre-registered bar (0.80 and 0.60). Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. The mutation data carry no subclone information, so some later mutations are counted as early-clonal copies of one, which can make gains look later than they are. (see docs/validation/evolution-checks.md)"
+    },
+    {
+      "group": "1w",
+      "status_key": "evolution.timing.gain",
+      "outcome": "fail",
+      "evidence": "check 1w FAIL: gain labels vs MutationTimeR (PCAWG ICGC open whole genomes) agreement {agreement}, kappa {kappa} ({n_events} gains, {n_tumours} tumours); bar 0.80 and 0.60. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. Single clonal cluster at purity (no subclonal fractions in the open files): times may be biased late.",
+      "user_text": "Before/after-doubling labels for arm gains are not validated: on whole genomes (PCAWG) they agreed with mutation-based timing on {agreement} of {n_events} gains in {n_tumours} tumours (kappa {kappa}), below the pre-registered bar (0.80 and 0.60). Gain labels are shown but do not count toward the path. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. The mutation data carry no subclone information, so some later mutations are counted as early-clonal copies of one, which can make gains look later than they are. (see docs/validation/evolution-checks.md)"
+    },
+    {
+      "group": "1w",
+      "status_key": "evolution.timing.gain",
+      "outcome": "not_enough_data",
+      "evidence": "check 1w NOT ENOUGH DATA: {n_events} clearly timed gains in {n_tumours} tumours (100 from 20 tumours, 10 per side, needed). Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one.",
+      "user_text": "Before/after-doubling labels for arm gains are not validated: whole-genome mutations (PCAWG) timed too few gains clearly ({n_events}; 100 from at least 20 tumours needed). Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. (see docs/validation/evolution-checks.md)"
+    },
+    {
+      "group": "1w",
+      "status_key": "evolution.timing.gain",
+      "outcome": "kappa_undefined",
+      "evidence": "check 1w KAPPA UNDEFINED: one side put every clearly timed gain in one class ({n_events} gains, {n_tumours} tumours); treated as not passed. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one.",
+      "user_text": "Before/after-doubling labels for arm gains are not validated: on whole genomes (PCAWG) every clearly timed gain fell on the same side of doubling for one of the two methods, so agreement could not be told apart from chance. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. (see docs/validation/evolution-checks.md)"
+    },
+    {
+      "group": "1w",
+      "status_key": "evolution.timing.gain",
+      "outcome": "not_run",
+      "evidence": "check 1w NOT RUN (data gate stopped, pipeline sanity gate failed twice or not enough data, or an input missing; reason in the verdict); counts like not enough data under rule B. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one.",
+      "user_text": "Before/after-doubling labels for arm gains are not validated: the whole-genome check (PCAWG) could not be run, so no result exists for it. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. (see docs/validation/evolution-checks.md)"
+    }
+  ],
+  "rule_b": {
+    "status_key": "evolution.timing.gain",
+    "decides": "1w",
+    "must_not_fail": "1",
+    "blocking_outcomes_of_1": ["fail", "kappa_undefined"],
+    "decision_date": "2026-12-02",
+    "owner_exception": "Owner exception (rule B, approved by Harry on 2026-12-02, for evolution.timing.gain only): check 1 (TCGA exome) stays 'not enough data (89/100)' and its marks and result are unchanged. Gain timing is validated because check 1w passed on PCAWG whole genomes (agreement {agreement}, kappa {kappa}; {n_events} gains in {n_tumours} tumours) and check 1 did not fail.",
+    "user_text_validated": "Before/after-doubling labels for arm gains are validated under a written owner exception (rule B, approved 2026-12-02): they passed the whole-genome check on PCAWG (agreement {agreement} of {n_events} gains in {n_tumours} tumours, kappa {kappa}) and the exome check on TCGA did not fail. The exome check is still shown with its own result. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. (see docs/validation/evolution-checks.md)",
+    "user_text_blocked_by_check1": "Before/after-doubling labels for arm gains are not validated: they passed the whole-genome check on PCAWG, but the exome check on TCGA did not pass cleanly (it failed, or its kappa could not be computed), and the rule needs both. Gain labels are shown but do not count toward the path. Partly circular: the mutation-timing model assumes the same order of events as Onca's rule, so it confirms which side of doubling a gain falls on, not that the simplest history is the true one. (see docs/validation/evolution-checks.md)"
+  },
+  "sanity_gate": {
+    "statistic": "spearman",
+    "min_rho": 0.8,
+    "min_n": 50,
+    "published_file": "evolution_and_heterogeneity/2018-07-24-wgdMrcaTiming.txt",
+    "join": "published uuid = cohort aliquot name; our row kind == 'wgd', status == 'ok'",
+    "published_column": "WGD.time",
+    "published_unit": "years before diagnosis (inferred at the data gate 2026-12-02; no file states the unit)",
+    "transform": "1 - WGD.time / age",
+    "transform_caveat": "Approximate molecular time assuming a constant mutation rate from birth. It ignores PCAWG's rate-acceleration column (accel: 2.5x, 5x or 7.5x by histology) and PCAWG's real-time estimate is built from CpG>TpG mutations only, whereas our WGD-pool time uses all SNVs; both lower rho for reasons that are not adapter errors.",
+    "reported_only": "rho within each accel group (2.5x, 5x, 7.5x)",
+    "max_attempts": 2
+  },
+  "gritic": {
+    "clear_posterior": 0.8,
+    "route_table": "PCAWG/complete_route_table_PCAWG.tsv",
+    "build": "GRCh37 (inferred from coordinates at the data gate 2026-12-02; no documentation in the zip)",
+    "join": "Sample_ID = icgc_sample_id of 2018-07-24-wgdMrcaTiming.txt, uuid = cohort aliquot name"
+  }
+}

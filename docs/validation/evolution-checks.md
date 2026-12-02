@@ -733,6 +733,273 @@ nothing was timed.
 Conclusion: open exome data for TCGA is exhausted for gain timing. The next lever is whole-genome
 truth (research item: open WGS somatic SNVs with VAF counts, allele-specific CN and purity).
 
+## Check 1w — whole-genome gain timing (PCAWG open tier) — pre-declared, awaiting approval
+
+**Status: DRAFT, awaiting Harry's approval (Task 4 human gate). Nothing has been timed.** No SNV
+has been given to MutationTimeR, no WGD-pool time exists, and no Onca label has been compared
+with any timing. Everything below was written from the data-gate counts (Tasks 1–3) and from
+reading the downloaded files. Items marked **FOR APPROVAL** are the ones Harry is asked to
+approve. Once approved, this heading changes to "APPROVED by Harry <date>", the commit hash of this
+section goes into `approval_commit` of the addendum, and nothing here changes after results exist.
+
+Design: `docs/superpowers/specs/2026-12-02-onca-wgs-timing-check-design.md` (approved 2026-12-02).
+Machine-readable copy: `src/onca/data/evolution_checks_addendum_wgs.json` (version
+`2026-12-wgs.1`, `approval_commit: null` until approved). The frozen registry
+`src/onca/data/evolution_checks.json` is **not edited** (byte-identical to main; a test checks its
+sha256).
+
+### What 1w asks
+
+Check 1's question, asked again on a new and independent cohort: do Onca's copy-number-only
+"before doubling" / "after doubling" labels for arm gains agree with mutation-based timing
+(MutationTimeR, which reads SNV allele fractions)? Same method, same code and same marks as check
+1. The cohort is the open ICGC part of PCAWG: whole genomes (not exomes), GRCh37, no TCGA donors.
+Onca's labels never use mutations, so the two sides stay independent.
+
+### Data gate counts (Tasks 1–3; no timing)
+
+Source: `~/onca-data/validation/pcawg/cohort/cohort_counts.json` and
+`evolution_labels_pcawg.tsv` (Tasks 2 and 3, commits affb36e and 2f60390).
+
+- **Aliquots.** 1,950 ICGC aliquots with consensus copy number. All 1,950 have purity and SNVs.
+  **1,830 kept, one per donor.** The other 120 are further aliquots of the same donors, not kept.
+- **Which aliquot per donor.** The rule is: in the open timing table first, then a "Primary
+  tumour*" specimen, then the smallest aliquot id. Every aliquot was in the timing table, so the
+  first step never separated two aliquots. 1,768 donors had only one aliquot. 5 were decided by
+  the primary-specimen step and 57 by the smallest id. That last choice is arbitrary but
+  deterministic.
+- **Exclusion and grey lists.** The exclusion list (176 donors, 6 WGS aliquots) matched **0** kept
+  candidates: excluded donors are not in the open data. 48 grey-listed donors are kept and
+  flagged.
+- **Sex.** Known for all 1,830 (XY 1,088, XX 742), from the open donor clinical table.
+- **Segments.** 13,507 segments with NA major/minor copy number were dropped. Every aliquot had
+  at least one.
+- **SNVs** (open consensus MAF, `Variant_Type == SNP`, both read counts present): 20,985,343 in
+  the kept aliquots. Per aliquot: median 4,597.5, quartiles 2,058 and 9,905, minimum 21.
+- **Onca labels** (same tools, QC and exclusions as the TCGA build). Onca calls 502 tumours
+  doubled. 24 of them are excluded (QC fail 21, ploidy above 5.5: 3). **496 doubled tumours are
+  usable, and all 496 have SNVs.** That second fact is true by construction: the cohort
+  required SNVs. The stop rule needs 20, so it was **not triggered**.
+- **Doubled and usable, by histology:** Panc-AdenoCa 94, Liver-HCC 63, Eso-AdenoCa 61,
+  Breast-AdenoCa 48, Ovary-AdenoCa 46, Skin-Melanoma 38, CNS-Medullo 37, Bone-Osteosarc 26,
+  Panc-Endocrine 24, Lymph-BNHL 11, Stomach-AdenoCa 10, Biliary-AdenoCa 9, Kidney-CCRCC 9,
+  Prost-AdenoCa 8, Head-SCC 4, Breast-LobularCa 3, Breast-DCIS 2, CNS-PiloAstro 2, Bone-Epith 1.
+- **Onca vs PCAWG doubling call** (all 1,830): they agree on 1,806 (both doubled 480, neither
+  1,326). 22 are doubled by Onca only and 2 by PCAWG only.
+- **Published WGD times (for the sanity gate).** 313 of the 496 have a published `WGD.time`. All
+  313 have an age. Their `accel` values are 5x for 216, 7.5x for 84 and 2.5x for 13. 83 of the
+  496 are flagged `remove` in the published table and have no `WGD.time`. Every cohort tumour
+  with a published `WGD.time` is among the 496.
+- **GRITIC coverage.** 1,223 of the 1,830 kept tumours join to the GRITIC route table, and 409 of
+  the 496 doubled usable ones. The join is `Sample_ID` = `icgc_sample_id`, using the timing
+  table's `uuid`. The route table holds 1,896 samples; 673 of them are not in our cohort.
+
+### Must-verify items, settled from files (2026-12-02)
+
+1. **Unit of `WGD.time`: years before diagnosis.** No file states the unit, so this is inferred.
+   The evidence:
+   - For all 571 tumours with a value, `WGD.time` is at or below `age`.
+   - The per-histology medians in `2018-07-24-wgdMrcaTiming.txt` track the `wgd_50` column of
+     `timeline_info/timelines_realTimeEstimates.txt` in `2018-07-25-timelineInfo.zip`. That file
+     is the per-histology "real time" estimates. Many are identical (Ovary 14.1 vs 14.1,
+     Eso-AdenoCa 8.2 vs 8.2, Panc-AdenoCa 4.0 vs 4.0); the rest are within 1.3 years (largest
+     gap CNS-GBM 3.6 vs 4.9; Breast 7.2 vs 6.5).
+   - The example row (11.93, age 54) fits the same reading.
+
+   The evolution README lists files and access only and says nothing about units. The real-time
+   estimate is a CpG>TpG-only clock: the column `WGD.CpG_TpG_total` sits beside it, and PCAWG's
+   `computeWgdParamDeam` (see "Check 1 inputs" above) does this. It also depends on `accel`, the
+   per-histology rate-acceleration factor.
+2. **No open molecular-time (0–1) WGD column exists.** None of these has one:
+   `2018-07-24-wgdMrcaTiming.txt`, the five files in `2018-07-25-timelineInfo.zip` (ages, league
+   model events, precursors, real-time estimates, signature weights), or
+   `icgc_sample_annotations_summary_table.txt`. The latter has `wgd_status` but no time.
+   Molecular segment times are only in the controlled `allSegmentsTime` files. GRITIC's route
+   table does have a molecular `WGD_Timing`, but GRITIC is a different model and only a
+   cross-check, so it is not used for the gate.
+3. **GRITIC build: GRCh37.** No documentation in the zip says so; it is inferred from the
+   coordinates. The zip holds six TSVs: route table, two posterior tables, WGD table, WGD calling
+   info and an NRPCC table. The route table (386 MB uncompressed) was streamed, never extracted.
+   It has 1,992,137 rows, 1,896 samples and coordinates rounded to 1 kb. Its largest segment end
+   on each chromosome matches the hg19 length rounded to the nearest kb (chr1 249,251,000 vs hg19
+   249,250,621; chr17 81,195,000 vs hg19 81,195,210). On several chromosomes GRITIC's segments
+   run past the end of the hg38 chromosome, which is impossible on hg38 (chr1 249,251,000 vs
+   hg38 248,956,422; chr9 141,213,000 vs hg38 138,394,717). Columns used later:
+   `Segment_ID, Chromosome, Segment_Start, Segment_End, Major_CN, Minor_CN, Route, Probability,
+   Node, Timing, WGD_Status, WGD_Timing, Sample_ID`.
+4. **Licence: none found in the bucket.** None of the five downloaded bucket READMEs
+   (`clinical_and_histology`, `consensus_cnv`, `consensus_snv_indel`,
+   `evolution_and_heterogeneity`, `subclonal_reconstruction`) has any licence, terms or copyright
+   text. Nor does any downloaded text file; a keyword search found nothing. Not downloaded and
+   not read: `clustered_mut_processes/README.md` and the clinical README PDFs. Following the
+   design, Onca records the absence and cites PCAWG (ICGC/TCGA Pan-Cancer Analysis of Whole
+   Genomes Consortium, Nature 2020) and Gerstung et al. (Nature 2020, 578:122). GRITIC's Zenodo
+   record 12010145 is CC-BY-4.0. That comes from the research report (Zenodo API, 2026-12-02);
+   the zip has no licence file and the record was not re-read in this task. Cite Baker et al.,
+   Cancer Discovery 2024.
+
+### Rules (pre-declared; spec steps 2–7)
+
+**Step 2 — data gate (done, counts above).** Kept aliquot per donor: in the timing table, then
+primary specimen, then smallest id. Excluded aliquots or donors are dropped (none were present);
+grey-listed ones are kept and counted. Stop rule: fewer than 20 usable Onca-doubled tumours with
+SNVs means stop and record 1w as "not run". There were 496, so the gate does not stop. No event
+count was projected or used to tune anything.
+
+**Step 3 — Onca labels (done).** Each kept aliquot's consensus segments become an Onca profile.
+The tools are the same as `build_evolution_paths.py` (ploidy, wgd, aneuploidy, gene_cn), with the
+same QC verdict and the same high-ploidy exclusion (> 5.5). TCGA's ASCAT `QC == Pass` prefilter
+has no PCAWG counterpart; the PCAWG exclusion list stands in for it. NA major/minor segments are
+dropped and counted. `star` (consensus confidence) is kept as a column, never filtered on.
+
+**Step 4 — SNVs and timing (after approval only).**
+- SNV rule: `Variant_Type == SNP` (no MNVs or indels), with `t_ref_count` and `t_alt_count`
+  present. The file is already PASS-only consensus (≥ 2 of 4 callers), so there is no extra
+  caller filter. GRCh37, no liftover, "chr" prefix stripped.
+- Timing: `mutation_timing_pooled.py` / `.R`, unchanged in method. That means pooling, ≥ 20
+  clonal SNVs per pooled arm and for the pooled 2:2 WGD segment, ≥ 5 reads per clonal copy, arm
+  coverage ≥ 0.5, dominant state ≥ 0.8, gain column by major copy number (3 → `time_2nd`, 4 →
+  `time`), and `n.boot` 200. It is fed the same consensus segments and purity the labels came
+  from. Segments are treated as clonal. Sex comes from the clinical table (known for all).
+- Reads per clonal copy use the median `t_ref + t_alt` from the MAF. Whole-genome depth is lower
+  than exome depth, so this frozen filter may drop more low-purity tumours. That is a
+  consequence of the rule, not a reason to change it.
+- Only the 496 usable Onca-doubled tumours are timed. Outputs go to
+  `validation/pcawg/mutation_timing_pooled/`; the MC3 outputs are untouched.
+- No weighted fallback: no per-segment run exists for PCAWG. A tumour whose pooling fails is
+  counted as an exclusion.
+
+**Step 5 — pipeline sanity gate (blinded) — FOR APPROVAL (mark, column, transform).**
+- Before any Onca label is compared with any timing, **our** WGD-pool `time` (rows `kind ==
+  "wgd"`, `status == "ok"`) is compared with the published `WGD.time` for tumours in both. The
+  join is the published `uuid` = aliquot name. The gate never reads labels or arm rows.
+- **Statistic and mark:** Spearman ρ ≥ **0.80** on ≥ **50** tumours (Onca rule of thumb). At most
+  313 tumours are available; fewer will remain after the timing filters.
+- **Column and transform:** `WGD.time` with `transform = 1 - WGD.time / age`. This turns years
+  before diagnosis into an approximate molecular time (0 = birth, 1 = diagnosis).
+- **Why a transform is needed even with ranks.** Spearman ignores units only under one monotone
+  map shared by all tumours. Here the map differs per tumour, because each has its own age (and
+  its own `accel`). Raw years would rank an older patient's doubling as "earlier" just because
+  the patient is older.
+- **Caveats, stated now so they cannot be used as excuses later:**
+  - The transform assumes a constant mutation rate from birth and ignores `accel` (2.5x / 5x /
+    7.5x).
+  - PCAWG's real-time estimate counts CpG>TpG mutations only; our time uses all SNVs.
+  - Both lower ρ for reasons other than an adapter bug. So a gate fail is a reason to look for a
+    bug, not proof of one.
+  - The mark is not lowered for these reasons.
+- **Reported only:** ρ within each `accel` group.
+- **Outcomes.** Pass: go to step 6. Fail: 1w is not run. One documented fix round is allowed, for
+  a pipeline bug only (units, purity, coordinates). It is logged in the methods log before any
+  label–timing comparison, and the gate is re-run once. A second fail, or fewer than 50 tumours
+  at the gate, means 1w = **not run**, recorded with the reason.
+
+**Step 6 — check 1w (decides).** `timing_check.py`'s event table and `check1` logic run unchanged
+on the PCAWG labels and timings. That includes the clarity rule (arm interval entirely below the
+WGD interval → before, entirely above → after, otherwise ambiguous), the excluded categories and
+`_kind_stats`. **Marks, check 1's verbatim:** agreement ≥ 0.80 **and** κ ≥ 0.60, on ≥ 100 clear
+gain events from ≥ 20 tumours, with ≥ 10 per mutation-timing class. Below that: "not enough
+data". If κ cannot be computed: `kappa_undefined` (not passed). Check 2 is not run on PCAWG.
+1w's events are never pooled into check 1's n.
+- **Reported only (never decide):**
+  - the copy-neutral LOH row
+  - agreement where Onca's doubling call matches PCAWG `wgd_status`
+  - the same, excluding `wgd_uncertain`
+  - per histology
+  - ambiguity shares on each side
+- **Outcome values:** pass / fail / not enough data / kappa undefined / **not run**. "Not run"
+  covers a stopped data gate, the sanity gate failing twice (or too few tumours at the gate), or
+  a missing input. Under rule B, "not run" counts like "not enough data". This is declared now,
+  so the label is not chosen after a failure.
+
+**Step 7 — GRITIC cross-check (reported only; never changes an outcome) — FOR APPROVAL (clear
+rule).**
+- Input is the route table from `PCAWG_timing_data.zip`, streamed. Segments are mapped to Onca's
+  GRCh37 arms with the same dominant-state rule as the timing.
+- A route puts a gain before the WGD when the gain node's `Timing` < `WGD_Timing` (as in
+  `gritic_analysis/arm_pre_post.py`). Routes are weighted by `Probability`, normalised per
+  segment.
+- **Clear rule:** an arm is "before" or "after" if one side has posterior ≥ **0.80**; otherwise
+  it is ambiguous.
+- Reported: Onca vs GRITIC agreement and κ; MutationTimeR vs GRITIC agreement and κ. The second
+  measures the "partly by construction" caveat directly.
+- If the build were not GRCh37, or the ids could not be joined, the cross-check would be "not
+  run" with the reason. The build is GRCh37 and 409 of the 496 doubled tumours join.
+
+### Rule B and the owner exception — FOR APPROVAL (text)
+
+Rule B (Harry, 2026-12-02; this key only):
+- `evolution.timing.gain` is validated **if and only if** the 1w outcome is pass **and** check
+  1's outcome is neither fail nor kappa undefined.
+- Check 1's "not enough data" does not block.
+- A 1w fail, not enough data, kappa undefined or not run all leave gain timing not validated.
+- Check 1's frozen entry, marks and result stay as they are.
+
+How it is recorded:
+- Check 1's two status entries keep result "not checked" and n 89.
+- If rule B validates the key, they gain this `owner_exception` text. The placeholders are
+  filled with **1w's** figures:
+
+> Owner exception (rule B, approved by Harry on 2026-12-02, for evolution.timing.gain only): check
+> 1 (TCGA exome) stays 'not enough data (89/100)' and its marks and result are unchanged. Gain
+> timing is validated because check 1w passed on PCAWG whole genomes (agreement {agreement},
+> kappa {kappa}; {n_events} gains in {n_tumours} tumours) and check 1 did not fail.
+
+What users see for each combination:
+- **1w pass, check 1 pass or not enough data → validated:**
+  - "Before/after-doubling labels for arm gains are validated under a written owner exception
+    (rule B, approved 2026-12-02): they passed the whole-genome check on PCAWG (agreement
+    {agreement} of {n_events} gains in {n_tumours} tumours, kappa {kappa}) and the exome check on
+    TCGA did not fail. The exome check is still shown with its own result. *[circular sentence]*
+    (see …)"
+  - Check 1 is still shown as "not enough data (89/100)" with its own wording.
+- **1w pass, check 1 fail or kappa undefined → not validated:** "Before/after-doubling labels for
+  arm gains are not validated: they passed the whole-genome check on PCAWG, but the exome check
+  on TCGA did not pass cleanly (it failed, or its kappa could not be computed), and the rule needs
+  both. Gain labels are shown but do not count toward the path. *[circular sentence]* (see …)"
+- **1w not pass → not validated:** the 1w outcome sentence below is shown, together with check 1's
+  own sentence.
+
+### Check 1w outcome wording — FOR APPROVAL
+
+Each row carries check 1's "partly by construction" caveat word for word (the *circular
+sentence*: "Partly circular: the mutation-timing model assumes the same order of events as Onca's
+rule, so it confirms which side of doubling a gain falls on, not that the simplest history is
+the true one."). The pass and fail rows also carry the late-bias sentence. The open files have no
+subclonal fractions, so the same single-clonal-cluster bias applies. Check 1's "most tumours were
+high-mutation cancers" sentence is dropped: it was an exome-sparsity statement. Exact strings
+(with `evidence`) are in the addendum.
+
+- **Pass:** "Whole-genome check: before/after-doubling labels for arm gains agreed with
+  mutation-based timing (MutationTimeR on PCAWG whole-genome mutations) on {agreement} of
+  {n_events} gains in {n_tumours} tumours (kappa {kappa}), meeting the pre-registered bar (0.80
+  and 0.60). *[circular sentence]* *[late-bias sentence]* (see …)". This row does not say
+  "validated": rule B decides that, worded above.
+- **Fail:** "Before/after-doubling labels for arm gains are not validated: on whole genomes
+  (PCAWG) they agreed with mutation-based timing on {agreement} of {n_events} gains in
+  {n_tumours} tumours (kappa {kappa}), below the pre-registered bar (0.80 and 0.60). Gain labels
+  are shown but do not count toward the path. *[circular sentence]* *[late-bias sentence]*
+  (see …)"
+- **Not enough data:** "Before/after-doubling labels for arm gains are not validated: whole-genome
+  mutations (PCAWG) timed too few gains clearly ({n_events}; 100 from at least 20 tumours
+  needed). *[circular sentence]* (see …)"
+- **Kappa undefined:** "Before/after-doubling labels for arm gains are not validated: on whole
+  genomes (PCAWG) every clearly timed gain fell on the same side of doubling for one of the two
+  methods, so agreement could not be told apart from chance. *[circular sentence]* (see …)"
+- **Not run:** "Before/after-doubling labels for arm gains are not validated: the whole-genome
+  check (PCAWG) could not be run, so no result exists for it. *[circular sentence]* (see …)". The
+  reason goes in the verdict's evidence.
+
+"(see …)" is "(see docs/validation/evolution-checks.md)", as for the other checks.
+
+### Expected outcome (said before running, from the design)
+
+A few hundred doubled tumours with whole-genome SNVs should give well over 100 clear gain events.
+Agreement should be near check 1's 0.955, and a lower figure would not be surprising: whole
+genomes time more arms near the WGD time, so more labels may come out ambiguous. The real risk is
+a genuine fail, not "not enough data". This is the first test with enough power to fail. Whatever
+comes out is reported. There is no relaxing and no second attempt.
+
 ## Results — run 2026-11-21 (registry approval 7bd4ee3) — SUPERSEDED 2026-11-28
 
 **Superseded** by the 2026-11-28 block above (labels corrected; checks 1, 2, 3 and 3a re-run).

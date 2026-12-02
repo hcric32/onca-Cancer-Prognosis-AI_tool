@@ -707,6 +707,32 @@ What changed and why:
   so placed lines count only events of validated kinds; with `evolution.timing.gain` false and
   copy-neutral LOH timing not validated, currently no arm event counts.
 
+## Coverage addition 2026-12 (GDC open SNVs) — NOT PURSUED after the data gate
+
+Design `docs/superpowers/specs/2026-12-02-onca-timing-coverage-design.md` (approved 1690af3,
+amended fcb68b8); plan `docs/superpowers/plans/2026-12-02-onca-timing-coverage.md`. Aim: time the
+doubled tumours that have no MC3 PASS SNVs from GDC's open masked aliquot MAFs (normal DNA only,
+analyte `D`; amplified DNA `W`/`G`/`X` excluded; primary tumour `01`), to give check 1 more data.
+Nothing was timed and no mark was touched; check 1 stays **not enough data (89/100)**.
+
+Why the 825 had no timing (counted 2026-12-02): 441 are in MC3 with zero PASS SNVs (412 flagged
+`wga`, amplified DNA; OV 210, BRCA 131), 384 are not in MC3.
+
+Data gate (`scripts/validation/gdc_snvs.py`, listing 2026-12-02, 10,640 open WXS masked MAFs, not
+truncated): 820 targets (QC-pass, doubled, not excluded, no MC3 PASS SNV) → **60 usable tumours**
+(BRCA 18/162, COAD 18/66, OV 5/331, READ 5/36, LIHC 4/7, KIRC 3/46, GBM 0/75). Dropped: 462
+amplified DNA, 12 not primary; the rest have no open WXS file. After the SNV rule and hg38 → hg19
+liftover: 7,379 SNVs, **median 53 per tumour**; only 3 tumours have ≥ 500 SNVs (MC3 tumours that
+gave a clear gain had a median of ~500–1,200). Expected clear check-1 events ≈ 0–3, against 11
+needed, so the gate, timing and re-run were not built (Harry, 2026-12-02: "stop this stage here").
+
+Found at the gate: GDC open masked MAFs have no `FILTER` column; the fetch tool reads `GDC_FILTER`
+(empty = pass) instead, and every SNV already has ≥ 2 callers. Not approved as a rule, since
+nothing was timed.
+
+Conclusion: open exome data for TCGA is exhausted for gain timing. The next lever is whole-genome
+truth (research item: open WGS somatic SNVs with VAF counts, allele-specific CN and purity).
+
 ## Results — run 2026-11-21 (registry approval 7bd4ee3) — SUPERSEDED 2026-11-28
 
 **Superseded** by the 2026-11-28 block above (labels corrected; checks 1, 2, 3 and 3a re-run).

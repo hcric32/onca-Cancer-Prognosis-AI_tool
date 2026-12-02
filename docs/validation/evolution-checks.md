@@ -1043,6 +1043,118 @@ genomes time more arms near the WGD time, so more labels may come out ambiguous.
 a genuine fail, not "not enough data". This is the first test with enough power to fail. Whatever
 comes out is reported. There is no relaxing and no second attempt.
 
+## Results — check 1w (PCAWG), 2026-12-03 (addendum approval 5818048)
+
+Run after Harry's approval of 2026-12-03, with the approved addendum (version `2026-12-wgs.1`)
+and the frozen registry (byte-identical; no mark, threshold, rule or wording changed). In order:
+`python -m scripts.validation.pcawg_timing run` (pooled MutationTimeR on the 496 usable doubled
+tumours), `python -m scripts.validation.pcawg_timing sanity --attempt 1` (blinded gate),
+`python -m scripts.validation.timing_check --cohort pcawg` (check 1w),
+`python -m scripts.validation.gritic_crosscheck` (reported only), then
+`python -m scripts.validation.evolution_verdicts`. Outputs are in
+`~/onca-data/validation/pcawg/` and `~/onca-data/validation/evolution_verdicts.json`. Check 1's
+TCGA inputs were not re-run or changed.
+
+**Timing run.** 496 tumours selected; 476 timed (473 run in the final pass, 3 already done), 0
+failed; 20 skipped below the frozen 5 reads per clonal copy (whole-genome depth; values 2.7–5.0).
+No fallback timing exists or was used (the declared step 4 deviation).
+
+**Sanity gate (step 5): PASS on attempt 1.** Spearman ρ **0.876** on **303** tumours (mark ρ ≥
+0.70 on ≥ 50, Harry's option (ii)). Our WGD-pool time was "ok" for 471 tumours, all joined to the
+published table; 168 had no usable published value (no numeric `WGD.time`, or no usable age)
+and were excluded. Reported only, by `accel`: 2.5x ρ 0.879 (13), 5x 0.836 (210), 7.5x 0.902 (80). The
+attempt-2 fix round was **not used**; no code or rule changed between the gate and the
+comparison. Only after the gate passed was any Onca label compared with any timing.
+
+| Check | Outcome | Result | Mark |
+|---|---|---|---|
+| 1 gain labels vs MutationTimeR (TCGA MC3 exomes) | **not enough data** (unchanged) | agreement 0.955 (Wilson 0.89–0.98), κ 0.900; **89 events** from 66 tumours (not re-run; 2026-11-28 result) | ≥ 0.80, ≥ 0.60; n ≥ 100 |
+| 1w gain labels vs MutationTimeR (PCAWG open whole genomes) | **pass** | agreement **0.973** (Wilson 0.952–0.985), κ **0.926**; **409 events** from **200 tumours**, 39 arms; 99 before / 310 after (MutationTimeR class) | ≥ 0.80, ≥ 0.60; n ≥ 100 from ≥ 20 tumours, ≥ 10 per class |
+
+Check 1w detail:
+- **Ambiguity** (share of timed gain events each side calls ambiguous): Onca 0.126, MutationTimeR
+  0.565 (1,129 timed gain events). As expected, whole-genome timing is still often unclear near
+  the WGD time; the clear events are what the check counts.
+- **Excluded gain events (counted, per the frozen rules):** major copy number not timed 2,156,
+  mixed state 620, no WGD time 85, too few clonal SNVs 47. Not in the check: losses 4,613, LOH
+  from loss 2,463, LOH with gain 54.
+- **Reported only (never decide):**
+  - Copy-neutral LOH: 93 events from 49 tumours, agreement 0.989 (Wilson 0.942–0.998), κ 0.0
+    (Onca labels all of them "before" by rule construction; MutationTimeR 92 before / 1 after).
+  - Onca's doubling call agrees with PCAWG `wgd_status`: agreement 0.973 (Wilson 0.952–0.985),
+    κ 0.926, 405 events from 197 tumours.
+  - The same, excluding `wgd_uncertain`: agreement 0.972 (Wilson 0.950–0.984), κ 0.921, 387
+    events from 188 tumours.
+  - Per histology (types with ≥ 20 clear events): Eso-AdenoCa 0.930, κ 0.789 (86 events);
+    Panc-AdenoCa 1.0 (55); Liver-HCC 0.981, κ 0.941 (54); Skin-Melanoma 0.981, κ 0.945 (53);
+    Ovary-AdenoCa 0.977, κ 0.932 (43); CNS-Medullo 1.0 (33); Breast-AdenoCa 0.967, κ 0.927
+    (30). The only type below 0.80 is Stomach-AdenoCa, 2 of 3 events.
+
+**GRITIC cross-check (step 7; reported only, never changes an outcome).** Build GRCh37; 322 of
+the check 1w tumours have a GRITIC WGD time. Clear rule as approved: posterior ≥ 0.80 on one
+side.
+
+| Comparison | Main rule (ANY gain node before WGD) | Sensitivity rule (ALL gain nodes before WGD) |
+|---|---|---|
+| Onca vs GRITIC | agreement 0.672 (Wilson 0.621–0.720), κ **0.335**; 348 events, 158 tumours (169 before / 179 after, GRITIC class) | agreement 0.814 (Wilson 0.777–0.847), κ **0.156**; 485 events, 204 tumours (41 / 444) |
+| MutationTimeR vs GRITIC | agreement 0.803 (Wilson 0.739–0.855), κ **0.617**; 178 events, 109 tumours (106 / 72) | agreement 0.856 (Wilson 0.802–0.898), κ **0.555**; 209 events, 119 tumours (37 / 172) |
+
+How the GRITIC rule was fixed, stated plainly:
+- The approved step 7 text says a route puts a gain before WGD when "the gain node's `Timing` <
+  `WGD_Timing`". It did **not** say what to do with routes that have several gain nodes (for
+  example major 3 reached by two gains, one either side of the doubling).
+- The main rule is GRITIC's own code: a route is "before" if **any** of its gain nodes is before
+  the WGD. The controller checked `GRITIC_Analysis/pre_post_non_gain.py` line 11:
+  `(Gain_Timing < WGD_Timing).any()`. The sensitivity rule ("before" only if **all** gain nodes
+  are before; the latest gain decides) is the other natural reading.
+- **The implementer saw both rules' results before fixing the main rule.** The choice rests on
+  matching GRITIC's published code, not on the numbers, but it was not blind; both numbers are
+  given above for that reason.
+- The rules are not symmetric with what Onca and MutationTimeR measure. For major-4 "before"
+  arms, "a gain before doubling" matches the question directly.
+  For major-3 "after" arms, MutationTimeR times the **second** gain (`time_2nd`), while the ANY
+  rule effectively asks about the **first**: any route that places one gain before the WGD, even
+  a non-parsimonious one, counts as "before" and so against Onca's "after". The ALL rule leans the
+  other way (mostly "after", 444 of 485): its agreement is higher, but with one class so dominant its κ
+  is lower.
+
+What the low Onca–GRITIC κ means: it is the "partly by construction" caveat made visible.
+MutationTimeR and Onca share the parsimony assumption (the simplest history: one route per allele
+state), and they agree closely (κ 0.926). GRITIC weighs many routes for the same state and often
+prefers a non-parsimonious one, so it agrees less with both, and least with Onca (κ 0.335 under
+its own rule; MutationTimeR 0.617). So check 1w's agreement with MutationTimeR confirms which
+side of doubling a gain falls on **under the parsimony assumption**, not that the simplest
+history is the true one. The GRITIC figures never change an outcome.
+
+**Rule B decision (copied from `evolution_verdicts.json`, `rule_b`):** 1w **pass**, check 1
+**not enough data** → `evolution.timing.gain` **validated** ("validated under rule B: 1w passed
+and check 1 did not fail"; decision date 2026-12-02).
+
+- Status change (copied from the runner into `src/onca/data/validation_status.json`; no sentence
+  written by hand): `evolution.timing.gain` false → **true**, date 2026-12-03, evidence = the
+  runner's rule-B evidence (1w evidence | check 1 evidence | rule-B sentence). Checks: check 1's
+  two records unchanged ("not checked", n 89, approval 7bd4ee3) except that each now carries the
+  rule-B `owner_exception` filled with 1w's figures; plus the two 1w records ("passed", n 409,
+  approval 5818048). The owner exception goes only on check-1 records that are "not checked" (a
+  passed record would need none). No other status key changed.
+- Check 1 stays **not enough data (89/100)** with its own result and wording, shown beside 1w.
+- **"Partly by construction" caveat** (word for word in every 1w and rule-B sentence): "Partly
+  circular: the mutation-timing model assumes the same order of events as Onca's rule, so it
+  confirms which side of doubling a gain falls on, not that the simplest history is the true
+  one." The late-bias sentence also applies: the open files have no subclonal fractions, so times
+  may be biased late.
+- **Consequence in the product (purpose: copy-number events → tumour trajectory):** arm gains
+  count again toward a tumour's placement on its cancer type's path and toward "what comes next"
+  (the validated badge shows for the tested allele states, major 3–4). Losses and copy-neutral
+  LOH still do not count. The caveat belongs with every counted gain: Onca's gain timing is the
+  parsimonious reading, confirmed against a model with the same assumption, and an independent
+  multi-route model (GRITIC) often reads the history differently. Today it is carried in the
+  status evidence and the rule-B user text; the status entry has no `caveat` field, so it is not
+  yet appended to each counted gain in reports (open follow-up; not changed here because this
+  task copies runner text only).
+- Nothing was adjusted after results: marks, rules, wording, sanity-gate mark and the GRITIC
+  clear rule are as approved; the sanity gate passed on its first attempt.
+
 ## Results — run 2026-11-21 (registry approval 7bd4ee3) — SUPERSEDED 2026-11-28
 
 **Superseded** by the 2026-11-28 block above (labels corrected; checks 1, 2, 3 and 3a re-run).

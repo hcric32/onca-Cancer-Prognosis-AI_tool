@@ -5,7 +5,7 @@ import pytest
 
 from onca import validation_status as vs
 from onca.analysis import run_analysis
-from onca.evolution.registry import load_evolution_registry
+from onca.evolution.registry import load_evolution_registry, load_wgs_addendum
 from onca.independent_reference import active_ir_checks, load_ir_checks
 from onca.known_biology import CheckOutcome
 from onca.tools.base import ToolStatus
@@ -90,6 +90,9 @@ VALIDATED_2026_11_10 = {"wgii", "ploidy.fraction_genome_altered", "wgd.fraction_
 # evolution.timing.gain was validated on 2026-11-21 (check 1 pass at n 100) and withdrawn on
 # 2026-11-28: after the doubled-genome label correction check 1 has 89 clear events (< 100).
 VALIDATED_2026_11_21 = {"evolution.arm_loh"}
+# Validated under rule B (Harry 2026-12-02; addendum approval 5818048): check 1w passed on
+# PCAWG whole genomes and check 1 (TCGA, still not enough data 89/100) did not fail.
+VALIDATED_2026_12_03 = {"evolution.timing.gain"}
 
 
 def test_shipped_status_matches_owner_decision_2026_10_01() -> None:
@@ -104,6 +107,7 @@ def test_shipped_status_matches_owner_decision_2026_10_01() -> None:
         "gene_cn.amplification",
         *VALIDATED_2026_11_10,
         *VALIDATED_2026_11_21,
+        *VALIDATED_2026_12_03,
     }
     assert {"gene_cn", "wgii", "cin_signatures"} <= set(status)
     for name in ("ploidy", "wgd"):
@@ -336,18 +340,28 @@ def test_packaged_status_records_existing_caller_checks() -> None:
     }
     approved = {c.id for c in active_ir_checks(load_ir_checks()) if c.approval_commit}
     assert ir == approved
-    # The evolution-path records come from its own registry (recorded 2026-11-28).
+    # The evolution-path records come from its own registry (recorded 2026-11-28), plus the
+    # check 1w records from the approved WGS addendum (recorded 2026-12-03).
     evolution = {c.id for k, e in s.items() if k.startswith("evolution.") for c in e.checks}
+    wgs = {"wgs_timing_gain_agreement", "wgs_timing_gain_kappa"}
     assert evolution == {
         "arm_loh_vs_absolute_agreement",
         "arm_loh_vs_absolute_kappa",
         "timing_gain_agreement",
         "timing_gain_kappa",
         "next_events_vs_relapse_shuffle",
+        *wgs,
     }
-    assert {
-        c.approval_commit for k, e in s.items() if k.startswith("evolution.") for c in e.checks
-    } == {load_evolution_registry().approval_commit}
+    commits = {
+        c.id: c.approval_commit
+        for k, e in s.items()
+        if k.startswith("evolution.")
+        for c in e.checks
+    }
+    assert {v for i, v in commits.items() if i not in wgs} == {
+        load_evolution_registry().approval_commit
+    }
+    assert {v for i, v in commits.items() if i in wgs} == {load_wgs_addendum().approval_commit}
 
 
 def test_packaged_validated_set_unchanged_and_nothing_blocks() -> None:
@@ -361,6 +375,7 @@ def test_packaged_validated_set_unchanged_and_nothing_blocks() -> None:
         "gene_cn.amplification",
         *VALIDATED_2026_11_10,
         *VALIDATED_2026_11_21,
+        *VALIDATED_2026_12_03,
     }
     assert all(not vs.blocking_checks(e) for e in s.values() if e.validated)
     # deep deletion stays unvalidated: its GISTIC check still blocks
@@ -403,8 +418,18 @@ def test_wgii_carries_doubling_caveat_owner_decision_2026_11_10() -> None:
     assert "method_not_validated" not in res.qc_flags
 
 
-def test_timing_gain_withdrawn_after_label_correction_2026_11_28() -> None:
+def test_timing_gain_validated_under_rule_b_2026_12_03() -> None:
+    # Withdrawn 2026-11-28 (check 1 fell to 89 clear events); validated again 2026-12-03 under
+    # rule B: check 1w passed on PCAWG and check 1 stays "not enough data (89/100)".
     entry = vs.load_validation_status()["evolution.timing.gain"]
-    assert entry.validated is False
-    assert entry.date == "2026-11-28"
-    assert "NOT ENOUGH DATA" in entry.evidence and "89" in entry.evidence
+    assert entry.validated is True
+    assert entry.date == "2026-12-03"
+    assert "check 1w PASS" in entry.evidence
+    assert "check 1 NOT ENOUGH DATA" in entry.evidence and "89" in entry.evidence
+    assert "validated under rule B" in entry.evidence
+    by_id = {c.id: c for c in entry.checks}
+    for cid in ("timing_gain_agreement", "timing_gain_kappa"):
+        assert by_id[cid].status == "not checked" and by_id[cid].n == 89
+        assert by_id[cid].owner_exception and "rule B" in by_id[cid].owner_exception
+    for cid in ("wgs_timing_gain_agreement", "wgs_timing_gain_kappa"):
+        assert by_id[cid].status == "passed" and by_id[cid].owner_exception is None

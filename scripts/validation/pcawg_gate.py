@@ -9,6 +9,7 @@ ONCA_DATA_DIR/validation/pcawg/ with a sha256 manifest and gate.json.
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import sys
@@ -26,7 +27,12 @@ PREFIXES = [
     "PCAWG/evolution_and_heterogeneity/",
     "PCAWG/consensus_cnv/",
     "PCAWG/subclonal_reconstruction/",
+    "PCAWG/consensus_snv_indel/",
+    "PCAWG/donors_and_biospecimens/",
+    "PCAWG/clinical_and_histology/",
 ]
+GRITIC_RECORD_URL = "https://zenodo.org/api/records/12010145"
+GRITIC_FILE = "PCAWG_timing_data.zip"
 S3_NS = "{http://s3.amazonaws.com/doc/2006-03-01/}"
 MAX_DOWNLOAD_BYTES = 5_000_000_000
 
@@ -42,6 +48,13 @@ WANTED_SUFFIXES = [
     "consensus_cnv/consensus.20170119.somatic.cna.tcga.public.tar.gz",
     "consensus_cnv/consensus.20170119.somatic.cna.annotated.tar.gz",
     "subclonal_reconstruction/README.md",
+    "consensus_snv_indel/final_consensus_passonly.snv_mnv_indel.icgc.public.maf.gz",
+    "consensus_snv_indel/README.md",
+    "donors_and_biospecimens/pcawg_sample_sheet.tsv",
+    "donors_and_biospecimens/pcawg-exclusion-list.xlsx",
+    "donors_and_biospecimens/pcawg-grey-list.xlsx",
+    "clinical_and_histology/pcawg_donor_clinical_August2016_v9.xlsx",
+    "clinical_and_histology/README.md",
 ]
 PER_SEGMENT_TIMING_MARKER = "allSegmentsTime"
 
@@ -92,7 +105,9 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def download(client: httpx.Client, key: str, dest: Path, attempts: int = 30) -> None:
+def download(
+    client: httpx.Client, key: str, dest: Path, attempts: int = 30, url: str | None = None
+) -> None:
     """Stream one object to `dest` via a .part file, resuming (HTTP Range) after a dropped link.
 
     The open bucket often closes long transfers early, so a partial file is continued, not redone.
@@ -104,7 +119,7 @@ def download(client: httpx.Client, key: str, dest: Path, attempts: int = 30) -> 
         have = part.stat().st_size if part.exists() else 0
         headers = {"Range": f"bytes={have}-"} if have else {}
         try:
-            with client.stream("GET", f"{BUCKET_URL}/{key}", headers=headers) as resp:
+            with client.stream("GET", url or f"{BUCKET_URL}/{key}", headers=headers) as resp:
                 if resp.status_code == 416:  # nothing left to fetch
                     part.replace(dest)
                     return
@@ -121,7 +136,36 @@ def download(client: httpx.Client, key: str, dest: Path, attempts: int = 30) -> 
                 raise GateError(f"download of {key} failed: {exc}") from exc
 
 
+def md5_file(path: Path) -> str:
+    h = hashlib.md5()
+    with path.open("rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def fetch_gritic(client: httpx.Client, dest_dir: Path) -> Path:
+    """Download the GRITIC PCAWG timing zip from Zenodo and verify its published md5."""
+    resp = client.get(GRITIC_RECORD_URL)
+    if resp.status_code != 200:
+        raise GateError(f"Zenodo record refused (HTTP {resp.status_code})")
+    entry = next((f for f in resp.json().get("files", []) if f.get("key") == GRITIC_FILE), None)
+    if entry is None:
+        raise GateError(f"{GRITIC_FILE} not found in Zenodo record")
+    expected = str(entry.get("checksum", "")).removeprefix("md5:")
+    dest = dest_dir / "gritic" / GRITIC_FILE
+    if not (dest.exists() and md5_file(dest) == expected):
+        download(client, GRITIC_FILE, dest, url=entry["links"]["self"])
+    if md5_file(dest) != expected:
+        dest.unlink(missing_ok=True)
+        raise GateError(f"{GRITIC_FILE} checksum mismatch (expected md5 {expected})")
+    return dest
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--gritic", action=argparse.BooleanOptionalAction, default=True)
+    args = parser.parse_args(argv)
     out = pcawg_dir()
     out.mkdir(parents=True, exist_ok=True)
     with httpx.Client(timeout=120, follow_redirects=True) as client:
@@ -141,6 +185,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             if not dest.exists() or dest.stat().st_size != r["size"]:
                 download(client, r["key"], dest)
             manifest[r["key"]] = {"size": r["size"], "sha256": sha256_file(dest)}
+        if args.gritic:
+            gritic = fetch_gritic(client, out)
+            manifest[f"gritic/{GRITIC_FILE}"] = {
+                "size": gritic.stat().st_size,
+                "sha256": sha256_file(gritic),
+            }
     per_segment = [r["key"] for r in flat if PER_SEGMENT_TIMING_MARKER in r["key"]]
     gate = {
         "per_segment_timing_open": bool(per_segment),

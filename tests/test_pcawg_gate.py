@@ -43,3 +43,76 @@ def test_list_open_prefix_403_raises_gate_error() -> None:
     client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(403)))
     with pytest.raises(GateError, match=r"refused the listing \(HTTP 403\)"):
         list_open_prefix(client, "P/")
+
+
+def test_select_downloads_includes_snv_and_biospecimen_files() -> None:
+    from scripts.validation.pcawg_gate import select_downloads
+
+    tgz = "PCAWG/consensus_snv_indel/final_consensus_snv_indel_passonly_icgc.public.tgz"
+    keys = [
+        f"PCAWG/{k}"
+        for k in (
+            "consensus_snv_indel/final_consensus_passonly.snv_mnv_indel.icgc.public.maf.gz",
+            "consensus_snv_indel/README.md",
+            "donors_and_biospecimens/pcawg_sample_sheet.tsv",
+            "donors_and_biospecimens/pcawg-exclusion-list.xlsx",
+            "donors_and_biospecimens/pcawg-grey-list.xlsx",
+            "clinical_and_histology/pcawg_donor_clinical_August2016_v9.xlsx",
+            "clinical_and_histology/README.md",
+        )
+    ] + [tgz]
+    got = {d["key"] for d in select_downloads([{"key": k, "size": 1} for k in keys])}
+    assert got == set(keys) - {tgz}
+
+
+def test_fetch_gritic_rejects_checksum_mismatch(tmp_path) -> None:
+    from scripts.validation.pcawg_gate import fetch_gritic
+
+    url = "https://zenodo.org/api/records/12010145/files/PCAWG_timing_data.zip/content"
+    record = {
+        "files": [
+            {
+                "key": "PCAWG_timing_data.zip",
+                "size": 5,
+                "checksum": "md5:" + "0" * 32,
+                "links": {"self": url},
+            }
+        ]
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/records/12010145"):
+            return httpx.Response(200, json=record)
+        return httpx.Response(200, content=b"hello")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(GateError, match="checksum"):
+        fetch_gritic(client, tmp_path)
+
+
+def test_fetch_gritic_accepts_matching_checksum(tmp_path) -> None:
+    import hashlib
+
+    from scripts.validation.pcawg_gate import fetch_gritic
+
+    url = "https://zenodo.org/api/records/12010145/files/PCAWG_timing_data.zip/content"
+    record = {
+        "files": [
+            {
+                "key": "PCAWG_timing_data.zip",
+                "size": 5,
+                "checksum": "md5:" + hashlib.md5(b"hello").hexdigest(),
+                "links": {"self": url},
+            }
+        ]
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/records/12010145"):
+            return httpx.Response(200, json=record)
+        return httpx.Response(200, content=b"hello")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        path = fetch_gritic(client, tmp_path)
+    assert path == tmp_path / "gritic" / "PCAWG_timing_data.zip"
+    assert path.read_bytes() == b"hello"

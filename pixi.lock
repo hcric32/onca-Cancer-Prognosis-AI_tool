@@ -44,6 +44,7 @@ environments:
       - conda: https://conda.anaconda.org/bioconda/noarch/bioconductor-keggrest-1.46.0-r44hdfd78af_0.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/noarch/bioconductor-matrixgenerics-1.18.0-r44hdfd78af_0.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/noarch/bioconductor-summarizedexperiment-1.36.0-r44hdfd78af_0.tar.bz2
+      - conda: https://conda.anaconda.org/bioconda/noarch/pyliftover-0.4.1-pyh7e72e81_0.tar.bz2
       - conda: https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/ast-serialize-0.11.2-py311hf77984d_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/aws-c-auth-0.10.4-hb7a77c6_1.conda
@@ -1017,6 +1018,19 @@ packages:
     - bioconductor-summarizedexperiment >=1.36.0,<1.37.0a0
   size: 1910957
   timestamp: 1734708289157
+- conda: https://conda.anaconda.org/bioconda/noarch/pyliftover-0.4.1-pyh7e72e81_0.tar.bz2
+  sha256: 9f3c1752c84dcee46c5908f334a64533870d4258a880920f9cca8ede589e7b54
+  md5: 4afdc52d5338226d1f61012ad2cd30b5
+  depends:
+  - python
+  license: MIT
+  purls:
+  - pkg:pypi/pyliftover?source=hash-mapping
+  run_exports:
+    weak:
+    - pyliftover >=0.4.1,<0.5.0a0
+  size: 18416
+  timestamp: 1728305327356
 - conda: https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda
   build_number: 20
   sha256: 1dd3fffd892081df9726d7eb7e0dea6198962ba775bd88842135a4ddb4deb3c9

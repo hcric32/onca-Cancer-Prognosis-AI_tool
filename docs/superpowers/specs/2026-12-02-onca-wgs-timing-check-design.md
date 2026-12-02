@@ -1,6 +1,6 @@
 # Onca — whole-genome gain-timing check on PCAWG open data — design
 
-Status: DRAFT for Harry's approval (2026-12-02; builder check done, its points settled as marked "my call"). Branch to be `m1c-wgs-timing` (branch in place, as before).
+Status: APPROVED by Harry 2026-12-02 (builder-check calls accepted as drafted). Branch `m1c-wgs-timing` (branch in place, as before).
 
 ## Why
 

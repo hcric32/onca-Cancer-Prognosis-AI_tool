@@ -733,18 +733,18 @@ nothing was timed.
 Conclusion: open exome data for TCGA is exhausted for gain timing. The next lever is whole-genome
 truth (research item: open WGS somatic SNVs with VAF counts, allele-specific CN and purity).
 
-## Check 1w — whole-genome gain timing (PCAWG open tier) — pre-declared, awaiting approval
+## Check 1w — whole-genome gain timing (PCAWG open tier) — APPROVED by Harry 2026-12-03
 
-**Status: DRAFT, awaiting Harry's approval (Task 4 human gate). Nothing has been timed.** No SNV
-has been given to MutationTimeR, no WGD-pool time exists, and no Onca label has been compared
-with any timing. Everything below was written from the data-gate counts (Tasks 1–3) and from
-reading the downloaded files. Items marked **FOR APPROVAL** are the ones Harry is asked to
-approve. Once approved, this heading changes to "APPROVED by Harry <date>", the commit hash of this
-section goes into `approval_commit` of the addendum, and nothing here changes after results exist.
+**Status: APPROVED by Harry on 2026-12-03 (Task 4 human gate), before any SNV was timed.** He
+approved everything as drafted except one choice: the sanity-gate mark is option (ii), ρ ≥ 0.70,
+not the drafted 0.80. At approval no SNV had been given to MutationTimeR, no WGD-pool time
+existed, and no Onca label had been compared with any timing. Everything below was written from
+the data-gate counts (Tasks 1–3) and from reading the downloaded files. Items tagged "APPROVED
+2026-12-03" were the items put to Harry. Nothing here changes after results exist.
 
 Design: `docs/superpowers/specs/2026-12-02-onca-wgs-timing-check-design.md` (approved 2026-12-02).
 Machine-readable copy: `src/onca/data/evolution_checks_addendum_wgs.json` (version
-`2026-12-wgs.1`, `approval_commit: null` until approved). The frozen registry
+`2026-12-wgs.1`). Approval commit: recorded in the next commit. The frozen registry
 `src/onca/data/evolution_checks.json` is **not edited** (byte-identical to main; a test checks its
 sha256).
 
@@ -867,7 +867,7 @@ dropped and counted. `star` (consensus confidence) is kept as a column, never fi
   consequence of the rule, not a reason to change it.
 - Only the 496 usable Onca-doubled tumours are timed. Outputs go to
   `validation/pcawg/mutation_timing_pooled/`; the MC3 outputs are untouched.
-- **Deviation from check 1 — no weighted fallback — FOR APPROVAL.** Check 1's frozen registry
+- **Deviation from check 1 — no weighted fallback — APPROVED 2026-12-03.** Check 1's frozen registry
   sets `timing_pooling_fallback: "snv_weighted"`: if pooling fails for a tumour, the SNV-weighted
   mean of per-segment times is used and flagged. 1w has no per-segment MutationTimeR run for
   PCAWG, so it has no fallback. A tumour or arm whose pooling fails is counted as an exclusion
@@ -878,13 +878,14 @@ dropped and counted. `star` (consensus confidence) is kept as a column, never fi
   before/after) on 2026-12-02. So check 1's result rests on pooled times only, the same estimator
   1w will use.
 
-**Step 5 — pipeline sanity gate (blinded) — FOR APPROVAL (mark, column, transform).**
+**Step 5 — pipeline sanity gate (blinded) — APPROVED 2026-12-03 (mark, column, transform).**
 - Before any Onca label is compared with any timing, **our** WGD-pool `time` (rows `kind ==
   "wgd"`, `status == "ok"`) is compared with the published `WGD.time` for tumours in both. The
   join is the published `uuid` = aliquot name. The gate never reads labels or arm rows.
-- **Statistic and mark:** Spearman ρ on ≥ **50** tumours. The mark is drafted at ρ ≥ **0.80**
-  (Onca rule of thumb, from the design). It is an open choice for Harry: see "Choosing the mark"
-  below. At most 313 tumours are available; fewer will remain after the timing filters.
+- **Statistic and mark:** Spearman ρ ≥ **0.70** on ≥ **50** tumours (Onca rule of thumb).
+  **Harry chose option (ii), ρ ≥ 0.70, on 2026-12-03, before any SNV was timed.** The design
+  had drafted 0.80; see "Choosing the mark" below. At most 313 tumours are available; fewer will
+  remain after the timing filters.
 - **Column and transform:** `WGD.time` with `transform = 1 - WGD.time / age`. This turns years
   before diagnosis into an approximate molecular time (0 = birth, 1 = diagnosis).
 - **Why a transform is needed even with ranks.** Spearman ignores units only under one monotone
@@ -904,12 +905,13 @@ dropped and counted. `star` (consensus confidence) is kept as a column, never fi
     segments whose interval includes the main cluster of segment times and pools their
     major-copy-2 states (2:2, 2:1, 2:0). Ours is the pooled 2:2 segment only, with no
     main-cluster filter. These are different estimators.
-- **What this means.** A correct pipeline may still land near or below 0.80. The frozen rules say
-  the fix round is for a bug only and that nothing is relaxed. So a fail with no bug behind it
-  would make 1w "not run", and gain timing would stay not validated. Harry should choose the mark
-  knowing this.
-- **Choosing the mark — FOR APPROVAL (no option is picked here).**
-  - (i) **Keep ρ ≥ 0.80** (the design's draft and the addendum's current value). This is the
+- **What this means.** A correct pipeline may still land near or below the drafted 0.80. The
+  frozen rules say the fix round is for a bug only and that nothing is relaxed. So a fail with no
+  bug behind it would make 1w "not run", and gain timing would stay not validated. Harry chose
+  the mark knowing this. The approved mark, 0.70, follows the same rules: one bug-only fix round,
+  no relaxing.
+- **Choosing the mark — APPROVED 2026-12-03: option (ii). The options as drafted are kept below as history.**
+  - (i) **Keep ρ ≥ 0.80** (the design's draft and the addendum's value before approval). This is the
     strictest. It carries the risk above of a no-bug fail.
   - (ii) **ρ ≥ 0.70.** It still catches gross adapter bugs, such as wrong units, swapped purity or
     shifted coordinates, which typically give ρ of about 0–0.4. That figure is a rule of thumb,
@@ -952,7 +954,7 @@ data". If κ cannot be computed: `kappa_undefined` (not passed). Check 2 is not 
   a missing input. Under rule B, "not run" counts like "not enough data". This is declared now,
   so the label is not chosen after a failure.
 
-**Step 7 — GRITIC cross-check (reported only; never changes an outcome) — FOR APPROVAL (clear
+**Step 7 — GRITIC cross-check (reported only; never changes an outcome) — APPROVED 2026-12-03 (clear
 rule).**
 - Input is the route table from `PCAWG_timing_data.zip`, streamed. Segments are mapped to Onca's
   GRCh37 arms with the same dominant-state rule as the timing.
@@ -966,7 +968,7 @@ rule).**
 - If the build were not GRCh37, or the ids could not be joined, the cross-check would be "not
   run" with the reason. The build is GRCh37 and 409 of the 496 doubled tumours join.
 
-### Rule B and the owner exception — FOR APPROVAL (text)
+### Rule B and the owner exception — APPROVED 2026-12-03 (text)
 
 Rule B (Harry, 2026-12-02; this key only):
 - `evolution.timing.gain` is validated **if and only if** the 1w outcome is pass **and** check
@@ -1001,7 +1003,7 @@ What users see for each combination:
 - **1w not pass → not validated:** the 1w outcome sentence below is shown, together with check 1's
   own sentence.
 
-### Check 1w outcome wording — FOR APPROVAL
+### Check 1w outcome wording — APPROVED 2026-12-03
 
 Each row carries check 1's "partly by construction" caveat word for word (the *circular
 sentence*: "Partly circular: the mutation-timing model assumes the same order of events as Onca's

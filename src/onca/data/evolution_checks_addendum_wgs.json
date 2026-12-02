@@ -104,15 +104,15 @@
   },
   "sanity_gate": {
     "statistic": "spearman",
-    "min_rho": 0.8,
+    "min_rho": 0.7,
     "min_n": 50,
     "published_file": "evolution_and_heterogeneity/2018-07-24-wgdMrcaTiming.txt",
     "join": "published uuid = cohort aliquot name; our row kind == 'wgd', status == 'ok'",
     "published_column": "WGD.time",
     "published_unit": "years before diagnosis (inferred at the data gate 2026-12-02; no file states the unit)",
     "transform": "1 - WGD.time / age",
-    "transform_caveat": "Approximate molecular time. (a) Assumes a constant mutation rate from birth and ignores PCAWG's rate-acceleration column (accel: 2.5x, 5x or 7.5x by histology). (b) PCAWG's real-time estimate uses CpG>TpG mutations only; ours uses all SNVs. (c) PCAWG used the consensus subclonal clusters; ours assumes one clonal cluster at purity (late bias varying per tumour). (d) PCAWG's WGD time is computeWgdParamDeam's main-cluster pooled major-copy-2 estimate; ours is the pooled 2:2 segment only. A correct pipeline may land near or below 0.80; under the bug-only fix round a no-bug fail leaves gain timing not validated.",
-    "min_rho_status": "drafted 0.8; open choice FOR APPROVAL among mark_options",
+    "transform_caveat": "Approximate molecular time. (a) Assumes a constant mutation rate from birth and ignores PCAWG's rate-acceleration column (accel: 2.5x, 5x or 7.5x by histology). (b) PCAWG's real-time estimate uses CpG>TpG mutations only; ours uses all SNVs. (c) PCAWG used the consensus subclonal clusters; ours assumes one clonal cluster at purity (late bias varying per tumour). (d) PCAWG's WGD time is computeWgdParamDeam's main-cluster pooled major-copy-2 estimate; ours is the pooled 2:2 segment only. A correct pipeline may land near or below the drafted 0.80; under the bug-only fix round a no-bug fail leaves gain timing not validated.",
+    "min_rho_status": "approved by Harry 2026-12-03: option (ii)",
     "mark_options": [
       "(i) keep rho >= 0.80",
       "(ii) rho >= 0.70 (still catches gross adapter bugs, typically rho 0-0.4; rule of thumb)",

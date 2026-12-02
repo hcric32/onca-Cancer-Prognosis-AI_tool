@@ -62,8 +62,10 @@ is shown with its n and Wilson interval wherever the verdict appears.
 4. **Timing:** same `mutation_timing.R` / pooled pass, same hg19 ASCAT segments and purity the
    Onca labels came from, so labels and truth share one copy-number profile. Outputs go to a
    separate folder tagged with source `gdc`; the MC3 outputs are untouched.
-5. **Source concordance gate (pre-declared, Harry approves the mark).** On a pre-declared random
-   sample of tumours that have both MC3 and GDC SNVs (≤ 300, fixed seed), time with each source
+5. **Source concordance gate (pre-declared, Harry approves the mark).** On a pre-declared
+   sample of tumours that have both MC3 and GDC SNVs (≤ 300, fixed seed 20261202; amended at plan
+   review 2026-12-02: every MC3-timed tumour with ≥ 1 clear MC3 gain first, then random fill from
+   tumours with ≥ 1 timed gain — a purely random 300 gives ~9 clear events), time with each source
    and compare clear gain labels. Proposed mark *(Onca rule of thumb, mirrors check 3a)*:
    agreement ≥ 0.90 and κ ≥ 0.80 on ≥ 30 clear events. Fail or not enough data → GDC events are
    **not** added to check 1; reported only.

@@ -556,3 +556,34 @@ def test_index_carries_evolution_lines_with_labels_neutral(tmp_path: Path) -> No
     assert '"evolution":["tumour A: Evolution path: evolution path not run"' in s.system
     assert "tumour B: Evolution path" in s.system
     assert "P017x" not in s.system and "TCGA-AB" not in s.system
+
+
+def _evolution_session(tmp_path: Path, readings: dict, text: str):
+    import dataclasses
+
+    cf, tumours = load_chat_comparison(_comparison(tmp_path))
+    tumours = [
+        dataclasses.replace(t, results=t.results.model_copy(update={"evolution": readings[t.key]}))
+        for t in tumours
+    ]
+    fake = FakeModel([text_response(answer_json(claim(text, ["r1"])))])
+    s = ComparisonSession(cf, tumours, EgressGate(fake, AuditLog(tmp_path / "audit")))
+    return s.ask("How does tumour B differ from its type?")
+
+
+def test_gain_timing_caveat_follows_the_cited_tumour(tmp_path: Path) -> None:
+    from onca.evolution.display import GAIN_TIMING_CAVEAT
+    from tests.evolution.test_display import _ev, placed
+    from tests.evolution.test_display_departures import _reading
+
+    # only B has a timed 8q gain (with its departure): citing B's departure adds the caveat
+    turn = _evolution_session(
+        tmp_path / "b", {"A": placed(), "B": _reading()}, "8q ({B:evolution.departure.8q_gain})."
+    )
+    assert not turn.removed and turn.closing.count(GAIN_TIMING_CAVEAT) == 1
+    # the baseline has the timed 8q gain, B's is ambiguous: citing B's label adds none
+    ambiguous = placed(events=[_ev("8q_gain", "gain", "ambiguous", True, "fits either side")])
+    turn = _evolution_session(
+        tmp_path / "a", {"A": _reading(), "B": ambiguous}, "8q ({B:evolution.label.8q_gain})."
+    )
+    assert not turn.removed and GAIN_TIMING_CAVEAT not in turn.closing

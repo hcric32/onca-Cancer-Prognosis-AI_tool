@@ -82,6 +82,7 @@ from onca.compare.tumourset import CompareError, Tumour, TumourSet, load_tumour_
 from onca.evidence.bundle import write_bundle
 from onca.evidence.explain import margin_kind
 from onca.evidence.model import EvidenceBundle
+from onca.evolution.reading import EvolutionReading
 from onca.models import TumourProfile
 from onca.precision import Kind, display, display_difference, kind_of_basis
 from onca.results import AnalysisResults, write_results
@@ -543,6 +544,12 @@ class ComparisonSession(ChatSession):
 
     def _context(self) -> GroundingContext:
         return replace(super()._context(), evolution_words=True)
+
+    def _evolution_reading(self, vid: str) -> EvolutionReading | None:
+        """The reading of the tumour a value id belongs to (`B:evolution.label.8q_gain` is
+        tumour B's), so the gain-timing caveat follows the cited tumour, not the baseline."""
+        t = self._by_key.get(self._tumour_of.get(vid, ""))
+        return t.results.evolution if t is not None else None
 
     def _frame(
         self, rendered: list[RenderedClaim], claims: list[Claim]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
@@ -57,6 +58,7 @@ from onca.analysis import params_from_results
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.model import EvidenceBundle, param_text
 from onca.evolution.display import GAIN_TIMING_CAVEAT, RESEARCH_LINE, TIMED, evolution_notes
+from onca.evolution.reading import EvolutionReading
 from onca.genome import AUTOSOMES
 from onca.models import TumourProfile
 from onca.reference.store import PANCAN, ReferenceStore, comparable_features
@@ -161,6 +163,10 @@ Formatting rules that Onca checks mechanically (a claim that breaks them is remo
 - Avoid treatment, sensitivity, response or resistance wording.
 """
 )
+
+
+# A timing value of one event: its label, a departure from its type's tier, or its type's tier.
+_TIMING_VALUE = re.compile(r"evolution\.(?:label|departure|tier)\.(.+)")
 
 
 class AnswerClaim(BaseModel):
@@ -544,15 +550,28 @@ class ChatSession:
         lines = [RESEARCH_LINE]
         if reading is not None:
             lines += evolution_notes(reading)
-            timed_gains = {
-                f"evolution.{family}.{e.event_id}"
-                for e in reading.events
-                if e.kind == "gain" and e.label in TIMED
-                for family in ("label", "departure", "tier")
-            }
-            if timed_gains.intersection(i.rpartition(":")[2] for i in ids):
-                lines.append(GAIN_TIMING_CAVEAT)
+        if any(self._timed_gain_value(i) for i in ids):
+            lines.append(GAIN_TIMING_CAVEAT)
         return lines
+
+    def _evolution_reading(self, vid: str) -> EvolutionReading | None:
+        """The evolution reading a cited or inserted value id belongs to: here the one tumour's,
+        whatever its lookup prefix."""
+        return self.results.evolution
+
+    def _timed_gain_value(self, vid: str) -> bool:
+        """Whether `vid` (after any `<prefix>:` part) is the label, departure or tier value of a
+        gain that its own tumour's reading times before or after doubling."""
+        m = _TIMING_VALUE.fullmatch(vid.rpartition(":")[2])
+        reading = self._evolution_reading(vid) if m is not None else None
+        return (
+            m is not None
+            and reading is not None
+            and any(
+                e.event_id == m.group(1) and e.kind == "gain" and e.label in TIMED
+                for e in reading.events
+            )
+        )
 
     def _frame(
         self, rendered: list[RenderedClaim], claims: list[Claim]

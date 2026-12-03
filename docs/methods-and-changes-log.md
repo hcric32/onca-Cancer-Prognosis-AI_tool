@@ -541,3 +541,187 @@ This log is the readable summary that links them. Entries for 2026-09-24 to 2026
   2. **Garbled chat sentence** ("...placed after it: before doubling, before doubling, before doubling."). Root cause, reproduced with the raw model output: a timing-label value displays only "before doubling" / "after doubling" / "present", without its event, and the model sometimes listed label slots away from their arms ("The labels are {3q}, {8p} and {8q}"). Grounding could not catch it because each slot is a valid value. Fix: new grounding rule (ruleset version 3 → 4) removing a claim whose timing-label slot is not preceded, within four words since the previous slot, by its own arm or gene name (reason "timing label not next to its event"), plus one line in the chat and report instructions telling the model to write "3q ({...3q_gain})". Live re-check, 3 runs: every label slot sat next to its arm, and no claim was removed for this reason.
 - **Also noticed, not fixed:** the chat's "not yet validated" line includes a bare "Evolution path" entry; "what comes next" can list an arm gain for an arm that is currently a mixed loss (e.g. 8q in TCGA-GN-A26C); `scripts/validation/gdc_snvs.py` fails `ruff format --check` (pre-existing).
 - **Gain-timing caveat, narrowed scope (branch `m1c-gain-caveat-scope`):** the caveat now appears in two places only, as Harry chose: one note directly under the evolution table (report and browser page) when the table shows a gain timed before or after doubling, and one Onca closing line in chat only when an answer cites or inserts a gain's before/after label. It is not among the general evolution notes, so the command line, comparisons and figures do not show it, and the model is not handed it to repeat. Live check on TCGA-CG-4305: a gain-timing question closed with the caveat once; a ploidy question had none; the CLI printed none.
+
+## 2026-12-04 — How a tumour differs from its cancer type (branch `m1c-differs-from-type`)
+
+**What was built.** Harry's question: which of this tumour's arm events are unusual for its cancer type, and what does that say about how it got here? Each tumour is now compared, event by event, with the doubled TCGA tumours of its type. Departures are computed at analysis time and saved in `results.json` (`evolution.departures`, stored with the `paths_version`), so every surface reads the same numbers.
+
+- **Report:** a subsection "How this tumour differs from doubled TCGA <type> (n = N)" in the evolution section: a one-line summary, "Timing unlike its type", "Uncommon in its type", "Matches its type", how many of the type's common events the tumour has, and the exploratory list of common after-doubling events it lacks.
+- **Command line:** one line, "Differs from TCGA <type>: ...".
+- **Browser page:** the same block, with the same wording.
+- **Figure 6 (evolution map):** timed arm events laid against the cancer type's timing, with departures marked.
+- **Comparison page:** shared timed events and departures across tumours.
+- **Chat:** departure, tier and prevalence values are slots (numbers never typed by the model); grounding ruleset 5; a comparison chat cites how each tumour differs from its type; the gain-timing caveat checks the cited tumour.
+
+**Decided rules.** A timing departure needs the type's lower confidence bound above 0.5 for the opposite side of doubling (`ci_low > 0.5`). An event is "uncommon" when under 10% of the type's doubled tumours have it, and "common" at 20% or more. LOH is excluded from timing comparison (it has no before/after-doubling reference in the type). The summary counts validated events only; unvalidated events are still listed, labelled. The number of tumours behind each event (n) was recovered exactly from the stored Wilson bounds for all 2,620 reference events.
+
+**Real-tumour check** (`onca analyse ... --build hg19`, segments from `~/onca-data/reference/raw/ascat_tcga_hg19/segments/`, output in `~/onca-data/scratch/differs_20261204/<case>`). CLI lines (verbatim):
+
+- TCGA-CG-4305 (STAD, purity 0.25, ploidy 4.4778):
+
+```
+Evolution path: placed on the TCGA STAD path (3 before-doubling, 5 after-doubling events counted)
+Differs from TCGA STAD: 2 timing departures, 0 uncommon events (validated events only)
+```
+
+- TCGA-GN-A26C (SKCM, purity 0.23, ploidy 4.9616):
+
+```
+Evolution path: placed on the TCGA SKCM path (5 before-doubling, 7 after-doubling events counted)
+Differs from TCGA SKCM: 4 timing departures, 1 uncommon event (validated events only)
+```
+
+- TCGA-EE-A2MJ (SKCM, purity 0.21, ploidy 3.958):
+
+```
+Evolution path: placed on the TCGA SKCM path (0 before-doubling, 12 after-doubling events counted)
+Differs from TCGA SKCM: 0 timing departures, 0 uncommon events (validated events only)
+```
+
+Differs blocks (report markdown, verbatim; the long per-arm event tables of the two SKCM tumours are left out here).
+
+TCGA-CG-4305:
+
+~~~~markdown
+### How this tumour differs from doubled TCGA STAD (n = 219)
+
+2 timing departures, 0 uncommon events (validated events only)
+
+Timing unlike its type:
+
+- 3q gain: before doubling in this tumour (untested allele state); its type: after in 88% (64-97%, n = 16)
+- 8q gain: before doubling in this tumour (validated); its type: after in 82% (69-90%, n = 50)
+- 8p gain: before doubling in this tumour (validated); its type: after in 77% (57-90%, n = 22)
+
+Matches its type: 7p gain, 7q gain, 13q gain, 20p gain, 20q gain (after doubling)
+
+Of STAD's common after-doubling gains, this tumour has 5 of 13 (13q, 20p, 20q, 7p, 7q).
+Of STAD's common after-doubling losses (not validated), this tumour has 0 of 8.
+Of STAD's common before-doubling losses (not validated), this tumour has 0 of 1.
+
+| Event | Versus doubling | Status | Note |
+| --- | --- | --- | --- |
+| 3q gain | before doubling | untested allele state | outside the allele states the timing check tested (major copy number 3-4) |
+| 6p LOH | before doubling | not validated | - |
+| 6q LOH | before doubling | not validated | - |
+| 7p gain | after doubling | validated | - |
+| 7q gain | after doubling | validated | - |
+| 8p gain | before doubling | validated | - |
+| 8q gain | before doubling | validated | - |
+| 13q gain | after doubling | validated | - |
+| 20p gain | after doubling | validated | - |
+| 20q gain | after doubling | validated | - |
+
+Note: Gain timing assumes the simplest order of events; it shows which side of doubling a gain most likely falls on, not that this history is certain.
+
+After-doubling events common in doubled TCGA STAD tumours that this tumour lacks (exploratory):
+
+- 5p gain: 35.2% of 219 doubled TCGA STAD tumours (exploratory)
+- 10p gain: 29.7% of 219 doubled TCGA STAD tumours (exploratory)
+- 1q gain: 29.2% of 219 doubled TCGA STAD tumours (exploratory)
+- 18p gain: 23.7% of 219 doubled TCGA STAD tumours (exploratory)
+- 12p gain: 20.1% of 219 doubled TCGA STAD tumours (exploratory)
+
+Research inference, not treatment advice.
+~~~~
+
+TCGA-GN-A26C:
+
+~~~~markdown
+### How this tumour differs from doubled TCGA SKCM (n = 226)
+
+4 timing departures, 1 uncommon event (validated events only)
+
+Timing unlike its type:
+
+- 2q gain: before doubling in this tumour (validated); its type: after in 91% (73-98%, n = 23)
+- 3p gain: before doubling in this tumour (validated); its type: after in 88% (64-97%, n = 16)
+- 20p gain: before doubling in this tumour (validated); its type: after in 88% (74-95%, n = 40)
+- 22q gain: before doubling in this tumour (validated); its type: after in 84% (67-93%, n = 31)
+
+Uncommon in its type:
+
+- 10p gain: not seen in doubled TCGA SKCM tumours (validated)
+- 16p LOH: in 6% of 226 doubled TCGA SKCM tumours (not validated)
+- 6p LOH: in 7% of 226 doubled TCGA SKCM tumours (not validated)
+- 6p loss: in 7% of 226 doubled TCGA SKCM tumours (ambiguous; not validated)
+- 12p LOH: in 8% of 226 doubled TCGA SKCM tumours (not validated)
+- 19q LOH: in 8% of 226 doubled TCGA SKCM tumours (not validated)
+- 8q loss: in 9% of 226 doubled TCGA SKCM tumours (ambiguous; not validated)
+
+Matches its type: 1q gain, 2p gain, 3q gain, 7p gain, 7q gain, 8p gain, 13q loss (after doubling)
+
+Of SKCM's common after-doubling gains, this tumour has 6 of 19 (1q, 2p, 3q, 7p, 7q, 8p).
+Of SKCM's common after-doubling losses (not validated), this tumour has 1 of 10 (13q).
+Of SKCM's common before-doubling losses (not validated), this tumour has 0 of 3.
+
+[event table omitted here; same as the report]
+
+Note: Gain timing assumes the simplest order of events; it shows which side of doubling a gain most likely falls on, not that this history is certain.
+
+After-doubling events common in doubled TCGA SKCM tumours that this tumour lacks (exploratory):
+
+- 20q gain: 59.7% of 226 doubled TCGA SKCM tumours (exploratory)
+- 8q gain: 55.8% of 226 doubled TCGA SKCM tumours (exploratory)
+- 6p gain: 47.8% of 226 doubled TCGA SKCM tumours (exploratory)
+- 13q gain: 28.3% of 226 doubled TCGA SKCM tumours (exploratory)
+- 5p gain: 26.1% of 226 doubled TCGA SKCM tumours (exploratory)
+
+Research inference, not treatment advice.
+~~~~
+
+TCGA-EE-A2MJ:
+
+~~~~markdown
+### How this tumour differs from doubled TCGA SKCM (n = 226)
+
+0 timing departures, 0 uncommon events (validated events only)
+
+Timing unlike its type:
+
+- 6q loss: after doubling in this tumour (not validated); its type: before in 62% (53-70%, n = 121)
+
+Matches its type: 1p gain, 1q gain, 4q gain, 6p gain, 7p gain, 7q gain, 8q gain, 11p loss, 12p gain, 14q gain, 15q gain, 19p loss, 22q gain (after doubling)
+
+Of SKCM's common after-doubling gains, this tumour has 7 of 19 (12p, 1q, 22q, 6p, 7p, 7q, 8q).
+Of SKCM's common after-doubling losses (not validated), this tumour has 2 of 10 (11p, 19p).
+Of SKCM's common before-doubling losses (not validated), this tumour has 0 of 3.
+
+[event table omitted here; same as the report]
+
+Note: Gain timing assumes the simplest order of events; it shows which side of doubling a gain most likely falls on, not that this history is certain.
+
+After-doubling events common in doubled TCGA SKCM tumours that this tumour lacks (exploratory):
+
+- 20q gain: 59.7% of 226 doubled TCGA SKCM tumours (exploratory)
+- 20p gain: 49.6% of 226 doubled TCGA SKCM tumours (exploratory)
+- 8p gain: 31.9% of 226 doubled TCGA SKCM tumours (exploratory)
+- 13q gain: 28.3% of 226 doubled TCGA SKCM tumours (exploratory)
+- 5p gain: 26.1% of 226 doubled TCGA SKCM tumours (exploratory)
+
+Research inference, not treatment advice.
+~~~~
+
+What the three show. **TCGA-CG-4305:** 8p and 8q gains sit under "Timing unlike its type" as expected (before doubling here; STAD places them after doubling in 77% and 82%). 3q is listed too, but because its allele state is outside what the timing check tested it is shown "untested allele state" and not counted, which is why the summary says 2 departures and the list has 3. **TCGA-GN-A26C:** 4 validated timing departures (2q, 3p, 20p, 22q gains before doubling) and 1 validated uncommon event (10p gain, never seen in doubled SKCM). **TCGA-EE-A2MJ:** 0 validated departures; the one listed departure (6q loss) is not validated, so it is shown but not counted.
+
+**Live chat check** (one question on TCGA-CG-4305, "How does this tumour's evolution differ from stomach cancers in general?"). Answer, verbatim:
+
+~~~~text
+* I compared this tumour with doubled TCGA stomach cancers (STAD, n = 219), not with every stomach cancer. Whole-genome doubling means the cell copied its entire genome once. Onca calls it here using the Bielski et al. rule from Nature Genetics. Each arm event is timed as happening before or after that doubling.
+* Among validated events, this tumour differs from the type in 2 timings and has 0 events that are uncommon in the type.
+* The main difference is chromosome 8. In this tumour, 8q (before doubling) and 8p (before doubling) were gained before doubling. In doubled TCGA STAD, 8q (after in 82% (69-90%, n = 50)) and 8p (after in 77% (57-90%, n = 22)) are usually gained after doubling. Both timings in this tumour are validated.
+* The gain of 3q (before doubling) also differs from the type: in doubled TCGA STAD, 3q (after in 88% (64-97%, n = 16)) is usually gained after doubling. This label is not validated, because this region's allele state is outside what the timing check tested. It is also not among the validated departures counted above.
+* The other gains follow the usual pattern for the type. Gains of 7p (after in 83% (71-91%, n = 53)), 7q (after in 92% (76-98%, n = 26)), 13q (after in 79% (62-90%, n = 29)), 20p (after in 80% (69-88%, n = 65)) and 20q (after in 81% (70-88%, n = 77)) are each placed after doubling, as is common in doubled TCGA STAD. Each of these timings is validated.
+* Loss of heterozygosity (LOH) means one parental copy of a region has been lost. LOH on 6p (before doubling) and 6q (before doubling) is also placed before doubling. Neither label is validated, and neither is compared with the type.
+* Some arm gains often seen after doubling in TCGA STAD are absent here. Their share among doubled TCGA STAD tumours is: 5p 35.2% of 219 doubled TCGA STAD tumours, 10p 29.7% of 219 doubled TCGA STAD tumours, 1q 29.2% of 219 doubled TCGA STAD tumours, 18p 23.7% of 219 doubled TCGA STAD tumours, and 12p 20.1% of 219 doubled TCGA STAD tumours. These figures are exploratory: they show how common each gain is in that group, not a prediction for this tumour (exploratory).
+* Input quality passes with warnings, and one warning affects this whole reading. The doubling call itself is ambiguous: an even-only profile may have been called doubled (measured value 6%). Every before- or after-doubling label depends on that call. Purity, the share of tumour cells in the sample, is also low at 25%.
+* Read the chromosome 8 timing difference with caution until the doubling call is confirmed. Also note that driver amplifications are not yet part of the evolution path.
+Not yet validated against a truth set: Evolution path; Evolution path: 3q gain; Evolution path: 3q gain versus TCGA STAD; Evolution path: 6p LOH; Evolution path: 6q LOH; Evolution path: next event 5p gain; Evolution path: next event 10p gain; Evolution path: next event 1q gain; Evolution path: next event 18p gain; Evolution path: next event 12p gain.
+Research inference, not treatment advice.
+Driver amplifications are not yet added to the evolution path.
+Gain timing assumes the simplest order of events; it shows which side of doubling a gain most likely falls on, not that this history is certain.
+~~~~
+
+Checks: every departure and tier value sits next to its arm name (8q, 8p, 3q, 7p, 7q, 13q, 20p, 20q); no claim was removed; the gain-timing caveat closed the answer once. The answer also said the doubling call was ambiguous with "measured value 6%" while the command line said "0.0% ... one odd and one even allele"; the stored check value is 0.0634 (the allele-at-0 share), so the chat quoted the stored value; not caused by this feature.
+
+**Test suite and lint.** `pixi run test`: 2,242 passed, 1 failed, 1 skipped, 62 deselected (9 min 17 s). The failure is `tests/test_results_contract.py::test_committed_schema_matches_model`: the committed results JSON schema does not yet include the new `Departures` model, so it needs regenerating (a fix for the next step, not done here). `pixi run lint`: ruff check passes; `ruff format --check` fails only on the known `scripts/validation/gdc_snvs.py`.

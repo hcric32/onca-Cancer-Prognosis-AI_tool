@@ -47,6 +47,7 @@ def build_charts(t: D.FigureTables, opts: Options) -> dict[str, C.Chart]:
         "fig2": C.arm_map_chart(t, opts),
         "fig3": C.regions_chart(t, opts),
         "fig5": C.evolution_chart(t, opts),
+        "fig6": C.evolution_map_chart(t, opts),
     }
     if t.window is not None:
         out["fig4"] = C.zoom_chart(t, opts)
@@ -173,6 +174,14 @@ def _notes(t: D.FigureTables, opts: Options) -> str:
         lines += [f"  {evolution_line(t.evolution)}"]
         lines += [f"  {n}" for n in evolution_notes(t.evolution)]
         lines.append(f"  {RESEARCH_LINE}")
+    lines += ["", "Figure 6 - evolution map"]
+    gap = C.map_gap(t.evolution)
+    if gap is not None:
+        lines.append(f"  {gap.message}")
+    else:
+        assert not isinstance(t.evolution, D.Gap) and t.evolution.departures is not None
+        lines.append(f"  {C.map_caption(t.evolution.departures)}")
+        lines += [f"  {n}" for n in C.map_note_lines(t.evolution)]
     return "\n".join(lines) + "\n"
 
 
@@ -288,6 +297,16 @@ def _comparison_notes(t: CD.ComparisonTables, opts: Options) -> str:
     lines += [f"  {g['tooltip']}" for g in t.genes]
     if t.difference:
         lines += ["", f"Figure 4 - {CC.DIFFERENCE_TITLE}", f"  {CC.DIFFERENCE_NOTE}"]
+    lines += ["", "Figure 5 - evolution maps"]
+    for label in t.labels:
+        ev = t.per_tumour[label].evolution
+        gap = C.map_gap(ev)
+        if gap is not None:
+            lines.append(f"  {label}: {gap.message}")
+        else:
+            assert not isinstance(ev, D.Gap) and ev.departures is not None
+            lines.append(f"  {label}: {C.map_caption(ev.departures)}")
+            lines += [f"    {n}" for n in C.map_note_lines(ev)]
     return "\n".join(lines) + "\n"
 
 

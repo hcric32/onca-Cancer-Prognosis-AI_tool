@@ -74,6 +74,19 @@ EVOLUTION_COLUMN_X = (0.0, 120.0, 250.0, 350.0)  # event, versus doubling, statu
 EVOLUTION_BAR_TEXT_DX = 4.0
 EVOLUTION_NOTE_WIDTH = 45  # characters per line in the note column
 
+# Evolution map (figure 6; comparison figure 5). Timing colours are Okabe-Ito hues no other
+# figure uses; ambiguous reuses the evolution bar grey; LOH dots use fig.colours.loh.
+EVOLUTION_BEFORE_COLOUR = "#e69f00"
+EVOLUTION_AFTER_COLOUR = "#0072b2"
+EVOLUTION_AMBIGUOUS_COLOUR = EVOLUTION_BAR_COLOUR
+EVOLUTION_NO_EVENT_COLOUR = "#f2f2f2"
+DEPARTURE_STROKE = "black"
+DEPARTURE_STROKE_WIDTH = 2.5
+MAP_LOH_MARKER_SHAPE = "circle"
+MAP_LOH_MARKER_SIZE = 22.0
+MAP_LOH_MARKER_YOFFSET = ARM_TILE_SIZE / 3  # below the kind symbol, inside the tile
+MAP_TYPE_ROW_HEIGHT = 80.0  # the cancer type's before/after bars
+
 COMPARE_ROW_RATIO = 0.6  # height of each stacked tumour row as a share of fig.height
 DIFFERS_MARKER_SHAPE = "circle"
 DIFFERS_MARKER_SIZE = 18.0

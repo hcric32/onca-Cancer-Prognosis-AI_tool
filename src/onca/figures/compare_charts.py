@@ -1,4 +1,4 @@
-"""The four comparison figures (comparison spec §6, §12). No data logic here: tables come
+"""The comparison figures (comparison spec §6, §12). No data logic here: tables come
 from onca.figures.compare_data, constants from theme.py or the user's options."""
 
 from __future__ import annotations
@@ -312,6 +312,45 @@ def difference_chart(t: ComparisonTables, opts: Options) -> Chart:
     return chart
 
 
+NO_PLACED_TUMOUR = "No compared tumour is placed on a cancer-type evolution path"
+
+
+def evolution_map_comparison_chart(t: ComparisonTables, opts: Options) -> Chart:
+    """One evolution map per placed tumour, stacked and titled with its label and cancer type
+    (each against its own type). Tumours not placed are left out and named with their reason."""
+    rows = []
+    left: list[str] = []
+    for label in t.labels:
+        ft = t.per_tumour[label]
+        ev = ft.evolution
+        if isinstance(ev, Gap) or ev.status != "placed":
+            left.append(f"{label}: {ev.message}")
+            continue
+        gap = C.map_gap(ev)
+        d = ev.departures
+        body = (
+            C.gap_chart(gap, opts)
+            if gap is not None
+            else C.evolution_map_body(ev, opts, ft.chromosomes)
+        )
+        cancer = d.cancer_type if d is not None else ev.cancer_type
+        rows.append(
+            body.properties(
+                title=alt.TitleParams(
+                    text=f"{label} - TCGA {cancer}",
+                    subtitle=[C.map_caption(d)] if d is not None else [],
+                    anchor="start",
+                    font=T.FONT,
+                )
+            )
+        )
+    title = _title(t, opts, f"{C.MAP_TITLE}s of placed tumours", [C.MAP_KEY, *left])
+    if not rows:
+        return C.gap_chart(Gap(NO_PLACED_TUMOUR), opts).properties(title=title)
+    chart: alt.VConcatChart = alt.vconcat(*rows).properties(title=title)
+    return chart
+
+
 def build_comparison_charts(t: ComparisonTables, opts: Options) -> dict[str, Chart]:
     out: dict[str, Chart] = {
         "fig1": stacked_copy_number_chart(t, opts),
@@ -320,4 +359,5 @@ def build_comparison_charts(t: ComparisonTables, opts: Options) -> dict[str, Cha
     }
     if t.difference:
         out["fig4"] = difference_chart(t, opts)
+    out["fig5"] = evolution_map_comparison_chart(t, opts)
     return out

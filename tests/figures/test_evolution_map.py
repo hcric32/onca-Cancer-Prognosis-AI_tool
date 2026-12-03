@@ -1,0 +1,202 @@
+"""Figure 6 (one tumour) and comparison figure 5: the evolution map of timed arm events against
+the cancer type's own timing, read from the saved departures (never the packaged paths)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+import vl_convert as vlc
+
+from onca.evolution.departures import TypeGainTiming
+from onca.evolution.display import DIFFERS_UNAVAILABLE
+from onca.evolution.reading import EvolutionReading
+from onca.figures import charts as C
+from onca.figures import compare_charts as CC
+from onca.figures import data as D
+from onca.figures import render
+from onca.figures.compare_data import ComparisonTables
+from onca.figures.options import resolve_options
+from onca.genome import GenomeBuild
+from tests.evolution.helpers import patch_luad_path
+from tests.evolution.test_display import _ev, placed
+from tests.evolution.test_display_departures import _dep
+from tests.evolution.test_reading import doubled_with_17p_loss
+from tests.figures.helpers import written
+
+OPTS = resolve_options({}, {})
+CAPTION_START = "Arms only: doubling copies the whole genome and has no location."
+
+
+def _stad(**kw: object) -> EvolutionReading:
+    """A placed STAD reading: 8q gain before doubling (a departure: STAD has it after), 17p loss
+    after (a departure), 7p gain after (matches), 9p LOH, 1q gain ambiguous, MYC amplified."""
+    dep = _dep(
+        type_gain_timing=[
+            TypeGainTiming(event_id="8q_gain", share_before=9 / 219, share_after=41 / 219),
+            TypeGainTiming(event_id="7p_gain", share_before=0.05, share_after=0.3),
+        ]
+    )
+    base: dict[str, object] = {
+        "cancer_type": "STAD",
+        "events": [
+            _ev("8q_gain", "gain", "before", True),
+            _ev("17p_loss", "loss", "after", False),
+            _ev("7p_gain", "gain", "after", True),
+            _ev("9p_loh", "loh", "after", True),
+            _ev("1q_gain", "gain", "ambiguous", True, "gain size fits either side"),
+            _ev("MYC_amp", "amplification", "present", True),
+        ],
+        "departures": dep,
+    }
+    return placed(**{**base, **kw})
+
+
+def _tables(ev: EvolutionReading | D.Gap, sample: str = "s") -> D.FigureTables:
+    t = D.FigureTables.__new__(D.FigureTables)  # only the evolution map is drawn
+    object.__setattr__(t, "evolution", ev)
+    object.__setattr__(t, "chromosomes", OPTS["fig.chromosomes"])
+    object.__setattr__(
+        t, "header", {"sample": sample, "build": "hg38", "onca_version": "0", "custom": ""}
+    )
+    return t
+
+
+def _row(rows: list[dict[str, object]], arm: str) -> dict[str, object]:
+    return next(r for r in rows if r["arm"] == arm)
+
+
+def test_map_rows_type_shares() -> None:
+    rows = C.evolution_map_rows(_stad())
+    r8q = _row(rows, "8q")
+    assert r8q["type_after"] == pytest.approx(41 / 219, abs=1e-9)
+    assert r8q["type_before"] == pytest.approx(9 / 219, abs=1e-9)
+    absent = _row(rows, "3p")  # no gain of 3p in the type's path
+    assert absent["type_before"] == 0.0 and absent["type_after"] == 0.0
+    loss_arm = _row(rows, "17p")  # the type row shows gains only
+    assert loss_arm["type_before"] == 0.0 and loss_arm["type_after"] == 0.0
+
+
+def test_map_rows_one_per_arm_in_genome_order() -> None:
+    rows = C.evolution_map_rows(_stad())
+    arms = [r["arm"] for r in rows]
+    assert arms[:4] == ["1p", "1q", "2p", "2q"] and arms[-2:] == ["21q", "22q"]
+    assert len(arms) == len(set(arms)) == 39
+    assert _row(rows, "13q")["chromosome"] == "13"
+
+
+def test_map_marks_departures_and_loh() -> None:
+    rows = C.evolution_map_rows(_stad())
+    r8q, r17p, r7p = _row(rows, "8q"), _row(rows, "17p"), _row(rows, "7p")
+    assert (r8q["event"], r8q["label"], r8q["departure"]) == ("gain", "before", True)
+    assert (r17p["event"], r17p["label"], r17p["departure"]) == ("loss", "after", True)
+    assert (r7p["event"], r7p["label"], r7p["departure"]) == ("gain", "after", False)
+    r1q = _row(rows, "1q")
+    assert (r1q["event"], r1q["label"], r1q["departure"]) == ("gain", "ambiguous", False)
+    r9p = _row(rows, "9p")
+    assert r9p["loh"] is True and r9p["event"] == "" and r9p["label"] == ""
+    assert not any(r["loh"] for r in rows if r["arm"] != "9p")
+    blank = _row(rows, "5q")
+    assert (blank["event"], blank["label"], blank["departure"]) == ("", "", False)
+
+
+def test_map_has_no_loh_timing() -> None:
+    rows = C.evolution_map_rows(_stad())
+    for r in rows:
+        assert [k for k in r if "loh" in k.lower()] == ["loh"]
+        assert isinstance(r["loh"], bool)
+    spec = json.dumps(C.evolution_map_chart(_tables(_stad()), OPTS).to_dict())
+    assert "LOH timing is not shown" in spec
+
+
+def test_map_chart_caption_and_render() -> None:
+    spec = C.evolution_map_chart(_tables(_stad()), OPTS).to_dict()
+    text = json.dumps(spec)
+    caption = (
+        f"{CAPTION_START} Type row: share of doubled TCGA STAD tumours with the arm's gain timed "
+        "before or after doubling (n = 219); LOH timing is not shown."
+    )
+    assert caption in text
+    assert "MYC" not in text  # amplifications are not arm events
+    svg = vlc.vegalite_to_svg(spec)
+    assert svg.lstrip().startswith("<svg") and len(svg) > 1000
+
+
+def test_map_gap_for_gap_unplaced_and_old_reading() -> None:
+    gap = json.dumps(
+        C.evolution_map_chart(_tables(D.Gap("evolution path not run")), OPTS).to_dict()
+    )
+    assert "evolution path not run" in gap and CAPTION_START not in gap
+    msg = "Cancer-type path not available: no cancer type given."
+    unplaced = _stad(status="labels_only", message=msg, departures=None)
+    assert msg in json.dumps(C.evolution_map_chart(_tables(unplaced), OPTS).to_dict())
+    old = json.dumps(C.evolution_map_chart(_tables(_stad(departures=None)), OPTS).to_dict())
+    assert DIFFERS_UNAVAILABLE in old and CAPTION_START not in old
+
+
+def test_build_charts_includes_fig6_for_placed_and_gap_otherwise(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    patch_luad_path(monkeypatch)
+    path = written(tmp_path / "a", doubled_with_17p_loss(), "LUAD")
+    t = D.figure_tables(D.load_figure_input(path), OPTS)
+    assert not isinstance(t.evolution, D.Gap) and t.evolution.departures is not None
+    charts = render.build_charts(t, OPTS)
+    assert "fig6" in charts
+    placed_text = json.dumps(charts["fig6"].to_dict())
+    assert "doubled TCGA LUAD tumours" in placed_text and "(n = 50)" in placed_text
+    rep = render.write_figures(t, OPTS, path, ())
+    assert "fig6.vl.json" in rep.written
+    notes = (rep.folder / "notes.txt").read_text(encoding="utf-8")
+    assert "Figure 6 - evolution map" in notes
+
+    other = written(tmp_path / "b")
+    t2 = D.figure_tables(D.load_figure_input(other), OPTS)
+    gap_text = json.dumps(render.build_charts(t2, OPTS)["fig6"].to_dict())
+    assert CAPTION_START not in gap_text
+
+
+def _comparison(per: dict[str, D.FigureTables]) -> ComparisonTables:
+    return ComparisonTables(
+        build=GenomeBuild.GRCH38,
+        chromosomes=OPTS["fig.chromosomes"],  # type: ignore[arg-type]
+        labels=tuple(per),
+        baseline=None,
+        relationship="related",
+        onca_version="0",
+        caveats=[],
+        quality=[],
+        per_tumour=per,
+        arms=[],
+        regions=[],
+        genes=[],
+        difference={},
+        regions_unassessed={},
+    )
+
+
+def test_comparison_fig5_stacks_placed_tumours_only() -> None:
+    msg = "Evolution path not available: no doubling detected."
+    unplaced = _stad(status="no_doubling", message=msg, departures=None)
+    t = _comparison(
+        {
+            "A": _tables(_stad(), "A"),
+            "B": _tables(unplaced, "B"),
+            "C": _tables(_stad(cancer_type="STAD"), "C"),
+        }
+    )
+    spec = CC.evolution_map_comparison_chart(t, OPTS).to_dict()
+    titles = [row["title"]["text"] for row in spec["vconcat"]]
+    assert titles == ["A - TCGA STAD", "C - TCGA STAD"]
+    assert f"B: {msg}" in json.dumps(spec)  # left out, with its reason
+    svg = vlc.vegalite_to_svg(spec)
+    assert svg.lstrip().startswith("<svg")
+
+
+def test_comparison_fig5_gap_when_none_placed() -> None:
+    msg = "Evolution path not available: no doubling detected."
+    unplaced = _stad(status="no_doubling", message=msg, departures=None)
+    t = _comparison({"A": _tables(unplaced, "A"), "B": _tables(D.Gap("not run"), "B")})
+    text = json.dumps(CC.evolution_map_comparison_chart(t, OPTS).to_dict())
+    assert CC.NO_PLACED_TUMOUR in text and f"A: {msg}" in text and "B: not run" in text

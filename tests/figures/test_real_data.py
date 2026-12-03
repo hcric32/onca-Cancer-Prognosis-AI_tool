@@ -46,7 +46,7 @@ def test_all_figures_draw_and_show_every_call(idx: int, tmp_path: Path) -> None:
     first = inp.bundle.tables["regions"][:1]
     zoom = ["region", str(first[0]["region_id"])] if first else ["chr1"]
     charts = build_charts(figure_tables(inp, opts, zoom_window(inp, parse_zoom(zoom))), opts)
-    assert sorted(charts) == ["fig1", "fig2", "fig3", "fig4", "fig5"]
+    assert sorted(charts) == ["fig1", "fig2", "fig3", "fig4", "fig5", "fig6"]
     for chart in charts.values():
         spec = chart.to_dict()
         json.dumps(spec)  # every chart serialises

@@ -9,7 +9,16 @@ from typing import Any
 
 import altair as alt
 
-from onca.evolution.display import cohort_text, evidence_table_rows, next_event_rows
+from onca.annotation import TAYLOR_ARMS
+from onca.evolution.departures import Departures
+from onca.evolution.display import (
+    DIFFERS_UNAVAILABLE,
+    VS_DOUBLING,
+    cohort_text,
+    evidence_table_rows,
+    next_event_rows,
+)
+from onca.evolution.reading import EvolutionReading
 from onca.figures import data as D
 from onca.figures import theme as T
 from onca.figures.options import Options
@@ -624,3 +633,202 @@ def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
     )
     chart: alt.HConcatChart = alt.hconcat(table, right).properties(title=title)
     return chart
+
+
+MAP_TITLE = "Evolution map"
+MAP_KEY = (
+    f"Tumour row: colour is timing against doubling; + gain, {D.LOSS_SIGN} loss; thick outline: "
+    "timing unlike its type; dot: LOH on the arm"
+)
+NO_MAP_ARMS = "No autosome arm in the chosen chromosomes"
+_TIMING = ["before", "after", "ambiguous", "none"]
+_TIMING_WORDS = ["before doubling", "after doubling", "ambiguous", "no timed gain or loss"]
+_SIDES = ["before", "after"]
+
+
+def map_caption(d: Departures) -> str:
+    """Always shown with a drawn map: what it leaves out and what the type row counts."""
+    return (
+        "Arms only: doubling copies the whole genome and has no location. Type row: share of "
+        f"doubled TCGA {d.cancer_type} tumours with the arm's gain timed before or after doubling "
+        f"(n = {d.n_doubled}); LOH timing is not shown."
+    )
+
+
+def map_gap(ev: EvolutionReading | D.Gap) -> D.Gap | None:
+    """Why no map can be drawn (no reading, not placed, or saved before departures), or None."""
+    if isinstance(ev, D.Gap):
+        return ev
+    if ev.status != "placed":
+        return D.Gap(ev.message)
+    if ev.departures is None:
+        return D.Gap(DIFFERS_UNAVAILABLE)
+    return None
+
+
+def evolution_map_rows(r: EvolutionReading) -> list[dict[str, Any]]:
+    """One row per chromosome arm in genome order: the tumour's timed gain or loss (an arm has
+    at most one), whether its timing is unlike the type's, an LOH flag (never an LOH timing),
+    and the type's share of all its doubled tumours with the arm's gain before / after doubling,
+    read from the saved departures (0.0 when the gain is not in the type's path)."""
+    d = r.departures
+    unlike = {x.event_id for x in d.timing_unlike} if d is not None else set()
+    shares = {x.event_id: x for x in d.type_gain_timing} if d is not None else {}
+    by_id = {e.event_id: e for e in r.events}
+    rows: list[dict[str, Any]] = []
+    for arm in TAYLOR_ARMS:
+        e = by_id.get(f"{arm}_gain") or by_id.get(f"{arm}_loss")
+        gain = shares.get(f"{arm}_gain")
+        rows.append(
+            {
+                "arm": arm,
+                "chromosome": arm[:-1],
+                "event": e.kind if e is not None else "",
+                "label": e.label if e is not None else "",
+                "departure": e is not None and e.event_id in unlike,
+                "loh": f"{arm}_loh" in by_id and by_id[f"{arm}_loh"].kind == "loh",
+                "type_before": gain.share_before if gain is not None else 0.0,
+                "type_after": gain.share_after if gain is not None else 0.0,
+            }
+        )
+    return rows
+
+
+def _map_tip(x: dict[str, Any]) -> str:
+    if x["event"]:
+        text = f"Arm {x['arm']}: {x['event']}, {VS_DOUBLING[x['label']]}"
+        if x["departure"]:
+            text += "; timing unlike its type"
+    else:
+        text = f"Arm {x['arm']}: no timed gain or loss"
+    return text + ("; LOH on the arm" if x["loh"] else "")
+
+
+def evolution_map_body(
+    r: EvolutionReading, opts: Options, chromosomes: Collection[str]
+) -> alt.VConcatChart | alt.Chart:
+    """The two map rows, untitled: the tumour's timed arm events, then the type's gain timing.
+    Call only for a placed reading with departures (see map_gap)."""
+    d = r.departures
+    assert d is not None, "evolution_map_body needs saved departures"
+    rows = [x for x in evolution_map_rows(r) if x["chromosome"] in chromosomes]
+    if not rows:
+        return gap_chart(D.Gap(NO_MAP_ARMS), opts)
+    order = [x["arm"] for x in rows]
+    size = T.ARM_TILE_SIZE
+    width = size * len(order)
+    timing_colours = [
+        T.EVOLUTION_BEFORE_COLOUR,
+        T.EVOLUTION_AFTER_COLOUR,
+        T.EVOLUTION_AMBIGUOUS_COLOUR,
+        T.EVOLUTION_NO_EVENT_COLOUR,
+    ]
+    tumour = [
+        {
+            **x,
+            "row": "This tumour",
+            "timing": x["label"] or "none",
+            "symbol": {"gain": "+", "loss": D.LOSS_SIGN}.get(x["event"], ""),
+            "tooltip": _map_tip(x),
+        }
+        for x in rows
+    ]
+    tip = [alt.Tooltip("tooltip:N", title="arm")]
+    x_top = alt.X("arm:O", sort=order, title="Chromosome arm", axis=alt.Axis(orient="top"))
+    base = alt.Chart(_inline(tumour)).encode(x=x_top, y=alt.Y("row:N", title=None))
+    tiles = base.mark_rect(stroke=T.DEPARTURE_STROKE).encode(
+        color=alt.Color(
+            "timing:N",
+            scale=alt.Scale(domain=_TIMING, range=timing_colours),
+            title="Timing",
+            legend=alt.Legend(labelExpr=_label_expr(_TIMING, _TIMING_WORDS)),
+        ),
+        strokeWidth=alt.condition(
+            "datum.departure",
+            alt.value(T.DEPARTURE_STROKE_WIDTH),
+            alt.value(T.PLAIN_STROKE_WIDTH),
+        ),
+        tooltip=tip,
+    )
+    symbols = base.mark_text(fontSize=_f(opts, "fig.font_size"), font=T.FONT).encode(
+        text="symbol:N", tooltip=tip
+    )
+    loh = (
+        base.transform_filter("datum.loh")
+        .mark_point(
+            shape=T.MAP_LOH_MARKER_SHAPE,
+            filled=True,
+            size=T.MAP_LOH_MARKER_SIZE,
+            yOffset=T.MAP_LOH_MARKER_YOFFSET,
+            color=str(opts["fig.colours.loh"]),
+        )
+        .encode(tooltip=tip)
+    )
+    top = alt.layer(tiles, symbols, loh).properties(width=width, height=size)
+
+    def share_tip(x: dict[str, Any]) -> str:
+        before, after = round(x["type_before"] * 100), round(x["type_after"] * 100)
+        return (
+            f"{x['arm']} gain in doubled TCGA {d.cancer_type}: before doubling in {before}%, "
+            f"after in {after}% (n = {d.n_doubled})"
+        )
+
+    bars = [
+        {
+            "arm": x["arm"],
+            "side": side,
+            "percent": x[f"type_{side}"] * 100,
+            "tooltip": share_tip(x),
+        }
+        for x in rows
+        for side in _SIDES
+    ]
+    bottom = (
+        alt.Chart(_inline(bars))
+        .mark_bar()
+        .encode(
+            x=alt.X("arm:O", sort=order, title="Chromosome arm"),
+            y=alt.Y(
+                "percent:Q",
+                stack="zero",
+                scale=alt.Scale(domain=[0, 100]),
+                title=f"TCGA {d.cancer_type} (%)",
+            ),
+            color=alt.Color(
+                "side:N",
+                scale=alt.Scale(domain=_SIDES, range=timing_colours[:2]),
+                legend=None,
+            ),
+            order=alt.Order("side:N", sort="descending"),
+            tooltip=[alt.Tooltip("tooltip:N", title="type")],
+        )
+        .properties(width=width, height=T.MAP_TYPE_ROW_HEIGHT)
+    )
+    chart: alt.VConcatChart = alt.vconcat(top, bottom).resolve_scale(color="independent")
+    return chart
+
+
+def evolution_map_chart(t: D.FigureTables, opts: Options) -> Chart:
+    """Figure 6: the tumour's timed arm events against its cancer type's gain timing."""
+    ev = t.evolution
+    gap = map_gap(ev)
+    if gap is not None:
+        return gap_chart(gap, opts).properties(title=title_block(t, opts, MAP_TITLE, []))
+    assert not isinstance(ev, D.Gap) and ev.departures is not None  # map_gap checked both
+    title = title_block(t, opts, MAP_TITLE, [MAP_KEY, map_caption(ev.departures)])
+    return evolution_map_body(ev, opts, t.chromosomes).properties(title=title)
+
+
+def map_note_lines(r: EvolutionReading) -> list[str]:
+    """notes.txt lines for one drawn map: each timed arm event, then the LOH arms."""
+    rows = evolution_map_rows(r)
+    out = [
+        f"{x['arm']} {x['event']}: {VS_DOUBLING[x['label']]}"
+        + (" (timing unlike its type)" if x["departure"] else "")
+        for x in rows
+        if x["event"]
+    ] or ["no timed arm gain or loss"]
+    loh = [x["arm"] for x in rows if x["loh"]]
+    if loh:
+        out.append(f"LOH on: {', '.join(loh)}")
+    return out

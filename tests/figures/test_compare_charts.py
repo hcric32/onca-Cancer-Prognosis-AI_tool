@@ -33,7 +33,7 @@ def text_of(spec: dict) -> str:  # type: ignore[type-arg]
 
 def test_four_figures_that_render(tmp_path: Path) -> None:
     s = specs(tmp_path, {"p": None, "m": no_amp()})
-    assert sorted(s) == ["fig1", "fig2", "fig3", "fig4"]
+    assert sorted(s) == ["fig1", "fig2", "fig3", "fig4", "fig5"]
     for spec in s.values():
         svg = vlc.vegalite_to_svg(spec)
         assert svg.lstrip().startswith("<svg") and len(svg) > 1000

@@ -12,7 +12,13 @@ from onca.compare.output import (
     write_comparison,
 )
 from onca.compare.tumourset import Tumour, TumourSet, load_tumour_set
-from onca.evolution.display import DRIVERS_NOTE, NOT_RUN_TEXT, RESEARCH_LINE, evolution_line
+from onca.evolution.display import (
+    DIFFERS_UNAVAILABLE,
+    DRIVERS_NOTE,
+    NOT_RUN_TEXT,
+    RESEARCH_LINE,
+    evolution_line,
+)
 from onca.evolution.model import PathEvent
 from onca.evolution.reading import EvolutionReading
 from tests.compare.helpers import analysed
@@ -78,9 +84,13 @@ def test_two_placed_tumours_give_lines_and_gained(tmp_path: Path) -> None:
     assert cf.evolution == [
         "A: " + evolution_line(A_READ),
         f"A: Note: {DRIVERS_NOTE}",
+        f"A: {DIFFERS_UNAVAILABLE}",
         "B: " + evolution_line(B_READ),
         f"B: Note: {DRIVERS_NOTE}",
+        f"B: {DIFFERS_UNAVAILABLE}",
         "Gained since A: 9p LOH, MYC amplification",
+        "Shared timed events: 17p loss before doubling (A, B); 8q gain after doubling (A, B)",
+        "Shared departures: none",
         RESEARCH_LINE,
     ]
     assert "Gained since A: 9p LOH, MYC amplification" in summary_text(cf)
@@ -120,7 +130,7 @@ def test_pre_stage_tumour_says_not_run_and_has_no_gained(tmp_path: Path) -> None
 def test_no_baseline_omits_gained(tmp_path: Path) -> None:
     a, b = _tumours(tmp_path, A_READ, B_READ)
     cf = build_comparison(TumourSet((a, b), None, True), PARAMS)
-    assert len(cf.evolution) == 5 and not any(x.startswith("Gained") for x in cf.evolution)
+    assert len(cf.evolution) == 9 and not any(x.startswith("Gained") for x in cf.evolution)
 
 
 def test_old_comparison_without_evolution_loads(tmp_path: Path) -> None:
@@ -199,3 +209,106 @@ def test_per_tumour_lines_carry_the_quality_note(tmp_path: Path) -> None:
     cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
     assert f"B: Note: {QC_NOTE}" in cf.evolution
     assert f"A: Note: {QC_NOTE}" not in cf.evolution
+
+
+def _departing(
+    reading: EvolutionReading, cancer_type: str, *timing: tuple[str, str, str]
+) -> EvolutionReading:
+    """The reading with departures; each timing is (event_id, label, type_tier)."""
+    from onca.evolution.departures import Departures, TimingDeparture
+
+    dep = Departures(
+        cancer_type=cancer_type,
+        n_doubled=100,
+        paths_version="t",
+        timing_unlike=[
+            TimingDeparture(
+                event_id=i,
+                kind="loss" if i.endswith("loss") else "gain",
+                label=lab,  # type: ignore[arg-type]
+                type_tier=tier,  # type: ignore[arg-type]
+                fraction=0.8,
+                ci_low=0.7,
+                ci_high=0.9,
+                n_timed=40,
+            )
+            for i, lab, tier in timing
+        ],
+        uncommon=[],
+        matches=[],
+        path_events=[],
+        type_gain_timing=[],
+    )
+    return reading.model_copy(update={"cancer_type": cancer_type, "departures": dep})
+
+
+def _three(tmp_path: Path, reads: dict[str, EvolutionReading | None]) -> list[str]:
+    ts = load_tumour_set([(x, analysed(tmp_path, x)) for x in reads], "A", True)
+    tumours = tuple(
+        replace(t, results=t.results.model_copy(update={"evolution": reads[t.label]}))
+        for t in ts.tumours
+    )
+    return build_comparison(TumourSet(tumours, "A", True), PARAMS).evolution
+
+
+_GAIN8 = ("8q_gain", "before", "after")
+
+
+def test_shared_timed_events_and_departures(tmp_path: Path) -> None:
+    ra = _departing(
+        _reading(_event("8q_gain", "gain", "before"), _event("20q_gain", "gain", "after")),
+        "STAD",
+        _GAIN8,
+    )
+    rb = _departing(
+        _reading(_event("8q_gain", "gain", "before"), _event("17p_loss", "loss", "before")),
+        "STAD",
+        _GAIN8,
+    )
+    lines = _three(tmp_path, {"A": ra, "B": rb})
+    assert (
+        "A: Differs from TCGA STAD: 1 timing departure, 0 uncommon events (validated events only)"
+        in lines
+    )
+    assert "Shared timed events: 8q gain before doubling (A, B)" in lines
+    assert (
+        "Shared departures (each relative to its tumour's own cancer type): "
+        "8q gain (A: STAD, B: STAD)"
+    ) in lines
+    assert lines[-1] == RESEARCH_LINE
+    assert lines.index("Shared timed events: 8q gain before doubling (A, B)") < len(lines) - 1
+
+
+def test_shared_lists_skip_unplaced_and_name_types(tmp_path: Path) -> None:
+    ra = _departing(_reading(_event("8q_gain", "gain", "before")), "STAD", _GAIN8)
+    undoubled = _reading(_event("8q_gain", "gain", "before")).model_copy(
+        update={"status": "no_doubling", "message": "Evolution path not available: no doubling."}
+    )
+    rc = _departing(_reading(_event("8q_gain", "gain", "before")), "LUAD", _GAIN8)
+    lines = _three(tmp_path, {"A": ra, "B": undoubled, "C": rc})
+    assert "Shared timed events: 8q gain before doubling (A, C)" in lines
+    assert (
+        "Shared departures (each relative to its tumour's own cancer type): "
+        "8q gain (A: STAD, C: LUAD)"
+    ) in lines
+    # Only one placed tumour: no shared lines at all.
+    lines = _three(tmp_path, {"A": ra, "B": undoubled})
+    assert not any(x.startswith("Shared") for x in lines)
+
+
+def test_shared_none_and_ambiguous_never_counts(tmp_path: Path) -> None:
+    ra = _departing(_reading(_event("8q_gain", "gain", "ambiguous")), "STAD")
+    rb = _departing(_reading(_event("8q_gain", "gain", "ambiguous")), "STAD")
+    lines = _three(tmp_path, {"A": ra, "B": rb})
+    assert "Shared timed events: none" in lines and "Shared departures: none" in lines
+    ra = _departing(_reading(_event("8q_gain", "gain", "before")), "STAD")
+    rb = _departing(_reading(_event("8q_gain", "gain", "after")), "STAD")
+    assert "Shared timed events: none" in _three(tmp_path, {"A": ra, "B": rb})
+
+
+def test_comparison_with_old_result(tmp_path: Path) -> None:
+    ra = _departing(_reading(_event("8q_gain", "gain", "before")), "STAD", _GAIN8)
+    lines = _three(tmp_path, {"A": ra, "B": _reading(_event("8q_gain", "gain", "before"))})
+    assert f"B: {DIFFERS_UNAVAILABLE}" in lines
+    assert "Shared departures: none" in lines
+    assert "Shared timed events: 8q gain before doubling (A, B)" in lines

@@ -20,7 +20,15 @@ from onca.compare.difference import DIFFERENCE_COLUMNS, difference_rows
 from onca.compare.match import TOOL_KEY, compare_pair
 from onca.compare.model import Comparison, ComparisonFile, Pair, TumourRef, ValuePair
 from onca.compare.tumourset import CompareError, Tumour, TumourSet
-from onca.evolution.display import RESEARCH_LINE, event_name, evolution_line, evolution_notes
+from onca.evolution.display import (
+    DIFFERS_UNAVAILABLE,
+    RESEARCH_LINE,
+    VS_DOUBLING,
+    differs_cli_line,
+    event_name,
+    evolution_line,
+    evolution_notes,
+)
 from onca.genome import to_ucsc
 from onca.qc import QUALITY_NOT_RUN_TEXT
 
@@ -98,6 +106,51 @@ def _has_labels(t: Tumour) -> bool:
     return r is not None and r.status in GAINED_STATUSES
 
 
+def _placed(ts: TumourSet) -> list[Tumour]:
+    return [
+        t
+        for t in ts.tumours
+        if t.results.evolution is not None and t.results.evolution.status == "placed"
+    ]
+
+
+def _shared_lines(placed: list[Tumour]) -> list[str]:
+    """Events timed the same way, and departures, in two or more placed tumours (display only).
+    Groups are listed in order of first appearance; ambiguous labels never count."""
+    timed: dict[tuple[str, str], list[str]] = {}
+    unlike: dict[str, list[tuple[str, str]]] = {}
+    for t in placed:
+        r = t.results.evolution
+        assert r is not None
+        for e in r.events:
+            if e.label in ("before", "after"):
+                names = timed.setdefault((e.event_id, e.label), [])
+                if t.label not in names:
+                    names.append(t.label)
+        if r.departures is not None:
+            for x in r.departures.timing_unlike:
+                pairs = unlike.setdefault(x.event_id, [])
+                if all(lab != t.label for lab, _ in pairs):
+                    pairs.append((t.label, r.departures.cancer_type))
+    events = [
+        f"{event_name(i)} {VS_DOUBLING[side]} ({', '.join(labels)})"
+        for (i, side), labels in timed.items()
+        if len(labels) >= 2
+    ]
+    departures = [
+        f"{event_name(i)} ({', '.join(f'{lab}: {ct}' for lab, ct in pairs)})"
+        for i, pairs in unlike.items()
+        if len(pairs) >= 2
+    ]
+    return [
+        "Shared timed events: " + ("; ".join(events) or "none"),
+        "Shared departures (each relative to its tumour's own cancer type): "
+        + "; ".join(departures)
+        if departures
+        else "Shared departures: none",
+    ]
+
+
 def evolution_lines(ts: TumourSet) -> list[str]:
     """Each tumour's evolution-path line and notes, what each later tumour gained since the
     baseline (display, never a verdict) and the research line.
@@ -112,6 +165,10 @@ def evolution_lines(ts: TumourSet) -> list[str]:
         lines.append(f"{t.label}: {evolution_line(t.results.evolution)}")
         if t.results.evolution is not None:
             lines += [f"{t.label}: Note: {n}" for n in evolution_notes(t.results.evolution)]
+            if t.results.evolution.status == "placed":
+                lines.append(
+                    f"{t.label}: {differs_cli_line(t.results.evolution) or DIFFERS_UNAVAILABLE}"
+                )
     base = next((t for t in ts.tumours if t.label == ts.baseline), None)
     others = [t for t in ts.tumours if t is not base]
     if ts.related and base is not None and _has_labels(base):
@@ -128,6 +185,8 @@ def evolution_lines(ts: TumourSet) -> list[str]:
             else:
                 names = ", ".join(event_name(e) for e in new) or "none"
             lines.append(f"Gained since {base.label}{where}: {names}")
+    if len(placed := _placed(ts)) >= 2:
+        lines += _shared_lines(placed)
     if any(t.results.evolution is not None for t in ts.tumours):
         lines.append(RESEARCH_LINE)
     return lines

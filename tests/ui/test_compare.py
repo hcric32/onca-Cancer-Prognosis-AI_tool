@@ -398,3 +398,38 @@ def test_comparison_write_failure_uses_cli_wording(
     done = poll(ui_client, r.json()["job"], {"done", "failed"})
     assert done["state"] == "failed"
     assert "Comparison not written: disk full" in str(done)
+
+
+def _set_evolution(path: Path, lines: list[str]) -> None:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["evolution"] = lines
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_comparison_page_shows_evolution_section(ui_client: TestClient, tmp_path: Path) -> None:
+    make_pair(tmp_path)
+    name = make_comparison(ui_client)
+    path = tmp_path / "comparisons" / name / "comparison.json"
+    lines = [
+        f"{LABEL_A}: Differs from TCGA STAD: 1 timing departure, 0 uncommon events <x>",
+        "Shared timed events: none",
+    ]
+    _set_evolution(path, lines)
+    page = ui_client.get(f"/comparison/{name}").text
+    assert "<h2>Evolution path</h2>" in page
+    assert "<li>" + html.escape(lines[0]) + "</li>" in page
+    assert "<x>" not in page
+    assert page.index("Evolution path</h2>") < page.index('<section id="figures"')
+
+
+def test_comparison_page_without_evolution_lines(ui_client: TestClient, tmp_path: Path) -> None:
+    make_pair(tmp_path)
+    name = make_comparison(ui_client)
+    path = tmp_path / "comparisons" / name / "comparison.json"
+    _set_evolution(path, [])
+    page = ui_client.get(f"/comparison/{name}").text
+    assert "<h2>Evolution path</h2>" not in page
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["evolution"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert "<h2>Evolution path</h2>" not in ui_client.get(f"/comparison/{name}").text

@@ -46,6 +46,14 @@
 {% endfor %}
 </section>
 
+{% if cf.evolution %}
+<section id="evolution-path">
+<h2>Evolution path</h2>
+<ul class="reference-lines">{% for line in cf.evolution %}<li>{{ line }}</li>
+{% endfor %}</ul>
+</section>
+
+{% endif %}
 <section id="figures" data-kind="comparison" data-base="/comparison/{{ name }}" data-embed-actions='{{ embed_actions|tojson }}'>
 <h2>Figures</h2>
 {% if figure_problem %}

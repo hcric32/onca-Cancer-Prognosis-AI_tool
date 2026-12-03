@@ -132,6 +132,9 @@ Formatting rules that Onca checks mechanically (a claim that breaks them is remo
 - Each claim is a single line of plain ASCII English.
 - Put a space or ordinary punctuation (. , ; : ) between a {slot} and the text around it,
   never letters or digits directly against it.
+- An evolution label slot ({...evolution.label.<event>}) reads only "before doubling",
+  "after doubling" or "present", so put it directly after its own arm or gene name, as in
+  "3q ({evolution.label.3q_gain})"; never list label slots on their own.
 - Never write digits except in chromosome numbers, arm names, CX signature names, gene
   symbols and genome builds.
 - Avoid treatment, sensitivity, response or resistance wording.

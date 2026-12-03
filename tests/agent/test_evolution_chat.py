@@ -114,7 +114,7 @@ def test_tool_not_offered_before_the_stage(tmp_path: Path) -> None:
 
 
 def _ask_citing(tmp_path: Path, citation: str | None, **kw: object):
-    claim_ = claim("Label {evolution.label.17p_loss}.", [citation] if citation else [])
+    claim_ = claim("17p is {evolution.label.17p_loss}.", [citation] if citation else [])
     if citation is None:
         claim_ = claim("Ploidy is {ploidy.ploidy}.", ["r1"])
     fake = FakeModel([text_response(answer_json(claim_))])

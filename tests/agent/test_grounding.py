@@ -248,7 +248,7 @@ def test_render_all_validated_not_flagged() -> None:
 def test_ruleset_version_bumped() -> None:
     from onca.agent.grounding import RULESET_VERSION
 
-    assert RULESET_VERSION == "3"
+    assert RULESET_VERSION == "4"
 
 
 @pytest.mark.parametrize(
@@ -912,3 +912,62 @@ def test_figure_names_allowed(text: str) -> None:
 )
 def test_figure_names_cannot_smuggle_numbers(text: str) -> None:
     assert _reason(text) == "number not inserted by Onca"
+
+
+# A timing label displays only "before doubling" / "after doubling", without the arm it belongs
+# to, so its slot must sit right after that arm's name. Seen in real chat answers (2026-12-03):
+# "The labels are {3q}, {8p} and {8q}." rendered "The labels are before doubling, before doubling
+# and before doubling."
+_LABEL_VALUES = {
+    f"{p}evolution.label.{e}": Value(
+        id=f"{p}evolution.label.{e}", display=d, validated=True, result_id=""
+    )
+    for p in ("", "t1:")
+    for e, d in (
+        ("3q_gain", "before doubling"),
+        ("8p_gain", "before doubling"),
+        ("20q_gain", "after doubling"),
+        ("MYC_amp", "present"),
+    )
+}
+LABEL_CTX = GroundingContext(
+    values={**VALUES, **_LABEL_VALUES},
+    result_refs=frozenset({"r1"}),
+    glossary_ids=frozenset(),
+    gene_symbols=frozenset({"MYC"}),
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Gains placed before the doubling: 3q ({evolution.label.3q_gain}) and "
+        "8p ({evolution.label.8p_gain}).",
+        "The 3q gain ({evolution.label.3q_gain}) came early.",
+        "In tumour one, 3q is {t1:evolution.label.3q_gain}.",
+        "MYC amplification is {evolution.label.MYC_amp}.",
+        "Ploidy is {ploidy.ploidy} and 20q is {evolution.label.20q_gain}.",
+    ],
+)
+def test_timing_label_next_to_its_event_passes(text: str) -> None:
+    assert check_claim(c(text), LABEL_CTX) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # the reproduced chat answer
+        "Onca places the 3q and 8p gains early. The labels are {evolution.label.3q_gain} "
+        "and {evolution.label.8p_gain}.",
+        # the original garbled answer's shape: labels listed after another sentence
+        "The gains of 7p and 20q are placed after it: {evolution.label.3q_gain}, "
+        "{evolution.label.8p_gain}.",
+        # a label next to the wrong arm
+        "8p is {evolution.label.3q_gain}.",
+        # arm named too far back
+        "3q was gained and then later on it was {evolution.label.3q_gain}.",
+    ],
+)
+def test_timing_label_away_from_its_event_is_removed(text: str) -> None:
+    assert check_claim(c(text), LABEL_CTX) == "timing label not next to its event"
+    assert "timing label not next to its event" in REMOVAL_REASONS

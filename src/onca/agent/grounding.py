@@ -18,7 +18,7 @@ from onca.agent.summaries import RefStatus, Value
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
 
-RULESET_VERSION = "3"
+RULESET_VERSION = "4"
 SLOT = re.compile(r"\{([A-Za-z0-9_.:\-]+)\}")
 Section = Literal["summary", "genome_state", "reference_comparison", "caveats", "answer"]
 Kind = Literal["observation", "interpretation"]
@@ -84,6 +84,7 @@ MODEL_NUMBER = "number not inserted by Onca"
 NUMBER_WORDS = "number written in words"
 OUT_OF_SCOPE = "outside Onca's scope"
 EVOLUTIONARY = "evolutionary claim"
+DETACHED_LABEL = "timing label not next to its event"
 REMOVAL_REASONS = frozenset(
     {
         UNSUPPORTED_CHARACTER,
@@ -95,6 +96,7 @@ REMOVAL_REASONS = frozenset(
         NUMBER_WORDS,
         OUT_OF_SCOPE,
         EVOLUTIONARY,
+        DETACHED_LABEL,
     }
 )
 # A small set of typographic characters is mapped to ASCII; anything else outside printable
@@ -226,6 +228,26 @@ def has_model_number(text: str) -> bool:
     return _stray_digits(text, panel_symbols())
 
 
+# An evolution timing label ("before doubling", "after doubling", "present") does not name its
+# event, so its slot must follow that event's name (the arm, or the gene of an amplification)
+# within the last few words since the previous slot: "3q ({...3q_gain})". Otherwise a list of
+# labels reads as repeated, unattributed text that can contradict the sentence around it.
+_LABEL_SLOT = re.compile(r"(?:^|:)evolution\.label\.([A-Za-z0-9]+)_[a-z]+$")
+_LABEL_WINDOW = 4
+
+
+def _detached_label(text: str) -> str | None:
+    """The first timing-label slot not preceded by its own event's name, or None."""
+    start = 0
+    for sm in SLOT.finditer(text):
+        if (lm := _LABEL_SLOT.search(sm.group(1))) is not None:
+            words = re.findall(r"[A-Za-z0-9]+", text[start : sm.start()])[-_LABEL_WINDOW:]
+            if lm.group(1) not in words:
+                return sm.group(1)
+        start = sm.end()
+    return None
+
+
 def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None:
     """(fixed reason, model-derived detail) when the claim must be removed, else None."""
     t = _ascii_text(claim.text)
@@ -245,6 +267,8 @@ def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None
         return MODEL_NUMBER, None
     if _NUMBER_WORDS.search(SLOT.sub(" ", t)):
         return NUMBER_WORDS, None
+    if (label := _detached_label(t)) is not None:
+        return DETACHED_LABEL, label
     for variant in (t, _INTRAWORD_PUNCT.sub("", t)):
         if (m := POLICY.search(variant)) is not None:
             return OUT_OF_SCOPE, m.group(0)

@@ -20,14 +20,21 @@ from onca.evidence.build import live_failed_checks
 from onca.evidence.bundle import EvidenceError, read_bundle
 from onca.evidence.model import EvidenceBundle
 from onca.evolution.display import (
+    DIFFERS_UNAVAILABLE,
     NOT_RUN_TEXT,
     RESEARCH_LINE,
+    departure_rows,
+    differs_heading,
+    differs_summary,
     evidence_table_rows,
     evolution_line,
     evolution_notes,
     gain_timing_note,
+    matches_line,
     next_event_rows,
     next_events_heading,
+    placement_lines,
+    uncommon_rows,
 )
 from onca.formatting import custom_params_note, licence_line, reference_line, tool_status_line
 from onca.qc import QCVerdictLevel, purity_note_lines, verdict_line_with_limits
@@ -85,6 +92,13 @@ class AnalysisView:
     next_rows: list[dict[str, Any]] = field(default_factory=list)
     next_heading: str = ""
     evolution_notes: list[str] = field(default_factory=list)
+    differs_heading: str = ""
+    differs_summary: str = ""
+    differs_departures: list[dict[str, str]] = field(default_factory=list)
+    differs_uncommon: list[dict[str, str]] = field(default_factory=list)
+    differs_matches: str = ""
+    differs_placement: list[str] = field(default_factory=list)
+    differs_unavailable: str = ""
     evolution_context: list[str] = field(default_factory=list)
     research_line: str = RESEARCH_LINE
 
@@ -171,6 +185,13 @@ def _row(line: IndexLine, failed: bool = False, warned: bool = False) -> Finding
     )
 
 
+def _differs_unavailable(results: AnalysisResults) -> str:
+    r = results.evolution
+    if r is not None and r.status == "placed" and r.departures is None:
+        return DIFFERS_UNAVAILABLE
+    return ""
+
+
 def _evolution_message(results: AnalysisResults) -> str:
     r = results.evolution
     if r is None:
@@ -239,5 +260,12 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
         next_rows=next_event_rows(results.evolution),
         next_heading=next_events_heading(results.evolution) if results.evolution else "",
         evolution_notes=evolution_notes(results.evolution) if results.evolution else [],
+        differs_heading=(results.evolution and differs_heading(results.evolution)) or "",
+        differs_summary=(results.evolution and differs_summary(results.evolution)) or "",
+        differs_departures=departure_rows(results.evolution) if results.evolution else [],
+        differs_uncommon=uncommon_rows(results.evolution) if results.evolution else [],
+        differs_matches=(results.evolution and matches_line(results.evolution)) or "",
+        differs_placement=placement_lines(results.evolution) if results.evolution else [],
+        differs_unavailable=_differs_unavailable(results),
         evolution_context=list(results.evolution.context) if results.evolution else [],
     )

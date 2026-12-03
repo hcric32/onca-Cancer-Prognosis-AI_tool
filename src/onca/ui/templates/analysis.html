@@ -81,6 +81,31 @@
 <p>{{ view.evolution_message }}</p>
 {% if view.evolution_notes %}<ul class="evolution-notes">{% for n in view.evolution_notes %}<li>{{ n }}</li>
 {% endfor %}</ul>{% endif %}
+{% if view.differs_heading %}
+<div class="evolution-differs">
+<h3>{{ view.differs_heading }}</h3>
+<p>{{ view.differs_summary }}</p>
+{% if view.differs_departures %}
+<h4>Timing unlike its type</h4>
+<table class="evolution-table differs-table">
+<thead><tr><th scope="col">Event</th><th scope="col">This tumour</th><th scope="col">TCGA type</th><th scope="col">Status</th></tr></thead>
+<tbody>
+{% for d in view.differs_departures %}<tr><td>{{ d.event }}</td><td>{{ d.this_tumour }}</td><td>{{ d.type_text }}</td><td><span class="badge">{{ d.badge }}</span></td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+{% if view.differs_uncommon %}
+<h4>Uncommon in its type</h4>
+<ul class="differs-uncommon">{% for u in view.differs_uncommon %}<li>{{ u.event }}: {{ u.type_text }} <span class="badge">{{ u.badge }}</span></li>
+{% endfor %}</ul>
+{% endif %}
+{% if view.differs_matches %}<p class="differs-matches">{{ view.differs_matches }}</p>{% endif %}
+{% if view.differs_placement %}<ul class="differs-placement">{% for l in view.differs_placement %}<li>{{ l }}</li>
+{% endfor %}</ul>{% endif %}
+</div>
+{% elif view.differs_unavailable %}<p class="muted">{{ view.differs_unavailable }}</p>
+{% endif %}
 {% if view.evolution_rows %}
 <table class="evolution-table">
 <thead><tr><th scope="col">Event</th><th scope="col">Versus doubling</th><th scope="col">Status</th><th scope="col">Note</th></tr></thead>

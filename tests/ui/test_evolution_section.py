@@ -89,3 +89,54 @@ def test_gain_timing_note_sits_under_the_table(ui_client: TestClient, tmp_path: 
     assert body.index("</table>", body.index("evolution-table")) < body.index(note)
     make(tmp_path, "untimed", placed())
     assert note not in ui_client.get("/analysis/untimed").text
+
+
+def _departing(**kw):
+    from tests.evolution.test_display_departures import _dep, _reading
+
+    r = _reading()
+    return r.model_copy(update={"departures": _dep(), **kw})
+
+
+def test_differs_block_above_table(ui_client: TestClient, tmp_path: Path) -> None:
+    from onca.evolution.display import differs_heading, differs_summary
+
+    r = _departing()
+    make(tmp_path, "differs", r)
+    body = ui_client.get("/analysis/differs").text
+    heading = html.escape(differs_heading(r))
+    assert heading in body
+    assert body.index(heading) < body.index('class="evolution-table"')
+    assert html.escape(differs_summary(r)) in body
+    assert "Timing unlike its type" in body and "Uncommon in its type" in body
+    assert "after in 82% (69-90%, n = 50)" in body
+    assert "Matches its type:" in body
+    view = analysis_view(analysis_by_name(settings(tmp_path), "differs"))
+    assert view.differs_heading == differs_heading(r)
+    assert view.differs_departures[0]["event"] and view.differs_unavailable == ""
+
+
+def test_qc_failed_block_marked_unreliable(ui_client: TestClient, tmp_path: Path) -> None:
+    from onca.evolution.display import QC_NOTE, differs_heading
+
+    r = _departing(qc_unreliable=True)
+    make(tmp_path, "qcdiffers", r)
+    body = ui_client.get("/analysis/qcdiffers").text
+    assert html.escape(differs_heading(r)) in body
+    assert QC_NOTE in body
+
+
+def test_old_analysis_shows_unavailable(ui_client: TestClient, tmp_path: Path) -> None:
+    from onca.evolution.display import DIFFERS_UNAVAILABLE
+
+    make(tmp_path, "olddiffers", placed())
+    body = ui_client.get("/analysis/olddiffers").text
+    assert html.escape(DIFFERS_UNAVAILABLE) in body
+    assert "Timing unlike its type" not in body
+
+
+def test_unplaced_shows_no_differs_line(ui_client: TestClient, tmp_path: Path) -> None:
+    from onca.evolution.display import DIFFERS_UNAVAILABLE
+
+    make(tmp_path, "flat2", placed(status="no_doubling", message="x", events=[], next_events=[]))
+    assert html.escape(DIFFERS_UNAVAILABLE) not in ui_client.get("/analysis/flat2").text

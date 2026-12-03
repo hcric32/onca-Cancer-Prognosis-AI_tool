@@ -16,6 +16,7 @@ from onca.evolution.display import (
     VS_DOUBLING,
     cohort_text,
     evidence_table_rows,
+    evolution_notes,
     label_validated,
     next_event_rows,
 )
@@ -653,8 +654,15 @@ def map_caption(d: Departures) -> str:
     return (
         "Arms only: doubling copies the whole genome and has no location. Type row: share of "
         f"doubled TCGA {d.cancer_type} tumours with the arm's gain timed before or after doubling "
-        f"(n = {d.n_doubled}); LOH timing is not shown."
+        f"(n = {d.n_doubled}); LOH timing is not shown. Grey: not available, "
+        f"{type_unavailable_text(d)}."
     )
+
+
+def type_unavailable_text(d: Departures) -> str:
+    """Why a type-row cell is grey: the path stores no majority side for that gain (tied or
+    all-ambiguous votes, or never seen), so it is not shown as 0%."""
+    return f"no before/after majority stored for doubled TCGA {d.cancer_type}"
 
 
 def map_gap(ev: EvolutionReading | D.Gap) -> D.Gap | None:
@@ -671,9 +679,11 @@ def map_gap(ev: EvolutionReading | D.Gap) -> D.Gap | None:
 def evolution_map_rows(r: EvolutionReading) -> list[dict[str, Any]]:
     """One row per chromosome arm in genome order: the tumour's timed gain or loss (an arm has
     at most one), whether its timing is unlike the type's and whether its label is validated, a
-    copy-neutral LOH flag (an LOH event on an arm with no loss; never an LOH timing),
-    and the type's share of all its doubled tumours with the arm's gain before / after doubling,
-    read from the saved departures (0.0 when the gain is not in the type's path)."""
+    copy-neutral LOH flag (an LOH event on an arm with no loss and no gain; never an LOH
+    timing), and the type's share of all its doubled tumours with the arm's gain before / after
+    doubling, read from the saved departures. `type_known` is False when the gain is not in the
+    type's path (its votes were tied or all ambiguous, or it was never seen: the path cannot
+    tell these apart), and the shares are then 0.0 placeholders, never drawn as 0%."""
     d = r.departures
     unlike = {x.event_id for x in d.timing_unlike} if d is not None else set()
     shares = {x.event_id: x for x in d.type_gain_timing} if d is not None else {}
@@ -690,10 +700,13 @@ def evolution_map_rows(r: EvolutionReading) -> list[dict[str, Any]]:
                 "label": e.label if e is not None else "",
                 "validated": e is not None and label_validated(e),
                 "departure": e is not None and e.event_id in unlike,
-                # an LOH event beside a loss is the loss's own allele loss: no marker
+                # an LOH event beside a loss is the loss's own allele loss, and beside a gain
+                # (e.g. 3:0) it is not copy-neutral: no marker in either case
                 "loh": f"{arm}_loh" in by_id
                 and by_id[f"{arm}_loh"].kind == "loh"
-                and f"{arm}_loss" not in by_id,
+                and f"{arm}_loss" not in by_id
+                and f"{arm}_gain" not in by_id,
+                "type_known": gain is not None,
                 "type_before": gain.share_before if gain is not None else 0.0,
                 "type_after": gain.share_after if gain is not None else 0.0,
             }
@@ -765,7 +778,14 @@ def evolution_map_body(
         tooltip=tip,
     )
     symbols = base.mark_text(fontSize=_f(opts, "fig.font_size"), font=T.FONT).encode(
-        text="symbol:N", tooltip=tip
+        text="symbol:N",
+        # white on the dark, full-strength after-doubling tile; black on every other tile
+        color=alt.condition(
+            "datum.timing == 'after' && datum.validated",
+            alt.value(T.MAP_SYMBOL_ON_DARK_COLOUR),
+            alt.value(T.MAP_SYMBOL_COLOUR),
+        ),
+        tooltip=tip,
     )
     loh = (
         base.transform_filter("datum.loh")
@@ -783,6 +803,8 @@ def evolution_map_body(
     top = alt.layer(tiles, symbols, loh).properties(width=width, height=size)
 
     def share_tip(x: dict[str, Any]) -> str:
+        if not x["type_known"]:
+            return f"{x['arm']} gain: {type_unavailable_text(d)}"
         before, after = round(x["type_before"] * 100), round(x["type_after"] * 100)
         return (
             f"{x['arm']} gain in doubled TCGA {d.cancer_type}: before doubling in {before}%, "
@@ -797,9 +819,15 @@ def evolution_map_body(
             "tooltip": share_tip(x),
         }
         for x in rows
+        if x["type_known"]
         for side in _SIDES
     ]
-    bottom = (
+    unknown = [
+        {"arm": x["arm"], "percent": 100.0, "tooltip": share_tip(x)}
+        for x in rows
+        if not x["type_known"]
+    ]
+    known = (
         alt.Chart(_inline(bars))
         .mark_bar()
         .encode(
@@ -818,8 +846,20 @@ def evolution_map_body(
             order=alt.Order("side:N", sort="descending"),
             tooltip=[alt.Tooltip("tooltip:N", title="type")],
         )
-        .properties(width=width, height=T.MAP_TYPE_ROW_HEIGHT)
     )
+    # A gain absent from the type's path is "not available" (grey), never drawn as 0%.
+    layers = [known]
+    if unknown:
+        layers.append(
+            alt.Chart(_inline(unknown))
+            .mark_bar(color=T.MAP_TYPE_UNAVAILABLE_COLOUR)
+            .encode(
+                x=alt.X("arm:O", sort=order),
+                y=alt.Y("percent:Q", stack=None, scale=alt.Scale(domain=[0, 100])),
+                tooltip=[alt.Tooltip("tooltip:N", title="type")],
+            )
+        )
+    bottom = alt.layer(*layers).properties(width=width, height=T.MAP_TYPE_ROW_HEIGHT)
     chart: alt.VConcatChart = alt.vconcat(top, bottom).resolve_scale(color="independent")
     return chart
 
@@ -829,9 +869,11 @@ def evolution_map_chart(t: D.FigureTables, opts: Options) -> Chart:
     ev = t.evolution
     gap = map_gap(ev)
     if gap is not None:
-        return gap_chart(gap, opts).properties(title=title_block(t, opts, MAP_TITLE, []))
+        notes = [] if isinstance(ev, D.Gap) else evolution_notes(ev)
+        return gap_chart(gap, opts).properties(title=title_block(t, opts, MAP_TITLE, notes))
     assert not isinstance(ev, D.Gap) and ev.departures is not None  # map_gap checked both
-    title = title_block(t, opts, MAP_TITLE, [MAP_KEY, map_caption(ev.departures)])
+    extra = [MAP_KEY, map_caption(ev.departures), *evolution_notes(ev)]
+    title = title_block(t, opts, MAP_TITLE, extra)
     return evolution_map_body(ev, opts, t.chromosomes).properties(title=title)
 
 

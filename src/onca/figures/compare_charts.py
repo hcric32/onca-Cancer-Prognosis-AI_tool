@@ -7,6 +7,7 @@ from typing import Any
 
 import altair as alt
 
+from onca.evolution.display import evolution_notes
 from onca.figures import charts as C
 from onca.figures import theme as T
 from onca.figures.compare_data import ComparisonTables
@@ -338,7 +339,7 @@ def evolution_map_comparison_chart(t: ComparisonTables, opts: Options) -> Chart:
             body.properties(
                 title=alt.TitleParams(
                     text=f"{label} - TCGA {cancer}",
-                    subtitle=[C.map_caption(d)] if d is not None else [],
+                    subtitle=([C.map_caption(d)] if d is not None else []) + evolution_notes(ev),
                     anchor="start",
                     font=T.FONT,
                 )

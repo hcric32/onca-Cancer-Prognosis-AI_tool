@@ -10,7 +10,7 @@ import pytest
 import vl_convert as vlc
 
 from onca.evolution.departures import TypeGainTiming
-from onca.evolution.display import DIFFERS_UNAVAILABLE
+from onca.evolution.display import DIFFERS_UNAVAILABLE, DRAFT_NOTE, QC_NOTE
 from onca.evolution.labels import UNTESTED_STATE
 from onca.evolution.reading import EvolutionReading
 from onca.figures import charts as C
@@ -77,8 +77,10 @@ def test_map_rows_type_shares() -> None:
     r8q = _row(rows, "8q")
     assert r8q["type_after"] == pytest.approx(41 / 219, abs=1e-9)
     assert r8q["type_before"] == pytest.approx(9 / 219, abs=1e-9)
-    absent = _row(rows, "3p")  # no gain of 3p in the type's path
-    assert absent["type_before"] == 0.0 and absent["type_after"] == 0.0
+    assert r8q["type_known"] is True
+    absent = _row(rows, "3p")  # no gain of 3p in the type's path: not available, not 0%
+    assert absent["type_known"] is False
+    assert absent["type_before"] == 0.0 and absent["type_after"] == 0.0  # placeholders only
     loss_arm = _row(rows, "17p")  # the type row shows gains only
     assert loss_arm["type_before"] == 0.0 and loss_arm["type_after"] == 0.0
 
@@ -231,3 +233,79 @@ def test_map_marks_timing_not_validated() -> None:
     assert "not validated" in notes["17p"] and "not validated" in notes["2q"]
     assert "not validated" not in notes["8q"] and "not validated" not in notes["7p"]
     assert "Copy-neutral LOH on: 9p" in C.map_note_lines(_stad())
+
+
+def test_gained_arm_with_loh_has_no_copy_neutral_marker() -> None:
+    # labels.arm_events gives a gain and an LOH for a gained LOH arm (e.g. 3:0): not copy-neutral
+    r = _stad(
+        events=[
+            _ev("5p_gain", "gain", "after", True),
+            _ev("5p_loh", "loh", "before", True),
+            _ev("9p_loh", "loh", "after", True),
+        ]
+    )
+    rows = C.evolution_map_rows(r)
+    assert _row(rows, "5p")["loh"] is False and _row(rows, "5p")["event"] == "gain"
+    assert [x["arm"] for x in rows if x["loh"]] == ["9p"]
+    assert "LOH" not in _tooltips(C.evolution_map_chart(_tables(r), OPTS).to_dict())["5p"]
+    assert "Copy-neutral LOH on: 9p" in C.map_note_lines(r)
+
+
+def _type_rows(spec: dict[str, object]) -> list[dict[str, object]]:
+    return [
+        row
+        for ds in spec["datasets"].values()  # type: ignore[attr-defined]
+        for row in ds
+        if "percent" in row
+    ]
+
+
+def test_type_row_gain_absent_from_path_is_not_available() -> None:
+    spec = C.evolution_map_chart(_tables(_stad()), OPTS).to_dict()
+    rows = _type_rows(spec)
+    unknown = [r for r in rows if "side" not in r]
+    known = [r for r in rows if "side" in r]
+    assert {r["arm"] for r in known} == {"8q", "7p"}  # the gains in type_gain_timing only
+    absent = next(r for r in unknown if r["arm"] == "3p")
+    assert absent["tooltip"] == "3p gain: no before/after majority stored for doubled TCGA STAD"
+    assert not any(r["arm"] == "3p" and "%" in str(r["tooltip"]) for r in rows)
+    text = json.dumps(spec)
+    assert "Grey: not available, no before/after majority stored for doubled TCGA STAD." in text
+    assert '"color": "#dddddd"' in text
+    assert vlc.vegalite_to_svg(spec).lstrip().startswith("<svg")
+
+
+def test_symbols_white_on_the_dark_after_tile() -> None:
+    text = json.dumps(C.evolution_map_chart(_tables(_stad()), OPTS).to_dict())
+    assert "datum.timing == 'after' && datum.validated" in text
+    assert '"value": "white"' in text and '"value": "black"' in text
+
+
+def test_map_subtitle_carries_qc_and_draft_notes() -> None:
+    qc = json.dumps(C.evolution_map_chart(_tables(_stad(qc_unreliable=True)), OPTS).to_dict())
+    assert QC_NOTE in qc and DRAFT_NOTE in qc  # placed() readings are drafts
+    clean = _stad(qc_unreliable=False, draft=False)
+    text = json.dumps(C.evolution_map_chart(_tables(clean), OPTS).to_dict())
+    assert QC_NOTE not in text and DRAFT_NOTE not in text
+    old = json.dumps(
+        C.evolution_map_chart(_tables(_stad(departures=None, qc_unreliable=True)), OPTS).to_dict()
+    )
+    assert DIFFERS_UNAVAILABLE in old and QC_NOTE in old
+
+
+def test_comparison_fig5_placed_without_departures_is_a_gap_panel() -> None:
+    t = _comparison(
+        {
+            "A": _tables(_stad(draft=False), "A"),
+            "B": _tables(_stad(departures=None, qc_unreliable=True, draft=False), "B"),
+        }
+    )
+    spec = CC.evolution_map_comparison_chart(t, OPTS).to_dict()
+    panels = spec["vconcat"]
+    assert [p["title"]["text"] for p in panels] == ["A - TCGA STAD", "B - TCGA STAD"]
+    assert DIFFERS_UNAVAILABLE in json.dumps(spec)  # the gap panel's text (datasets hoisted)
+    assert not any(CAPTION_START in x for x in panels[1]["title"]["subtitle"])
+    assert any(CAPTION_START in x for x in panels[0]["title"]["subtitle"])
+    assert QC_NOTE in panels[1]["title"]["subtitle"]  # per-panel note
+    assert QC_NOTE not in panels[0]["title"]["subtitle"]
+    assert vlc.vegalite_to_svg(spec).lstrip().startswith("<svg")

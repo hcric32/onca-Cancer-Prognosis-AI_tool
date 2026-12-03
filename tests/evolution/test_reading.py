@@ -8,7 +8,7 @@ import pytest
 from onca.annotation import arms
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evolution import reading as reading_mod
-from onca.evolution.paths import CancerTypePath, EvolutionPaths, TierEvent
+from onca.evolution.paths import CancerTypePath, EvolutionPaths, TierEvent, wilson
 from onca.evolution.reading import assess_evolution
 from onca.evolution.registry import OutcomeStatement
 from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
@@ -127,8 +127,8 @@ def test_placed_with_path(monkeypatch):
                 kind="gain",
                 tier="after",
                 fraction_in_tier=0.5,
-                ci_low=0.3,
-                ci_high=0.7,
+                ci_low=wilson(10, 20)[0],
+                ci_high=wilson(10, 20)[1],
                 prevalence=0.4,
                 n_with_event=20,
             )

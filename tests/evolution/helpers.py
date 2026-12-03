@@ -5,19 +5,20 @@ from __future__ import annotations
 import pytest
 
 from onca.evolution import reading as reading_mod
-from onca.evolution.paths import CancerTypePath, EvolutionPaths, TierEvent
+from onca.evolution.paths import CancerTypePath, EvolutionPaths, TierEvent, wilson
 
 
 def patch_luad_path(monkeypatch: pytest.MonkeyPatch) -> None:
     def tier(event_id: str, kind: str, which: str) -> TierEvent:
+        low, high = wilson(10, 20)  # a real timed n, so departures can recover it
         return TierEvent.model_validate(
             {
                 "event_id": event_id,
                 "kind": kind,
                 "tier": which,
                 "fraction_in_tier": 0.5,
-                "ci_low": 0.3,
-                "ci_high": 0.7,
+                "ci_low": low,
+                "ci_high": high,
                 "prevalence": 0.4,
                 "n_with_event": 20,
             }

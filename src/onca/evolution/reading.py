@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from onca.evolution.departures import Departures, compute_departures
 from onca.evolution.labels import arm_events, arm_states
 from onca.evolution.model import ArmState, PathEvent
 from onca.evolution.paths import NextEvent, load_evolution_paths, place
@@ -47,6 +48,7 @@ class EvolutionReading(BaseModel):
     draft: bool
     paths_version: str
     registry_version: str
+    departures: Departures | None = None
 
 
 def _data(tool_results: Mapping[str, ToolResult], name: str) -> dict[str, Any] | None:
@@ -164,4 +166,5 @@ def assess_evolution(
         before_tier=before,
         after_tier=after,
         next_events=nxt,
+        departures=compute_departures(events, path, paths.version),
     )

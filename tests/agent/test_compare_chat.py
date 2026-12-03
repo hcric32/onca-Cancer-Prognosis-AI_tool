@@ -587,3 +587,29 @@ def test_gain_timing_caveat_follows_the_cited_tumour(tmp_path: Path) -> None:
         tmp_path / "a", {"A": _reading(), "B": ambiguous}, "8q ({B:evolution.label.8q_gain})."
     )
     assert not turn.removed and GAIN_TIMING_CAVEAT not in turn.closing
+
+
+def test_evolution_notes_follow_every_cited_tumour(tmp_path: Path) -> None:
+    from onca.evolution.display import QC_NOTE, RESEARCH_LINE
+    from tests.evolution.test_display import placed
+    from tests.evolution.test_display_departures import _reading
+
+    a = placed(draft=False)
+    b = _reading().model_copy(update={"draft": False, "qc_unreliable": True})
+    # citing only B's value: B's QC note closes the answer, though A is the baseline
+    turn = _evolution_session(
+        tmp_path / "b", {"A": a, "B": b}, "8q ({B:evolution.departure.8q_gain})."
+    )
+    assert not turn.removed and turn.closing.count(QC_NOTE) == 1
+    # citing only A's value: B's QC note does not appear
+    turn = _evolution_session(
+        tmp_path / "a", {"A": a, "B": b}, "17p is {A:evolution.label.17p_loss}."
+    )
+    assert not turn.removed and RESEARCH_LINE in turn.closing and QC_NOTE not in turn.closing
+    # citing both: the note once
+    turn = _evolution_session(
+        tmp_path / "ab",
+        {"A": a, "B": b},
+        "17p is {A:evolution.label.17p_loss}; 8q ({B:evolution.departure.8q_gain}).",
+    )
+    assert not turn.removed and turn.closing.count(QC_NOTE) == 1

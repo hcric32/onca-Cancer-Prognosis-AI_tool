@@ -544,12 +544,14 @@ class ChatSession:
         ids = [i for r in rendered for i in r.citations]
         ids += [slot for c in claims for slot in SLOT.findall(c.text)]
         used, self._evolution_used = self._evolution_used, False
-        if not (used or any("evolution." in i for i in ids)):
+        cited = [i for i in ids if "evolution." in i]
+        if not (used or cited):
             return []
-        reading = self.results.evolution
-        lines = [RESEARCH_LINE]
-        if reading is not None:
-            lines += evolution_notes(reading)
+        # The notes of every reading whose value is cited (in a comparison, each tumour's own);
+        # the session's reading when the tool was used but no evolution value is cited.
+        readings = [self._evolution_reading(i) for i in cited] or [self.results.evolution]
+        notes = [n for r in readings if r is not None for n in evolution_notes(r)]
+        lines = [RESEARCH_LINE, *dict.fromkeys(notes)]
         if any(self._timed_gain_value(i) for i in ids):
             lines.append(GAIN_TIMING_CAVEAT)
         return lines

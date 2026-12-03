@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Sequence
 from functools import cache
 from importlib.resources import files
@@ -56,10 +57,43 @@ class NextEvent(BaseModel):
     n: int  # doubled tumours of the cancer type
 
 
+def wilson(k: int, n: int, z: float = 1.959964) -> tuple[float, float]:
+    p = k / n
+    d = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / d
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    # Float noise can put the bound a hair on the wrong side of k/n at k == 0 or k == n.
+    return max(0.0, min(p, centre - half)), min(1.0, max(p, centre + half))
+
+
+def timed_votes(e: TierEvent) -> int:
+    """The number of tumours that voted on this event's timing (its tier's n).
+
+    The packaged file keeps only the tier fraction and its Wilson bounds, so recover the n that
+    reproduces both exactly. Raises ValueError unless exactly one n in 1..n_with_event does."""
+    found = []
+    for n in range(1, e.n_with_event + 1):
+        k = round(e.fraction_in_tier * n)
+        if k / n == e.fraction_in_tier and wilson(k, n) == (e.ci_low, e.ci_high):
+            found.append(n)
+    if len(found) != 1:
+        raise ValueError(f"no unique timed n for {e.event_id} ({len(found)} candidates)")
+    return found[0]
+
+
 @cache
 def load_evolution_paths() -> EvolutionPaths:
     text = files("onca").joinpath("data", "evolution_paths.json").read_text()
-    return EvolutionPaths.model_validate(json.loads(text))
+    paths = EvolutionPaths.model_validate(json.loads(text))
+    for cancer_type, path in paths.paths.items():
+        for e in path.events:
+            try:
+                timed_votes(e)
+            except ValueError:
+                raise ValueError(
+                    f"evolution paths: no unique timed n for {cancer_type} {e.event_id}"
+                ) from None
+    return paths
 
 
 def place(

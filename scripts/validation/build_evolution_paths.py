@@ -13,7 +13,6 @@ import argparse
 import gc
 import hashlib
 import logging
-import math
 import sys
 from collections import Counter
 from collections.abc import Iterable, Sequence
@@ -27,7 +26,7 @@ from onca.config import data_dir
 from onca.errors import InputError
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evolution.model import EventKind
-from onca.evolution.paths import CancerTypePath, EvolutionPaths, TierEvent
+from onca.evolution.paths import CancerTypePath, EvolutionPaths, TierEvent, wilson
 from onca.evolution.registry import load_evolution_registry
 from onca.genome import GenomeBuild
 from onca.ingest.formats import load_profile
@@ -42,19 +41,9 @@ log = logging.getLogger(__name__)
 
 VERSION = "2026-11-28.2"
 PROGRESS_EVERY = 500
-Z95 = 1.959964
 PACKAGED_PATHS = Path(__file__).resolve().parents[2] / "src/onca/data/evolution_paths.json"
 META = ("case", "cancer_type", "wgd", "qc_verdict", "ploidy", "excluded")
 EV = "ev:"
-
-
-def wilson(k: int, n: int, z: float = Z95) -> tuple[float, float]:
-    p = k / n
-    d = 1 + z * z / n
-    centre = (p + z * z / (2 * n)) / d
-    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
-    # Float noise can put the bound a hair on the wrong side of k/n at k == 0 or k == n.
-    return max(0.0, min(p, centre - half)), min(1.0, max(p, centre + half))
 
 
 def _kind(event_id: str) -> EventKind:

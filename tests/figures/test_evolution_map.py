@@ -11,6 +11,7 @@ import vl_convert as vlc
 
 from onca.evolution.departures import TypeGainTiming
 from onca.evolution.display import DIFFERS_UNAVAILABLE
+from onca.evolution.labels import UNTESTED_STATE
 from onca.evolution.reading import EvolutionReading
 from onca.figures import charts as C
 from onca.figures import compare_charts as CC
@@ -31,7 +32,8 @@ CAPTION_START = "Arms only: doubling copies the whole genome and has no location
 
 def _stad(**kw: object) -> EvolutionReading:
     """A placed STAD reading: 8q gain before doubling (a departure: STAD has it after), 17p loss
-    after (a departure), 7p gain after (matches), 9p LOH, 1q gain ambiguous, MYC amplified."""
+    after (a departure), 7p gain after (matches), 9p copy-neutral LOH, 3p loss with its LOH,
+    2q gain in an untested allele state, 1q gain ambiguous, MYC amplified."""
     dep = _dep(
         type_gain_timing=[
             TypeGainTiming(event_id="8q_gain", share_before=9 / 219, share_after=41 / 219),
@@ -45,6 +47,9 @@ def _stad(**kw: object) -> EvolutionReading:
             _ev("17p_loss", "loss", "after", False),
             _ev("7p_gain", "gain", "after", True),
             _ev("9p_loh", "loh", "after", True),
+            _ev("3p_loss", "loss", "before", False),
+            _ev("3p_loh", "loh", "before", False),
+            _ev("2q_gain", "gain", "after", True, UNTESTED_STATE),
             _ev("1q_gain", "gain", "ambiguous", True, "gain size fits either side"),
             _ev("MYC_amp", "amplification", "present", True),
         ],
@@ -96,7 +101,9 @@ def test_map_marks_departures_and_loh() -> None:
     assert (r1q["event"], r1q["label"], r1q["departure"]) == ("gain", "ambiguous", False)
     r9p = _row(rows, "9p")
     assert r9p["loh"] is True and r9p["event"] == "" and r9p["label"] == ""
-    assert not any(r["loh"] for r in rows if r["arm"] != "9p")
+    r3p = _row(rows, "3p")  # LOH beside a loss is the loss's own allele loss: no marker
+    assert r3p["event"] == "loss" and r3p["loh"] is False
+    assert [r["arm"] for r in rows if r["loh"]] == ["9p"]
     blank = _row(rows, "5q")
     assert (blank["event"], blank["label"], blank["departure"]) == ("", "", False)
 
@@ -104,7 +111,7 @@ def test_map_marks_departures_and_loh() -> None:
 def test_map_has_no_loh_timing() -> None:
     rows = C.evolution_map_rows(_stad())
     for r in rows:
-        assert [k for k in r if "loh" in k.lower()] == ["loh"]
+        assert [k for k in r if "loh" in k.lower()] == ["loh"]  # a flag, never a share
         assert isinstance(r["loh"], bool)
     spec = json.dumps(C.evolution_map_chart(_tables(_stad()), OPTS).to_dict())
     assert "LOH timing is not shown" in spec
@@ -200,3 +207,27 @@ def test_comparison_fig5_gap_when_none_placed() -> None:
     t = _comparison({"A": _tables(unplaced, "A"), "B": _tables(D.Gap("not run"), "B")})
     text = json.dumps(CC.evolution_map_comparison_chart(t, OPTS).to_dict())
     assert CC.NO_PLACED_TUMOUR in text and f"A: {msg}" in text and "B: not run" in text
+
+
+def _tooltips(spec: dict[str, object]) -> dict[str, str]:
+    return {
+        row["arm"]: row["tooltip"]
+        for ds in spec["datasets"].values()  # type: ignore[attr-defined]
+        for row in ds
+        if "timing" in row
+    }
+
+
+def test_map_marks_timing_not_validated() -> None:
+    rows = C.evolution_map_rows(_stad())
+    assert _row(rows, "8q")["validated"] is True
+    assert _row(rows, "17p")["validated"] is False  # loss timing is not validated
+    assert _row(rows, "2q")["validated"] is False  # gain in an untested allele state
+    tips = _tooltips(C.evolution_map_chart(_tables(_stad()), OPTS).to_dict())
+    assert "not validated" in tips["17p"] and "not validated" in tips["2q"]
+    assert "not validated" not in tips["8q"] and "not validated" not in tips["7p"]
+    assert "copy-neutral LOH" in tips["9p"] and "LOH" not in tips["3p"]
+    notes = {line.split(" ")[0]: line for line in C.map_note_lines(_stad())}
+    assert "not validated" in notes["17p"] and "not validated" in notes["2q"]
+    assert "not validated" not in notes["8q"] and "not validated" not in notes["7p"]
+    assert "Copy-neutral LOH on: 9p" in C.map_note_lines(_stad())

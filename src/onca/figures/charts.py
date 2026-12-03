@@ -16,6 +16,7 @@ from onca.evolution.display import (
     VS_DOUBLING,
     cohort_text,
     evidence_table_rows,
+    label_validated,
     next_event_rows,
 )
 from onca.evolution.reading import EvolutionReading
@@ -638,8 +639,9 @@ def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
 MAP_TITLE = "Evolution map"
 MAP_KEY = (
     f"Tumour row: colour is timing against doubling; + gain, {D.LOSS_SIGN} loss; thick outline: "
-    "timing unlike its type; dot: LOH on the arm"
+    "timing unlike its type; faded: timing not validated; dot: copy-neutral LOH on the arm"
 )
+NOT_VALIDATED = " (not validated)"
 NO_MAP_ARMS = "No autosome arm in the chosen chromosomes"
 _TIMING = ["before", "after", "ambiguous", "none"]
 _TIMING_WORDS = ["before doubling", "after doubling", "ambiguous", "no timed gain or loss"]
@@ -668,7 +670,8 @@ def map_gap(ev: EvolutionReading | D.Gap) -> D.Gap | None:
 
 def evolution_map_rows(r: EvolutionReading) -> list[dict[str, Any]]:
     """One row per chromosome arm in genome order: the tumour's timed gain or loss (an arm has
-    at most one), whether its timing is unlike the type's, an LOH flag (never an LOH timing),
+    at most one), whether its timing is unlike the type's and whether its label is validated, a
+    copy-neutral LOH flag (an LOH event on an arm with no loss; never an LOH timing),
     and the type's share of all its doubled tumours with the arm's gain before / after doubling,
     read from the saved departures (0.0 when the gain is not in the type's path)."""
     d = r.departures
@@ -685,8 +688,12 @@ def evolution_map_rows(r: EvolutionReading) -> list[dict[str, Any]]:
                 "chromosome": arm[:-1],
                 "event": e.kind if e is not None else "",
                 "label": e.label if e is not None else "",
+                "validated": e is not None and label_validated(e),
                 "departure": e is not None and e.event_id in unlike,
-                "loh": f"{arm}_loh" in by_id and by_id[f"{arm}_loh"].kind == "loh",
+                # an LOH event beside a loss is the loss's own allele loss: no marker
+                "loh": f"{arm}_loh" in by_id
+                and by_id[f"{arm}_loh"].kind == "loh"
+                and f"{arm}_loss" not in by_id,
                 "type_before": gain.share_before if gain is not None else 0.0,
                 "type_after": gain.share_after if gain is not None else 0.0,
             }
@@ -697,11 +704,13 @@ def evolution_map_rows(r: EvolutionReading) -> list[dict[str, Any]]:
 def _map_tip(x: dict[str, Any]) -> str:
     if x["event"]:
         text = f"Arm {x['arm']}: {x['event']}, {VS_DOUBLING[x['label']]}"
+        if not x["validated"]:
+            text += NOT_VALIDATED
         if x["departure"]:
             text += "; timing unlike its type"
     else:
         text = f"Arm {x['arm']}: no timed gain or loss"
-    return text + ("; LOH on the arm" if x["loh"] else "")
+    return text + ("; copy-neutral LOH on the arm" if x["loh"] else "")
 
 
 def evolution_map_body(
@@ -748,6 +757,11 @@ def evolution_map_body(
             alt.value(T.DEPARTURE_STROKE_WIDTH),
             alt.value(T.PLAIN_STROKE_WIDTH),
         ),
+        fillOpacity=alt.condition(
+            "datum.event && !datum.validated",
+            alt.value(T.NOT_VALIDATED_OPACITY),
+            alt.value(1.0),
+        ),
         tooltip=tip,
     )
     symbols = base.mark_text(fontSize=_f(opts, "fig.font_size"), font=T.FONT).encode(
@@ -761,6 +775,8 @@ def evolution_map_body(
             size=T.MAP_LOH_MARKER_SIZE,
             yOffset=T.MAP_LOH_MARKER_YOFFSET,
             color=str(opts["fig.colours.loh"]),
+            stroke=T.MAP_LOH_MARKER_STROKE,
+            strokeWidth=T.MAP_LOH_MARKER_STROKE_WIDTH,
         )
         .encode(tooltip=tip)
     )
@@ -824,11 +840,12 @@ def map_note_lines(r: EvolutionReading) -> list[str]:
     rows = evolution_map_rows(r)
     out = [
         f"{x['arm']} {x['event']}: {VS_DOUBLING[x['label']]}"
+        + ("" if x["validated"] else NOT_VALIDATED)
         + (" (timing unlike its type)" if x["departure"] else "")
         for x in rows
         if x["event"]
     ] or ["no timed arm gain or loss"]
     loh = [x["arm"] for x in rows if x["loh"]]
     if loh:
-        out.append(f"LOH on: {', '.join(loh)}")
+        out.append(f"Copy-neutral LOH on: {', '.join(loh)}")
     return out

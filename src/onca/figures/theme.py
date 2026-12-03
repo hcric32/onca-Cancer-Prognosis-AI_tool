@@ -83,7 +83,10 @@ EVOLUTION_NO_EVENT_COLOUR = "#f2f2f2"
 DEPARTURE_STROKE = "black"
 DEPARTURE_STROKE_WIDTH = 2.5
 MAP_LOH_MARKER_SHAPE = "circle"
-MAP_LOH_MARKER_SIZE = 22.0
+MAP_LOH_MARKER_SIZE = 30.0
+MAP_LOH_MARKER_STROKE = "black"  # keeps the dot visible on any tile or custom LOH colour
+MAP_LOH_MARKER_STROKE_WIDTH = 1.0
+NOT_VALIDATED_OPACITY = 0.45  # tumour-row tile whose timing label is not validated
 MAP_LOH_MARKER_YOFFSET = ARM_TILE_SIZE / 3  # below the kind symbol, inside the tile
 MAP_TYPE_ROW_HEIGHT = 80.0  # the cancer type's before/after bars
 

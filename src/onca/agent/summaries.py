@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -13,13 +13,18 @@ from onca import validation_status
 from onca.agent.pseudonyms import Pseudonyms
 from onca.evolution.display import (
     VS_DOUBLING,
+    differs_heading,
+    differs_summary,
     event_name,
     evolution_line,
     evolution_notes,
     label_validated,
     next_event_display,
     next_event_rows,
+    prevalence_text,
+    tier_text,
 )
+from onca.evolution.reading import EvolutionReading
 from onca.formatting import percentile_ordinal
 from onca.precision import display
 from onca.qc import purity_note_lines, verdict_line_with_limits
@@ -313,6 +318,68 @@ def ref_statuses(
     }
 
 
+class DiffersValue(NamedTuple):
+    """One citable "how this tumour differs from its type" value: `family` is departure, tier
+    or prevalence; the value id is `evolution.<family>.<event_id>`."""
+
+    family: str
+    event_id: str
+    display: str
+    validated: bool
+    name: str
+
+
+def differs_values(r: EvolutionReading | None) -> list[DiffersValue]:
+    """The departure, tier and prevalence values of a placed reading with saved departures, in
+    display order (timing unlike, matches, uncommon). Each is validated as its event's label. A
+    matched event with no path entry has no tier value."""
+    d = r.departures if r is not None else None
+    if r is None or d is None or r.status != "placed":
+        return []
+
+    def validated(event_id: str, kind: str) -> bool:
+        e = next((e for e in r.events if e.event_id == event_id and e.kind == kind), None)
+        return e is not None and label_validated(e)
+
+    def name(event_id: str) -> str:
+        return f"Evolution path: {event_name(event_id)} versus TCGA {d.cancer_type}"
+
+    out = [
+        DiffersValue(
+            "departure",
+            x.event_id,
+            tier_text(x.fraction, x.ci_low, x.ci_high, x.n_timed, x.type_tier),
+            validated(x.event_id, x.kind),
+            name(x.event_id),
+        )
+        for x in d.timing_unlike
+    ]
+    placements = {p.event_id: p for p in d.path_events}
+    for event_id in d.matches:
+        if (p := placements.get(event_id)) is None:
+            continue
+        out.append(
+            DiffersValue(
+                "tier",
+                event_id,
+                tier_text(p.fraction, p.ci_low, p.ci_high, p.n_timed, p.type_tier),
+                validated(event_id, p.kind),
+                name(event_id),
+            )
+        )
+    out += [
+        DiffersValue(
+            "prevalence",
+            u.event_id,
+            prevalence_text(u, r),
+            validated(u.event_id, u.kind),
+            name(u.event_id),
+        )
+        for u in d.uncommon
+    ]
+    return out
+
+
 def _evolution_values(
     results: AnalysisResults, values: dict[str, Value], id_prefix: str, exploratory: bool
 ) -> list[str]:
@@ -343,6 +410,18 @@ def _evolution_values(
             result_id="",
             exploratory=True,
             name=f"Evolution path: next event {row['event']}",
+        )
+    lines += [x for x in (differs_heading(r), differs_summary(r)) if x is not None]
+    for dv in differs_values(r):
+        vid = f"{id_prefix}evolution.{dv.family}.{dv.event_id}"
+        values[vid] = Value(
+            id=vid,
+            display=dv.display,
+            validated=dv.validated,
+            result_id="",
+            exploratory=exploratory,
+            descriptive=False,
+            name=dv.name,
         )
     return lines
 

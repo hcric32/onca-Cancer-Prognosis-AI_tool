@@ -18,7 +18,7 @@ from onca.agent.summaries import RefStatus, Value
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
 
-RULESET_VERSION = "4"
+RULESET_VERSION = "5"
 SLOT = re.compile(r"\{([A-Za-z0-9_.:\-]+)\}")
 Section = Literal["summary", "genome_state", "reference_comparison", "caveats", "answer"]
 Kind = Literal["observation", "interpretation"]
@@ -232,7 +232,11 @@ def has_model_number(text: str) -> bool:
 # event, so its slot must follow that event's name (the arm, or the gene of an amplification)
 # within the last few words since the previous slot: "3q ({...3q_gain})". Otherwise a list of
 # labels reads as repeated, unattributed text that can contradict the sentence around it.
-_LABEL_SLOT = re.compile(r"(?:^|:)evolution\.label\.([A-Za-z0-9]+)_[a-z]+$")
+# Ruleset 5: a departure, tier or prevalence slot ("after in 82% (69-90%, n = 50)") does not
+# name its event either, so it follows the same rule.
+_LABEL_SLOT = re.compile(
+    r"(?:^|:)evolution\.(?:label|departure|tier|prevalence)\.([A-Za-z0-9]+)_[a-z]+$"
+)
 _LABEL_WINDOW = 4
 
 

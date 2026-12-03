@@ -17,16 +17,27 @@ from pydantic import BaseModel, ConfigDict
 
 from onca.agent.grounding import has_model_number
 from onca.agent.pseudonyms import Pseudonyms
-from onca.agent.summaries import FAILED_REASON, SKIPPED_REASON, RefStatus, Value
+from onca.agent.summaries import (
+    FAILED_REASON,
+    SKIPPED_REASON,
+    RefStatus,
+    Value,
+    differs_values,
+)
 from onca.evidence.explain import finding_row, margin_kind, readable_point
 from onca.evidence.model import EvidenceBundle, Sensitivity, param_text
 from onca.evolution.display import (
     NOT_RUN_TEXT,
     VS_DOUBLING,
     cohort_text,
+    departure_rows,
+    differs_heading,
+    differs_summary,
+    event_name,
     evidence_table_rows,
     evolution_notes,
     next_event_rows,
+    uncommon_rows,
 )
 from onca.evolution.reading import EvolutionReading
 from onca.genome import AUTOSOMES
@@ -121,6 +132,7 @@ class EvolutionOut(_Closed):
     events: list[EvolutionEventOut]
     next_events: list[NextEventOut]
     notes: list[str]
+    differs: list[str]
     values: dict[str, str]
 
 
@@ -555,6 +567,7 @@ class Lookups:
                 events=[],
                 next_events=[],
                 notes=[],
+                differs=[],
                 values=values,
             )
         p = f"{prefix}evolution."
@@ -609,5 +622,51 @@ class Lookups:
             events=events,
             next_events=nexts,
             notes=evolution_notes(reading),
+            differs=self._differs(values, p, reading),
             values=values,
         )
+
+    def _differs(self, values: dict[str, str], p: str, reading: EvolutionReading) -> list[str]:
+        """How the tumour differs from its type, as Onca sentences: the heading and counts, then
+        timing unlike the type, matches and uncommon events. Departure, tier and prevalence
+        values are slots placed directly after their event's name (`p` is the lookup's
+        `e<n>:evolution.` prefix)."""
+        d = reading.departures
+        heading, summary = differs_heading(reading), differs_summary(reading)
+        if d is None or heading is None or summary is None:
+            return []
+        name = "Evolution path"
+        out = [
+            self.slot_text(values, f"{p}differs.heading.", heading, name=name),
+            self.slot_text(values, f"{p}differs.count.", summary, name=name),
+        ]
+        slots: dict[tuple[str, str], str] = {}
+        for dv in differs_values(reading):
+            vid = f"{p}{dv.family}.{dv.event_id}"
+            self.put(values, vid, dv.display, name=dv.name, validated=dv.validated)
+            slots[(dv.family, dv.event_id)] = f"{{{vid}}}"
+        within = f"in doubled TCGA {d.cancer_type}"
+        for x, row in zip(d.timing_unlike, departure_rows(reading), strict=True):
+            out.append(
+                f"Timing unlike its type: {row['event']} is {row['this_tumour']} in this tumour "
+                f"({row['badge']}); {within}, {row['event']} is "
+                f"{slots[('departure', x.event_id)]}."
+            )
+        badges = {
+            e.event_id: (VS_DOUBLING[e.label], row["badge"])
+            for e, row in zip(reading.events, evidence_table_rows(reading), strict=True)
+        }
+        for event_id in d.matches:
+            ev = event_name(event_id)
+            text = f"Matches its type: {ev}"
+            if (own := badges.get(event_id)) is not None:
+                text += f" is {own[0]} in this tumour ({own[1]})"
+            if (slot := slots.get(("tier", event_id))) is not None:
+                text += f"; {within}, {ev} is {slot}"
+            out.append(text + ".")
+        for u, row in zip(d.uncommon, uncommon_rows(reading), strict=True):
+            out.append(
+                f"Uncommon in its type ({row['badge']}): {row['event']}, "
+                f"{slots[('prevalence', u.event_id)]}."
+            )
+        return out

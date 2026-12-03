@@ -8,6 +8,7 @@ from pathlib import Path
 from onca.agent.audit import AuditLog
 from onca.agent.chat import CHAT_SYSTEM, ChatSession
 from onca.agent.egress import EgressGate
+from onca.agent.grounding import SLOT, has_model_number
 from onca.agent.lookups import Lookups
 from onca.agent.model import FakeModel, ToolCall, text_response, tool_response
 from onca.agent.pseudonyms import Pseudonyms
@@ -181,3 +182,112 @@ def test_gain_timing_caveat_closes_only_answers_about_gain_timing(tmp_path: Path
     # the model is never handed the caveat as a note to repeat
     summary, _ = build_summary(with_reading(events=events), Pseudonyms())
     assert GAIN_TIMING_CAVEAT not in summary.model_dump_json()
+
+
+def _differs_results() -> AnalysisResults:
+    from tests.evolution.test_display_departures import _reading
+
+    return make_results(label=LABEL).model_copy(update={"evolution": _reading()})
+
+
+def test_summary_carries_departure_tier_prevalence_values() -> None:
+    summary, values = build_summary(_differs_results(), Pseudonyms())
+    dep = values["evolution.departure.8q_gain"]
+    assert dep.display == "after in 82% (69-90%, n = 50)"
+    assert dep.validated is True and dep.name == "Evolution path: 8q gain versus TCGA STAD"
+    assert values["evolution.departure.17p_loss"].display == "before in 70% (55-80%, n = 40)"
+    assert values["evolution.departure.17p_loss"].validated is False  # losses: not validated
+    assert values["evolution.tier.7p_gain"].display == "after in 80% (70-90%, n = 40)"
+    assert values["evolution.tier.7q_gain"].display == "after in 80% (70-90%, n = 40)"
+    assert "evolution.tier.13q_loss" not in values  # matched, but no path entry: skipped
+    prev = values["evolution.prevalence.3q_gain"]
+    assert prev.display == "in 6% of 219 doubled TCGA STAD tumours"
+    assert prev.validated is False and prev.descriptive is False  # untested allele state
+    amp = values["evolution.prevalence.MYC_amp"]
+    assert amp.display == "not seen in doubled TCGA STAD tumours" and amp.validated is True
+    assert sorted(
+        k
+        for k in values
+        if k.startswith(("evolution.departure.", "evolution.tier.", "evolution.prevalence."))
+    ) == [
+        "evolution.departure.17p_loss",
+        "evolution.departure.8q_gain",
+        "evolution.prevalence.3q_gain",
+        "evolution.prevalence.MYC_amp",
+        "evolution.tier.7p_gain",
+        "evolution.tier.7q_gain",
+    ]
+    assert "How this tumour differs from doubled TCGA STAD (n = 219)" in summary.evolution
+    assert "1 timing departure, 1 uncommon event (validated events only)" in summary.evolution
+    assert GAIN_TIMING_CAVEAT not in summary.model_dump_json()
+    assert LABEL not in summary.model_dump_json()
+
+
+def test_summary_without_departures_has_no_differs_values() -> None:
+    summary, values = build_summary(with_reading(), Pseudonyms())
+    assert not any(
+        k.startswith(("evolution.departure.", "evolution.tier.", "evolution.prevalence."))
+        for k in values
+    )
+    assert not any(x.startswith("How this tumour differs") for x in summary.evolution)
+
+
+def test_lookup_returns_differs() -> None:
+    lookups = Lookups(Pseudonyms())
+    out = lookups.evolution(_differs_results().evolution)
+    dump = json.dumps(out.model_dump(exclude={"values"}))
+    assert LABEL not in dump
+    # numbers travel as slots
+    assert out.differs and not any(has_model_number(SLOT.sub(" ", x)) for x in out.differs)
+    joined = "\n".join(out.differs)
+    assert "{e1:evolution.departure.8q_gain}" in joined
+    assert "{e1:evolution.tier.7p_gain}" in joined
+    assert "{e1:evolution.prevalence.3q_gain}" in joined
+    assert "13q loss" in joined  # a match with no path entry is named, without a slot
+    assert "e1:evolution.tier.13q_loss" not in lookups.values
+    assert lookups.values["e1:evolution.departure.8q_gain"].display == (
+        "after in 82% (69-90%, n = 50)"
+    )
+    assert lookups.values["e1:evolution.departure.8q_gain"].validated is True
+    assert lookups.values["e1:evolution.departure.17p_loss"].validated is False
+    assert lookups.values["e1:evolution.prevalence.3q_gain"].descriptive is False
+    assert out.differs[0].startswith("How this tumour differs from doubled TCGA STAD (n = {e1:")
+    assert GAIN_TIMING_CAVEAT not in joined
+    assert Lookups(Pseudonyms()).evolution(with_reading().evolution).differs == []
+
+
+def _ask_differs(tmp_path: Path, *texts: str, lookup: bool = False):
+    answer = text_response(answer_json(*(claim(t, ["r1"]) for t in texts)))
+    script = [answer]
+    if lookup:
+        script.insert(0, tool_response([ToolCall(id="t1", name="evolution_path", input={})]))
+    fake = FakeModel(script)
+    s = ChatSession(_differs_results(), EgressGate(fake, AuditLog(tmp_path / "audit")))
+    return s.ask("How does it differ from its type?")
+
+
+def test_caveat_fires_for_gain_departure_not_for_prevalence_or_loss(tmp_path: Path) -> None:
+    dep = _ask_differs(tmp_path / "d", "8q ({evolution.departure.8q_gain}).")
+    assert dep.closing.count(GAIN_TIMING_CAVEAT) == 1
+    tier = _ask_differs(tmp_path / "t", "7p ({evolution.tier.7p_gain}).")
+    assert tier.closing.count(GAIN_TIMING_CAVEAT) == 1
+    # 3q is a timed gain in this tumour, but its prevalence is not a timing value
+    prev = _ask_differs(tmp_path / "p", "3q gain ({evolution.prevalence.3q_gain}).")
+    assert not prev.removed and RESEARCH_LINE in prev.closing
+    assert GAIN_TIMING_CAVEAT not in prev.closing
+    loss = _ask_differs(tmp_path / "l", "17p ({evolution.departure.17p_loss}).")
+    assert not loss.removed and GAIN_TIMING_CAVEAT not in loss.closing
+    once = _ask_differs(
+        tmp_path / "o",
+        "8q ({evolution.departure.8q_gain}) and 8q is {evolution.label.8q_gain}.",
+        "7p ({evolution.tier.7p_gain}).",
+    )
+    assert once.closing.count(GAIN_TIMING_CAVEAT) == 1
+    looked = _ask_differs(tmp_path / "e", "8q ({e1:evolution.departure.8q_gain}).", lookup=True)
+    assert not looked.removed and looked.closing.count(GAIN_TIMING_CAVEAT) == 1
+
+
+def test_system_prompt_differs_paragraph() -> None:
+    assert "departure, tier and prevalence slots" in CHAT_SYSTEM
+    lowered = CHAT_SYSTEM.lower()
+    assert "right" not in lowered and "left" not in lowered

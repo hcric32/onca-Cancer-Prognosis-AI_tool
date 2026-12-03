@@ -121,6 +121,13 @@ were not run, say so rather than implying the input is good.
 evolution_path() gives each event's label, badge and reason and, for after-doubling events
 the tumour lacks, the exploratory share of doubled TCGA tumours of the type that have each event
 (prevalence in the cohort, not a prediction for this tumour), with numbers as {slots}.
+The evolution summary and evolution_path() also say how this tumour differs from doubled TCGA
+tumours of its type: timing unlike the type ({...evolution.departure.<event>}), events whose
+timing matches the type ({...evolution.tier.<event>}) and events uncommon in the type
+({...evolution.prevalence.<event>}). Each slot's text gives the type's share and its n but not
+the event, so insert departure, tier and prevalence slots directly after their own arm or gene
+name, as in "8q ({evolution.departure.8q_gain})". Describe these comparisons with TCGA as
+listed; never interpret what a difference means for the tumour.
 
 The draw tool, when offered, writes figures to disk and opens them; you never see the images.
 Say what was drawn only from the draw result's `figures`, `zoom` and `options`. Never claim
@@ -525,7 +532,9 @@ class ChatSession:
     def _evolution_lines(self, rendered: list[RenderedClaim], claims: list[Claim]) -> list[str]:
         """Onca's own lines for an answer that cites an evolution value or used the evolution
         tool this turn: the research line, the draft note and the QC note, once each; and the
-        gain-timing caveat once when the answer cites or inserts a gain's before/after label."""
+        gain-timing caveat once when the answer cites or inserts a timing value of a gain timed
+        before or after doubling: its label, departure or tier, with or without a lookup prefix
+        (never a prevalence, never a loss)."""
         ids = [i for r in rendered for i in r.citations]
         ids += [slot for c in claims for slot in SLOT.findall(c.text)]
         used, self._evolution_used = self._evolution_used, False
@@ -536,11 +545,12 @@ class ChatSession:
         if reading is not None:
             lines += evolution_notes(reading)
             timed_gains = {
-                f"evolution.label.{e.event_id}"
+                f"evolution.{family}.{e.event_id}"
                 for e in reading.events
                 if e.kind == "gain" and e.label in TIMED
+                for family in ("label", "departure", "tier")
             }
-            if timed_gains.intersection(ids):
+            if timed_gains.intersection(i.rpartition(":")[2] for i in ids):
                 lines.append(GAIN_TIMING_CAVEAT)
         return lines
 

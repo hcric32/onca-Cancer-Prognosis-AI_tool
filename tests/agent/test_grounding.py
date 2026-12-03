@@ -248,7 +248,7 @@ def test_render_all_validated_not_flagged() -> None:
 def test_ruleset_version_bumped() -> None:
     from onca.agent.grounding import RULESET_VERSION
 
-    assert RULESET_VERSION == "4"
+    assert RULESET_VERSION == "5"
 
 
 @pytest.mark.parametrize(
@@ -971,3 +971,32 @@ def test_timing_label_next_to_its_event_passes(text: str) -> None:
 def test_timing_label_away_from_its_event_is_removed(text: str) -> None:
     assert check_claim(c(text), LABEL_CTX) == "timing label not next to its event"
     assert "timing label not next to its event" in REMOVAL_REASONS
+
+
+# Ruleset 5: a departure, tier or prevalence slot ("after in 82% (69-90%, n = 50)") does not name
+# its event either, so it follows the same adjacency rule as a timing label.
+_DIFFERS_VALUES = {
+    vid: Value(id=vid, display="after in 82% (69-90%, n = 50)", validated=True, result_id="")
+    for vid in (
+        "evolution.departure.8q_gain",
+        "e1:evolution.tier.7p_gain",
+        "evolution.prevalence.3q_gain",
+    )
+}
+DIFFERS_CTX = GroundingContext(
+    values={**VALUES, **_DIFFERS_VALUES},
+    result_refs=frozenset({"r1"}),
+    glossary_ids=frozenset(),
+    gene_symbols=frozenset(),
+)
+
+
+def test_departure_slot_must_follow_its_arm() -> None:
+    reason = "timing label not next to its event"
+    assert check_claim(c("8q ({evolution.departure.8q_gain})"), DIFFERS_CTX) is None
+    assert check_claim(c("The figure is {evolution.departure.8q_gain}."), DIFFERS_CTX) == reason
+    assert check_claim(c("7p ({e1:evolution.tier.7p_gain})"), DIFFERS_CTX) is None
+    assert check_claim(c("The figure is {e1:evolution.tier.7p_gain}."), DIFFERS_CTX) == reason
+    assert check_claim(c("8q is {e1:evolution.tier.7p_gain}."), DIFFERS_CTX) == reason
+    assert check_claim(c("The 3q gain is {evolution.prevalence.3q_gain}."), DIFFERS_CTX) is None
+    assert check_claim(c("It is {evolution.prevalence.3q_gain}."), DIFFERS_CTX) == reason

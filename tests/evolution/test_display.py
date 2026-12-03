@@ -14,6 +14,7 @@ from onca.evidence.build import run_analysis_with_evidence
 from onca.evolution.display import (
     DRAFT_NOTE,
     DRIVERS_NOTE,
+    GAIN_TIMING_CAVEAT,
     NOT_RUN_TEXT,
     QC_NOTE,
     RESEARCH_LINE,
@@ -22,6 +23,7 @@ from onca.evolution.display import (
     evolution_line,
     evolution_markdown,
     evolution_notes,
+    gain_timing_note,
     next_event_rows,
 )
 from onca.evolution.model import PathEvent
@@ -260,3 +262,26 @@ def test_next_events_wording_is_prevalence_not_prediction():
     ) in md
     assert "- 9p LOH: 42% of 17 doubled TCGA LUAD tumours (exploratory)" in md
     assert "counted)" in evolution_line(placed())
+
+
+def test_gain_timing_caveat_sits_under_the_table_only():
+    # Harry's wording and scope (2026-12-03): one note under the evolution table when the table
+    # shows a gain timed before or after doubling; not among the general notes, so the command
+    # line, comparisons and figures do not repeat it.
+    assert GAIN_TIMING_CAVEAT == (
+        "Gain timing assumes the simplest order of events; it shows which side of doubling a "
+        "gain most likely falls on, not that this history is certain."
+    )
+    timed = placed(events=[*placed().events, _ev("8q_gain", "gain", "before", True)])
+    assert gain_timing_note(timed) == GAIN_TIMING_CAVEAT
+    assert GAIN_TIMING_CAVEAT not in evolution_notes(timed)
+    lines = evolution_markdown(timed)
+    assert "\n".join(lines).count(GAIN_TIMING_CAVEAT) == 1
+    last_row = max(i for i, x in enumerate(lines) if x.startswith("| "))
+    assert lines[last_row + 2] == f"Note: {GAIN_TIMING_CAVEAT}"  # right under the table
+    untested = placed(events=[_ev("3q_gain", "gain", "after", True, "outside the tested states")])
+    assert gain_timing_note(untested) == GAIN_TIMING_CAVEAT
+    # no gain with a before/after label (only an ambiguous gain, losses, LOH): no note
+    assert gain_timing_note(placed()) is None
+    assert GAIN_TIMING_CAVEAT not in "\n".join(evolution_markdown(placed()))
+    assert gain_timing_note(None) is None

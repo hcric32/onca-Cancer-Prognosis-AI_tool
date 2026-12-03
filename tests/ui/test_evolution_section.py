@@ -75,3 +75,17 @@ def test_no_raw_html_from_data(ui_client: TestClient, tmp_path: Path) -> None:
     make(tmp_path, "xss", r)
     body = ui_client.get("/analysis/xss").text
     assert "<script>alert(1)</script>" not in body
+
+
+def test_gain_timing_note_sits_under_the_table(ui_client: TestClient, tmp_path: Path) -> None:
+    from onca.evolution.display import GAIN_TIMING_CAVEAT
+    from tests.evolution.test_display import _ev
+
+    timed = placed(events=[*placed().events, _ev("8q_gain", "gain", "before", True)])
+    make(tmp_path, "timed", timed)
+    body = ui_client.get("/analysis/timed").text
+    note = html.escape(GAIN_TIMING_CAVEAT)
+    assert body.count(note) == 1
+    assert body.index("</table>", body.index("evolution-table")) < body.index(note)
+    make(tmp_path, "untimed", placed())
+    assert note not in ui_client.get("/analysis/untimed").text

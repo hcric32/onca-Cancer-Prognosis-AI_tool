@@ -56,7 +56,7 @@ from onca.agent.workspace import ChatWorkspace, open_in_browser
 from onca.analysis import params_from_results
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.model import EvidenceBundle, param_text
-from onca.evolution.display import RESEARCH_LINE, evolution_notes
+from onca.evolution.display import GAIN_TIMING_CAVEAT, RESEARCH_LINE, TIMED, evolution_notes
 from onca.genome import AUTOSOMES
 from onca.models import TumourProfile
 from onca.reference.store import PANCAN, ReferenceStore, comparable_features
@@ -524,7 +524,8 @@ class ChatSession:
 
     def _evolution_lines(self, rendered: list[RenderedClaim], claims: list[Claim]) -> list[str]:
         """Onca's own lines for an answer that cites an evolution value or used the evolution
-        tool this turn: the research line, the draft note and the QC note, once each."""
+        tool this turn: the research line, the draft note and the QC note, once each; and the
+        gain-timing caveat once when the answer cites or inserts a gain's before/after label."""
         ids = [i for r in rendered for i in r.citations]
         ids += [slot for c in claims for slot in SLOT.findall(c.text)]
         used, self._evolution_used = self._evolution_used, False
@@ -534,6 +535,13 @@ class ChatSession:
         lines = [RESEARCH_LINE]
         if reading is not None:
             lines += evolution_notes(reading)
+            timed_gains = {
+                f"evolution.label.{e.event_id}"
+                for e in reading.events
+                if e.kind == "gain" and e.label in TIMED
+            }
+            if timed_gains.intersection(ids):
+                lines.append(GAIN_TIMING_CAVEAT)
         return lines
 
     def _frame(

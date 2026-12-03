@@ -12,7 +12,14 @@ from onca.agent.lookups import Lookups
 from onca.agent.model import FakeModel, ToolCall, text_response, tool_response
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import build_summary
-from onca.evolution.display import DRAFT_NOTE, NOT_RUN_TEXT, QC_NOTE, RESEARCH_LINE
+from onca.evolution.display import (
+    DRAFT_NOTE,
+    GAIN_TIMING_CAVEAT,
+    NOT_RUN_TEXT,
+    QC_NOTE,
+    RESEARCH_LINE,
+)
+from onca.evolution.model import PathEvent
 from onca.results import AnalysisResults
 from tests.agent.support import answer_json, claim, make_results
 from tests.evolution.test_display import placed
@@ -138,3 +145,39 @@ def test_qc_unreliable_adds_qc_note(tmp_path: Path) -> None:
 def test_answer_without_evolution_value_has_none(tmp_path: Path) -> None:
     turn = _ask_citing(tmp_path, None)
     assert not any(x in turn.closing for x in (RESEARCH_LINE, DRAFT_NOTE, QC_NOTE))
+
+
+def _ask_with(tmp_path: Path, text: str, citations: list[str], events: list[PathEvent]):
+    fake = FakeModel([text_response(answer_json(claim(text, citations)))])
+    s = ChatSession(with_reading(events=events), EgressGate(fake, AuditLog(tmp_path / "audit")))
+    return s.ask("question")
+
+
+def test_gain_timing_caveat_closes_only_answers_about_gain_timing(tmp_path: Path) -> None:
+    events = [
+        PathEvent(
+            event_id="8q_gain",
+            kind="gain",
+            label="before",
+            reason=None,
+            validated=True,
+            counts=True,
+        ),
+        PathEvent(
+            event_id="17p_loss",
+            kind="loss",
+            label="before",
+            reason=None,
+            validated=False,
+            counts=False,
+        ),
+    ]
+    gain = _ask_with(tmp_path / "g", "8q is {evolution.label.8q_gain}.", ["r1"], events)
+    assert gain.closing.count(GAIN_TIMING_CAVEAT) == 1
+    cited = _ask_with(tmp_path / "c", "8q was gained early.", ["evolution.label.8q_gain"], events)
+    assert cited.closing.count(GAIN_TIMING_CAVEAT) == 1
+    loss = _ask_with(tmp_path / "l", "17p is {evolution.label.17p_loss}.", ["r1"], events)
+    assert GAIN_TIMING_CAVEAT not in loss.closing
+    # the model is never handed the caveat as a note to repeat
+    summary, _ = build_summary(with_reading(events=events), Pseudonyms())
+    assert GAIN_TIMING_CAVEAT not in summary.model_dump_json()

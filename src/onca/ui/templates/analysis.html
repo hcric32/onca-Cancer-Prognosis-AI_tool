@@ -89,6 +89,7 @@
 {% endfor %}
 </tbody>
 </table>
+{% if view.evolution_table_note %}<p class="evolution-table-note">{{ view.evolution_table_note }}</p>{% endif %}
 {% endif %}
 {% if view.next_rows %}
 <h3>{{ view.next_heading }}</h3>

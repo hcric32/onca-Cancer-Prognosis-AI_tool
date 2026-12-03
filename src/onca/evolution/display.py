@@ -16,6 +16,24 @@ RESEARCH_LINE = "Research inference, not treatment advice."
 DRAFT_NOTE = "draft, awaiting approval"
 QC_NOTE = "Not reliable for evolution conclusions (input quality fails)."
 DRIVERS_NOTE = "Driver amplifications are not yet added to the evolution path."
+# Harry's wording (2026-12-03). Check 1w validated which side of doubling a gain falls on, but
+# its truth (MutationTimeR) shares Onca's simplest-route assumption; GRITIC, which weighs other
+# routes, agreed with Onca only at kappa 0.34. Harry's scope: one note under the evolution
+# table (report, browser page) and one chat closing line when an answer cites a gain's timing.
+GAIN_TIMING_CAVEAT = (
+    "Gain timing assumes the simplest order of events; it shows which side of doubling a "
+    "gain most likely falls on, not that this history is certain."
+)
+TIMED = ("before", "after")
+
+
+def gain_timing_note(r: EvolutionReading | None) -> str | None:
+    """The note under the evolution table when it shows a gain timed against doubling."""
+    if r is None or not any(e.kind == "gain" and e.label in TIMED for e in r.events):
+        return None
+    return GAIN_TIMING_CAVEAT
+
+
 EXPLORATORY = "exploratory"
 UNTESTED_BADGE = "untested allele state"
 AMBIGUOUS_NOT_VALIDATED = "ambiguous; not validated"
@@ -169,6 +187,8 @@ def evolution_markdown(r: EvolutionReading | None) -> list[str]:
             lines += [f"Note: {n}" for n in extra] + [""]
         if rows := evidence_table_rows(r):
             lines += [*_table_markdown(rows), ""]
+            if note := gain_timing_note(r):
+                lines += [f"Note: {note}", ""]
         if nxt := next_event_rows(r):
             lines += [f"{next_events_heading(r)}:", ""]
             lines += [f"- {next_event_sentence(r, x)}" for x in nxt] + [""]

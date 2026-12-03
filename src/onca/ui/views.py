@@ -25,6 +25,7 @@ from onca.evolution.display import (
     evidence_table_rows,
     evolution_line,
     evolution_notes,
+    gain_timing_note,
     next_event_rows,
     next_events_heading,
 )
@@ -80,6 +81,7 @@ class AnalysisView:
     quality_level: QCVerdictLevel | None = None
     evolution_message: str = ""
     evolution_rows: list[dict[str, str]] = field(default_factory=list)
+    evolution_table_note: str = ""
     next_rows: list[dict[str, Any]] = field(default_factory=list)
     next_heading: str = ""
     evolution_notes: list[str] = field(default_factory=list)
@@ -233,6 +235,7 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
         quality_level=results.qc.verdict if results.qc is not None else None,
         evolution_message=_evolution_message(results),
         evolution_rows=evidence_table_rows(results.evolution),
+        evolution_table_note=gain_timing_note(results.evolution) or "",
         next_rows=next_event_rows(results.evolution),
         next_heading=next_events_heading(results.evolution) if results.evolution else "",
         evolution_notes=evolution_notes(results.evolution) if results.evolution else [],

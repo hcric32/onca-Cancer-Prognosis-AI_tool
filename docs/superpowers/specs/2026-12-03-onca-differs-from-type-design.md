@@ -1,6 +1,6 @@
 # Onca: how a tumour's evolution differs from its cancer type (design)
 
-Status: draft for Harry's approval, 2026-12-03. Branch `m1c-differs-from-type`.
+Status: APPROVED by Harry 2026-12-04 as drafted (Claude's calls in §5.2 and §5.5 accepted). Branch `m1c-differs-from-type`.
 This is step 2 of the order Harry agreed on 2026-12-03. It builds the evolution displays that
 were deferred in `docs/superpowers/specs/2026-11-20-onca-evolution-path-design.md` §10, now that
 gain timing is validated (check 1w, rule B).

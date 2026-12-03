@@ -52,6 +52,70 @@
       "title": "CapabilityReport",
       "type": "object"
     },
+    "Departures": {
+      "additionalProperties": false,
+      "properties": {
+        "cancer_type": {
+          "title": "Cancer Type",
+          "type": "string"
+        },
+        "matches": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Matches",
+          "type": "array"
+        },
+        "n_doubled": {
+          "title": "N Doubled",
+          "type": "integer"
+        },
+        "path_events": {
+          "items": {
+            "$ref": "#/$defs/PathPlacement"
+          },
+          "title": "Path Events",
+          "type": "array"
+        },
+        "paths_version": {
+          "title": "Paths Version",
+          "type": "string"
+        },
+        "timing_unlike": {
+          "items": {
+            "$ref": "#/$defs/TimingDeparture"
+          },
+          "title": "Timing Unlike",
+          "type": "array"
+        },
+        "type_gain_timing": {
+          "items": {
+            "$ref": "#/$defs/TypeGainTiming"
+          },
+          "title": "Type Gain Timing",
+          "type": "array"
+        },
+        "uncommon": {
+          "items": {
+            "$ref": "#/$defs/UncommonEvent"
+          },
+          "title": "Uncommon",
+          "type": "array"
+        }
+      },
+      "required": [
+        "cancer_type",
+        "n_doubled",
+        "paths_version",
+        "timing_unlike",
+        "uncommon",
+        "matches",
+        "path_events",
+        "type_gain_timing"
+      ],
+      "title": "Departures",
+      "type": "object"
+    },
     "EvolutionReading": {
       "additionalProperties": false,
       "properties": {
@@ -86,6 +150,17 @@
           },
           "title": "Context",
           "type": "array"
+        },
+        "departures": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Departures"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "draft": {
           "title": "Draft",
@@ -259,6 +334,74 @@
         "counts"
       ],
       "title": "PathEvent",
+      "type": "object"
+    },
+    "PathPlacement": {
+      "additionalProperties": false,
+      "properties": {
+        "ci_high": {
+          "title": "Ci High",
+          "type": "number"
+        },
+        "ci_low": {
+          "title": "Ci Low",
+          "type": "number"
+        },
+        "event_id": {
+          "title": "Event Id",
+          "type": "string"
+        },
+        "fraction": {
+          "title": "Fraction",
+          "type": "number"
+        },
+        "kind": {
+          "enum": [
+            "gain",
+            "loss"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "n_timed": {
+          "title": "N Timed",
+          "type": "integer"
+        },
+        "prevalence": {
+          "title": "Prevalence",
+          "type": "number"
+        },
+        "status": {
+          "enum": [
+            "same_side",
+            "other_side",
+            "ambiguous",
+            "lacks"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "type_tier": {
+          "enum": [
+            "before",
+            "after"
+          ],
+          "title": "Type Tier",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_id",
+        "kind",
+        "type_tier",
+        "prevalence",
+        "fraction",
+        "ci_low",
+        "ci_high",
+        "n_timed",
+        "status"
+      ],
+      "title": "PathPlacement",
       "type": "object"
     },
     "Provenance": {
@@ -632,6 +775,67 @@
       "title": "ReferenceManifest",
       "type": "object"
     },
+    "TimingDeparture": {
+      "additionalProperties": false,
+      "properties": {
+        "ci_high": {
+          "title": "Ci High",
+          "type": "number"
+        },
+        "ci_low": {
+          "title": "Ci Low",
+          "type": "number"
+        },
+        "event_id": {
+          "title": "Event Id",
+          "type": "string"
+        },
+        "fraction": {
+          "title": "Fraction",
+          "type": "number"
+        },
+        "kind": {
+          "enum": [
+            "gain",
+            "loss"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "enum": [
+            "before",
+            "after"
+          ],
+          "title": "Label",
+          "type": "string"
+        },
+        "n_timed": {
+          "title": "N Timed",
+          "type": "integer"
+        },
+        "type_tier": {
+          "enum": [
+            "before",
+            "after"
+          ],
+          "title": "Type Tier",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_id",
+        "kind",
+        "label",
+        "type_tier",
+        "fraction",
+        "ci_low",
+        "ci_high",
+        "n_timed"
+      ],
+      "title": "TimingDeparture",
+      "type": "object"
+    },
     "ToolResult": {
       "properties": {
         "data": {
@@ -709,6 +913,71 @@
       ],
       "title": "ToolStatus",
       "type": "string"
+    },
+    "TypeGainTiming": {
+      "additionalProperties": false,
+      "description": "The cancer type's own timing of one gain: the share of doubled tumours with it before and\nafter doubling (of all doubled tumours of the type), for the chromosome-map figure.",
+      "properties": {
+        "event_id": {
+          "title": "Event Id",
+          "type": "string"
+        },
+        "share_after": {
+          "title": "Share After",
+          "type": "number"
+        },
+        "share_before": {
+          "title": "Share Before",
+          "type": "number"
+        }
+      },
+      "required": [
+        "event_id",
+        "share_before",
+        "share_after"
+      ],
+      "title": "TypeGainTiming",
+      "type": "object"
+    },
+    "UncommonEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "title": "Event Id",
+          "type": "string"
+        },
+        "in_path": {
+          "title": "In Path",
+          "type": "boolean"
+        },
+        "kind": {
+          "enum": [
+            "gain",
+            "loss",
+            "loh",
+            "amplification"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "n_with_event": {
+          "title": "N With Event",
+          "type": "integer"
+        },
+        "prevalence": {
+          "title": "Prevalence",
+          "type": "number"
+        }
+      },
+      "required": [
+        "event_id",
+        "kind",
+        "prevalence",
+        "n_with_event",
+        "in_path"
+      ],
+      "title": "UncommonEvent",
+      "type": "object"
     }
   },
   "description": "One tumour's analysis. The JSON schema is committed at docs/contracts/results.schema.json.\n\n``sample_label`` is sensitive: it can be a patient or specimen identifier. It stays on the\nuser's machine; M1b must pseudonymise it before anything leaves the machine.",

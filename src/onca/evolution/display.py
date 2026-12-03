@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from onca.evolution.departures import COMMON_PREVALENCE, Side, UncommonEvent
 from onca.evolution.labels import UNTESTED_STATE
 from onca.evolution.model import PathEvent
 from onca.evolution.paths import load_evolution_paths
@@ -81,6 +82,133 @@ def _badge(e: PathEvent) -> str:
     if e.validated and e.reason == UNTESTED_STATE:
         return UNTESTED_BADGE
     return "validated" if e.validated else "not validated"
+
+
+DIFFERS_UNAVAILABLE = (
+    "How this tumour differs: not available for analyses saved before this feature; "
+    "re-run the analysis to see it."
+)
+
+
+def _pct(x: float) -> int:
+    return round(x * 100)
+
+
+def _own_event(r: EvolutionReading, event_id: str, kind: str) -> PathEvent | None:
+    return next((e for e in r.events if e.event_id == event_id and e.kind == kind), None)
+
+
+def _own_badge(r: EvolutionReading, event_id: str, kind: str) -> str:
+    e = _own_event(r, event_id, kind)
+    return _badge(e) if e is not None else "not validated"
+
+
+def differs_heading(r: EvolutionReading) -> str | None:
+    """None unless the reading is placed and carries its saved departures."""
+    d = r.departures
+    if r.status != "placed" or d is None:
+        return None
+    return f"How this tumour differs from doubled TCGA {d.cancer_type} (n = {d.n_doubled})"
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def differs_summary(r: EvolutionReading) -> str | None:
+    d = r.departures
+    if r.status != "placed" or d is None:
+        return None
+
+    def validated(event_id: str, kind: str) -> bool:
+        e = _own_event(r, event_id, kind)
+        return e is not None and label_validated(e)
+
+    k = sum(1 for x in d.timing_unlike if validated(x.event_id, x.kind))
+    m = sum(1 for x in d.uncommon if validated(x.event_id, x.kind))
+    return (
+        f"{_plural(k, 'timing departure')}, {_plural(m, 'uncommon event')} (validated events only)"
+    )
+
+
+def tier_text(fraction: float, ci_low: float, ci_high: float, n_timed: int, side: str) -> str:
+    """ "after in 82% (69-90%, n = 50)": how the cancer type times one event."""
+    return f"{side} in {_pct(fraction)}% ({_pct(ci_low)}-{_pct(ci_high)}%, n = {n_timed})"
+
+
+def prevalence_text(u: UncommonEvent, r: EvolutionReading) -> str:
+    d = r.departures
+    assert d is not None
+    if not u.in_path:
+        return f"not seen in doubled TCGA {d.cancer_type} tumours"
+    return f"in {_pct(u.prevalence)}% of {d.n_doubled} doubled TCGA {d.cancer_type} tumours"
+
+
+def departure_rows(r: EvolutionReading) -> list[dict[str, str]]:
+    d = r.departures
+    if r.status != "placed" or d is None:
+        return []
+    return [
+        {
+            "event": event_name(x.event_id),
+            "this_tumour": VS_DOUBLING[x.label],
+            "type_text": tier_text(x.fraction, x.ci_low, x.ci_high, x.n_timed, x.type_tier),
+            "badge": _own_badge(r, x.event_id, x.kind),
+        }
+        for x in d.timing_unlike
+    ]
+
+
+def uncommon_rows(r: EvolutionReading) -> list[dict[str, str]]:
+    d = r.departures
+    if r.status != "placed" or d is None:
+        return []
+    return [
+        {
+            "event": event_name(x.event_id),
+            "type_text": prevalence_text(x, r),
+            "badge": _own_badge(r, x.event_id, x.kind),
+        }
+        for x in d.uncommon
+    ]
+
+
+def matches_line(r: EvolutionReading) -> str | None:
+    d = r.departures
+    if r.status != "placed" or d is None or not d.matches:
+        return None
+    groups: dict[str, list[str]] = {}
+    for e in r.events:
+        if e.event_id in d.matches and e.label in TIMED:
+            groups.setdefault(e.label, []).append(event_name(e.event_id))
+    if not groups:
+        return None
+    parts = [f"{', '.join(names)} ({VS_DOUBLING[label]})" for label, names in groups.items()]
+    return f"Matches its type: {'; '.join(parts)}"
+
+
+def placement_lines(r: EvolutionReading) -> list[str]:
+    d = r.departures
+    if r.status != "placed" or d is None:
+        return []
+    out = []
+    sides: tuple[Side, ...] = ("after", "before")
+    for kind in ("gain", "loss"):
+        for side in sides:
+            common = [
+                p
+                for p in d.path_events
+                if p.kind == kind and p.type_tier == side and p.prevalence >= COMMON_PREVALENCE
+            ]
+            if not common:
+                continue
+            has = [p.event_id.rsplit("_", 1)[0] for p in common if p.status == "same_side"]
+            note = " (not validated)" if kind == "loss" else ""
+            noun = "losses" if kind == "loss" else "gains"
+            line = f"Of {d.cancer_type}'s common {side}-doubling {noun}{note}"
+            line += f", this tumour has {len(has)} of {len(common)}"
+            out.append(f"{line} ({', '.join(has)})." if has else f"{line}.")
+    return out
 
 
 def evidence_table_rows(r: EvolutionReading | None) -> list[dict[str, str]]:
@@ -179,12 +307,46 @@ def _table_markdown(rows: list[dict[str, str]]) -> list[str]:
     return out
 
 
+def differs_markdown(r: EvolutionReading) -> list[str]:
+    """The subsection between the notes and the evidence table."""
+    if r.status != "placed":
+        return []
+    heading = differs_heading(r)
+    if heading is None:
+        return [DIFFERS_UNAVAILABLE, ""]
+    lines = [f"### {heading}", "", f"{differs_summary(r)}", ""]
+    if rows := departure_rows(r):
+        lines += ["Timing unlike its type:", ""]
+        lines += [
+            f"- {x['event']}: {x['this_tumour']} in this tumour ({x['badge']}); "
+            f"its type: {x['type_text']}"
+            for x in rows
+        ] + [""]
+    if urows := uncommon_rows(r):
+        lines += ["Uncommon in its type:", ""]
+        lines += [f"- {x['event']}: {x['type_text']} ({x['badge']})" for x in urows] + [""]
+    if m := matches_line(r):
+        lines += [m, ""]
+    if pl := placement_lines(r):
+        lines += [*pl, ""]
+    return lines
+
+
+def differs_cli_line(r: EvolutionReading) -> str | None:
+    d = r.departures
+    summary = differs_summary(r)
+    if d is None or summary is None:
+        return None
+    return f"Differs from TCGA {d.cancer_type}: {summary}"
+
+
 def evolution_markdown(r: EvolutionReading | None) -> list[str]:
     """The report section, heading included. RESEARCH_LINE appears exactly once."""
     lines = [f"## {SECTION_TITLE}", "", evolution_line(r), ""]
     if r is not None:
         if extra := evolution_notes(r):
             lines += [f"Note: {n}" for n in extra] + [""]
+        lines += differs_markdown(r)
         if rows := evidence_table_rows(r):
             lines += [*_table_markdown(rows), ""]
             if note := gain_timing_note(r):

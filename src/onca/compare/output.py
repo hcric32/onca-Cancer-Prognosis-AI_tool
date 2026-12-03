@@ -25,6 +25,7 @@ from onca.evolution.display import (
     RESEARCH_LINE,
     VS_DOUBLING,
     differs_cli_line,
+    event_badge,
     event_name,
     evolution_line,
     evolution_notes,
@@ -114,28 +115,37 @@ def _placed(ts: TumourSet) -> list[Tumour]:
     ]
 
 
+def _shared_badge(badges: dict[str, str]) -> str:
+    """ " (not validated)" when every tumour's event carries that badge; each tumour's badge
+    when they differ; nothing when all are validated."""
+    kinds = set(badges.values())
+    if kinds == {"validated"}:
+        return ""
+    if len(kinds) == 1:
+        return f" ({kinds.pop()})"
+    return f" ({'; '.join(f'{lab}: {b}' for lab, b in badges.items())})"
+
+
 def _shared_lines(placed: list[Tumour]) -> list[str]:
     """Events timed the same way, and departures, in two or more placed tumours (display only).
     Groups are listed in order of first appearance; ambiguous labels never count."""
-    timed: dict[tuple[str, str], list[str]] = {}
+    timed: dict[tuple[str, str], dict[str, str]] = {}  # (event, side) -> label -> badge
     unlike: dict[str, list[tuple[str, str]]] = {}
     for t in placed:
         r = t.results.evolution
         assert r is not None
         for e in r.events:
             if e.label in ("before", "after"):
-                names = timed.setdefault((e.event_id, e.label), [])
-                if t.label not in names:
-                    names.append(t.label)
+                timed.setdefault((e.event_id, e.label), {}).setdefault(t.label, event_badge(e))
         if r.departures is not None:
             for x in r.departures.timing_unlike:
                 pairs = unlike.setdefault(x.event_id, [])
                 if all(lab != t.label for lab, _ in pairs):
                     pairs.append((t.label, r.departures.cancer_type))
     events = [
-        f"{event_name(i)} {VS_DOUBLING[side]} ({', '.join(labels)})"
-        for (i, side), labels in timed.items()
-        if len(labels) >= 2
+        f"{event_name(i)} {VS_DOUBLING[side]} ({', '.join(badges)}){_shared_badge(badges)}"
+        for (i, side), badges in timed.items()
+        if len(badges) >= 2
     ]
     departures = [
         f"{event_name(i)} ({', '.join(f'{lab}: {ct}' for lab, ct in pairs)})"

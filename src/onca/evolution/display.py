@@ -76,12 +76,18 @@ def label_validated(e: PathEvent) -> bool:
     return e.validated and e.reason != UNTESTED_STATE
 
 
-def _badge(e: PathEvent) -> str:
+def event_badge(e: PathEvent) -> str:
     if e.label == "ambiguous":
         return "ambiguous" if e.validated else AMBIGUOUS_NOT_VALIDATED
     if e.validated and e.reason == UNTESTED_STATE:
         return UNTESTED_BADGE
     return "validated" if e.validated else "not validated"
+
+
+def badged_name(e: PathEvent) -> str:
+    """ "13q loss (not validated)": the event's name with its badge, unless it is validated."""
+    badge = event_badge(e)
+    return event_name(e.event_id) + ("" if badge == "validated" else f" ({badge})")
 
 
 DIFFERS_UNAVAILABLE = (
@@ -100,7 +106,7 @@ def _own_event(r: EvolutionReading, event_id: str, kind: str) -> PathEvent | Non
 
 def _own_badge(r: EvolutionReading, event_id: str, kind: str) -> str:
     e = _own_event(r, event_id, kind)
-    return _badge(e) if e is not None else "not validated"
+    return event_badge(e) if e is not None else "not validated"
 
 
 def differs_heading(r: EvolutionReading) -> str | None:
@@ -109,6 +115,15 @@ def differs_heading(r: EvolutionReading) -> str | None:
     if r.status != "placed" or d is None:
         return None
     return f"How this tumour differs from doubled TCGA {d.cancer_type} (n = {d.n_doubled})"
+
+
+def differs_source(r: EvolutionReading) -> str | None:
+    """The line under the heading: what the type is (Onca's reading of TCGA) and which paths
+    version it came from. None whenever there is no heading."""
+    d = r.departures
+    if differs_heading(r) is None or d is None:
+        return None
+    return f"Compared with Onca's reading of TCGA (paths version {d.paths_version})."
 
 
 def _plural(n: int, word: str) -> str:
@@ -139,8 +154,6 @@ def tier_text(fraction: float, ci_low: float, ci_high: float, n_timed: int, side
 def prevalence_text(u: UncommonEvent, r: EvolutionReading) -> str:
     d = r.departures
     assert d is not None
-    if not u.in_path:
-        return f"not seen in doubled TCGA {d.cancer_type} tumours"
     return f"in {_pct(u.prevalence)}% of {d.n_doubled} doubled TCGA {d.cancer_type} tumours"
 
 
@@ -180,7 +193,7 @@ def matches_line(r: EvolutionReading) -> str | None:
     groups: dict[str, list[str]] = {}
     for e in r.events:
         if e.event_id in d.matches and e.label in TIMED:
-            groups.setdefault(e.label, []).append(event_name(e.event_id))
+            groups.setdefault(e.label, []).append(badged_name(e))
     if not groups:
         return None
     parts = [f"{', '.join(names)} ({VS_DOUBLING[label]})" for label, names in groups.items()]
@@ -218,7 +231,7 @@ def evidence_table_rows(r: EvolutionReading | None) -> list[dict[str, str]]:
         {
             "event": event_name(e.event_id),
             "vs_doubling": VS_DOUBLING[e.label],
-            "badge": _badge(e),
+            "badge": event_badge(e),
             "note": e.reason or "",
         }
         for e in r.events
@@ -314,7 +327,7 @@ def differs_markdown(r: EvolutionReading) -> list[str]:
     heading = differs_heading(r)
     if heading is None:
         return [DIFFERS_UNAVAILABLE, ""]
-    lines = [f"### {heading}", "", f"{differs_summary(r)}", ""]
+    lines = [f"### {heading}", "", f"{differs_source(r)}", "", f"{differs_summary(r)}", ""]
     if rows := departure_rows(r):
         lines += ["Timing unlike its type:", ""]
         lines += [

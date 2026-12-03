@@ -946,10 +946,6 @@
           "title": "Event Id",
           "type": "string"
         },
-        "in_path": {
-          "title": "In Path",
-          "type": "boolean"
-        },
         "kind": {
           "enum": [
             "gain",
@@ -973,8 +969,7 @@
         "event_id",
         "kind",
         "prevalence",
-        "n_with_event",
-        "in_path"
+        "n_with_event"
       ],
       "title": "UncommonEvent",
       "type": "object"

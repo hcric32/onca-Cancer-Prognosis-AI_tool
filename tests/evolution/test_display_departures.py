@@ -15,6 +15,7 @@ from onca.evolution.display import (
     differs_cli_line,
     differs_heading,
     differs_markdown,
+    differs_source,
     differs_summary,
     evolution_markdown,
     matches_line,
@@ -57,16 +58,8 @@ def _dep(**kw: object) -> Departures:
             ),
         ],
         "uncommon": [
-            UncommonEvent(
-                event_id="3q_gain", kind="gain", prevalence=0.06, n_with_event=13, in_path=True
-            ),
-            UncommonEvent(
-                event_id="MYC_amp",
-                kind="amplification",
-                prevalence=0.0,
-                n_with_event=0,
-                in_path=False,
-            ),
+            UncommonEvent(event_id="3q_gain", kind="gain", prevalence=0.06, n_with_event=13),
+            UncommonEvent(event_id="2p_gain", kind="gain", prevalence=0.04, n_with_event=9),
         ],
         "matches": ["7p_gain", "7q_gain", "13q_loss"],
         "path_events": [
@@ -119,6 +112,7 @@ def _reading() -> EvolutionReading:
         _ev("17p_loss", "loss", "after", False),
         _ev("3q_gain", "gain", "after", True, UNTESTED_STATE),
         _ev("MYC_amp", "amplification", "present", True),
+        _ev("2p_gain", "gain", "after", True),
         _ev("7p_gain", "gain", "after", True),
         _ev("7q_gain", "gain", "after", True),
         _ev("13q_loss", "loss", "before", False),
@@ -127,7 +121,7 @@ def _reading() -> EvolutionReading:
 
 
 def test_summary_counts_validated_events_only():
-    # 8q gain validated; 17p loss not; 3q gain untested state; MYC amp validated -> 1 uncommon
+    # 8q gain validated; 17p loss not; 3q gain untested state; 2p gain validated -> 1 uncommon
     assert differs_summary(_reading()) == (
         "1 timing departure, 1 uncommon event (validated events only)"
     )
@@ -139,9 +133,7 @@ def test_summary_counts_validated_events_only():
         ],
         departures=_dep(
             uncommon=[
-                UncommonEvent(
-                    event_id="3q_gain", kind="gain", prevalence=0.06, n_with_event=1, in_path=True
-                )
+                UncommonEvent(event_id="3q_gain", kind="gain", prevalence=0.06, n_with_event=1)
             ]
         ),
     )
@@ -154,6 +146,16 @@ def test_heading():
     )
 
 
+def test_source_names_onca_reading_and_paths_version():
+    r = _reading()
+    source = "Compared with Onca's reading of TCGA (paths version 1)."
+    assert differs_source(r) == source
+    md = differs_markdown(r)
+    assert md[md.index(f"### {differs_heading(r)}") + 2] == source  # directly under the heading
+    assert differs_source(placed()) is None  # departures None: no heading, no source
+    assert differs_source(placed(status="labels_only", departures=_dep())) is None
+
+
 def test_tier_text_whole_percent_and_n():
     assert tier_text(0.8051948, 0.7031, 0.8782, 77, "after") == "after in 81% (70-88%, n = 77)"
 
@@ -162,7 +164,9 @@ def test_prevalence_text():
     r = _reading()
     a, b = r.departures.uncommon  # type: ignore[union-attr]
     assert prevalence_text(a, r) == "in 6% of 219 doubled TCGA STAD tumours"
-    assert prevalence_text(b, r) == "not seen in doubled TCGA STAD tumours"
+    assert prevalence_text(b, r) == "in 4% of 219 doubled TCGA STAD tumours"
+    # the "not seen" wording is gone: absent from the path is not never seen
+    assert "not seen" not in "\n".join(differs_markdown(r))
 
 
 def test_rows_carry_the_events_badges():
@@ -175,7 +179,8 @@ def test_rows_carry_the_events_badges():
 
 def test_matches_line_groups_by_label():
     assert matches_line(_reading()) == (
-        "Matches its type: 7p gain, 7q gain (after doubling); 13q loss (before doubling)"
+        "Matches its type: 7p gain, 7q gain (after doubling); "
+        "13q loss (not validated) (before doubling)"
     )
     assert matches_line(placed(departures=_dep(matches=[]))) is None
 
@@ -208,9 +213,16 @@ def test_display_without_departures():
 
 def test_cli_prints_differs_line(capsys: pytest.CaptureFixture[str]):
     results = _results(doubled_with_17p_loss())
-    assert results.evolution is not None
-    r = _reading()
-    flagged = results.model_copy(update={"evolution": r})
-    cli._report(flagged, False)
+    cli._report(results.model_copy(update={"evolution": _reading()}), False)
     out = capsys.readouterr().out
     assert "Differs from TCGA STAD: 1 timing departure, 1 uncommon event" in out
+    assert DIFFERS_UNAVAILABLE not in out
+    # placed but saved before departures: says so instead of printing nothing
+    cli._report(results.model_copy(update={"evolution": placed()}), False)
+    out = capsys.readouterr().out
+    assert DIFFERS_UNAVAILABLE in out and "Differs from TCGA" not in out
+    # not placed: no differs line of either kind
+    unplaced = placed(status="labels_only", message="Cancer-type path not available: x")
+    cli._report(results.model_copy(update={"evolution": unplaced}), False)
+    out = capsys.readouterr().out
+    assert DIFFERS_UNAVAILABLE not in out and "Differs from TCGA" not in out

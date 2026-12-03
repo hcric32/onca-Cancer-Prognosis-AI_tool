@@ -97,6 +97,10 @@ path:
   prevalence among the type's doubled tumours is **below 10%**, or the event is absent from the
   path. The display says "in 6% of 219 doubled TCGA STAD tumours" or "not seen in doubled TCGA
   STAD tumours", always with n.
+  - *Amended 2026-12-04 after final review: events absent from the path are excluded (absent can
+    mean tied or all-ambiguous, not unseen) until a paths rebuild stores their prevalence.* Only
+    events in the path with prevalence below 10% are "uncommon"; driver amplifications (never in
+    the paths) are not listed. The "not seen in doubled TCGA STAD tumours" wording is removed.
 - **Matches its type:** the event's label agrees with a confident type tier (`ci_low > 0.5`).
 - **Which events count:**
   - Every event kind shown in the evidence table is eligible, and each row carries the event's
@@ -168,6 +172,11 @@ comparison chat.
 
 ### 5.5 Builder-check answers (Claude's calls, 2026-12-03)
 
+*Amended 2026-12-04 after final review: events absent from the path are excluded (absent can mean
+tied or all-ambiguous, not unseen) until a paths rebuild stores their prevalence.* This applies to
+item 4 (amplifications take part in "uncommon" only once the paths store them) and to the map's
+type row (item 6: an arm whose gain is absent from the path is grey, "not available", never 0%).
+
 1. **The timed-vote n for a tier ("n = 50").**
    - `evolution_paths.json` does not store it, but it is recoverable exactly. `fraction_in_tier`
      is stored unrounded (k/n), and `ci_low`/`ci_high` are the builder's own `wilson(k, n)`.
@@ -194,8 +203,9 @@ comparison chat.
 5. **Draft state.** The existing draft note carries over unchanged. "Validated events only" keeps
    its meaning: the event label's badge, which already reflects validation status.
 6. **Map, row 2.** Prevalence-weighted: the share of **all** doubled tumours of the type with the
-   arm's gain timed before, and the share with it timed after (`prevalence × fraction` on each
-   side, using the recovered n). Gains only, because LOH is never shown as a timing frequency and
+   arm's gain timed before, and the share with it timed after (`k / n_doubled` on each side,
+   where k is that side's count of timed votes recovered from the tier fraction and n; saved in
+   the departures as `type_gain_timing`). Gains only, because LOH is never shown as a timing frequency and
    loss timing is not validated.
    - **Row 1:** an arm's gain or loss is one arm call (never both), drawn by timing colour.
      Copy-neutral LOH is a separate small marker on the arm.

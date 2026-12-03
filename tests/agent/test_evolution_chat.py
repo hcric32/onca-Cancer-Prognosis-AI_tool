@@ -14,6 +14,7 @@ from onca.agent.model import FakeModel, ToolCall, text_response, tool_response
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import build_summary
 from onca.evolution.display import (
+    DIFFERS_UNAVAILABLE,
     DRAFT_NOTE,
     GAIN_TIMING_CAVEAT,
     NOT_RUN_TEXT,
@@ -203,8 +204,9 @@ def test_summary_carries_departure_tier_prevalence_values() -> None:
     prev = values["evolution.prevalence.3q_gain"]
     assert prev.display == "in 6% of 219 doubled TCGA STAD tumours"
     assert prev.validated is False and prev.descriptive is False  # untested allele state
-    amp = values["evolution.prevalence.MYC_amp"]
-    assert amp.display == "not seen in doubled TCGA STAD tumours" and amp.validated is True
+    p2 = values["evolution.prevalence.2p_gain"]
+    assert p2.display == "in 4% of 219 doubled TCGA STAD tumours" and p2.validated is True
+    assert "evolution.prevalence.MYC_amp" not in values  # absent from the path: not uncommon
     assert sorted(
         k
         for k in values
@@ -212,13 +214,16 @@ def test_summary_carries_departure_tier_prevalence_values() -> None:
     ) == [
         "evolution.departure.17p_loss",
         "evolution.departure.8q_gain",
+        "evolution.prevalence.2p_gain",
         "evolution.prevalence.3q_gain",
-        "evolution.prevalence.MYC_amp",
         "evolution.tier.7p_gain",
         "evolution.tier.7q_gain",
     ]
     assert "How this tumour differs from doubled TCGA STAD (n = 219)" in summary.evolution
     assert "1 timing departure, 1 uncommon event (validated events only)" in summary.evolution
+    i = summary.evolution.index("How this tumour differs from doubled TCGA STAD (n = 219)")
+    assert summary.evolution[i + 1] == "Compared with Onca's reading of TCGA (paths version 1)."
+    assert DIFFERS_UNAVAILABLE not in summary.evolution
     assert GAIN_TIMING_CAVEAT not in summary.model_dump_json()
     assert LABEL not in summary.model_dump_json()
 
@@ -229,7 +234,16 @@ def test_summary_without_departures_has_no_differs_values() -> None:
         k.startswith(("evolution.departure.", "evolution.tier.", "evolution.prevalence."))
         for k in values
     )
-    assert not any(x.startswith("How this tumour differs") for x in summary.evolution)
+    assert not any(x.startswith("How this tumour differs from") for x in summary.evolution)
+    # placed but saved before departures: "not available", never read as "no departures"
+    assert with_reading().evolution.status == "placed"
+    assert DIFFERS_UNAVAILABLE in summary.evolution
+    unplaced = make_results(label=LABEL).model_copy(
+        update={
+            "evolution": placed(status="labels_only", message="Cancer-type path not available.")
+        }
+    )
+    assert DIFFERS_UNAVAILABLE not in build_summary(unplaced, Pseudonyms())[0].evolution
 
 
 def test_lookup_returns_differs() -> None:
@@ -252,8 +266,19 @@ def test_lookup_returns_differs() -> None:
     assert lookups.values["e1:evolution.departure.17p_loss"].validated is False
     assert lookups.values["e1:evolution.prevalence.3q_gain"].descriptive is False
     assert out.differs[0].startswith("How this tumour differs from doubled TCGA STAD (n = {e1:")
+    # the source line (paths version) follows the heading, its digits as slots
+    assert out.differs[1].startswith("Compared with Onca's reading of TCGA (paths version {e1:")
+    assert out.differs[1] == (
+        "Compared with Onca's reading of TCGA (paths version {e1:evolution.differs.source.1})."
+    )
+    assert lookups.values["e1:evolution.differs.source.1"].display == "1"
     assert GAIN_TIMING_CAVEAT not in joined
-    assert Lookups(Pseudonyms()).evolution(with_reading().evolution).differs == []
+    # placed but saved before departures: "not available", not an empty list
+    assert Lookups(Pseudonyms()).evolution(with_reading().evolution).differs == [
+        DIFFERS_UNAVAILABLE
+    ]
+    unplaced = placed(status="labels_only", message="Cancer-type path not available.")
+    assert Lookups(Pseudonyms()).evolution(unplaced).differs == []
 
 
 def _ask_differs(tmp_path: Path, *texts: str, lookup: bool = False):

@@ -27,11 +27,13 @@ from onca.agent.summaries import (
 from onca.evidence.explain import finding_row, margin_kind, readable_point
 from onca.evidence.model import EvidenceBundle, Sensitivity, param_text
 from onca.evolution.display import (
+    DIFFERS_UNAVAILABLE,
     NOT_RUN_TEXT,
     VS_DOUBLING,
     cohort_text,
     departure_rows,
     differs_heading,
+    differs_source,
     differs_summary,
     event_name,
     evidence_table_rows,
@@ -632,12 +634,16 @@ class Lookups:
         values are slots placed directly after their event's name (`p` is the lookup's
         `e<n>:evolution.` prefix)."""
         d = reading.departures
+        if reading.status == "placed" and d is None:
+            return [DIFFERS_UNAVAILABLE]  # saved before departures: not "no departures"
         heading, summary = differs_heading(reading), differs_summary(reading)
-        if d is None or heading is None or summary is None:
+        source = differs_source(reading)
+        if d is None or heading is None or summary is None or source is None:
             return []
         name = "Evolution path"
         out = [
             self.slot_text(values, f"{p}differs.heading.", heading, name=name),
+            self.slot_text(values, f"{p}differs.source.", source, name=name),
             self.slot_text(values, f"{p}differs.count.", summary, name=name),
         ]
         slots: dict[tuple[str, str], str] = {}

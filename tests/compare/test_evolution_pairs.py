@@ -89,7 +89,8 @@ def test_two_placed_tumours_give_lines_and_gained(tmp_path: Path) -> None:
         f"B: Note: {DRIVERS_NOTE}",
         f"B: {DIFFERS_UNAVAILABLE}",
         "Gained since A: 9p LOH, MYC amplification",
-        "Shared timed events: 17p loss before doubling (A, B); 8q gain after doubling (A, B)",
+        "Shared timed events: 17p loss before doubling (A, B); "
+        "8q gain after doubling (A, B) (not validated)",
         "Shared departures: none",
         RESEARCH_LINE,
     ]
@@ -275,8 +276,39 @@ def test_shared_timed_events_and_departures(tmp_path: Path) -> None:
         "Shared departures (each relative to its tumour's own cancer type): "
         "8q gain (A: STAD, B: STAD)"
     ) in lines
-    assert lines[-1] == RESEARCH_LINE
-    assert lines.index("Shared timed events: 8q gain before doubling (A, B)") < len(lines) - 1
+    # the two shared lines come directly before the research line
+    assert lines[-3:] == [
+        "Shared timed events: 8q gain before doubling (A, B)",
+        "Shared departures (each relative to its tumour's own cancer type): "
+        "8q gain (A: STAD, B: STAD)",
+        RESEARCH_LINE,
+    ]
+
+
+def test_shared_timed_events_carry_badges(tmp_path: Path) -> None:
+    from onca.evolution.labels import UNTESTED_STATE
+
+    untested = PathEvent(
+        event_id="8q_gain", kind="gain", label="before", reason=UNTESTED_STATE,
+        validated=True, counts=True,
+    )  # fmt: skip
+    ra = _departing(
+        _reading(_event("8q_gain", "gain", "before"), _event("17p_loss", "loss", "before", False),
+                 _event("9p_loh", "loh", "after", False)),
+        "STAD",
+    )  # fmt: skip
+    rb = _departing(
+        _reading(untested, _event("17p_loss", "loss", "before", False),
+                 _event("9p_loh", "loh", "after", False)),
+        "STAD",
+    )  # fmt: skip
+    lines = _three(tmp_path, {"A": ra, "B": rb})
+    assert (
+        "Shared timed events: 8q gain before doubling (A, B) "
+        "(A: validated; B: untested allele state); "
+        "17p loss before doubling (A, B) (not validated); "
+        "9p LOH after doubling (A, B) (not validated)"
+    ) in lines
 
 
 def test_shared_lists_skip_unplaced_and_name_types(tmp_path: Path) -> None:

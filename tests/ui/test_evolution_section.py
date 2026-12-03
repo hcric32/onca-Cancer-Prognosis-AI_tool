@@ -107,7 +107,13 @@ def test_differs_block_above_table(ui_client: TestClient, tmp_path: Path) -> Non
     heading = html.escape(differs_heading(r))
     assert heading in body
     assert body.index(heading) < body.index('class="evolution-table"')
+    # the source line (Onca's reading of TCGA, paths version) sits directly under the heading
+    source = "reading of TCGA (paths version 1)."  # the apostrophe's escaping is Jinja's
+    after_heading = body[body.index(heading) :]
+    assert after_heading.index("Compared with Onca") < after_heading.index(source)
+    assert after_heading.index(source) < after_heading.index(html.escape(differs_summary(r)))
     assert html.escape(differs_summary(r)) in body
+    assert html.escape("13q loss (not validated) (before doubling)") in body
     assert "Timing unlike its type" in body and "Uncommon in its type" in body
     assert "after in 82% (69-90%, n = 50)" in body
     assert "Matches its type:" in body
@@ -133,6 +139,7 @@ def test_old_analysis_shows_unavailable(ui_client: TestClient, tmp_path: Path) -
     body = ui_client.get("/analysis/olddiffers").text
     assert html.escape(DIFFERS_UNAVAILABLE) in body
     assert "Timing unlike its type" not in body
+    assert "Compared with Onca" not in body
 
 
 def test_unplaced_shows_no_differs_line(ui_client: TestClient, tmp_path: Path) -> None:

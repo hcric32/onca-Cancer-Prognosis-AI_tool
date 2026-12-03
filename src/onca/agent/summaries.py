@@ -12,8 +12,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from onca import validation_status
 from onca.agent.pseudonyms import Pseudonyms
 from onca.evolution.display import (
+    DIFFERS_UNAVAILABLE,
     VS_DOUBLING,
     differs_heading,
+    differs_source,
     differs_summary,
     event_name,
     evolution_line,
@@ -411,7 +413,11 @@ def _evolution_values(
             exploratory=True,
             name=f"Evolution path: next event {row['event']}",
         )
-    lines += [x for x in (differs_heading(r), differs_summary(r)) if x is not None]
+    if r.status == "placed" and r.departures is None:
+        lines.append(DIFFERS_UNAVAILABLE)  # saved before departures: not "no departures"
+    lines += [
+        x for x in (differs_heading(r), differs_source(r), differs_summary(r)) if x is not None
+    ]
     for dv in differs_values(r):
         vid = f"{id_prefix}evolution.{dv.family}.{dv.event_id}"
         values[vid] = Value(

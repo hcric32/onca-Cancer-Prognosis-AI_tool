@@ -88,8 +88,20 @@ def test_loh_and_amplification_never_timed():
         [ev("17p_loh", "loh", "after"), ev("MYC_amp", "amplification", "present")], path, "v"
     )
     assert d.timing_unlike == [] and d.matches == [] and d.path_events == []
-    assert [u.event_id for u in d.uncommon] == ["MYC_amp"] and d.uncommon[0].in_path is False
-    assert d.uncommon[0].prevalence == 0.0 and d.uncommon[0].n_with_event == 0
+    # MYC_amp is absent from the path (amplifications never are in it): not uncommon
+    assert d.uncommon == []
+
+
+def test_event_absent_from_the_path_is_not_uncommon():
+    # The paths builder drops tied and all-ambiguous events, so absent is not "never seen".
+    path = make_path(tier("3q_gain", "gain", "after", 5, 6, 9))
+    d = compute_departures(
+        [ev("3q_gain", "gain", "after"), ev("10p_gain", "gain", "before"),
+         ev("18q_loss", "loss", "ambiguous"), ev("MYC_amp", "amplification", "present")],
+        path,
+        "v",
+    )  # fmt: skip
+    assert [u.event_id for u in d.uncommon] == ["3q_gain"]
 
 
 def test_uncommon_is_strictly_below_ten_percent():
@@ -101,7 +113,7 @@ def test_uncommon_is_strictly_below_ten_percent():
         [ev("3q_gain", "gain", "ambiguous"), ev("5p_gain", "gain", "after")], path, "v"
     )
     assert [u.event_id for u in d.uncommon] == ["3q_gain"]
-    assert d.uncommon[0].in_path is True and d.uncommon[0].n_with_event == 9
+    assert d.uncommon[0].n_with_event == 9 and d.uncommon[0].prevalence == 0.09
 
 
 def test_uncommon_ordered_lowest_prevalence_first():
@@ -115,7 +127,8 @@ def test_uncommon_ordered_lowest_prevalence_first():
         path,
         "v",
     )  # fmt: skip
-    assert [u.event_id for u in d.uncommon] == ["2p_gain", "5p_gain", "3q_gain"]
+    # 2p_gain is absent from the path: not listed
+    assert [u.event_id for u in d.uncommon] == ["5p_gain", "3q_gain"]
 
 
 def test_matches_follow_tumour_order():
@@ -198,6 +211,14 @@ def test_placed_reading_saves_departures_with_paths_version(monkeypatch):
     assert r.status == "placed" and r.departures is not None
     assert r.departures.paths_version == load_evolution_paths().version
     assert r.departures.cancer_type == "LUAD" and r.departures.n_doubled == 50
+    # contents come from the patched path: both tiers are coin flips (10 of 20 timed votes),
+    # so nothing is a departure, a match or a placement, and 8q's gain timing is 10 / 50 each
+    d = r.departures
+    assert d.timing_unlike == [] and d.matches == [] and d.path_events == []
+    assert d.uncommon == []  # prevalence 0.4
+    assert [(g.event_id, g.share_before, g.share_after) for g in d.type_gain_timing] == [
+        ("8q_gain", pytest.approx(0.2), pytest.approx(0.2))
+    ]
 
 
 def test_old_reading_without_key_loads():

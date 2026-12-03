@@ -41,7 +41,6 @@ class UncommonEvent(BaseModel):
     kind: EventKind
     prevalence: float
     n_with_event: int
-    in_path: bool
 
 
 class PathPlacement(BaseModel):
@@ -126,29 +125,19 @@ def compute_departures(
             )
     timing_unlike.sort(key=lambda d: -d.fraction)
 
-    uncommon: list[UncommonEvent] = []
-    for e in events:
-        t = by_id.get(e.event_id)
-        if t is None:
-            uncommon.append(
-                UncommonEvent(
-                    event_id=e.event_id,
-                    kind=e.kind,
-                    prevalence=0.0,
-                    n_with_event=0,
-                    in_path=False,
-                )
-            )
-        elif t.prevalence < UNCOMMON_PREVALENCE:
-            uncommon.append(
-                UncommonEvent(
-                    event_id=e.event_id,
-                    kind=e.kind,
-                    prevalence=t.prevalence,
-                    n_with_event=t.n_with_event,
-                    in_path=True,
-                )
-            )
+    # Only events in the path: the paths builder drops events whose votes are all ambiguous or
+    # tied, so an event absent from the path may still be common in the type (amended
+    # 2026-12-04 after final review; until a paths rebuild stores their prevalence).
+    uncommon = [
+        UncommonEvent(
+            event_id=e.event_id,
+            kind=e.kind,
+            prevalence=t.prevalence,
+            n_with_event=t.n_with_event,
+        )
+        for e in events
+        if (t := by_id.get(e.event_id)) is not None and t.prevalence < UNCOMMON_PREVALENCE
+    ]
     uncommon.sort(key=lambda u: u.prevalence)
 
     placements: list[PathPlacement] = []

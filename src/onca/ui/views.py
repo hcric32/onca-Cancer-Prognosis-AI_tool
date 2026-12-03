@@ -25,6 +25,7 @@ from onca.evolution.display import (
     RESEARCH_LINE,
     departure_rows,
     differs_heading,
+    differs_source,
     differs_summary,
     evidence_table_rows,
     evolution_line,
@@ -93,6 +94,7 @@ class AnalysisView:
     next_heading: str = ""
     evolution_notes: list[str] = field(default_factory=list)
     differs_heading: str = ""
+    differs_source: str = ""
     differs_summary: str = ""
     differs_departures: list[dict[str, str]] = field(default_factory=list)
     differs_uncommon: list[dict[str, str]] = field(default_factory=list)
@@ -261,6 +263,7 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
         next_heading=next_events_heading(results.evolution) if results.evolution else "",
         evolution_notes=evolution_notes(results.evolution) if results.evolution else [],
         differs_heading=(results.evolution and differs_heading(results.evolution)) or "",
+        differs_source=(results.evolution and differs_source(results.evolution)) or "",
         differs_summary=(results.evolution and differs_summary(results.evolution)) or "",
         differs_departures=departure_rows(results.evolution) if results.evolution else [],
         differs_uncommon=uncommon_rows(results.evolution) if results.evolution else [],

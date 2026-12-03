@@ -22,7 +22,12 @@ from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import write_bundle
 from onca.evidence.cli import evidence_app, explain_command, params_app
 from onca.evidence.model import EvidenceBundle
-from onca.evolution.display import differs_cli_line, evolution_line, evolution_notes
+from onca.evolution.display import (
+    DIFFERS_UNAVAILABLE,
+    differs_cli_line,
+    evolution_line,
+    evolution_notes,
+)
 from onca.figures.cli import figures_app, plot_command
 from onca.formatting import (
     custom_params_note,
@@ -131,6 +136,8 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
             typer.echo(f"  {note}")
         if (differs := differs_cli_line(results.evolution)) is not None:
             typer.echo(differs)
+        elif results.evolution.status == "placed":  # saved before departures existed
+            typer.echo(DIFFERS_UNAVAILABLE)
     if show_capability:
         for item in results.capability.items:
             typer.echo(("✓ " if item.available else "✗ ") + item.message)

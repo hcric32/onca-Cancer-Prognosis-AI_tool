@@ -692,8 +692,25 @@ SUMMARY_FILE = "timing_check_summary.json"
 EVENTS_FILE = "timing_check_events.tsv"
 
 
-def sanity_gate_block(path: Path) -> str | None:
-    """None when the sanity gate passed; else the not_run reason (check 1w step 5)."""
+def attempt_file_block(path: Path, gate: dict[str, Any]) -> str | None:
+    """An explicit gate file counts only with a passing sanity_gate_attempt{N}.json beside it."""
+    attempt = gate.get("attempt")
+    twin = path.parent / f"sanity_gate_attempt{attempt}.json"
+    try:
+        said = json.loads(twin.read_text()).get("outcome")
+    except (ValueError, OSError, AttributeError):
+        return (
+            f"sanity gate {path.name} has no readable matching {twin.name}; treated as not passed"
+        )
+    if said != "pass":
+        return f"sanity gate {twin.name} outcome {said}; treated as not passed"
+    return None
+
+
+def sanity_gate_block(path: Path, explicit: bool = False) -> str | None:
+    """None when the sanity gate passed; else the not_run reason (check 1w step 5).
+
+    `explicit` (a --sanity-gate override) also requires the matching attempt file."""
     if not path.exists():
         return f"sanity gate not run ({path.name} missing); check 1w needs a passing gate"
     try:
@@ -702,7 +719,7 @@ def sanity_gate_block(path: Path) -> str | None:
         return f"sanity gate result unreadable ({path.name}: {exc})"
     outcome = gate.get("outcome")
     if outcome == "pass":
-        return None
+        return attempt_file_block(path, gate) if explicit else None
     reason = f"sanity gate attempt {gate.get('attempt')} outcome {outcome}"
     if gate.get("not_run_reason"):
         reason += f" ({gate['not_run_reason']})"
@@ -813,12 +830,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.segment_timing is not None:
         ap.error("--segment-timing is not allowed with --cohort pcawg (no fallback timing input)")
+    if args.limit is not None and args.out_dir is None:
+        ap.error("--limit with --cohort pcawg needs --out-dir (a smoke run must not overwrite)")
     pdir = pcawg_dir()
     labels_path = args.labels or pdir / "evolution_labels_pcawg.tsv"
     tdir = args.timing or pdir / "mutation_timing_pooled"
     out_dir = args.out_dir or pdir
     # the sanity gate decides before any label-timing comparison (build_event_table)
-    reason = sanity_gate_block(args.sanity_gate or pdir / "sanity_gate.json")
+    reason = sanity_gate_block(
+        args.sanity_gate or pdir / "sanity_gate.json", explicit=args.sanity_gate is not None
+    )
     if reason is None:
         missing = [str(p) for p in (labels_path, tdir) if not p.exists()]
         reason = f"missing input: {', '.join(missing)}" if missing else None

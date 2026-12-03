@@ -42,6 +42,7 @@ def timing(
         return {"n_events": n, "n_match": k, "share": k / n, "sign_test_p": p}
 
     return {
+        "cohort": "pcawg",  # only read by check 1w (cohort guard); ignored for checks 1 and 2
         "check1": {
             "gain": {
                 "agreement": agreement,
@@ -521,6 +522,20 @@ def test_summary_not_run_field_gives_not_run() -> None:
     assert statuses == dict.fromkeys(
         ["wgs_timing_gain_agreement", "wgs_timing_gain_kappa"], "not checked"
     )
+
+
+@pytest.mark.parametrize("cohort", [None, "tcga"])
+def test_1w_summary_from_another_cohort_is_not_run(cohort: str | None) -> None:
+    s = timing()
+    if cohort is None:
+        del s["cohort"]
+    else:
+        s["cohort"] = cohort
+    g = decide_with_1w(**{"1w": s})["groups"]["1w"]
+    assert g["outcome"] == "not_run"
+    for st in g["statistics"]:
+        assert st["outcome"] == "not_run"
+        assert st["reasons"] == ["1w summary is not from the PCAWG cohort"]
 
 
 def test_missing_1w_summary_is_not_run_but_missing_group_1_stays_not_enough_data() -> None:

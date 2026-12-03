@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+import pytest
 
 from onca.annotation import arms
 from onca.evolution.paths import CancerTypePath, EvolutionPaths, TierEvent
@@ -685,8 +686,55 @@ def _pcawg_setup(tmp_path: Path, monkeypatch: Any, gate: dict | None) -> Path:
     return pdir
 
 
+def _forbid_event_table(monkeypatch: Any) -> None:
+    """Blinding order: no label-timing comparison may happen before the gate has passed."""
+
+    def boom(*a: Any, **k: Any) -> None:
+        raise AssertionError("build_event_table called before the sanity gate passed")
+
+    monkeypatch.setattr(m, "build_event_table", boom)
+
+
+def test_pcawg_limit_needs_out_dir(tmp_path: Path, monkeypatch: Any) -> None:
+    pdir = _pcawg_setup(tmp_path, monkeypatch, {"attempt": 1, "outcome": "pass"})
+    with pytest.raises(SystemExit):
+        m.main(["--cohort", "pcawg", "--limit", "2"])
+    assert not (pdir / "timing_check_summary.json").exists()
+    out = tmp_path / "smoke"
+    assert m.main(["--cohort", "pcawg", "--limit", "2", "--out-dir", str(out)]) == 0
+
+
+def test_explicit_gate_needs_matching_passing_attempt_file(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    pdir = _pcawg_setup(tmp_path, monkeypatch, None)
+    _forbid_event_table(monkeypatch)
+    gate = tmp_path / "elsewhere" / "gate.json"
+    gate.parent.mkdir()
+    gate.write_text(json.dumps({"attempt": 2, "outcome": "pass", "rho": 0.8, "n": 300}))
+    assert m.main(["--cohort", "pcawg", "--sanity-gate", str(gate)]) == 0
+    s = json.loads((pdir / "timing_check_summary.json").read_text())
+    assert set(s) == {"cohort", "not_run"} and "attempt2" in s["not_run"]
+    twin = gate.parent / "sanity_gate_attempt2.json"
+    twin.write_text(json.dumps({"attempt": 2, "outcome": "fail"}))  # attempt file says fail
+    assert m.main(["--cohort", "pcawg", "--sanity-gate", str(gate)]) == 0
+    s = json.loads((pdir / "timing_check_summary.json").read_text())
+    assert set(s) == {"cohort", "not_run"} and "not passed" in s["not_run"]
+    assert not (pdir / "timing_check_events.tsv").exists()
+
+
+def test_explicit_gate_with_passing_attempt_file_runs(tmp_path: Path, monkeypatch: Any) -> None:
+    pdir = _pcawg_setup(tmp_path, monkeypatch, None)
+    gate = tmp_path / "gate.json"
+    gate.write_text(json.dumps({"attempt": 1, "outcome": "pass"}))
+    (tmp_path / "sanity_gate_attempt1.json").write_text(json.dumps({"outcome": "pass"}))
+    assert m.main(["--cohort", "pcawg", "--sanity-gate", str(gate)]) == 0
+    assert "not_run" not in json.loads((pdir / "timing_check_summary.json").read_text())
+
+
 def test_pcawg_check_refuses_without_sanity_pass(tmp_path: Path, monkeypatch: Any) -> None:
     pdir = _pcawg_setup(tmp_path, monkeypatch, None)
+    _forbid_event_table(monkeypatch)
     assert m.main(["--cohort", "pcawg"]) == 0
     s = json.loads((pdir / "timing_check_summary.json").read_text())
     assert set(s) == {"cohort", "not_run"} and s["cohort"] == "pcawg"
@@ -706,6 +754,7 @@ def test_pcawg_check_refuses_without_sanity_pass(tmp_path: Path, monkeypatch: An
 def test_pcawg_fail_on_attempt_one_is_not_run(tmp_path: Path, monkeypatch: Any) -> None:
     gate = {"attempt": 1, "outcome": "fail", "rho": 0.5, "n": 300}
     pdir = _pcawg_setup(tmp_path, monkeypatch, gate)
+    _forbid_event_table(monkeypatch)
     m.main(["--cohort", "pcawg"])
     s = json.loads((pdir / "timing_check_summary.json").read_text())
     assert "attempt 1" in s["not_run"] and not (pdir / "timing_check_events.tsv").exists()

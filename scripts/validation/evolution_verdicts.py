@@ -320,6 +320,8 @@ def judge_statistic(
         return done(check.missing_summary_outcome, None, ["summary file not found"])
     if summary.get("not_run"):
         return done("not_run", None, [str(summary["not_run"])])
+    if check.group == "1w" and summary.get("cohort") != "pcawg":
+        return done("not_run", None, ["1w summary is not from the PCAWG cohort"])
     r = extractor(summary, reg)
     if r.not_evaluable:
         return done("not_evaluable", r, [r.not_evaluable])

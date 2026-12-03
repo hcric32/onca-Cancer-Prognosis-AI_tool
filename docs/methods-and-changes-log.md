@@ -544,7 +544,7 @@ This log is the readable summary that links them. Entries for 2026-09-24 to 2026
 
 ## 2026-12-04 — How a tumour differs from its cancer type (branch `m1c-differs-from-type`)
 
-**What was built.** Harry's question: which of this tumour's arm events are unusual for its cancer type, and what does that say about how it got here? Each tumour is now compared, event by event, with the doubled TCGA tumours of its type. Departures are computed at analysis time and saved in `results.json` (`evolution.departures`, stored with the `paths_version`), so every surface reads the same numbers.
+**What was built.** Harry's question: which of this tumour's arm events are timed or found differently from other doubled tumours of its cancer type? Departures are descriptive comparisons with Onca's reading of TCGA, not explanations. Each tumour is now compared, event by event, with the doubled TCGA tumours of its type. Departures are computed at analysis time and saved in `results.json` (`evolution.departures`, stored with the `paths_version`), so every surface reads the same numbers.
 
 - **Report:** a subsection "How this tumour differs from doubled TCGA <type> (n = N)" in the evolution section: a one-line summary, "Timing unlike its type", "Uncommon in its type", "Matches its type", how many of the type's common events the tumour has, and the exploratory list of common after-doubling events it lacks.
 - **Command line:** one line, "Differs from TCGA <type>: ...".
@@ -553,7 +553,7 @@ This log is the readable summary that links them. Entries for 2026-09-24 to 2026
 - **Comparison page:** shared timed events and departures across tumours.
 - **Chat:** departure, tier and prevalence values are slots (numbers never typed by the model); grounding ruleset 5; a comparison chat cites how each tumour differs from its type; the gain-timing caveat checks the cited tumour.
 
-**Decided rules.** A timing departure needs the type's lower confidence bound above 0.5 for the opposite side of doubling (`ci_low > 0.5`). An event is "uncommon" when under 10% of the type's doubled tumours have it, and "common" at 20% or more. LOH is excluded from timing comparison (it has no before/after-doubling reference in the type). The summary counts validated events only; unvalidated events are still listed, labelled. The number of tumours behind each event (n) was recovered exactly from the stored Wilson bounds for all 2,620 reference events.
+**Decided rules.** A timing departure needs the type's lower confidence bound above 0.5 for the opposite side of doubling (`ci_low > 0.5`). An event is "uncommon" when it is in the type's path and under 10% of the type's doubled tumours have it (amended in the final review, below), and "common" at 20% or more. LOH is never compared on timing: in the paths, LOH tiers are before doubling by construction, so a before/after comparison would carry no information. The summary counts validated events only; unvalidated events are still listed, labelled. The number of tumours behind each event (n) was recovered exactly from the stored Wilson bounds for all 2,620 reference events.
 
 **Real-tumour check** (`onca analyse ... --build hg19`, segments from `~/onca-data/reference/raw/ascat_tcga_hg19/segments/`, output in `~/onca-data/scratch/differs_20261204/<case>`). CLI lines (verbatim):
 
@@ -702,7 +702,7 @@ After-doubling events common in doubled TCGA SKCM tumours that this tumour lacks
 Research inference, not treatment advice.
 ~~~~
 
-What the three show. **TCGA-CG-4305:** 8p and 8q gains sit under "Timing unlike its type" as expected (before doubling here; STAD places them after doubling in 77% and 82%). 3q is listed too, but because its allele state is outside what the timing check tested it is shown "untested allele state" and not counted, which is why the summary says 2 departures and the list has 3. **TCGA-GN-A26C:** 4 validated timing departures (2q, 3p, 20p, 22q gains before doubling) and 1 validated uncommon event (10p gain, never seen in doubled SKCM). **TCGA-EE-A2MJ:** 0 validated departures; the one listed departure (6q loss) is not validated, so it is shown but not counted.
+What the three show. **TCGA-CG-4305:** 8p and 8q gains sit under "Timing unlike its type" as expected (before doubling here; STAD places them after doubling in 77% and 82%). 3q is listed too, but because its allele state is outside what the timing check tested it is shown "untested allele state" and not counted, which is why the summary says 2 departures and the list has 3. **TCGA-GN-A26C:** 4 validated timing departures (2q, 3p, 20p, 22q gains before doubling). The block above also listed "10p gain: not seen in doubled TCGA SKCM tumours" and counted it as 1 validated uncommon event. That was a defect, found in the final review and fixed (see "Final review fixes" below): 10p gain is absent from the SKCM path because the paths builder drops events whose timing votes are tied or all ambiguous, not because no doubled SKCM tumour has it (SKCM 10p gain is in about 5% of doubled tumours). The corrected block and CLI line are recorded below. **TCGA-EE-A2MJ:** 0 validated departures; the one listed departure (6q loss) is not validated, so it is shown but not counted.
 
 **Live chat check** (one question on TCGA-CG-4305, "How does this tumour's evolution differ from stomach cancers in general?"). Answer, verbatim:
 
@@ -722,6 +722,69 @@ Driver amplifications are not yet added to the evolution path.
 Gain timing assumes the simplest order of events; it shows which side of doubling a gain most likely falls on, not that this history is certain.
 ~~~~
 
-Checks: every departure and tier value sits next to its arm name (8q, 8p, 3q, 7p, 7q, 13q, 20p, 20q); no claim was removed; the gain-timing caveat closed the answer once. The answer also said the doubling call was ambiguous with "measured value 6%" while the command line said "0.0% ... one odd and one even allele"; the stored check value is 0.0634 (the allele-at-0 share), so the chat quoted the stored value; not caused by this feature.
+Checks: every departure and tier value sits next to its arm name (8q, 8p, 3q, 7p, 7q, 13q, 20p, 20q); no claim was removed (established from the terminal output above: `onca chat` prints a "[removed: not grounded - <reason>]" line after the closing lines for each removed claim, and the captured output has none); the gain-timing caveat closed the answer once. The answer also said the doubling call was ambiguous with "measured value 6%" while the command line said "0.0% ... one odd and one even allele"; the stored check value is 0.0634 (the allele-at-0 share), so the chat quoted the stored value; not caused by this feature.
 
 **Test suite and lint.** The first `pixi run test` gave 2,242 passed and 1 failed (`tests/test_results_contract.py::test_committed_schema_matches_model`): the committed results schema did not yet include the saved departures. Regenerated with `pixi run schema` (`docs/contracts/results.schema.json`, additions only: Departures, TimingDeparture, UncommonEvent, PathPlacement, TypeGainTiming and the optional `departures` on the evolution reading); `schema_version` stays "1" because `departures` is optional and old results still load. Re-run: 2,243 passed, 1 skipped, 62 deselected (9 min 16 s), 0 failures. `pixi run lint`: ruff check passes; `ruff format --check` fails only on the known `scripts/validation/gdc_snvs.py`.
+
+### 2026-12-04 (later) — Final review fixes (branch `m1c-differs-from-type`)
+
+**Final review fixes.** The whole-branch review found one critical defect and several smaller ones; all were fixed in one wave.
+
+- **"Uncommon" no longer lists events absent from the path.** The paths builder (`scripts/validation/build_evolution_paths.py`) drops an event when all its timing votes are ambiguous or tied, so "absent from the path" does not mean "never seen" (the review found 146 of 188 absent pairs had in fact been seen in the type, e.g. HNSC 18q loss in 53% and SKCM 10p gain in about 5%). Until a paths rebuild stores prevalence for those events, "uncommon" includes only events in the path with prevalence under 10%; absent events (and all driver amplifications, which are never in the paths) are neither listed nor counted. The "not seen in doubled TCGA <type> tumours" wording is deleted, and `UncommonEvent.in_path` is dropped (results schema regenerated; `schema_version` stays "1"). The spec (§5.2, §5.5) carries a dated amendment. On the evolution map, an arm whose gain is absent from the path is drawn grey in the type row, "not available: no before/after majority stored for doubled TCGA <type>", instead of 0%.
+- **"Not available" is said, not left blank.** For a placed reading saved before departures existed, the chat summary, the evolution lookup and the command line now say "How this tumour differs: not available for analyses saved before this feature; re-run the analysis to see it." (They said nothing before, which could read as "no departures".)
+- **Paths version shown.** A line under the heading in the report and browser, and in the chat summary and lookup: "Compared with Onca's reading of TCGA (paths version 2026-11-28.2)."
+- **Badges on matches and shared timed events.** "Matches its type" and the comparison's "Shared timed events" now carry each event's badge when it is not validated, e.g. "13q loss (not validated)".
+- **Map fixes.** No copy-neutral LOH dot on a gained arm with LOH (e.g. 3:0); white symbols on the dark after-doubling tile (black was about 4.0:1); the reading's notes (QC, draft) in the figure 6 subtitle and in each figure 5 panel, so an exported image of a QC-failed tumour carries the note.
+- **Comparison chat notes follow the cited tumours.** The QC and draft notes now come from every tumour whose evolution value the answer cites, not only the baseline.
+
+**Corrected real-tumour output** (same command as above, output in `~/onca-data/scratch/differs_20261204_fix/<case>`). TCGA-GN-A26C, CLI (verbatim):
+
+```
+Evolution path: placed on the TCGA SKCM path (5 before-doubling, 7 after-doubling events counted)
+  Driver amplifications are not yet added to the evolution path.
+Differs from TCGA SKCM: 4 timing departures, 0 uncommon events (validated events only)
+```
+
+TCGA-GN-A26C differs block (verbatim):
+
+~~~~markdown
+### How this tumour differs from doubled TCGA SKCM (n = 226)
+
+Compared with Onca's reading of TCGA (paths version 2026-11-28.2).
+
+4 timing departures, 0 uncommon events (validated events only)
+
+Timing unlike its type:
+
+- 2q gain: before doubling in this tumour (validated); its type: after in 91% (73-98%, n = 23)
+- 3p gain: before doubling in this tumour (validated); its type: after in 88% (64-97%, n = 16)
+- 20p gain: before doubling in this tumour (validated); its type: after in 88% (74-95%, n = 40)
+- 22q gain: before doubling in this tumour (validated); its type: after in 84% (67-93%, n = 31)
+
+Uncommon in its type:
+
+- 16p LOH: in 6% of 226 doubled TCGA SKCM tumours (not validated)
+- 6p LOH: in 7% of 226 doubled TCGA SKCM tumours (not validated)
+- 6p loss: in 7% of 226 doubled TCGA SKCM tumours (ambiguous; not validated)
+- 12p LOH: in 8% of 226 doubled TCGA SKCM tumours (not validated)
+- 19q LOH: in 8% of 226 doubled TCGA SKCM tumours (not validated)
+- 8q loss: in 9% of 226 doubled TCGA SKCM tumours (ambiguous; not validated)
+
+Matches its type: 1q gain, 2p gain, 3q gain, 7p gain, 7q gain, 8p gain, 13q loss (not validated) (after doubling)
+
+Of SKCM's common after-doubling gains, this tumour has 6 of 19 (1q, 2p, 3q, 7p, 7q, 8p).
+Of SKCM's common after-doubling losses (not validated), this tumour has 1 of 10 (13q).
+Of SKCM's common before-doubling losses (not validated), this tumour has 0 of 3.
+~~~~
+
+TCGA-CG-4305 and TCGA-EE-A2MJ were re-run too. Their CLI lines are unchanged. Both blocks gain the "Compared with Onca's reading of TCGA (paths version 2026-11-28.2)." line under the heading; CG-4305's block is otherwise unchanged. EE-A2MJ's matches line now carries the loss badges (verbatim):
+
+```
+Matches its type: 1p gain, 1q gain, 4q gain, 6p gain, 7p gain, 7q gain, 8q gain, 11p loss (not validated), 12p gain, 14q gain, 15q gain, 19p loss (not validated), 22q gain (after doubling)
+```
+
+No new live chat was run for this wave.
+
+**Also noticed, not fixed.** In the live chat check above, the chat quoted the QC doubling-ambiguity value as "6%" (the stored check value is 0.0634) while the command line prints "only 0.0% of the genome has one odd and one even allele". This predates this branch and needs its own investigation.
+
+**Test suite and lint.** `pixi run test` after the fixes: 2,252 passed, 1 skipped, 62 deselected (9 min 16 s), 0 failures. `pixi run lint`: ruff check passes; `ruff format --check` fails only on the known `scripts/validation/gdc_snvs.py`.

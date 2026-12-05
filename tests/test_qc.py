@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+import pytest
+
 from onca.annotation import gene_panel
 from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.models import TumourProfile
@@ -350,3 +352,46 @@ def test_doubling_sentence_is_plain_english():
     assert "PURPLE" not in sentence and "major rule" not in sentence
     assert "a count of chromosomes with extra copies" in sentence
     assert "the most common copy state" in sentence
+
+
+def _even_doubled_with_zero_alleles() -> TumourProfile:
+    """A doubled-looking profile: 2+2 everywhere except 10% of each chromosome at 4+0. The
+    allele-at-0 share is 10% (above its 2% mark) and the odd/even share is 0% (below 5%), so
+    only the odd/even rule warns (the TCGA-CG-4305 pattern)."""
+    build = uniform_profile(1, 1).build
+    specs: list[SegmentSpec] = []
+    for c in AUTOSOMES:
+        length = chromosome_length(build, c)
+        cut = int(length * 0.9)
+        specs.append((c, 1, cut, 4, 2, 2))
+        specs.append((c, cut + 1, length, 4, 4, 0))
+    return make_profile(specs)
+
+
+def test_doubling_check_names_both_measures():
+    from onca.qc import DOUBLING_ODD_EVEN_NAME, DOUBLING_ZERO_NAME, check_value_name
+
+    c = check(assess_quality(_even_doubled_with_zero_alleles(), True), "doubling_ambiguity")
+    assert c.status == "warning"
+    assert "only 0.0% of the genome has one odd and one even allele" in c.sentence
+    assert "has an allele at 0, so" not in c.sentence  # 10% is above the 2% mark
+    # `value` stays the allele-at-0 share, and says so; the odd/even share is stored beside it
+    assert c.value == pytest.approx(0.1, abs=0.001)
+    assert check_value_name(c) == DOUBLING_ZERO_NAME
+    assert [(m.id, m.name, m.value, m.value_kind) for m in c.measures] == [
+        ("odd_even", DOUBLING_ODD_EVEN_NAME, 0.0, "fraction")
+    ]
+
+
+def test_doubling_check_table_names_each_value():
+    from onca.qc import check_table_markdown
+
+    v = assess_quality(_even_doubled_with_zero_alleles(), True)
+    row = next(r for r in check_table_markdown(v) if r.startswith("| Genome-doubling"))
+    assert "share of the genome with an allele at 0: 0.1" in row
+    assert "share of the genome with one odd and one even allele: 0.0" in row
+
+
+def test_single_measure_checks_have_no_extra_measures():
+    v = assess_quality(uniform_profile(1, 1), None)
+    assert all(c.measures == [] for c in v.checks if c.id != "doubling_ambiguity")

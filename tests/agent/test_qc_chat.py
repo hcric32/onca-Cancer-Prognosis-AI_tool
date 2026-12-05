@@ -67,3 +67,37 @@ def test_qc_values_use_precision_kinds() -> None:
     assert values["qc.near_normal"].display.endswith("%")
     assert values["qc.doubling_ambiguity"].display.endswith("%")
     assert values["qc.noisy_profile"].display.isdigit()
+
+
+def test_doubling_values_say_what_they_measure() -> None:
+    from onca.qc import assess_quality
+    from tests.test_qc import _even_doubled_with_zero_alleles
+
+    results = make_results()
+    results = results.model_copy(
+        update={"qc": assess_quality(_even_doubled_with_zero_alleles(), True)}
+    )
+    _, values = build_summary(results, Pseudonyms())
+    zero, odd = values["qc.doubling_ambiguity"], values["qc.doubling_ambiguity.odd_even"]
+    assert zero.name.endswith(": share of the genome with an allele at 0")
+    assert odd.name.endswith(": share of the genome with one odd and one even allele")
+    assert zero.display.endswith("%") and odd.display.endswith("%")
+    assert zero.display != odd.display
+
+
+def test_saved_doubling_value_without_measures_is_still_named() -> None:
+    """Results saved before the odd/even share was stored: `value` was already the
+    allele-at-0 share, so its name says so; no odd/even value is invented."""
+    from onca.qc import assess_quality
+    from tests.test_qc import _even_doubled_with_zero_alleles
+
+    qc = assess_quality(_even_doubled_with_zero_alleles(), True)
+    old = qc.model_copy(
+        update={
+            "checks": [c.model_copy(update={"measures": []}) for c in qc.checks],
+        }
+    )
+    results = make_results().model_copy(update={"qc": old})
+    _, values = build_summary(results, Pseudonyms())
+    assert values["qc.doubling_ambiguity"].name.endswith("an allele at 0")
+    assert "qc.doubling_ambiguity.odd_even" not in values

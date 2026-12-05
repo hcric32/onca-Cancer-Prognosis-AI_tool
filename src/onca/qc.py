@@ -38,6 +38,17 @@ NO_AUTOSOMES_REASON = "no autosomal segments"
 MB = 1_000_000
 
 
+class QCMeasure(BaseModel):
+    """A further named number a check measured, beside its main `value`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    name: str
+    value: float | int
+    value_kind: str = "fraction"
+
+
 class QCCheck(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -51,6 +62,9 @@ class QCCheck(BaseModel):
     sentence: str
     source: str
     reason: str | None = None  # why the check was not run
+    # Further numbers the check measured, each named (empty for a one-number check; absent from
+    # results saved before 2026-12-05).
+    measures: list[QCMeasure] = []
 
 
 class QCVerdict(BaseModel):
@@ -392,6 +406,18 @@ def _purple_says_doubled(segs: Sequence[CopyNumberSegment], t: dict[str, float])
     return high > t["purple_autosomes"]
 
 
+DOUBLING_ZERO_NAME = "share of the genome with an allele at 0"
+DOUBLING_ODD_EVEN_NAME = "share of the genome with one odd and one even allele"
+# What a check's main `value` measures, where its title alone does not say (the doubling check
+# can warn on either share, or on the rules disagreeing, so its number must be named).
+VALUE_NAMES = {"doubling_ambiguity": DOUBLING_ZERO_NAME}
+
+
+def check_value_name(c: QCCheck) -> str | None:
+    """What the check's main value measures, or None when its title says it."""
+    return VALUE_NAMES.get(c.id)
+
+
 def _doubling_ambiguity(
     profile: TumourProfile, spec: QCCheckSpec, wgd_call: bool | None
 ) -> QCCheck:
@@ -461,6 +487,9 @@ def _doubling_ambiguity(
         threshold=threshold,
         sentence=sentence,
         source=spec.source,
+        measures=[
+            QCMeasure(id="odd_even", name=DOUBLING_ODD_EVEN_NAME, value=round(odd_even_share, 4))
+        ],
     )
 
 
@@ -650,7 +679,11 @@ def check_table_markdown(verdict: QCVerdict) -> list[str]:
     """A markdown table with one row per check."""
     rows = ["| Check | Status | Value | Threshold | What it means |", "|---|---|---|---|---|"]
     for c in verdict.checks:
-        value = "n/a" if c.value is None else c.value
+        value: object = "n/a" if c.value is None else c.value
+        name = check_value_name(c)
+        if c.value is not None and (name or c.measures):
+            parts = [f"{name}: {c.value}" if name else str(c.value)]
+            value = "; ".join([*parts, *(f"{m.name}: {m.value}" for m in c.measures)])
         sentence = c.sentence if c.status != "not_checked" or not c.reason else c.reason
         rows.append(
             f"| {_cell(c.title)} | {_STATUS_WORDS[c.status]} | {_cell(value)} | "

@@ -29,7 +29,7 @@ from onca.evolution.display import (
 from onca.evolution.reading import EvolutionReading
 from onca.formatting import percentile_ordinal
 from onca.precision import display
-from onca.qc import purity_note_lines, verdict_line_with_limits
+from onca.qc import check_value_name, purity_note_lines, verdict_line_with_limits
 from onca.reference.store import PANCAN
 from onca.results import AnalysisResults, ReferenceComparison
 from onca.tools.base import ToolResult, ToolStatus
@@ -480,16 +480,27 @@ def build_summary(
     if results.qc is not None:
         for check in results.qc.checks:
             if check.value is not None:
-                full = f"{id_prefix}qc.{check.id}"
-                values[full] = Value(
-                    id=full,
-                    display=_qc_display(check.value, check.value_kind),
-                    validated=False,
-                    result_id="",
-                    exploratory=exploratory,
-                    descriptive=True,
-                    name=f"Input quality: {check.title[:1].lower()}{check.title[1:]}",
-                )
+                # name what each number measures, so a number is never read as the measure
+                # behind a different part of the check's sentence
+                title = f"Input quality: {check.title[:1].lower()}{check.title[1:]}"
+                measured = check_value_name(check)
+                numbers = [
+                    (f"{id_prefix}qc.{check.id}", check.value, check.value_kind, measured),
+                    *(
+                        (f"{id_prefix}qc.{check.id}.{m.id}", m.value, m.value_kind, m.name)
+                        for m in check.measures
+                    ),
+                ]
+                for full, number, kind, what in numbers:
+                    values[full] = Value(
+                        id=full,
+                        display=_qc_display(number, kind),
+                        validated=False,
+                        result_id="",
+                        exploratory=exploratory,
+                        descriptive=True,
+                        name=f"{title}: {what}" if what else title,
+                    )
             if check.status in ("warning", "failed"):
                 quality.append(check.sentence)
     evolution = _evolution_values(results, values, id_prefix, exploratory)

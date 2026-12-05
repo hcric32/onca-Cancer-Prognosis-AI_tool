@@ -799,3 +799,21 @@ Harry chose three of the four open pre-merge items. The fourth (full per-tumour 
 - **Tidy-up:** two unused `type: ignore` comments in `src/onca/evolution/departures.py` were removed (`mypy src` reported them).
 
 **Test suite and type check.** `pixi run test`: 2,254 passed, 1 skipped, 62 deselected (8 min 5 s), 0 failures. `mypy src`: no issues. `ruff check` and `ruff format --check` on src and tests pass.
+
+### 2026-12-05 (later) — QC doubling-ambiguity value named (branch `fix-qc-doubling-ambiguity`)
+
+**Symptom** (noticed 2026-12-04 in the live chat check on TCGA-CG-4305): the chat said the doubling call was ambiguous with "measured value 6%", while the command line said "only 0.0% of the genome has one odd and one even allele".
+
+**Root cause.** The doubling-ambiguity check (`_doubling_ambiguity`, `src/onca/qc.py`) can warn for three reasons: the share of the genome with an allele at 0 is 2% or less, the share with one odd and one even allele is 5% or less, or the doubling rules disagree. It stored only one number, always the allele-at-0 share, and the chat received it named just "Input quality: genome-doubling ambiguity". For TCGA-CG-4305 the warning came from the odd/even share (0.0%). The stored number was the allele-at-0 share (0.0634, above its 2% mark, so not the trigger). The model paired the number with the only problem in the sentence. No arithmetic was wrong and no threshold or verdict was affected. The fault was that the number was never named.
+
+**Fix.**
+- A check can now carry further named numbers (`QCCheck.measures`, optional; results schema regenerated, additions only, `schema_version` stays "1").
+- The doubling check stores the odd/even share there, named "share of the genome with one odd and one even allele".
+- Its main `value` is unchanged (still the allele-at-0 share) and is now named everywhere it is shown: "share of the genome with an allele at 0".
+- The chat gets each number as its own named value (`qc.doubling_ambiguity` and `qc.doubling_ambiguity.odd_even`).
+- The report and browser QC table names each number in the Value cell.
+- Results saved before today keep the named allele-at-0 value. No odd/even value is invented for them.
+
+**Real-tumour re-check** (TCGA-CG-4305, `onca analyse … --build hg19 --cancer-type STAD --purity 0.25`, output in `~/onca-data/scratch/qc_value_20261205/TCGA-CG-4305`). Chat values: "share of the genome with an allele at 0" 6%; "share of the genome with one odd and one even allele" 0%. Table cell: "share of the genome with an allele at 0: 0.0634; share of the genome with one odd and one even allele: 0.0". The verdict and sentence are unchanged. No live chat was run (no paid re-check). The fix gives the model the right number under the right name; it does not test the model's wording.
+
+**Test suite and checks.** `pixi run test`: 2,259 passed, 1 skipped, 62 deselected (7 min 59 s), 0 failures. `ruff check`, `ruff format --check` (src, tests) and `mypy src`: clean.

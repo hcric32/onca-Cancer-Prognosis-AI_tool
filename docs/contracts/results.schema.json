@@ -490,6 +490,14 @@
           "title": "Id",
           "type": "string"
         },
+        "measures": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/QCMeasure"
+          },
+          "title": "Measures",
+          "type": "array"
+        },
         "reason": {
           "anyOf": [
             {
@@ -558,6 +566,43 @@
         "source"
       ],
       "title": "QCCheck",
+      "type": "object"
+    },
+    "QCMeasure": {
+      "additionalProperties": false,
+      "description": "A further named number a check measured, beside its main `value`.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Value"
+        },
+        "value_kind": {
+          "default": "fraction",
+          "title": "Value Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "value"
+      ],
+      "title": "QCMeasure",
       "type": "object"
     },
     "QCVerdict": {

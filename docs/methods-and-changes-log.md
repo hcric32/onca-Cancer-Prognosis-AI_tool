@@ -625,7 +625,7 @@ After-doubling events common in doubled TCGA STAD tumours that this tumour lacks
 Research inference, not treatment advice.
 ~~~~
 
-TCGA-GN-A26C:
+TCGA-GN-A26C (**SUPERSEDED, do not quote**: this block's "10p gain: not seen in doubled TCGA SKCM tumours" line and its "1 uncommon event" count are wrong; the corrected block is under "2026-12-04 (later) — Final review fixes" below):
 
 ~~~~markdown
 ### How this tumour differs from doubled TCGA SKCM (n = 226)
@@ -788,3 +788,14 @@ No new live chat was run for this wave.
 **Also noticed, not fixed.** In the live chat check above, the chat quoted the QC doubling-ambiguity value as "6%" (the stored check value is 0.0634) while the command line prints "only 0.0% of the genome has one odd and one even allele". This predates this branch and needs its own investigation.
 
 **Test suite and lint.** `pixi run test` after the fixes: 2,252 passed, 1 skipped, 62 deselected (9 min 16 s), 0 failures. `pixi run lint`: ruff check passes; `ruff format --check` fails only on the known `scripts/validation/gdc_snvs.py`.
+
+### 2026-12-05 — Pre-merge fixes chosen by Harry (branch `m1c-differs-from-type`)
+
+Harry chose three of the four open pre-merge items. The fourth (full per-tumour differs tables on the comparison page) waits for a later stage. The QC doubling-ambiguity discrepancy ("6%" in chat against "0.0%" on the command line) is to be investigated after the merge, on its own branch.
+
+- **Figure 6 "not available" is a mark, not a bar.** In the type row, a gain with no before/after majority stored for the type was drawn as a full-height grey bar, which could read as 100%. It is now a small grey "n/a" at the foot of the column, with no bar drawn (`#767676`, 4.5:1 on white; tooltip unchanged). The caption now says "n/a: not available, …" in place of "Grey: not available, …". Spec §5 item 6 note updated.
+- **Comparison-chat notes name their tumour.** The closing evolution notes (QC, draft, driver amplifications) now start with the label of each cited tumour they apply to. Example: "met: Not reliable for evolution conclusions (input quality fails)." When one note applies to more than one cited tumour it is shown once, listing them all ("primary, met: …"). If the evolution tool was used but no value was cited, the baseline's label is used. The labels appear only in the local closing lines and are never sent to the model. Single-tumour chat is unchanged.
+- **Superseded marker.** The first TCGA-GN-A26C block in the 2026-12-04 entry (false "10p gain: not seen" line, "1 uncommon event") is now marked SUPERSEDED, do not quote, and points to the corrected block.
+- **Tidy-up:** two unused `type: ignore` comments in `src/onca/evolution/departures.py` were removed (`mypy src` reported them).
+
+**Test suite and type check.** `pixi run test`: 2,254 passed, 1 skipped, 62 deselected (8 min 5 s), 0 failures. `mypy src`: no issues. `ruff check` and `ruff format --check` on src and tests pass.

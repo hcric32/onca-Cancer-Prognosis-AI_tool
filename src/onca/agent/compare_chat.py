@@ -328,6 +328,7 @@ class ComparisonSession(ChatSession):
         self._key_of = {t.label: t.key for t in self.tumours}
         base = next((t for t in self.tumours if t.label == cf.baseline), self.tumours[0])
         self.results = base.results
+        self._base_label = base.label
         self.gate = gate
         self.profile = None
         # Profiles by tumour key; a label with no tumour is ignored.
@@ -550,6 +551,14 @@ class ComparisonSession(ChatSession):
         tumour B's), so the gain-timing caveat follows the cited tumour, not the baseline."""
         t = self._by_key.get(self._tumour_of.get(vid, ""))
         return t.results.evolution if t is not None else None
+
+    def _reading_name(self, vid: str | None) -> str | None:
+        """The label of the tumour a value id belongs to, so each closing note says which
+        tumour it is about (local only, never sent); the baseline's for the session reading."""
+        if vid is None:
+            return self._base_label
+        t = self._by_key.get(self._tumour_of.get(vid, ""))
+        return t.label if t is not None else None
 
     def _frame(
         self, rendered: list[RenderedClaim], claims: list[Claim]

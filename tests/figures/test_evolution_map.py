@@ -263,15 +263,33 @@ def _type_rows(spec: dict[str, object]) -> list[dict[str, object]]:
 def test_type_row_gain_absent_from_path_is_not_available() -> None:
     spec = C.evolution_map_chart(_tables(_stad()), OPTS).to_dict()
     rows = _type_rows(spec)
-    unknown = [r for r in rows if "side" not in r]
     known = [r for r in rows if "side" in r]
     assert {r["arm"] for r in known} == {"8q", "7p"}  # the gains in type_gain_timing only
+    unknown = _na_rows(spec)
     absent = next(r for r in unknown if r["arm"] == "3p")
     assert absent["tooltip"] == "3p gain: no before/after majority stored for doubled TCGA STAD"
-    assert not any(r["arm"] == "3p" and "%" in str(r["tooltip"]) for r in rows)
+    assert not any(r["arm"] == "3p" for r in rows)  # no bar of any height, so never read as %
     text = json.dumps(spec)
-    assert "Grey: not available, no before/after majority stored for doubled TCGA STAD." in text
-    assert '"color": "#dddddd"' in text
+    assert "n/a: not available, no before/after majority stored for doubled TCGA STAD." in text
+    assert "Grey:" not in text
+    assert '"color": "#dddddd"' not in text  # the old full-height grey bar is gone
+    assert '"color": "#767676"' in text  # readable grey text mark (4.5:1 on white)
+    assert vlc.vegalite_to_svg(spec).lstrip().startswith("<svg")
+
+
+def _na_rows(spec: dict[str, object]) -> list[dict[str, object]]:
+    return [
+        row
+        for ds in spec["datasets"].values()  # type: ignore[attr-defined]
+        for row in ds
+        if row.get("text") == "n/a"
+    ]
+
+
+def test_type_row_na_mark_only_for_absent_gains() -> None:
+    spec = C.evolution_map_chart(_tables(_stad()), OPTS).to_dict()
+    na_arms = {r["arm"] for r in _na_rows(spec)}
+    assert "3p" in na_arms and not na_arms & {"8q", "7p"}
     assert vlc.vegalite_to_svg(spec).lstrip().startswith("<svg")
 
 

@@ -547,11 +547,19 @@ class ChatSession:
         cited = [i for i in ids if "evolution." in i]
         if not (used or cited):
             return []
-        # The notes of every reading whose value is cited (in a comparison, each tumour's own);
-        # the session's reading when the tool was used but no evolution value is cited.
-        readings = [self._evolution_reading(i) for i in cited] or [self.results.evolution]
-        notes = [n for r in readings if r is not None for n in evolution_notes(r)]
-        lines = [RESEARCH_LINE, *dict.fromkeys(notes)]
+        # The notes of every reading whose value is cited (in a comparison, each tumour's own,
+        # named); the session's reading when the tool was used but no evolution value is cited.
+        sources = [(self._reading_name(i), self._evolution_reading(i)) for i in cited] or [
+            (self._reading_name(None), self.results.evolution)
+        ]
+        names: dict[str, list[str]] = {}  # note -> tumour names, both in first-cited order
+        for name, reading in sources:
+            for note in evolution_notes(reading) if reading is not None else []:
+                who = names.setdefault(note, [])
+                if name is not None and name not in who:
+                    who.append(name)
+        notes = [f"{', '.join(who)}: {note}" if who else note for note, who in names.items()]
+        lines = [RESEARCH_LINE, *notes]
         if any(self._timed_gain_value(i) for i in ids):
             lines.append(GAIN_TIMING_CAVEAT)
         return lines
@@ -560,6 +568,10 @@ class ChatSession:
         """The evolution reading a cited or inserted value id belongs to: here the one tumour's,
         whatever its lookup prefix."""
         return self.results.evolution
+
+    def _reading_name(self, vid: str | None) -> str | None:
+        """The name that prefixes a cited reading's notes: none for one tumour."""
+        return None
 
     def _timed_gain_value(self, vid: str) -> bool:
         """Whether `vid` (after any `<prefix>:` part) is the label, departure or tier value of a

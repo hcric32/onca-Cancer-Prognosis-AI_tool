@@ -114,7 +114,7 @@ def compute_departures(
             timing_unlike.append(
                 TimingDeparture(
                     event_id=e.event_id,
-                    kind=e.kind,  # type: ignore[arg-type]
+                    kind=e.kind,
                     label=e.label,
                     type_tier=t.tier,
                     fraction=t.fraction_in_tier,
@@ -159,7 +159,7 @@ def compute_departures(
         placements.append(
             PathPlacement(
                 event_id=t.event_id,
-                kind=t.kind,  # type: ignore[arg-type]
+                kind=t.kind,
                 type_tier=t.tier,
                 prevalence=t.prevalence,
                 fraction=t.fraction_in_tier,

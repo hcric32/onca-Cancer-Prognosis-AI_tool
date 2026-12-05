@@ -654,7 +654,7 @@ def map_caption(d: Departures) -> str:
     return (
         "Arms only: doubling copies the whole genome and has no location. Type row: share of "
         f"doubled TCGA {d.cancer_type} tumours with the arm's gain timed before or after doubling "
-        f"(n = {d.n_doubled}); LOH timing is not shown. Grey: not available, "
+        f"(n = {d.n_doubled}); LOH timing is not shown. n/a: not available, "
         f"{type_unavailable_text(d)}."
     )
 
@@ -823,7 +823,7 @@ def evolution_map_body(
         for side in _SIDES
     ]
     unknown = [
-        {"arm": x["arm"], "percent": 100.0, "tooltip": share_tip(x)}
+        {"arm": x["arm"], "text": T.MAP_TYPE_UNAVAILABLE_TEXT, "tooltip": share_tip(x)}
         for x in rows
         if not x["type_known"]
     ]
@@ -847,15 +847,23 @@ def evolution_map_body(
             tooltip=[alt.Tooltip("tooltip:N", title="type")],
         )
     )
-    # A gain absent from the type's path is "not available" (grey), never drawn as 0%.
+    # A gain absent from the type's path is marked "n/a" at the foot of its column: no bar of
+    # any height, so it is never read as 0% or 100%.
     layers = [known]
     if unknown:
         layers.append(
             alt.Chart(_inline(unknown))
-            .mark_bar(color=T.MAP_TYPE_UNAVAILABLE_COLOUR)
+            .mark_text(
+                baseline="bottom",
+                dy=-2,
+                fontSize=_f(opts, "fig.font_size"),
+                font=T.FONT,
+                color=T.MAP_TYPE_UNAVAILABLE_COLOUR,
+            )
             .encode(
                 x=alt.X("arm:O", sort=order),
-                y=alt.Y("percent:Q", stack=None, scale=alt.Scale(domain=[0, 100])),
+                y=alt.value(T.MAP_TYPE_ROW_HEIGHT),
+                text="text:N",
                 tooltip=[alt.Tooltip("tooltip:N", title="type")],
             )
         )

@@ -596,20 +596,39 @@ def test_evolution_notes_follow_every_cited_tumour(tmp_path: Path) -> None:
 
     a = placed(draft=False)
     b = _reading().model_copy(update={"draft": False, "qc_unreliable": True})
-    # citing only B's value: B's QC note closes the answer, though A is the baseline
+    # citing only B's value: B's QC note closes the answer, though A is the baseline, and it
+    # names B ("met") so the reader knows which tumour it is about
     turn = _evolution_session(
         tmp_path / "b", {"A": a, "B": b}, "8q ({B:evolution.departure.8q_gain})."
     )
-    assert not turn.removed and turn.closing.count(QC_NOTE) == 1
+    assert not turn.removed and turn.closing.count(f"met: {QC_NOTE}") == 1
+    assert not any(line.endswith(QC_NOTE) and line != f"met: {QC_NOTE}" for line in turn.closing)
     # citing only A's value: B's QC note does not appear
     turn = _evolution_session(
         tmp_path / "a", {"A": a, "B": b}, "17p is {A:evolution.label.17p_loss}."
     )
-    assert not turn.removed and RESEARCH_LINE in turn.closing and QC_NOTE not in turn.closing
-    # citing both: the note once
+    assert not turn.removed and RESEARCH_LINE in turn.closing
+    assert not any(QC_NOTE in line for line in turn.closing)
+    # citing both: the note once, still naming only B
     turn = _evolution_session(
         tmp_path / "ab",
         {"A": a, "B": b},
         "17p is {A:evolution.label.17p_loss}; 8q ({B:evolution.departure.8q_gain}).",
     )
-    assert not turn.removed and turn.closing.count(QC_NOTE) == 1
+    assert not turn.removed and [x for x in turn.closing if QC_NOTE in x] == [f"met: {QC_NOTE}"]
+
+
+def test_evolution_note_shared_by_two_tumours_names_both_once(tmp_path: Path) -> None:
+    from onca.evolution.display import QC_NOTE, RESEARCH_LINE
+    from tests.evolution.test_display import placed
+    from tests.evolution.test_display_departures import _reading
+
+    a = placed(draft=False).model_copy(update={"qc_unreliable": True})
+    b = _reading().model_copy(update={"draft": False, "qc_unreliable": True})
+    turn = _evolution_session(
+        tmp_path / "ab",
+        {"A": a, "B": b},
+        "17p is {A:evolution.label.17p_loss}; 8q ({B:evolution.departure.8q_gain}).",
+    )
+    assert not turn.removed and RESEARCH_LINE in turn.closing
+    assert [x for x in turn.closing if QC_NOTE in x] == [f"primary, met: {QC_NOTE}"]

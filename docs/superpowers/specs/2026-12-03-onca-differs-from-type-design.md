@@ -175,7 +175,7 @@ comparison chat.
 *Amended 2026-12-04 after final review: events absent from the path are excluded (absent can mean
 tied or all-ambiguous, not unseen) until a paths rebuild stores their prevalence.* This applies to
 item 4 (amplifications take part in "uncommon" only once the paths store them) and to the map's
-type row (item 6: an arm whose gain is absent from the path is grey, "not available", never 0%).
+type row (item 6: an arm whose gain is absent from the path is marked "n/a" (not available) with no bar, never 0%; 2026-12-05: was a full-height grey bar, which could read as 100%).
 
 1. **The timed-vote n for a tier ("n = 50").**
    - `evolution_paths.json` does not store it, but it is recoverable exactly. `fraction_in_tier`

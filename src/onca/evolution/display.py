@@ -130,7 +130,8 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
-def differs_summary(r: EvolutionReading) -> str | None:
+def validated_departure_counts(r: EvolutionReading) -> tuple[int, int] | None:
+    """(validated timing departures, validated uncommon events); None without saved departures."""
     d = r.departures
     if r.status != "placed" or d is None:
         return None
@@ -139,8 +140,17 @@ def differs_summary(r: EvolutionReading) -> str | None:
         e = _own_event(r, event_id, kind)
         return e is not None and label_validated(e)
 
-    k = sum(1 for x in d.timing_unlike if validated(x.event_id, x.kind))
-    m = sum(1 for x in d.uncommon if validated(x.event_id, x.kind))
+    return (
+        sum(1 for x in d.timing_unlike if validated(x.event_id, x.kind)),
+        sum(1 for x in d.uncommon if validated(x.event_id, x.kind)),
+    )
+
+
+def differs_summary(r: EvolutionReading) -> str | None:
+    counts = validated_departure_counts(r)
+    if counts is None:
+        return None
+    k, m = counts
     return (
         f"{_plural(k, 'timing departure')}, {_plural(m, 'uncommon event')} (validated events only)"
     )

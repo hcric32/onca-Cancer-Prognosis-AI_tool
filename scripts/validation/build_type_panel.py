@@ -24,7 +24,7 @@ from onca import __version__
 from onca.cli import reference_dir
 from onca.config import data_dir
 from onca.errors import InputError
-from onca.genome import AUTOSOMES, GenomeBuild
+from onca.genome import GenomeBuild
 from onca.ingest.formats import load_profile
 from onca.qc import assess_quality
 from onca.reference.build import QC_PASS
@@ -36,6 +36,7 @@ from onca.tools.genome_state import PloidyTool, WgdTool
 from onca.tools.loh import LohTool
 from onca.tools.wgii import WgiiTool
 from onca.type_panel import MEASURES, ArmCounts, PanelFile, TypeDistribution, arm_state
+from onca.type_panel_compute import amplification_count
 from scripts.validation._common import raw_dir
 
 log = logging.getLogger(__name__)
@@ -87,11 +88,7 @@ def row_for(
             row[measure] = float(d[key])
     gene_ev = run["gene_cn"][1] if "gene_cn" in run else None
     if data.get("gene_cn") is not None and gene_ev is not None:
-        row["regions.amplification_count"] = sum(
-            1
-            for r in gene_ev.regions
-            if r["type"] == "amplification" and r["chromosome"] in AUTOSOMES
-        )
+        row["regions.amplification_count"] = amplification_count(gene_ev.regions)
     aneu_ev = run["aneuploidy"][1] if "aneuploidy" in run else None
     if wgd is not None and aneu_ev is not None:
         baseline = 4 if wgd else 2

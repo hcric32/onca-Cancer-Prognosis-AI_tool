@@ -14,6 +14,7 @@ from onca.genome import GenomeBuild
 from onca.qc import QCVerdict
 from onca.reference.manifest import ReferenceManifest
 from onca.tools.base import ToolResult
+from onca.type_panel_compute import TypePanel
 
 
 class ReferenceComparison(BaseModel):
@@ -84,6 +85,13 @@ class AnalysisResults(BaseModel):
     evolution: EvolutionReading | None = Field(
         default=None,
         description="Evolution path reading; None for analyses made before the evolution stage",
+    )
+    type_panel: TypePanel | None = Field(
+        default=None,
+        description=(
+            "Comparison with the TCGA cancer type; None for analyses made before it existed, "
+            "or when the cancer type is missing or not in the panel (see cancer_type)."
+        ),
     )
 
 

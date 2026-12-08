@@ -1,0 +1,192 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from onca import validation_status
+from onca.evidence.build import run_analysis_with_evidence
+from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
+from onca.results import AnalysisResults, results_json_schema
+from onca.tools.base import INPUT_OUTSIDE_VALIDATION
+from onca.tools.registry import default_tools
+from onca.type_panel import MEASURE_STATUS_KEY, MEASURES, PanelFile, load_type_panel
+from onca.type_panel_compute import TypePanel, amplification_count, compute_type_panel
+from tests.evolution.test_display_departures import _reading
+from tests.helpers import busy_profile, make_profile
+from tests.test_cin_signatures import FakeBackend
+
+OLD_RESULTS = Path(__file__).parent / "data" / "results_pre_qc.json"
+SCHEMA = Path(__file__).parents[1] / "docs" / "contracts" / "results.schema.json"
+ALL_MEASURES = [*MEASURES, "cin_signatures.CX9", "cin_signatures.CX1"]
+
+
+def _panel() -> PanelFile:
+    ramp = [float(i) for i in range(20)]
+    return PanelFile.model_validate(
+        {
+            "version": "test-1",
+            "built_from": "test",
+            "onca_version": "0",
+            "approval_commit": None,
+            "types": {
+                "BRCA": {
+                    "n": 20,
+                    "measures": {m: ramp for m in ALL_MEASURES},
+                    "doubled_k": 5,
+                    "doubled_n": 20,
+                    "arms": {"1p": {"gain": 5, "loss": 2, "n": 20}},
+                }
+            },
+        }
+    )
+
+
+def _run(profile, cancer_type="BRCA"):
+    results, bundle = run_analysis_with_evidence(
+        profile, default_tools(FakeBackend()), cancer_type=cancer_type, sensitivity=False
+    )
+    arms = bundle.tables["arms"]
+    amp = amplification_count(bundle.tables["regions"]) if bundle.tables["regions"] else None
+    return results, arms, amp
+
+
+def _tool(measure):
+    name = measure.partition(".")[0]
+    return "gene_cn" if name == "regions" else name
+
+
+def _compute(results, profile, arms, amp, panel=None):
+    return compute_type_panel(results, profile, arms, amp, panel or _panel())
+
+
+def test_rows_follow_measure_order_and_badges():
+    prof = busy_profile()
+    results, arms, amp = _run(prof)
+    tp = _compute(results, prof, arms, amp)
+    assert isinstance(tp, TypePanel) and tp.cancer_type == "BRCA" and tp.n == 20
+    names = [r.measure for r in tp.rows]
+    base = [m for m in MEASURES if m in names]
+    assert names[: len(base)] == base
+    cin = [m for m in names if m.startswith("cin_signatures.")]
+    assert cin == sorted(cin) and names[len(base) :] == cin
+    for r in tp.rows:
+        key = MEASURE_STATUS_KEY.get(r.measure, "cin_signatures")
+        flagged = INPUT_OUTSIDE_VALIDATION in results.tool_results[_tool(r.measure)].qc_flags
+        assert r.validated == (validation_status.feature_validated(key) and not flagged)
+        if flagged:
+            assert r.reason == validation_status.OUTSIDE_VALIDATED_INPUT_NOTE
+        assert r.n == 20 and r.source_result_id
+        assert r.percentile is not None and r.lo <= r.percentile <= r.hi
+    assert tp.panel_version == "test-1"
+    assert (tp.doubled_k, tp.doubled_n) == (5, 20)
+
+
+def test_input_outside_validation_marks_row_not_validated_with_reason():
+    prof = busy_profile()
+    results, arms, amp = _run(prof)
+    wgii = results.tool_results["wgii"]
+    flagged = wgii.model_copy(update={"qc_flags": [*wgii.qc_flags, INPUT_OUTSIDE_VALIDATION]})
+    results = results.model_copy(update={"tool_results": {**results.tool_results, "wgii": flagged}})
+    rows = {r.measure: r for r in _compute(results, prof, arms, amp).rows}
+    assert not rows["wgii.wgii"].validated
+    assert rows["wgii.wgii"].reason == validation_status.OUTSIDE_VALIDATED_INPUT_NOTE
+
+
+def test_custom_params_give_no_row():
+    prof = busy_profile()
+    results, arms, amp = _run(prof)
+    for tool, measure in (("wgii", "wgii.wgii"), ("gene_cn", "regions.amplification_count")):
+        r = results.tool_results[tool]
+        prov = r.provenance.model_copy(update={"params": {"x": 1.0}})
+        custom = r.model_copy(update={"provenance": prov})
+        results = results.model_copy(
+            update={"tool_results": {**results.tool_results, tool: custom}}
+        )
+        names = [row.measure for row in _compute(results, prof, arms, amp).rows]
+        assert measure not in names
+
+
+def test_unknown_type_gives_message_not_panel():
+    prof = busy_profile()
+    results, arms, amp = _run(prof, "brca")
+    tp = _compute(results, prof, arms, amp)
+    assert tp is not None and tp.cancer_type == "BRCA"
+    results, arms, amp = _run(prof, "XYZ")
+    assert _compute(results, prof, arms, amp) is None
+    results, arms, amp = _run(prof, None)
+    assert _compute(results, prof, arms, amp) is None
+
+
+def test_no_wgd_call():
+    prof = busy_profile()
+    results, arms, amp = _run(prof)
+    tools = {k: v for k, v in results.tool_results.items() if k != "wgd"}
+    tp = _compute(results.model_copy(update={"tool_results": tools}), prof, arms, amp)
+    assert tp.doubled is None and tp.baseline is None
+    assert any(a.delta is None for a in tp.arms) or all(a.state == "not_called" for a in tp.arms)
+    assert all(a.state == "not_called" and a.delta is None for a in tp.arms)
+    assert not any(a.loh is None for a in tp.arms)
+
+
+def test_total_cn_only_input():
+    prof = make_profile(
+        [("1", 1, 100_000_000, 3, None, None), ("2", 1, 100_000_000, 2, None, None)]
+    )
+    results, arms, amp = _run(prof)
+    tp = _compute(results, prof, arms, amp)
+    assert "loh.loh_fraction" not in [r.measure for r in tp.rows]
+    assert not any(a.loh for a in tp.arms)
+    assert tp.doubled is None
+
+
+def test_arm_bars_carry_type_shares_and_loh():
+    prof = busy_profile()
+    results, arms, amp = _run(prof)
+    tp = _compute(results, prof, arms, amp)
+    one_p = next(a for a in tp.arms if a.arm == "1p")
+    assert (one_p.type_gain, one_p.type_loss, one_p.type_n) == (0.25, 0.1, 20)
+    other = next(a for a in tp.arms if a.arm == "2p")
+    assert other.type_gain is None and other.type_n == 0
+    assert tp.baseline in (2, 4) and any(a.state != "not_called" for a in tp.arms)
+
+
+def test_departures_count_validated():
+    prof = busy_profile()
+    results, arms, amp = _run(prof)
+    with_ev = results.model_copy(update={"evolution": _reading()})
+    assert _compute(with_ev, prof, arms, amp).departures == 2  # 1 timing + 1 uncommon
+    assert (
+        _compute(results.model_copy(update={"evolution": None}), prof, arms, amp).departures is None
+    )
+
+
+def test_old_results_without_key_load():
+    old = AnalysisResults.model_validate(json.loads(OLD_RESULTS.read_text(encoding="utf-8")))
+    assert old.type_panel is None
+
+
+def test_results_roundtrip_and_real_panel_saved():
+    results, _, _ = _run(busy_profile())
+    assert results.type_panel is not None
+    assert results.type_panel.panel_version == load_type_panel().version
+    again = AnalysisResults.model_validate_json(results.model_dump_json())
+    assert again.type_panel == results.type_panel
+
+
+def test_schema_file_is_current():
+    assert SCHEMA.read_text(encoding="utf-8") == results_json_schema()
+
+
+def test_arm_loh_mark_needs_loh_and_no_loss():
+    specs = []
+    for c in AUTOSOMES:
+        n = chromosome_length(GenomeBuild.GRCH38, c)
+        # chr1 copy-neutral LOH (2+0); chr2 LOH by loss (1+0); the rest 1+1
+        mm = (2.0, 0.0) if c == "1" else (1.0, 0.0) if c == "2" else (1.0, 1.0)
+        specs.append((c, 1, n, mm[0] + mm[1], mm[0], mm[1]))
+    prof = make_profile(specs)
+    results, arms, amp = _run(prof)
+    tp = _compute(results, prof, arms, amp)
+    loh = {a.arm for a in tp.arms if a.loh}
+    assert {"1p", "1q"} <= loh
+    assert not loh & {"2p", "2q", "3p"}

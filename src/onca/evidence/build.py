@@ -39,6 +39,8 @@ from onca.tools.base import (
     execute_tool_with_evidence,
 )
 from onca.tools.genome_state import ploidy_and_baseline
+from onca.type_panel import load_type_panel
+from onca.type_panel_compute import amplification_count, compute_type_panel
 
 DEFAULT_BASELINE = 2
 DERIVATION_FAILED = "Evidence could not be derived for this tool."
@@ -346,6 +348,18 @@ def run_analysis_with_evidence(
         tool_results=tool_results,
         qc=qc,
         evolution=assess_evolution(profile, tool_results, normalised_type, qc),
+    )
+    aneuploidy_ev, gene_ev = collected.get("aneuploidy"), collected.get("gene_cn")
+    results = results.model_copy(
+        update={
+            "type_panel": compute_type_panel(
+                results,
+                profile,
+                aneuploidy_ev.arms if aneuploidy_ev is not None else [],
+                amplification_count(gene_ev.regions) if gene_ev is not None else None,
+                load_type_panel(),
+            )
+        }
     )
     if reference is not None:
         results = results.model_copy(

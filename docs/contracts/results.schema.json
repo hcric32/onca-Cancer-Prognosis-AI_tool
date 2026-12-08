@@ -1,5 +1,81 @@
 {
   "$defs": {
+    "ArmBar": {
+      "additionalProperties": false,
+      "properties": {
+        "arm": {
+          "title": "Arm",
+          "type": "string"
+        },
+        "chromosome": {
+          "title": "Chromosome",
+          "type": "string"
+        },
+        "delta": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Delta"
+        },
+        "loh": {
+          "title": "Loh",
+          "type": "boolean"
+        },
+        "state": {
+          "enum": [
+            "gain",
+            "loss",
+            "neutral",
+            "not_called"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "type_gain": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Type Gain"
+        },
+        "type_loss": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Type Loss"
+        },
+        "type_n": {
+          "title": "Type N",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "arm",
+        "chromosome",
+        "delta",
+        "state",
+        "loh",
+        "type_gain",
+        "type_loss",
+        "type_n"
+      ],
+      "title": "ArmBar",
+      "type": "object"
+    },
     "CapabilityItem": {
       "properties": {
         "available": {
@@ -269,6 +345,88 @@
         "n"
       ],
       "title": "NextEvent",
+      "type": "object"
+    },
+    "PanelRow": {
+      "additionalProperties": false,
+      "properties": {
+        "hi": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Hi"
+        },
+        "lo": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Lo"
+        },
+        "measure": {
+          "title": "Measure",
+          "type": "string"
+        },
+        "n": {
+          "title": "N",
+          "type": "integer"
+        },
+        "percentile": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Percentile"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "source_result_id": {
+          "title": "Source Result Id",
+          "type": "string"
+        },
+        "validated": {
+          "title": "Validated",
+          "type": "boolean"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "measure",
+        "value",
+        "percentile",
+        "lo",
+        "hi",
+        "n",
+        "validated",
+        "reason",
+        "source_result_id"
+      ],
+      "title": "PanelRow",
       "type": "object"
     },
     "PathEvent": {
@@ -984,6 +1142,92 @@
       "title": "TypeGainTiming",
       "type": "object"
     },
+    "TypePanel": {
+      "additionalProperties": false,
+      "properties": {
+        "arms": {
+          "items": {
+            "$ref": "#/$defs/ArmBar"
+          },
+          "title": "Arms",
+          "type": "array"
+        },
+        "baseline": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Baseline"
+        },
+        "cancer_type": {
+          "title": "Cancer Type",
+          "type": "string"
+        },
+        "departures": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Departures"
+        },
+        "doubled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Doubled"
+        },
+        "doubled_k": {
+          "title": "Doubled K",
+          "type": "integer"
+        },
+        "doubled_n": {
+          "title": "Doubled N",
+          "type": "integer"
+        },
+        "n": {
+          "title": "N",
+          "type": "integer"
+        },
+        "panel_version": {
+          "title": "Panel Version",
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/PanelRow"
+          },
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "cancer_type",
+        "n",
+        "panel_version",
+        "rows",
+        "doubled",
+        "doubled_k",
+        "doubled_n",
+        "departures",
+        "baseline",
+        "arms"
+      ],
+      "title": "TypePanel",
+      "type": "object"
+    },
     "UncommonEvent": {
       "additionalProperties": false,
       "properties": {
@@ -1136,6 +1380,18 @@
       },
       "title": "Tool Results",
       "type": "object"
+    },
+    "type_panel": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TypePanel"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Comparison with the TCGA cancer type; None for analyses made before it existed, or when the cancer type is missing or not in the panel (see cancer_type)."
     }
   },
   "required": [

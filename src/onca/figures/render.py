@@ -338,6 +338,15 @@ def _comparison_notes(t: CD.ComparisonTables, opts: Options) -> str:
             assert not isinstance(ev, D.Gap) and ev.departures is not None
             lines.append(f"  {label}: {C.map_caption(ev.departures)}")
             lines += [f"    {n}" for n in C.map_note_lines(ev)]
+    lines += ["", f"Figure 6 - {CC.ARM_BARS_COMPARE_TITLE}"]
+    for label in t.labels:
+        panel = t.per_tumour[label].panel
+        if isinstance(panel, TypePanel) and panel.baseline is not None:
+            lines.append(f"  {label}: {C.arm_bars_note(panel.baseline)}")
+        elif isinstance(panel, D.Gap):
+            lines.append(f"  {label}: {panel.message}")
+        else:
+            lines.append(f"  {label}: {C.NO_BASELINE}")
     return "\n".join(lines) + "\n"
 
 

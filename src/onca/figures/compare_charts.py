@@ -13,6 +13,8 @@ from onca.figures import theme as T
 from onca.figures.compare_data import ComparisonTables
 from onca.figures.data import STATE_WORDS, Gap
 from onca.figures.options import Options
+from onca.type_panel_compute import TypePanel
+from onca.type_panel_display import PANEL_QC_NOTE, panel_source
 
 Chart = alt.TopLevelMixin
 DIFFERENCE_TITLE = "Difference track (visual aid, not a finding, not validated)"
@@ -352,6 +354,49 @@ def evolution_map_comparison_chart(t: ComparisonTables, opts: Options) -> Chart:
     return chart
 
 
+ARM_BARS_COMPARE_TITLE = "Arm gains and losses of each tumour against its own baseline"
+
+
+def arm_bars_comparison_chart(t: ComparisonTables, opts: Options) -> Chart:
+    """Figure 6: figure 7 for each tumour, stacked, each against its own baseline and its own
+    TCGA type. Tumours without a panel or a baseline are named with the reason."""
+    rows = []
+    left: list[str] = []
+    height = C._f(opts, "fig.height") * T.COMPARE_ROW_RATIO
+    for label in t.labels:
+        ft = t.per_tumour[label]
+        panel = ft.panel
+        if not isinstance(panel, TypePanel):
+            left.append(f"{label}: {panel.message if isinstance(panel, Gap) else C.NO_BASELINE}")
+            continue
+        if panel.baseline is None:
+            left.append(f"{label}: {C.NO_BASELINE}")
+            continue
+        notes = [C.arm_bars_note(panel.baseline), panel_source(panel)]
+        if ft.qc_failed:
+            notes.append(PANEL_QC_NOTE)
+        rows.append(
+            C.arm_bars_body(panel, opts, ft.chromosomes, height).properties(
+                title=alt.TitleParams(
+                    text=f"{_row_name(t, label)} - TCGA {panel.cancer_type}, baseline "
+                    f"{panel.baseline}",
+                    subtitle=notes,
+                    anchor="start",
+                    font=T.FONT,
+                )
+            )
+        )
+    extra = [C.ARM_BARS_LOH_NOTE, *left]
+    title = _title(t, opts, ARM_BARS_COMPARE_TITLE, extra)
+    if not rows:
+        return C.gap_chart(Gap(NO_PANEL_TUMOUR), opts).properties(title=title)
+    chart: alt.VConcatChart = alt.vconcat(*rows).properties(title=title)
+    return chart
+
+
+NO_PANEL_TUMOUR = "No tumour in this comparison has a TCGA type comparison with a baseline."
+
+
 def build_comparison_charts(t: ComparisonTables, opts: Options) -> dict[str, Chart]:
     out: dict[str, Chart] = {
         "fig1": stacked_copy_number_chart(t, opts),
@@ -361,4 +406,5 @@ def build_comparison_charts(t: ComparisonTables, opts: Options) -> dict[str, Cha
     if t.difference:
         out["fig4"] = difference_chart(t, opts)
     out["fig5"] = evolution_map_comparison_chart(t, opts)
+    out["fig6"] = arm_bars_comparison_chart(t, opts)
     return out

@@ -1008,7 +1008,16 @@ def arm_bars_chart(t: D.FigureTables, opts: Options) -> Chart:
         *_panel_extra(t, panel),
     ]
     title = title_block(t, opts, arm_bars_title(b), extra)
-    rows = arm_bar_rows(panel, t.chromosomes)
+    return arm_bars_body(panel, opts, t.chromosomes).properties(title=title)
+
+
+def arm_bars_body(
+    panel: TypePanel, opts: Options, chromosomes: Collection[str], height: float | None = None
+) -> alt.LayerChart:
+    """Figure 7 without its title (the comparison stacks one per tumour). Needs a baseline."""
+    assert panel.baseline is not None
+    b = panel.baseline
+    rows = arm_bar_rows(panel, chromosomes)
     order = [r["arm"] for r in rows]
     tip = [alt.Tooltip("tooltip:N", title="arm")]
     x = alt.X("arm:O", sort=order, title="Chromosome arm", axis=alt.Axis(labelAngle=-90))
@@ -1057,9 +1066,11 @@ def arm_bars_chart(t: D.FigureTables, opts: Options) -> Chart:
         )
         .encode(x=x, y=alt.datum(ARM_BARS_LOH_Y), tooltip=tip)
     )
-    return alt.layer(*shades, bars, zero, loh).properties(
-        width=_f(opts, "fig.width"), height=_f(opts, "fig.height"), title=title
+    chart: alt.LayerChart = alt.layer(*shades, bars, zero, loh).properties(
+        width=_f(opts, "fig.width"),
+        height=_f(opts, "fig.height") if height is None else height,
     )
+    return chart
 
 
 def strip_rows(t: D.FigureTables, panel: TypePanel) -> list[dict[str, Any]]:

@@ -54,6 +54,24 @@
 </section>
 
 {% endif %}
+<section id="type-panel">
+<h2>{{ panel_title }}</h2>
+{% if cf.type_panel %}
+<p class="muted">Each tumour is placed among TCGA tumours of its own cancer type; percentiles are shown with their 95% range.</p>
+<table class="key-numbers type-panel-table">
+<thead><tr><th scope="col">Measure</th>{% for s in cf.type_panel %}<th scope="col">{{ s.label }}<br><span class="muted">{{ s.header }}</span></th>{% endfor %}</tr></thead>
+<tbody>
+{% for r in panel_rows %}<tr><td>{{ r.measure }}</td>{% for c in r.cells %}<td>{{ c.text }}{% if c.badge %} <span class="badge">{{ c.badge }}</span>{% endif %}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody>
+</table>
+<ul class="reference-lines">{% for s in cf.type_panel %}{% if s.available %}<li>{{ s.label }}: {{ s.doubling }}</li><li>{{ s.label }}: {{ s.departures }}</li>{% if s.qc_note %}<li>{{ s.label }}: {{ s.qc_note }}</li>{% endif %}{% endif %}{% endfor %}
+{% for src in panel_sources %}<li class="muted">{{ src }}</li>{% endfor %}</ul>
+{% else %}
+<p class="muted">{{ panel_old }}</p>
+{% endif %}
+</section>
+
 <section id="figures" data-kind="comparison" data-base="/comparison/{{ name }}" data-embed-actions='{{ embed_actions|tojson }}'>
 <h2>Figures</h2>
 {% if figure_problem %}

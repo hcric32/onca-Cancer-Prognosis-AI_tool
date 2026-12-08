@@ -88,6 +88,23 @@ class TumourRef(BaseModel):
     onca_version: str
 
 
+class PanelSide(BaseModel):
+    """One tumour's TCGA type comparison as the comparison page shows it, saved with the
+    comparison so the page never changes behind the user's back."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+    header: str  # "TCGA BRCA (n = 1022)", or the reason there is no comparison
+    available: bool
+    cells: dict[str, str] = Field(default_factory=dict)  # measure name -> "57th (54th-60th)"
+    badges: dict[str, str] = Field(default_factory=dict)  # measure name -> badge
+    doubling: str = ""
+    departures: str = ""
+    source: str = ""
+    qc_note: str = ""
+
+
 class ComparisonFile(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -102,3 +119,4 @@ class ComparisonFile(BaseModel):
     tumours: list[TumourRef]
     pairs: list[Pair]
     evolution: list[str] = Field(default_factory=list)  # [] in older files
+    type_panel: list[PanelSide] = Field(default_factory=list)  # [] in older files

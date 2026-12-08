@@ -16,12 +16,14 @@ from onca.agent.compare_chat import key_line, load_chat_comparison
 from onca.agent.sessions import load_matching_profile
 from onca.compare.model import ComparisonFile
 from onca.compare.output import (
+    PANEL_TITLE,
     VERDICT_WORDS,
     build_comparison,
     check_out,
     comparison_tables,
     difference_text,
     pair_quality_text,
+    panel_table,
     read_comparison,
     summary_text,
     write_comparison,
@@ -48,6 +50,9 @@ from onca.ui.uploads import UploadError, store_upload
 router = APIRouter()
 
 MAX_PICKS = 6
+PANEL_OLD_COMPARISON = (
+    "Not available for comparisons saved before this feature; run the comparison again to see it."
+)
 PICK_COUNT = "Pick between 2 and 6 analyses."
 
 
@@ -232,6 +237,10 @@ def comparison_page(request: Request, name: str) -> HTMLResponse:
         embed_actions=EMBED_ACTIONS,
         chat_blocked=chat_blocked,
         tumours=_tumour_inputs(settings, entry.name, cf),
+        panel_title=PANEL_TITLE,
+        panel_rows=panel_table(cf.type_panel),
+        panel_sources=list(dict.fromkeys(s.source for s in cf.type_panel if s.source)),
+        panel_old=PANEL_OLD_COMPARISON,
     )
 
 

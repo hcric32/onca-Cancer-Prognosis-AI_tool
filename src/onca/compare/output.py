@@ -18,7 +18,14 @@ from onca import __version__
 from onca.atomic import write_directory
 from onca.compare.difference import DIFFERENCE_COLUMNS, difference_rows
 from onca.compare.match import TOOL_KEY, compare_pair
-from onca.compare.model import Comparison, ComparisonFile, Pair, TumourRef, ValuePair
+from onca.compare.model import (
+    Comparison,
+    ComparisonFile,
+    Pair,
+    PanelSide,
+    TumourRef,
+    ValuePair,
+)
 from onca.compare.tumourset import CompareError, Tumour, TumourSet
 from onca.evolution.display import (
     DIFFERS_UNAVAILABLE,
@@ -32,6 +39,15 @@ from onca.evolution.display import (
 )
 from onca.genome import to_ucsc
 from onca.qc import QUALITY_NOT_RUN_TEXT
+from onca.type_panel_display import (
+    PANEL_QC_NOTE,
+    departures_line,
+    doubling_line,
+    measure_name,
+    ordinal,
+    panel_source,
+    panel_unavailable,
+)
 
 RELATED_TEXT = "Declared related by the user; Onca has not tested this."
 UNRELATED_TEXT = "Not declared related."
@@ -202,6 +218,71 @@ def evolution_lines(ts: TumourSet) -> list[str]:
     return lines
 
 
+PANEL_TITLE = "How each tumour compares with its TCGA type"
+
+
+def _range_cell(pct: float | None, lo: float | None, hi: float | None) -> str:
+    if pct is None or lo is None or hi is None:
+        return "no percentile"
+    return f"{ordinal(round(pct))} ({ordinal(round(lo))}-{ordinal(round(hi))})"
+
+
+def panel_side(t: Tumour) -> PanelSide:
+    """One tumour's column: each against its own TCGA type, named in the header."""
+    r = t.results.type_panel
+    if r is None:
+        return PanelSide(label=t.label, header=str(panel_unavailable(t.results)), available=False)
+    failed = t.results.qc is not None and t.results.qc.verdict == "fails"
+    return PanelSide(
+        label=t.label,
+        header=f"TCGA {r.cancer_type} (n = {r.n})",
+        available=True,
+        cells={
+            measure_name(row.measure): _range_cell(row.percentile, row.lo, row.hi) for row in r.rows
+        },
+        badges={
+            measure_name(row.measure): "validated" if row.validated else "not validated"
+            for row in r.rows
+        },
+        doubling=doubling_line(r),
+        departures=departures_line(r),
+        source=panel_source(r),
+        qc_note=PANEL_QC_NOTE if failed else "",
+    )
+
+
+def panel_table(sides: list[PanelSide]) -> list[dict[str, Any]]:
+    """Rows of the side-by-side table: one per measure (first-seen order), one cell per tumour;
+    a measure a tumour lacks shows "-"."""
+    measures = list(dict.fromkeys(m for s in sides for m in s.cells))
+    return [
+        {
+            "measure": m,
+            "cells": [{"text": s.cells.get(m, "-"), "badge": s.badges.get(m, "")} for s in sides],
+        }
+        for m in measures
+    ]
+
+
+def panel_lines(sides: list[PanelSide]) -> list[str]:
+    """The comparison summary's lines for the TCGA type comparison."""
+    if not sides:
+        return []
+    lines = [f"{PANEL_TITLE}:"]
+    for s in sides:
+        if not s.available:
+            lines.append(f"  {s.label}: {s.header}")
+            continue
+        lines.append(f"  {s.label}: {s.header}" + (f" - {s.qc_note}" if s.qc_note else ""))
+        lines += [
+            f"    {m}: {cell}" + ("" if s.badges[m] == "validated" else f" ({s.badges[m]})")
+            for m, cell in s.cells.items()
+        ]
+        lines += [f"    {s.doubling}", f"    {s.departures}"]
+    sources = list(dict.fromkeys(s.source for s in sides if s.source))
+    return lines + [f"  {x}" for x in sources]
+
+
 def build_comparison(
     ts: TumourSet, params: Mapping[str, float], created_at: str | None = None
 ) -> ComparisonFile:
@@ -225,6 +306,7 @@ def build_comparison(
         ],
         pairs=[compare_pair(a, b, overlap) for a, b in ts.pairs()],
         evolution=evolution_lines(ts),
+        type_panel=[panel_side(t) for t in ts.tumours],
     )
 
 
@@ -372,6 +454,8 @@ def summary_text(cf: ComparisonFile) -> str:
         lines += [*block, ""]
     if cf.evolution:
         lines += [*cf.evolution, ""]
+    if cf.type_panel:
+        lines += [*panel_lines(cf.type_panel), ""]
     return "\n".join(lines).rstrip() + "\n"
 
 

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from onca.compare.output import PANEL_TITLE, comparison_tables, panel_table, write_comparison
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import write_bundle
 from onca.results import read_results, write_results
@@ -20,6 +21,7 @@ from onca.type_panel_display import (
     panel_rows,
     panel_source,
 )
+from tests.compare.test_type_panel_compare import _cf, _set
 from tests.helpers import busy_profile
 from tests.test_cin_signatures import FakeBackend
 
@@ -69,3 +71,15 @@ def test_qc_failed_block_marked_unreliable(ui_client: TestClient, tmp_path: Path
     failed = results.model_copy(update={"qc": results.qc.model_copy(update={"verdict": "fails"})})
     write_results(failed, path)
     assert PANEL_QC_NOTE in _page(ui_client, path)
+
+
+def test_comparison_page_shows_table(ui_client: TestClient, tmp_path: Path) -> None:
+    ts = _set(tmp_path / "src", ("A", "BRCA", False), ("B", "LUAD", False))
+    cf = _cf(ts)
+    write_comparison(cf, comparison_tables(cf, ts), tmp_path / "comparisons" / "ab")
+    resp = ui_client.get("/comparison/ab")
+    assert resp.status_code == 200, resp.text
+    page = html.unescape(resp.text)
+    assert PANEL_TITLE in page
+    assert cf.type_panel[0].header in page and cf.type_panel[1].header in page
+    assert panel_table(cf.type_panel)[0]["cells"][0]["text"] in page

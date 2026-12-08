@@ -108,7 +108,7 @@ def test_pair_compares_and_draws(pick: PairPick, tmp_path: Path) -> None:
     charts = build_comparison_charts(
         comparison_tables(load_comparison_input(path, opts), opts), opts
     )
-    assert sorted(charts) == ["fig1", "fig2", "fig3", "fig4", "fig5"]
+    assert sorted(charts) == ["fig1", "fig2", "fig3", "fig4", "fig5", "fig6"]
     for chart in charts.values():
         spec = chart.to_dict()
         json.dumps(spec)

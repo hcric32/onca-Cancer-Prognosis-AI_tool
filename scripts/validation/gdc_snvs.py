@@ -39,7 +39,7 @@ CHAIN_URL = "https://hgdownload.soe.ucsc.edu/goldenPath/hg38/liftOver/hg38ToHg19
 CHAIN_NAME = "hg38ToHg19.over.chain.gz"
 SNV_RULE = (
     'Variant_Type == "SNP", GDC_FILTER empty (open masked MAFs have no FILTER column; GDC_FILTER '
-    'flags gdc_pon and NonExonic), numeric t_ref_count and t_alt_count, '
+    "flags gdc_pon and NonExonic), numeric t_ref_count and t_alt_count, "
     f">= {MIN_CALLERS} callers (callers split on ';')"
 )
 REQUIRED_COLUMNS = ("callers", "GDC_FILTER", "t_ref_count", "t_alt_count")

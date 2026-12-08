@@ -1,6 +1,6 @@
 # Onca: aggressiveness and heterogeneity evidence (stage design)
 
-Status: DRAFT for Harry's approval. Branch `m1c-aggressiveness`.
+Status: APPROVED by Harry 2026-12-09 (Claude's calls reviewed; amendments to calls 2, 3, 5). Branch `m1c-aggressiveness`.
 This is the stage after step 2 ("differs from its cancer type", merged 2026-12-05). Memory
 `onca-aggressiveness-stage` holds Harry's 2026-12-03 framing.
 
@@ -138,14 +138,21 @@ against the tumour's cancer type:
   unvalidated measure; Claude's call), fraction genome altered, wGII, aneuploidy score, LOH
   burden, number of amplification regions (the evidence layer's merged amplification regions,
   no extra size cut; badge follows `gene_cn.regions.amplification`, currently not validated;
-  if the TCGA store cannot give a per-tumour count without a rebuild, the row is dropped from
-  Part 1 — Claude's call), CIN signature activities (where computed), and the count of
+  Harry wants this row shown (2026-12-09): if the TCGA store cannot give a per-tumour count, add
+  it to the store and rebuild), CIN signature activities (where computed), and the count of
   departures from the type's path (from step 2) **shown as a value only, without a
   percentile** — a fair TCGA distribution would need each tumour left out of the paths it is
   scored against, which is a separate item (Claude's call);
-- for each: the tumour's value, its percentile among TCGA tumours of the same type (and the
-  number of tumours behind it), a small distribution strip, and the measure's existing validated
+- for each: the tumour's value, its percentile among TCGA tumours of the same type **always
+  shown with the number of tumours and an uncertainty range**, e.g. "82nd percentile (55th-96th)
+  of 12 TCGA UVM tumours" (Harry, 2026-12-09: no minimum group size; the range shows the
+  uncertainty, as step 2's tier frequencies do), a small distribution strip, and the measure's existing validated
   badge — a percentile of an unvalidated measure keeps that measure's "not validated";
+- **gain/loss-by-arm bar graph (Harry, 2026-12-09):** one bar per chromosome arm showing copies
+  above or below the tumour's own baseline (2 if not doubled, 4 if doubled), gains up, losses
+  down, copy-neutral LOH marked; behind each bar, light shading for how often that arm is
+  gained or lost in the tumour's TCGA type. Shown in the panel, the report and `onca plot`.
+  Arm states come from the validated arm calls and keep their badges;
 - an "associated with X in published cohorts (citation)" line **only** where the research
   item supplies an association that Harry approves; until then the line is absent;
 - surfaces: browser analysis page, written report, chat (grounded like the rest), and the
@@ -178,8 +185,8 @@ against the tumour's cancer type:
 ## 7. Left to the builder
 
 - Exact figure design of the distribution strip (follow existing Altair style).
-- Which TCGA store fields feed each measure's distribution, and handling of types with few
-  tumours (show the count; Claude's suggestion: no percentile below 20 tumours).
+- Which TCGA store fields feed each measure's distribution, and the method for the percentile
+  uncertainty range (e.g. a bootstrap or an order-statistic interval).
 - File layout for the frozen type-distribution data.
 - Order of work inside Part 1.
 

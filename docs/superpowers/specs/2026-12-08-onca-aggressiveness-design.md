@@ -152,7 +152,9 @@ against the tumour's cancer type:
   above or below the tumour's own baseline (2 if not doubled, 4 if doubled), gains up, losses
   down, copy-neutral LOH marked; behind each bar, light shading for how often that arm is
   gained or lost in the tumour's TCGA type. Shown in the panel, the report and `onca plot`.
-  Arm states come from the validated arm calls and keep their badges;
+  because the baseline is 2/4 rather than the validated arm calls' round(ploidy), the bar
+  states are a display, not the validated arm calls, and the figure says so (amended
+  2026-12-09 while planning);
 - an "associated with X in published cohorts (citation)" line **only** where the research
   item supplies an association that Harry approves; until then the line is absent;
 - surfaces: browser analysis page, written report, chat (grounded like the rest), and the

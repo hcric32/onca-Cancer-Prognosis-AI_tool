@@ -57,6 +57,10 @@ WSL with `~/.pixi/bin/pixi run …`.
   `reference_comparisons` lines for the same features. Old analyses without `type_panel` keep
   their old lines. (Claude's call: two slightly different percentiles for one measure would
   confuse.)
+- **Bar graph baseline:** 4 if the tumour is doubled, else 2 (spec §5.4). The validated arm
+  calls use round(ploidy) instead, so the bar states are a display, not the validated arm calls.
+  fig7 carries the note `Gains and losses here are measured against {baseline} copies and are
+  not the validated arm calls (figure 2).`
 - **QC-failed tumour:** the panel shows, with the existing QC-unreliable note beside it.
 - Old results.json without `type_panel` must load unchanged. `type_panel` defaults to `None`.
   `schema_version` stays `"1"`. Regenerate `docs/contracts/results.schema.json` with
@@ -109,6 +113,9 @@ WSL with `~/.pixi/bin/pixi run …`.
     None`, returning `(pct, lo, hi)` on a 0-100 scale, or None for empty or zero-variance input.
   - `share_with_range(k: int, n: int) -> tuple[float, float, float]`, a Wilson interval on a
     0-100 scale.
+  - `arm_state(weighted_cn: float | None, baseline: int) -> int | None`: +1 when
+    `weighted_cn - baseline >= 0.5`, -1 when `<= -0.5`, otherwise 0; None when `weighted_cn` is
+    None. Shared by the build script (Task 2) and the analysis-time panel (Task 3).
   - `MEASURES: tuple[str, ...]`, in this display order: `"ploidy.fraction_genome_altered"`,
     `"wgii.wgii"`, `"aneuploidy.score"`, `"loh.loh_fraction"`,
     `"regions.amplification_count"`. CIN signatures (`"cin_signatures.<CX>"`) follow, sorted.
@@ -171,7 +178,7 @@ def test_packaged_file_loads():   # skip until Task 2 has written the real file
   `aggregate(df: pd.DataFrame) -> dict[str, TypeDistribution]`.
   - `regions.amplification_count`: the number of `gene_cn` evidence regions with `type ==
     "amplification"` on autosomes.
-  - Arm state against the baseline (`arm_state` is from Task 3): `arm_state(weighted_cn,
+  - Arm state against the baseline (`arm_state` is from Task 1): `arm_state(weighted_cn,
     baseline)`, with baseline 4 if `wgd` else 2. A tumour with `wgd is None` is left out of the
     arm counts and the doubled share.
   - CIN signatures: join `cin_signatures.*` from the built reference store
@@ -228,9 +235,6 @@ def test_missing_cin_is_absent_not_zero(): ...
   - `TypePanel(cancer_type: str, n: int, panel_version: str, rows: list[PanelRow], doubled:
     bool | None, doubled_k: int, doubled_n: int, departures: int | None, baseline: int | None,
     arms: list[ArmBar])`
-  - `arm_state(weighted_cn: float | None, baseline: int) -> int | None`: +1 when `delta >=
-    0.5`, -1 when `delta <= -0.5`, otherwise 0; None when `weighted_cn` is None. This is shared
-    with Task 2.
   - `compute_type_panel(results: AnalysisResults, amplification_count: int | None, panel:
     PanelFile) -> TypePanel | None`. It returns None when `cancer_type` is None or not in the
     panel after `suggest_cancer_type`. Surfaces tell those two cases apart by `cancer_type`.

@@ -1,0 +1,25 @@
+{
+  "version": "test-1",
+  "built_from": "fixture",
+  "onca_version": "0.0.0",
+  "approval_commit": null,
+  "types": {
+    "AAA": {
+      "n": 4,
+      "measures": {
+        "ploidy.fraction_genome_altered": [0.1, 0.2, 0.3, 0.4],
+        "aneuploidy.score": [0, 0, 1, 5]
+      },
+      "doubled_k": 1,
+      "doubled_n": 4,
+      "arms": {"1p": {"gain": 1, "loss": 2, "n": 4}}
+    },
+    "BBB": {
+      "n": 3,
+      "measures": {"wgii.wgii": [0.0, 0.2, 0.5]},
+      "doubled_k": 2,
+      "doubled_n": 3,
+      "arms": {"1p": {"gain": 0, "loss": 1, "n": 3}}
+    }
+  }
+}

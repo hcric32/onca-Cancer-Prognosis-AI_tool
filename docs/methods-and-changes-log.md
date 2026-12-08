@@ -835,3 +835,29 @@ Harry chose three of the four open pre-merge items. The fourth (full per-tumour 
 ### Task 3: the panel is computed and saved with each analysis
 
 `run_analysis_with_evidence` now computes the type comparison (`type_panel_compute.compute_type_panel`) and saves it as `type_panel` in results.json (null for old analyses, a missing cancer type, or a type not in the panel; the type goes through `suggest_cancer_type`, so `brca` becomes BRCA). Rows follow the five panel measures, then the tumour's CIN signatures; each has the mid-rank percentile with its Wilson 95% range and n. Badge rule B: a row is not validated when its measure is not validated or its tool result carries `input_outside_validation` (reason: the outside-validated-input note). Custom-parameter tools give no row; no allele-specific input gives no LOH-fraction row and no LOH marks. Arm bars use baseline 4 if doubled, 2 if not, none without a wgd call; the arm LOH mark needs at least 0.8 of the covered arm with rounded minor copy number 0 and the arm not a loss. The departures count is the validated timing departures plus validated uncommon events (the `differs_summary` counting, now `validated_departure_counts`). The amplification count rule moved to `type_panel_compute.amplification_count` and the build script uses it (no number changes).
+
+### Tasks 4-7: where the comparison is shown
+
+The saved comparison is now shown in the written report (a subsection under Genome state), the `onca analyse` summary (one line: `Compared with TCGA {type}: {k} measures, see report`), the browser analysis page (a block after the key numbers), `onca plot` and the browser figures (figure 7, arm bars; figure 8, percentile strips), the comparison page (one column per tumour, each naming its own type and n; comparison figure 6 stacks each tumour's arm bars), and the chat (each percentile, the doubled share and the departures count are values with `typepanel:` ids, so the model sees them only as slots). All wording comes from `onca/type_panel_display.py`. No method or number changed in these tasks.
+
+**Old reference lines replaced.** When an analysis has a saved comparison, the old reference-store percentile lines (and chat values) for the same measures are no longer shown, so one measure never shows two slightly different percentiles. Lines for measures the comparison does not cover (e.g. ploidy, `wgd.fraction_major_cn_ge_2`, `loh.homdel_fraction`) stay. Analyses saved before this feature keep all their old lines and say the comparison is not available.
+
+**Bar graph baseline.** Figure 7 measures each arm against 2 copies, or 4 when the tumour is doubled. The validated arm calls (figure 2) use round(ploidy) instead, so a tumour of ploidy 3 is measured against 4 here and 3 there; figure 7 says its states are a display, not the validated calls. Bars are clipped at ±4 copies with the true value in the hover text. Shading behind each bar is the type's share with the arm gained (above) or lost (below), 2 copies high = 100%. Figure 8 draws the type's values thinned to every percentile (101 ticks), and only when the packaged panel is the version the analysis saved.
+
+**Wording choices.** A row whose measure is not validated because the input is outside what the method was validated on says `(not validated: input outside what the method was validated on)` in the report; the full note stays in the caveats. A measure with no spread in its type says `no percentile (all n TCGA {type} tumours have the same value)`. A failed QC verdict adds `Not reliable for this comparison (input quality fails).`
+
+**Policy gap found (not changed).** The chat's policy filter blocks "poor outcome", "prognosis", "survival" and "high risk", but lets "poor outlook", "worse outlook", "aggressive tumour" and "more dangerous" through. The plan keeps the filter unchanged, so this is left for Harry to decide.
+
+### Task 8: real-tumour check
+
+`onca analyse --cancer-type BRCA` on TCGA-3C-AAAU (doubled), TCGA-3C-AALK (not doubled) and a CNVkit `.call.cns` made from TCGA-3C-AALK (total copy number only):
+
+| Input | Measures | Doubled row | Notes |
+| --- | --- | --- | --- |
+| TCGA-3C-AAAU | 20 (5 + 15 CIN) | yes; 549 of 1022 doubled (54%, 51-57%) | FGA 57th (54th-60th); aneuploidy 18, 72nd; amplification regions 16, 80th (not validated); every CIN row not validated (whole-number input, rule B); 0 departures |
+| TCGA-3C-AALK | 5 | no | FGA 7th (6th-9th); CIN skipped (15 events); departures not available (not doubled) |
+| CNVkit | 4 | unknown | no LOH-fraction row (absent, not zero); no wgd call, so figure 7 shows the no-baseline message |
+
+The old reference lines printed only for ploidy, `wgd.fraction_major_cn_ge_2` and `loh.homdel_fraction`. These tumours are themselves in the TCGA group, so their percentiles include themselves (as the spec states). Not run here: a model-written report and a live chat answer (both send data to the model and cost money); the report section, the CLI line and the chat slots are checked by the tests instead.
+
+**Tests.** `pixi run lint` passes; `pixi run test`: 2,344 passed, 1 skipped, 62 deselected (one capture test, `test_old_results_without_flag_unchanged`, was updated to pop the new `type_panel` summary entry, as it already does for `quality` and `evolution`).

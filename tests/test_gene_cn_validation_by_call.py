@@ -21,6 +21,7 @@ from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.results import AnalysisResults
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION
 from onca.tools.registry import default_tools
+from onca.type_panel_display import NO_TYPE_GIVEN
 from tests.helpers import (
     NOT_VALIDATED_BEFORE_2026_11_10,
     SegmentSpec,
@@ -187,6 +188,8 @@ def test_old_results_without_flag_unchanged(monkeypatch: pytest.MonkeyPatch) -> 
     assert dumped.pop("evolution") == [evolution_line(results.evolution)]
     # The capture also predates the summary's `quality` lines; only that entry is added.
     assert dumped.pop("quality") == ["Input quality: quality checks not run"]
+    # It also predates the TCGA type comparison (2026-12-09); no cancer type is given here.
+    assert dumped.pop("type_panel") == [NO_TYPE_GIVEN]
     assert dumped == expected["summary"]
     assert {k: v.validated for k, v in values.items()} == expected["validated"]
 

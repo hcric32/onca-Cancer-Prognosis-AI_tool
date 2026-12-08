@@ -817,3 +817,17 @@ Harry chose three of the four open pre-merge items. The fourth (full per-tumour 
 **Real-tumour re-check** (TCGA-CG-4305, `onca analyse … --build hg19 --cancer-type STAD --purity 0.25`, output in `~/onca-data/scratch/qc_value_20261205/TCGA-CG-4305`). Chat values: "share of the genome with an allele at 0" 6%; "share of the genome with one odd and one even allele" 0%. Table cell: "share of the genome with an allele at 0: 0.0634; share of the genome with one odd and one even allele: 0.0". The verdict and sentence are unchanged. No live chat was run (no paid re-check). The fix gives the model the right number under the right name; it does not test the model's wording.
 
 **Test suite and checks.** `pixi run test`: 2,259 passed, 1 skipped, 62 deselected (7 min 59 s), 0 failures. `ruff check`, `ruff format --check` (src, tests) and `mypy src`: clean.
+
+## 2026-12-09 — TCGA type comparison panel (branch `m1c-aggressiveness`)
+
+### Task 2: build script and packaged panel file
+
+`scripts/validation/build_type_panel.py` builds `src/onca/data/type_panel.json` (version `2026-12-09.1`, `approval_commit` null, `built_from` records the raw `summary.tsv` sha256 `4e0cc0c8948d` and the CIN reference `ascat_v3_tcga_snp6 penalty70-hg19`). It runs the ploidy, wgd, aneuploidy, wgii, loh and gene_cn tools on one tumour at a time (the loop of `build_evolution_paths`). Per tumour it stores: the five panel measures, the doubling call, the Onca QC verdict, and one state per arm (+1 gain, -1 loss, 0 neutral against 4 copies if doubled, else 2; copy number from the aneuploidy tool's evidence rows). The amplification count is the number of gene_cn evidence regions of type amplification on autosomes. CIN signatures are joined from the built reference store on case; a case with no value is absent, never zero. A tumour with no doubling call is left out of the arm counts and the doubled share (none occurred: all 9,966 had a call). Values are rounded to 4 decimals and sorted.
+
+**Reference group.** ASCAT release 10,674 tumours; 9,966 QC `Pass` (708 `Likely normal` dropped, the same rule as the reference build); of those 19 have Onca QC verdict `fails` and are excluded, leaving **9,947 tumours in 33 cancer types** (8,477 passes and 1,470 passes_with_warnings entered the pass/warn rows; warn-verdict tumours are kept). Exclusions by QC rule: `impossible_fit` 3, `noisy_profile` 16 (no tumour failed two rules). By type: BLCA 1, BRCA 4, COAD 3, GBM 1, LAML 1, PCPG 6, READ 3.
+
+**n per type** (kept): ACC 89, BLCA 379, BRCA 1022, CESC 292, CHOL 35, COAD 415, DLBC 44, ESCA 178, GBM 500, HNSC 493, KICH 65, KIRC 506, KIRP 262, LAML 122, LGG 484, LIHC 355, LUAD 487, LUSC 477, MESO 84, OV 556, PAAD 131, PCPG 161, PRAD 434, READ 150, SARC 243, SKCM 446, STAD 438, TGCT 146, THCA 264, THYM 77, UCEC 480, UCS 55, UVM 77.
+
+**File.** 933,398 bytes (about 0.9 MB), compact JSON. Full build took about 10 minutes in WSL (log `~/onca-data/validation/type_panel.log`, per-tumour rows `~/onca-data/validation/type_panel_rows.tsv`).
+
+**Note.** The QC verdict string for exclusion is `fails` (not `fail`); `passes` and `passes_with_warnings` are kept.

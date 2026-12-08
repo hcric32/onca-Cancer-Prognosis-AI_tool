@@ -88,7 +88,6 @@ def test_loader_rejects_unsorted(monkeypatch):
         load_type_panel.cache_clear()
 
 
-@pytest.mark.skip(reason="built in Task 2")
 def test_packaged_file_loads():
     p = load_type_panel()
     assert "BRCA" in p.types and p.version

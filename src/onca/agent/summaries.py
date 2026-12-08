@@ -33,6 +33,16 @@ from onca.qc import check_value_name, purity_note_lines, verdict_line_with_limit
 from onca.reference.store import PANCAN
 from onca.results import AnalysisResults, ReferenceComparison
 from onca.tools.base import ToolResult, ToolStatus
+from onca.type_panel_display import (
+    PANEL_QC_NOTE,
+    departures_line,
+    doubling_line,
+    old_reference_comparisons,
+    panel_heading,
+    panel_rows,
+    panel_source,
+    panel_unavailable,
+)
 
 log = logging.getLogger(__name__)
 
@@ -178,6 +188,9 @@ class AnalysisSummary(BaseModel):
     quality: list[str] = Field(default_factory=list)
     # The evolution-path line, then its notes (draft, QC) and message.
     evolution: list[str] = Field(default_factory=list)
+    # The TCGA type comparison: heading (or why there is none), source line and QC note. Its
+    # numbers are values ("typepanel:" ids), never text here.
+    type_panel: list[str] = Field(default_factory=list)
 
 
 def format_scalar(key: str, value: object) -> str:
@@ -267,6 +280,46 @@ def percentile_value(
         name=f"{c.feature} percentile ({c.cancer_type})",
         tools=(c.feature.split(".", 1)[0],),
     )
+
+
+def _panel_values(
+    results: AnalysisResults, values: dict[str, Value], id_prefix: str, exploratory: bool
+) -> list[str]:
+    """Add the TCGA type comparison's numbers as values and return its text lines."""
+    r = results.type_panel
+    if r is None:
+        return [str(panel_unavailable(results))]
+    lines = [panel_heading(r), panel_source(r)]
+    if results.qc is not None and results.qc.verdict == "fails":
+        lines.append(PANEL_QC_NOTE)
+    where = f"among TCGA {r.cancer_type}"
+    for row, text in zip(r.rows, panel_rows(r), strict=True):
+        vid = f"{id_prefix}typepanel:{row.measure}"
+        values[vid] = Value(
+            id=vid,
+            display=f"{text['value']}, {text['percentile']}",
+            validated=row.validated,
+            result_id=row.source_result_id,
+            exploratory=exploratory,
+            name=f"{text['measure']} {where}",
+            tools=(row.measure.split(".", 1)[0].replace("regions", "gene_cn"),),
+        )
+    wgd = results.tool_results.get("wgd")
+    for key, line, prefix, result_id in (
+        ("doubled", doubling_line(r), "Doubled: ", wgd.result_id if wgd else ""),
+        ("departures", departures_line(r), "Departures from the type's path: ", ""),
+    ):
+        vid = f"{id_prefix}typepanel:{key}"
+        values[vid] = Value(
+            id=vid,
+            display=line.removeprefix(prefix),
+            validated=False,
+            result_id=result_id,
+            exploratory=exploratory,
+            descriptive=True,
+            name=f"{prefix.rstrip(': ')} {where}",
+        )
+    return lines
 
 
 def _value_name(title: str, vid: str) -> str:
@@ -473,9 +526,10 @@ def build_summary(
                 ),
             )
         )
-    for c in results.reference_comparisons:
+    for c in old_reference_comparisons(results):
         v = percentile_value(c, id_prefix, exploratory=exploratory)
         values[v.id] = v
+    type_panel = _panel_values(results, values, id_prefix, exploratory)
     quality = [verdict_line_with_limits(results.qc), *purity_note_lines(results.qc)]
     if results.qc is not None:
         for check in results.qc.checks:
@@ -517,5 +571,6 @@ def build_summary(
         not_validated=sorted(k for k, v in values.items() if not v.validated),
         quality=quality,
         evolution=evolution,
+        type_panel=type_panel,
     )
     return summary, values

@@ -128,7 +128,7 @@ def _arm_bars(
                 chromosome=str(row["chromosome"]),
                 delta=delta,
                 state=state,
-                loh=row.get("call") != "loss" and state != "loss" and _arm_loh(profile, row),
+                loh=state != "loss" and _arm_loh(profile, row),
                 type_gain=counts.gain / counts.n if usable else None,
                 type_loss=counts.loss / counts.n if usable else None,
                 type_n=counts.n if usable else 0,

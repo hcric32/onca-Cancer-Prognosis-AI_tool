@@ -46,7 +46,7 @@ def _run(profile, cancer_type="BRCA"):
         profile, default_tools(FakeBackend()), cancer_type=cancer_type, sensitivity=False
     )
     arms = bundle.tables["arms"]
-    amp = amplification_count(bundle.tables["regions"]) if bundle.tables["regions"] else None
+    amp = amplification_count(bundle.tables["regions"])  # 0 when gene_cn found nothing
     return results, arms, amp
 
 
@@ -95,6 +95,8 @@ def test_input_outside_validation_marks_row_not_validated_with_reason():
 def test_custom_params_give_no_row():
     prof = busy_profile()
     results, arms, amp = _run(prof)
+    default = [row.measure for row in _compute(results, prof, arms, amp).rows]
+    assert "wgii.wgii" in default and "regions.amplification_count" in default
     for tool, measure in (("wgii", "wgii.wgii"), ("gene_cn", "regions.amplification_count")):
         r = results.tool_results[tool]
         prov = r.provenance.model_copy(update={"params": {"x": 1.0}})
@@ -190,3 +192,21 @@ def test_arm_loh_mark_needs_loh_and_no_loss():
     loh = {a.arm for a in tp.arms if a.loh}
     assert {"1p", "1q"} <= loh
     assert not loh & {"2p", "2q", "3p"}
+
+
+def test_arm_loh_uses_displayed_state_not_rounded_ploidy_call():
+    # Ploidy ~3 (not doubled): the validated arm call measures against 3 and calls 1p a loss,
+    # but the bar measures against 2 (neutral), so the LOH mark must show.
+    specs = []
+    for c in AUTOSOMES:
+        n = chromosome_length(GenomeBuild.GRCH38, c)
+        mm = (2.0, 0.0) if c == "1" else (1.4, 1.6)
+        specs.append((c, 1, n, mm[0] + mm[1], mm[0], mm[1]))
+    prof = make_profile(specs)
+    results, arms, amp = _run(prof)
+    row = next(a for a in arms if a["arm"] == "1p")
+    assert row["call"] == "loss"
+    tp = _compute(results, prof, arms, amp)
+    assert tp.baseline == 2
+    bar = next(a for a in tp.arms if a.arm == "1p")
+    assert bar.state == "neutral" and bar.loh is True

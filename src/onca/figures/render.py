@@ -24,6 +24,15 @@ from onca.figures import data as D
 from onca.figures.options import Options
 from onca.precision import display
 from onca.qc import not_run_line, verdict_line
+from onca.type_panel_compute import TypePanel
+from onca.type_panel_display import (
+    PANEL_QC_NOTE,
+    departures_line,
+    doubling_line,
+    panel_heading,
+    panel_rows,
+    panel_source,
+)
 
 FORMATS: tuple[str, ...] = ("svg", "png", "pdf")
 EMBED_ACTIONS: dict[str, bool] = {
@@ -48,6 +57,8 @@ def build_charts(t: D.FigureTables, opts: Options) -> dict[str, C.Chart]:
         "fig3": C.regions_chart(t, opts),
         "fig5": C.evolution_chart(t, opts),
         "fig6": C.evolution_map_chart(t, opts),
+        "fig7": C.arm_bars_chart(t, opts),
+        "fig8": C.panel_strips_chart(t, opts),
     }
     if t.window is not None:
         out["fig4"] = C.zoom_chart(t, opts)
@@ -182,7 +193,27 @@ def _notes(t: D.FigureTables, opts: Options) -> str:
         assert not isinstance(t.evolution, D.Gap) and t.evolution.departures is not None
         lines.append(f"  {C.map_caption(t.evolution.departures)}")
         lines += [f"  {n}" for n in C.map_note_lines(t.evolution)]
+    lines += _panel_notes(t)
     return "\n".join(lines) + "\n"
+
+
+def _panel_notes(t: D.FigureTables) -> list[str]:
+    """notes.txt for figures 7 and 8 (the TCGA type comparison)."""
+    panel = t.panel
+    lines = ["", "Figure 7 - arm gains and losses against the tumour's baseline"]
+    if not isinstance(panel, TypePanel):
+        message = panel.message if isinstance(panel, D.Gap) else C.NO_BASELINE
+        return [*lines, f"  {message}", "", "Figure 8 - TCGA type comparison", f"  {message}"]
+    extra = [f"  {panel_source(panel)}"] + ([f"  {PANEL_QC_NOTE}"] if t.qc_failed else [])
+    if panel.baseline is None:
+        lines.append(f"  {C.NO_BASELINE}")
+    else:
+        lines += [f"  {C.arm_bars_note(panel.baseline)}", *extra]
+        lines += [f"  {r['tooltip']}" for r in C.arm_bar_rows(panel, t.chromosomes)]
+    lines += ["", f"Figure 8 - {panel_heading(panel)}", *extra]
+    lines += [f"  {r['text']} ({r['badge']})" for r in panel_rows(panel)]
+    lines += [f"  {doubling_line(panel)}", f"  {departures_line(panel)}"]
+    return lines
 
 
 def write_folder(

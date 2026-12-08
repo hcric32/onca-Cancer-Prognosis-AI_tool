@@ -109,3 +109,15 @@ MIXED_DASH = [1, 3]  # dotted: the region's verdict differs between pairs
 UNASSESSED_REGION_COLOUR = NOT_CALLED_COLOUR  # not assessed or not comparable: no verdict
 COMPARE_MIN_MARK = 8.0  # least visible width, in pixels, of a region or difference mark
 DIFF_CAPPED_TEXT_DY = 10.0  # true-value text for a difference beyond the cap, below the marker
+
+# Figures 7 and 8 (the TCGA type comparison).
+TYPE_SHADE_OPACITY = 0.2  # the type's arm gain/loss shares behind the tumour's bars
+ARM_BAR_BAND = 0.6  # the tumour's bar is narrower than the type shading behind it
+STRIP_HEIGHT = 30.0
+STRIP_WIDTH_RATIO = 0.6
+STRIP_TICK_COLOUR = "#999999"
+STRIP_TICK_OPACITY = 0.35
+STRIP_MARK_SIZE = 120.0
+STRIP_MARK_SHAPE = "diamond"
+STRIP_VALIDATED_COLOUR = "#222222"
+STRIP_NOT_VALIDATED_COLOUR = "#999999"

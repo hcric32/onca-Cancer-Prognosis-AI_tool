@@ -53,7 +53,7 @@ def test_specs_equal_plot_specs(ui_client: TestClient, tmp_path: Path) -> None:
     resp = ui_client.get("/analysis/t1/charts")
     assert resp.status_code == 200
     assert resp.json() == {"specs": expected}
-    assert set(expected) == {"fig1", "fig2", "fig3", "fig5", "fig6"}
+    assert set(expected) == {"fig1", "fig2", "fig3", "fig5", "fig6", "fig7", "fig8"}
 
 
 def test_set_option_changes_specs(ui_client: TestClient, tmp_path: Path) -> None:
@@ -66,7 +66,16 @@ def test_zoom_adds_fig4(ui_client: TestClient, tmp_path: Path) -> None:
     make(tmp_path)
     resp = ui_client.get("/analysis/t1/charts", params={"zoom": "chr11"})
     assert resp.status_code == 200
-    assert set(resp.json()["specs"]) == {"fig1", "fig2", "fig3", "fig4", "fig5", "fig6"}
+    assert set(resp.json()["specs"]) == {
+        "fig1",
+        "fig2",
+        "fig3",
+        "fig4",
+        "fig5",
+        "fig6",
+        "fig7",
+        "fig8",
+    }
 
 
 def test_bad_option_400_with_problems(ui_client: TestClient, tmp_path: Path) -> None:

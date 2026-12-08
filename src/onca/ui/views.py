@@ -41,6 +41,16 @@ from onca.formatting import custom_params_note, licence_line, reference_line, to
 from onca.qc import QCVerdictLevel, purity_note_lines, verdict_line_with_limits
 from onca.results import AnalysisResults, read_results
 from onca.tools.base import ToolStatus
+from onca.type_panel_display import (
+    PANEL_QC_NOTE,
+    departures_line,
+    doubling_line,
+    old_reference_comparisons,
+    panel_heading,
+    panel_rows,
+    panel_source,
+    panel_unavailable,
+)
 from onca.ui.library import AnalysisEntry
 
 KINDS = ("arm", "gene", "region", "cin", "value")
@@ -103,6 +113,7 @@ class AnalysisView:
     differs_unavailable: str = ""
     evolution_context: list[str] = field(default_factory=list)
     research_line: str = RESEARCH_LINE
+    panel: dict[str, Any] = field(default_factory=dict)
 
 
 def finding_kind(finding_id: str) -> str:
@@ -150,7 +161,23 @@ def _finding_id_for_value(value_id: str) -> str | None:
 
 
 def _reference_lines(results: AnalysisResults) -> list[str]:
-    return [reference_line(c, f" (caveat: {c.caveat})") for c in results.reference_comparisons]
+    return [reference_line(c, f" (caveat: {c.caveat})") for c in old_reference_comparisons(results)]
+
+
+def panel_block(results: AnalysisResults) -> dict[str, Any]:
+    """The "How this tumour compares with TCGA <type>" block, worded by type_panel_display."""
+    r = results.type_panel
+    if r is None:
+        return {"unavailable": panel_unavailable(results)}
+    failed = results.qc is not None and results.qc.verdict == "fails"
+    return {
+        "heading": panel_heading(r),
+        "source": panel_source(r),
+        "rows": panel_rows(r),
+        "doubling": doubling_line(r),
+        "departures": departures_line(r),
+        "qc_note": PANEL_QC_NOTE if failed else "",
+    }
 
 
 def _notes(results: AnalysisResults) -> list[str]:
@@ -271,4 +298,5 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
         differs_placement=placement_lines(results.evolution) if results.evolution else [],
         differs_unavailable=_differs_unavailable(results),
         evolution_context=list(results.evolution.context) if results.evolution else [],
+        panel=panel_block(results),
     )

@@ -25,6 +25,8 @@ from onca.figures import data as D
 from onca.figures import theme as T
 from onca.figures.options import Options
 from onca.precision import display
+from onca.type_panel_compute import TypePanel
+from onca.type_panel_display import PANEL_QC_NOTE, panel_heading, panel_rows, panel_source
 
 Chart = alt.TopLevelMixin
 CLASSES = D.CLASSES
@@ -899,3 +901,234 @@ def map_note_lines(r: EvolutionReading) -> list[str]:
     if loh:
         out.append(f"Copy-neutral LOH on: {', '.join(loh)}")
     return out
+
+
+# Figures 7 and 8: the TCGA type comparison (type panel plan, Task 5).
+ARM_BARS_CLIP = 4.0  # bars stop at +/-4 copies; the tooltip keeps the true value
+ARM_BARS_DOMAIN = 4.8
+ARM_BARS_LOH_Y = 4.4  # LOH markers sit in a row above the tallest bar
+TYPE_SHADE_SCALE = 2.0  # a full type share (100%) is shaded to 2 copies
+ARM_BARS_DEFAULT_TITLE = "Arm gains and losses"
+NO_BASELINE = "Doubling not called, so no baseline for the bar graph."
+NO_PANEL_ROWS = "No measure in this analysis has a TCGA comparison."
+ARM_BARS_LOH_NOTE = "Dot above the bars: copy-neutral loss of heterozygosity on the arm"
+STRIPS_TITLE = "Where each measure sits in its TCGA type"
+STRIPS_KEY = (
+    "Faint ticks: TCGA tumours of the type (every percentile); large mark: this tumour, dark "
+    "when validated, grey when not validated"
+)
+
+
+def arm_bars_title(baseline: int) -> str:
+    return f"Arm gains and losses against baseline {baseline}"
+
+
+def arm_bars_note(baseline: int) -> str:
+    return (
+        f"Gains and losses here are measured against {baseline} copies and are not the "
+        "validated arm calls (figure 2)."
+    )
+
+
+def type_shade_note(cancer_type: str) -> str:
+    return (
+        f"Shading behind each bar: share of TCGA {cancer_type} with this arm gained (above) "
+        "or lost (below); shading 2 copies high = 100%."
+    )
+
+
+def strips_missing_note(version: str) -> str:
+    return (
+        f"The type's values for panel {version} are not packaged with this Onca, so only "
+        "this tumour's mark is drawn; the percentiles are the saved ones."
+    )
+
+
+def _signed(x: float) -> str:
+    text = display("copy_number", abs(x))
+    return text if x == 0 else (D.GAIN_SIGN if x > 0 else D.LOSS_SIGN) + text
+
+
+def arm_bar_rows(panel: TypePanel, chromosomes: Collection[str]) -> list[dict[str, Any]]:
+    """One row per arm in genome order, with the bar clipped and the true value kept."""
+    rows: list[dict[str, Any]] = []
+    for a in panel.arms:
+        if a.chromosome not in chromosomes:
+            continue
+        delta = a.delta
+        capped = delta is not None and abs(delta) > ARM_BARS_CLIP
+        tip = f"Arm {a.arm}: " + (
+            "not called" if delta is None else f"{_signed(delta)} copies vs baseline"
+        )
+        if capped:
+            tip += f" (bar clipped at {ARM_BARS_CLIP:g})"
+        if a.loh:
+            tip += "; copy-neutral LOH"
+        if a.type_gain is not None and a.type_loss is not None:
+            tip += (
+                f"; TCGA {panel.cancer_type}: gained in {display('fraction', a.type_gain)}, "
+                f"lost in {display('fraction', a.type_loss)} (n = {a.type_n})"
+            )
+        shown = 0.0 if delta is None else max(-ARM_BARS_CLIP, min(ARM_BARS_CLIP, delta))
+        rows.append(
+            {
+                "arm": a.arm,
+                "state": a.state,
+                "shown": shown,
+                "capped": capped,
+                "loh": a.loh,
+                "type_up": TYPE_SHADE_SCALE * (a.type_gain or 0.0),
+                "type_down": -TYPE_SHADE_SCALE * (a.type_loss or 0.0),
+                "tooltip": tip,
+            }
+        )
+    return rows
+
+
+def _panel_extra(t: D.FigureTables, panel: TypePanel) -> list[str]:
+    return [panel_source(panel)] + ([PANEL_QC_NOTE] if t.qc_failed else [])
+
+
+def arm_bars_chart(t: D.FigureTables, opts: Options) -> Chart:
+    """Figure 7: copies above or below the tumour's own baseline (2, or 4 when doubled), per
+    arm, with the TCGA type's arm gain and loss shares shaded behind."""
+    panel = t.panel
+    if not isinstance(panel, TypePanel):
+        gap = panel if isinstance(panel, D.Gap) else D.Gap(NO_BASELINE)
+        title = title_block(t, opts, ARM_BARS_DEFAULT_TITLE, [])
+        return gap_chart(gap, opts).properties(title=title)
+    if panel.baseline is None:
+        title = title_block(t, opts, ARM_BARS_DEFAULT_TITLE, _panel_extra(t, panel))
+        return gap_chart(D.Gap(NO_BASELINE), opts).properties(title=title)
+    b = panel.baseline
+    extra = [
+        arm_bars_note(b),
+        type_shade_note(panel.cancer_type),
+        ARM_BARS_LOH_NOTE,
+        *_panel_extra(t, panel),
+    ]
+    title = title_block(t, opts, arm_bars_title(b), extra)
+    rows = arm_bar_rows(panel, t.chromosomes)
+    order = [r["arm"] for r in rows]
+    tip = [alt.Tooltip("tooltip:N", title="arm")]
+    x = alt.X("arm:O", sort=order, title="Chromosome arm", axis=alt.Axis(labelAngle=-90))
+    scale = alt.Scale(domain=[-ARM_BARS_DOMAIN, ARM_BARS_DOMAIN], nice=False)
+    base = alt.Chart(_inline(rows))
+    gain_c, loss_c = str(opts["fig.colours.gain"]), str(opts["fig.colours.loss"])
+    shades = [
+        base.mark_bar(color=colour, opacity=T.TYPE_SHADE_OPACITY).encode(
+            x=x, y=alt.Y(f"{field}:Q", scale=scale), y2=alt.datum(0), tooltip=tip
+        )
+        for field, colour in (("type_up", gain_c), ("type_down", loss_c))
+    ]
+    states = ["gain", "loss", "neutral", "not_called"]
+    words = [D.STATE_WORDS[s] for s in states]
+    colours = [gain_c, loss_c, str(opts["fig.colours.neutral"]), T.NOT_CALLED_COLOUR]
+    bars = base.mark_bar(width={"band": T.ARM_BAR_BAND}).encode(
+        x=x,
+        y=alt.Y(
+            "shown:Q",
+            scale=scale,
+            title=f"Copies above or below {b} (clipped at {ARM_BARS_CLIP:g})",
+        ),
+        y2=alt.datum(0),
+        color=alt.Color(
+            "state:N",
+            scale=alt.Scale(domain=states, range=colours),
+            title="Against baseline",
+            legend=alt.Legend(labelExpr=_label_expr(states, words)),
+        ),
+        tooltip=tip,
+    )
+    zero = (
+        alt.Chart(_inline([{"y": 0.0}]))
+        .mark_rule(color=T.REFERENCE_COLOUR)
+        .encode(y=alt.Y("y:Q", scale=scale))
+    )
+    loh = (
+        base.transform_filter("datum.loh")
+        .mark_point(
+            shape=T.MAP_LOH_MARKER_SHAPE,
+            filled=True,
+            size=T.MAP_LOH_MARKER_SIZE,
+            color=str(opts["fig.colours.loh"]),
+            stroke=T.MAP_LOH_MARKER_STROKE,
+            strokeWidth=T.MAP_LOH_MARKER_STROKE_WIDTH,
+        )
+        .encode(x=x, y=alt.datum(ARM_BARS_LOH_Y), tooltip=tip)
+    )
+    return alt.layer(*shades, bars, zero, loh).properties(
+        width=_f(opts, "fig.width"), height=_f(opts, "fig.height"), title=title
+    )
+
+
+def strip_rows(t: D.FigureTables, panel: TypePanel) -> list[dict[str, Any]]:
+    """Figure 8's marks: the type's values (faint ticks) and the tumour's value, per measure."""
+    out: list[dict[str, Any]] = []
+    for row, text in zip(panel.rows, panel_rows(panel), strict=True):
+        label = text["text"] + ("" if row.validated else " (not validated)")
+        out += [
+            {"measure": row.measure, "label": label, "kind": "type", "value": v, "badge": ""}
+            for v in t.panel_values.get(row.measure, [])
+        ]
+        out.append(
+            {
+                "measure": row.measure,
+                "label": label,
+                "kind": "tumour",
+                "value": row.value,
+                "badge": text["badge"],
+            }
+        )
+    return out
+
+
+def panel_strips_chart(t: D.FigureTables, opts: Options) -> Chart:
+    """Figure 8: one strip per measure; faint ticks are the TCGA type's values and the large
+    mark is this tumour (dark when validated, grey when not)."""
+    panel = t.panel
+    if not isinstance(panel, TypePanel):
+        gap = panel if isinstance(panel, D.Gap) else D.Gap(NO_PANEL_ROWS)
+        return gap_chart(gap, opts).properties(title=title_block(t, opts, STRIPS_TITLE, []))
+    extra = [panel_heading(panel), STRIPS_KEY, *_panel_extra(t, panel)]
+    if panel.rows and not t.panel_values:
+        extra.append(strips_missing_note(panel.panel_version))
+    title = title_block(t, opts, STRIPS_TITLE, extra)
+    if not panel.rows:
+        return gap_chart(D.Gap(NO_PANEL_ROWS), opts).properties(title=title)
+    rows = strip_rows(t, panel)
+    size = _f(opts, "fig.font_size")
+    colour = alt.Color(
+        "badge:N",
+        scale=alt.Scale(
+            domain=["validated", "not validated"],
+            range=[T.STRIP_VALIDATED_COLOUR, T.STRIP_NOT_VALIDATED_COLOUR],
+        ),
+        title="This tumour",
+    )
+    strips = []
+    for measure in dict.fromkeys(r["measure"] for r in rows):
+        mine = [r for r in rows if r["measure"] == measure]
+        base = alt.Chart(_inline(mine))
+        x = alt.X("value:Q", scale=alt.Scale(zero=False, nice=False), title=None)
+        ticks = (
+            base.transform_filter("datum.kind === 'type'")
+            .mark_tick(color=T.STRIP_TICK_COLOUR, opacity=T.STRIP_TICK_OPACITY)
+            .encode(x=x)
+        )
+        point = (
+            base.transform_filter("datum.kind === 'tumour'")
+            .mark_point(filled=True, size=T.STRIP_MARK_SIZE, shape=T.STRIP_MARK_SHAPE)
+            .encode(x=x, color=colour, tooltip=[alt.Tooltip("label:N", title="measure")])
+        )
+        strips.append(
+            alt.layer(ticks, point).properties(
+                width=_f(opts, "fig.width") * T.STRIP_WIDTH_RATIO,
+                height=T.STRIP_HEIGHT,
+                title=alt.TitleParams(
+                    text=mine[0]["label"], anchor="start", font=T.FONT, fontSize=size
+                ),
+            )
+        )
+    chart: alt.VConcatChart = alt.vconcat(*strips).properties(title=title)
+    return chart

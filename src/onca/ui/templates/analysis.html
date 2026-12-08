@@ -49,6 +49,26 @@
 <ul class="reference-lines">{% for line in view.reference_lines %}<li>{{ line }}</li>{% endfor %}</ul>
 {% endif %}
 </section>
+<section id="type-panel">
+{% if view.panel.heading %}
+<h2>{{ view.panel.heading }}</h2>
+<p class="muted panel-source">{{ view.panel.source }}</p>
+{% if view.panel.qc_note %}<p class="panel-qc-note">{{ view.panel.qc_note }}</p>{% endif %}
+<table class="key-numbers type-panel-table">
+<thead><tr><th scope="col">Measure</th><th scope="col">Value</th><th scope="col">Among TCGA tumours of this type</th><th scope="col">Status</th></tr></thead>
+<tbody>
+{% for r in view.panel.rows %}<tr><td>{{ r.measure }}</td><td>{{ r.value }}</td><td>{{ r.percentile }}</td><td><span class="badge">{{ r.badge }}</span>{% if r.reason %} <span class="muted">{{ r.reason }}</span>{% endif %}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+<p class="panel-doubling">{{ view.panel.doubling }}</p>
+<p class="panel-departures">{{ view.panel.departures }}</p>
+<p class="muted">Figures 7 and 8 below draw this comparison.</p>
+{% else %}
+<h2>How this tumour compares with TCGA</h2>
+<p class="muted">{{ view.panel.unavailable }}</p>
+{% endif %}
+</section>
 
 <section id="findings">
 <h2>Findings</h2>

@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -22,6 +22,9 @@ from onca.precision import display
 from onca.qc import verdict_line
 from onca.results import AnalysisResults, read_results
 from onca.tools.base import ToolStatus
+from onca.type_panel import load_type_panel
+from onca.type_panel_compute import TypePanel
+from onca.type_panel_display import panel_unavailable
 
 FigureErrorKind = Literal[
     "missing", "mismatch", "damaged", "results", "zoom", "folder", "comparison", "stale", "cap"
@@ -660,6 +663,40 @@ class FigureTables:
     evolution: EvolutionReading | Gap
     window: Window | None = None
     zoom: dict[str, list[dict[str, Any]]] | None = None
+    panel: TypePanel | Gap | None = None
+    panel_values: dict[str, list[float]] = field(default_factory=dict)
+    qc_failed: bool = False
+
+
+STRIP_QUANTILES = 101  # faint ticks per measure in figure 8: every percentile of the type
+
+
+def panel_table(results: AnalysisResults) -> TypePanel | Gap:
+    """The saved TCGA type comparison, or a gap carrying the reason there is none."""
+    if results.type_panel is not None:
+        return results.type_panel
+    return Gap(str(panel_unavailable(results)))
+
+
+def panel_values(panel: TypePanel | Gap) -> dict[str, list[float]]:
+    """Each panel measure's TCGA values, thinned to every percentile, for the strips. Read from
+    the packaged panel only when it is the version the analysis saved; otherwise empty, so a
+    saved analysis is never drawn against a different panel."""
+    if isinstance(panel, Gap):
+        return {}
+    packaged = load_type_panel()
+    dist = packaged.types.get(panel.cancer_type)
+    if packaged.version != panel.panel_version or dist is None:
+        return {}
+    out: dict[str, list[float]] = {}
+    for row in panel.rows:
+        values = dist.measures.get(row.measure)
+        if not values:
+            continue
+        last = len(values) - 1
+        picks = sorted({round(i * last / (STRIP_QUANTILES - 1)) for i in range(STRIP_QUANTILES)})
+        out[row.measure] = [values[i] for i in picks]
+    return out
 
 
 def figure_tables(inp: FigureInput, opts: Options, window: Window | None = None) -> FigureTables:
@@ -683,4 +720,7 @@ def figure_tables(inp: FigureInput, opts: Options, window: Window | None = None)
             evolution=inp.results.evolution or Gap(EVOLUTION_GAP),
             window=window,
             zoom=None if window is None else zoom_rows(inp, window, opts),
+            panel=(panel := panel_table(inp.results)),
+            panel_values=panel_values(panel),
+            qc_failed=inp.results.qc is not None and inp.results.qc.verdict == "fails",
         )

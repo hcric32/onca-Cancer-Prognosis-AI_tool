@@ -43,6 +43,7 @@ from onca.params import PARAMS
 from onca.qc import check_table_markdown, not_run_line, purity_note_lines, verdict_line
 from onca.results import AnalysisResults
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
+from onca.type_panel_display import old_reference_comparisons, panel_markdown
 
 REPORT_MODEL = "claude-opus-5-5"
 ReportSection = Literal["summary", "genome_state", "reference_comparison", "caveats"]
@@ -196,7 +197,7 @@ def deterministic_caveats(results: AnalysisResults) -> list[str]:
         # Every outcome, passed or failed, is shown (spec §6.5).
         lines = validation_status.known_biology_lines(r.tool_name, by_call=by_call)
         out += [f"{r.title}: {line}" for line in lines]
-    if any(not c.validated for c in results.reference_comparisons):
+    if any(not c.validated for c in old_reference_comparisons(results)):
         out.append("Some reference percentiles are not validated (see results.json).")
     if results.qc is not None:
         out.append(verdict_line(results.qc))
@@ -389,6 +390,8 @@ def render_markdown(
             items += report.caveats
         lines += [f"- {t}" for t in items] if items else [EMPTY_SECTION]
         lines.append("")
+        if key == "genome_state":
+            lines += panel_markdown(results)
     if report.removed:
         n = len(report.removed)
         noun = "statement was" if n == 1 else "statements were"

@@ -51,6 +51,8 @@ from onca.results import AnalysisResults, write_results
 from onca.tools.base import ToolStatus
 from onca.tools.cin_signatures import DrewsBackend
 from onca.tools.registry import default_tools
+from onca.type_panel_display import cli_line as type_panel_cli_line
+from onca.type_panel_display import old_reference_comparisons
 
 app = typer.Typer(help="Onca — genome instability and tumour evolution (research use only).")
 reference_app = typer.Typer(help="Reference cohort data.")
@@ -146,7 +148,8 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
         typer.echo(tool_status_line(r))
     if (licence := licence_line(results)) is not None:
         typer.echo(licence)
-    for c in results.reference_comparisons:
+    typer.echo(type_panel_cli_line(results))
+    for c in old_reference_comparisons(results):
         typer.echo("  " + reference_line(c, " (see caveat above)"))
 
 

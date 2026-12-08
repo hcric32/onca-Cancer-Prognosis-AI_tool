@@ -190,7 +190,7 @@ def test_skipped_tools_still_exit_0(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert "install-drews" in result.stdout or "not installed" in result.stdout
 
 
-def test_cin_caveat_licence_and_unvalidated_percentiles_are_printed(
+def test_cin_caveat_licence_and_old_percentiles_outside_panel_are_printed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     data_dir = tmp_path / "data"
@@ -220,7 +220,9 @@ def test_cin_caveat_licence_and_unvalidated_percentiles_are_printed(
     assert backend.licence_notice in result.stdout
     cx1 = [line for line in result.stdout.splitlines() if "cin_signatures.CX1" in line]
     ploidy = [line for line in result.stdout.splitlines() if "ploidy.ploidy" in line]
-    assert cx1 and all("(unvalidated)" in line for line in cx1)
+    # CX1 is in the TCGA type comparison, so its old reference line is no longer printed.
+    assert not cx1
+    assert "Compared with TCGA BRCA:" in result.stdout
     assert vs.tool_caveat("cin_signatures") in result.stdout
     assert ploidy and not any("(unvalidated)" in line for line in ploidy)
 

@@ -93,6 +93,7 @@ VALIDATED_2026_11_21 = {"evolution.arm_loh"}
 # Validated under rule B (Harry 2026-12-02; addendum approval 5818048): check 1w passed on
 # PCAWG whole genomes and check 1 (TCGA, still not enough data 89/100) did not fail.
 VALIDATED_2026_12_03 = {"evolution.timing.gain"}
+VALIDATED_2026_12_09 = {"subclonal.presence"}  # check S2 (presence only) passed
 
 
 def test_shipped_status_matches_owner_decision_2026_10_01() -> None:
@@ -108,6 +109,7 @@ def test_shipped_status_matches_owner_decision_2026_10_01() -> None:
         *VALIDATED_2026_11_10,
         *VALIDATED_2026_11_21,
         *VALIDATED_2026_12_03,
+        *VALIDATED_2026_12_09,
     }
     assert {"gene_cn", "wgii", "cin_signatures"} <= set(status)
     for name in ("ploidy", "wgd"):
@@ -377,6 +379,7 @@ def test_packaged_validated_set_unchanged_and_nothing_blocks() -> None:
         *VALIDATED_2026_11_10,
         *VALIDATED_2026_11_21,
         *VALIDATED_2026_12_03,
+        *VALIDATED_2026_12_09,
     }
     assert all(not vs.blocking_checks(e) for e in s.values() if e.validated)
     # deep deletion stays unvalidated: its GISTIC check still blocks

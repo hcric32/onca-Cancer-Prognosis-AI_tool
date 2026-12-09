@@ -1031,3 +1031,32 @@ Interpretive decisions, fixed now, before the test set:
 5. **Clonal fraction.** The signed gap (fit minus truth) is reported descriptively, without a mark.
 6. **Pilot timing.** The pilot timed the test plan on the first tuning simulations (`pilot`, set `pilot_tuning`, under `subclonal_s2/`). It never touches the test set, and its rows are not scored.
 7. **Bugs.** If a bug is found after the test run, the test set is not run again. The bug is reported to Harry.
+
+### Check S2: test-set result (left for Harry before committing)
+
+The test set was run once with `scripts/validation/subclonal_s2.py test` at the committed cut-offs (100 SNVs, nrpcc 6, share 5%; commit 303d9a3). It took 17 minutes on 8 workers. A pilot of the same plan on 8 tuning simulations had taken 39 s. Scope: 245 test simulations, 1,622 cases above the gate, 0 fit failures, 39 sweep cases skipped. Nothing was changed after the results were seen.
+
+**S2 verdict: PASS.**
+
+| Mark | Result | Bound |
+|---|---|---|
+| S2a | 0.000 (n 210 cases); joint test 0 of 30 simulations, Wilson upper 0.114 | ≤ 0.10; upper bound ≤ 0.20 |
+| S2b | 0.906 (n 1,336) | ≥ 0.80 |
+| S2d | 0.041 (n 1,622) | ≤ 0.10 |
+| S2e | 0.910 (n 245) | ≥ 0.50 |
+
+Minimum data: 30 truly clonal and 202 clear-subclone simulations (needed 25 and 60).
+
+Descriptive only (no mark):
+
+- **Clonal fraction:** signed gap, fit minus truth, mean +0.12 and median +0.08.
+- **Secondary PCAWG comparison:** 100 held-out tumours at the S2 cut-offs, 83 answered. Agreement with the Dentro consensus was 0.75 against any consensus subclone and 0.89 against a subclone holding at least 5% of SNVs. This is agreement, not accuracy.
+
+Written, uncommitted, for Harry:
+
+- `subclonal_checks.json`: `s2_results`;
+- the checks doc: "S2 results";
+- `validation_status.json`: `subclonal.presence` set to validated; `subclonal.clonal_fraction` stays not validated;
+- `subclonal_cutoffs.json`: status `S2`; 100 SNVs, nrpcc 6, share 0.05, ±0.15 (still provisional).
+
+Display (commit 601afe1, whatever S2 shows): the clonal-fraction line is followed by "It tends to read high: in checks on simulated tumours it was about 0.1 above the true value on average." and the S1 credit line. This applies to the report, the browser analysis and comparison pages, the CLI and the comparison summary; the chat gets no sentence. Separate flags (commit ed8183a): `SubclonalEvidence.validated` stays the presence flag, and a new `clonal_fraction_validated` (default False; old results load with False) follows `subclonal.clonal_fraction`. The clonal-fraction line in the report, browser and comparison adds "(not validated)" whenever its status differs from presence, and the chat value `subclonal:clonal_fraction` uses the new flag, so the clonal fraction never reads validated while presence is.

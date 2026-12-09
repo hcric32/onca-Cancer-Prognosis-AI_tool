@@ -35,5 +35,21 @@
     "min_clonal_sims": 25,
     "min_subclone_sims": 60,
     "approval_commit": "be3d803"
+  },
+  "s2_results": {
+    "run_date": "2026-12-09",
+    "verdict": "pass",
+    "cutoffs": {"min_snvs": 100, "min_nrpcc": 6, "cluster_share": 0.05},
+    "cutoffs_commit": "303d9a3",
+    "test_sims": 245,
+    "cases_above_gate": 1622,
+    "fit_failures": 0,
+    "s2a": {"value": 0.0, "n": 210, "joint_k": 0, "joint_n": 30, "wilson_upper": 0.1135, "passed": true},
+    "s2b": {"value": 0.9057, "n": 1336, "passed": true},
+    "s2d": {"value": 0.0407, "n": 1622, "passed": true},
+    "s2e": {"value": 0.9102, "n": 245, "passed": true},
+    "n_clonal_sims": 30,
+    "n_subclone_sims": 202,
+    "recorded_in": "docs/methods-and-changes-log.md; docs/validation/subclonal-checks.md (S2 results)"
   }
 }

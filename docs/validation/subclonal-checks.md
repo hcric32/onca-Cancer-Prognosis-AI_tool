@@ -173,3 +173,54 @@ about 0.1 above the true value on average.` The S1 credit line appears with it.
 
 **Secondary (descriptive only):** after the test set, the held-out PCAWG comparison from S1's plan
 at the S2 cut-offs, reported as agreement, never accuracy.
+
+## S2 results (2026-12-09)
+
+**Verdict: PASS.** All four marks were met and the minimum data was reached. Under the approved
+outcome, `subclonal.presence` becomes validated (WGS-like input only). `subclonal.clonal_fraction`
+stays not validated. This verdict goes to Harry before any status change is committed.
+
+The cut-offs were chosen mechanically from the cached S1 tuning rows and committed before the test
+set was opened (commit 303d9a3): **100 SNVs, nrpcc 6, cluster share 5%**. Every depth level met
+the marks for both share options. At 50 SNVs, S2d failed (0.112). At 100 SNVs both shares met the
+marks, so the tie went to 5%. The test set (245 simulations) was then run once with
+`scripts/validation/subclonal_s2.py test`. There were 1,622 cases above the gate and 0 fit
+failures.
+
+| Mark | Result (pooled; joint test, count sweep at 100 SNVs, depth sweep at nrpcc 6) | Mark |
+|---|---|---|
+| S2a (yes when truly clonal) | 0.000 (0 of 210 cases); joint test 0 of 30 simulations, 95% Wilson upper bound 0.114 | ≤ 0.10 and upper bound ≤ 0.20 |
+| S2b (yes with a clear subclone) | 0.906 (n 1,336 cases) | ≥ 0.80 |
+| S2d (collapse guard refusals) | 0.041 (n 1,622) | ≤ 0.10 |
+| S2e (joint-test simulations passing the gate) | 0.910 (223 of 245) | ≥ 0.50 |
+| Minimum data | 30 truly clonal, 202 clear-subclone simulations | ≥ 25 and ≥ 60 |
+
+Each part separately: the joint test gave S2a 0/30, S2b 0.948, S2d 0.039. The count sweep gave
+S2a 0/90, S2b 0.891, S2d 0.046. The depth sweep gave S2a 0/90, S2b 0.906, S2d 0.036.
+
+What this does and does not show:
+
+- **It is a check on simulations.** The test simulations come from one simulator. Their depth is
+  about 30-40×, and their copy number is whole-number, with each subclonal segment given its
+  dominant state.
+- **The upper bound rests on few simulations.** Only 30 test simulations are truly clonal, which
+  is why S2a is judged by its upper bound. "No yes in 30" allows a true false-"yes" rate of up to
+  about 11%.
+- **"No" does not mean "clonal".** About 1 in 10 clear subclones were missed (S2b 0.906).
+- **The clonal fraction was not checked.** It still reads high. Descriptively, the test-set mean
+  signed gap (fit minus truth) was +0.12 and the median +0.08 (n 1,556 answered cases); there is
+  no mark for it.
+
+**Secondary (descriptive only, agreement, not accuracy).** The comparison used 100 held-out PCAWG
+tumours at the S2 cut-offs, measured against the Dentro consensus. 83 were answered and 17 were
+refused (9 low depth, 6 collapse guard, 2 too few SNVs).
+
+- **Against any consensus subclone below CCF 0.9:** agreement was 0.75. Onca said "yes" in 44 of
+  64 tumours where the consensus has a subclone, and "no" in 18 of 19 where it has none.
+- **Against a consensus subclone holding at least 5% of SNVs:** agreement was 0.89 (43 of 50 and
+  31 of 33).
+- **Clonal fraction:** the median gap to the consensus clonal fraction was 0.01. This is not
+  independent evidence on the clonal fraction, because the consensus itself comes from similar
+  clustering methods on the same data.
+
+Checked on simulations from Dentro et al. 2021 (CC BY 4.0).

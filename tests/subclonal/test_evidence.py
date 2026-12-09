@@ -103,10 +103,10 @@ def test_gate_reasons() -> None:
     out = compute_subclonal(profile(), mutations(99), 2.0, None, "wgs", run=fake)
     _refused(out, fake, "Too few SNVs to judge (99; needs 100 or more).")
     assert out.n_snvs == 99
-    # low depth: depth 30, purity 0.5, ploidy 2 -> nrpcc 7.5
-    out = compute_subclonal(profile(), mutations(150, depth=30, alt=8), 2.0, None, "wgs", run=fake)
-    _refused(out, fake, "Read depth is too low to judge (nrpcc 8; needs 10 or more).")
-    assert out.nrpcc == pytest.approx(7.5)
+    # low depth: depth 20, purity 0.5, ploidy 2 -> nrpcc 5 (S2 cut-off: 6)
+    out = compute_subclonal(profile(), mutations(150, depth=20, alt=5), 2.0, None, "wgs", run=fake)
+    _refused(out, fake, "Read depth is too low to judge (nrpcc 5; needs 6 or more).")
+    assert out.nrpcc == pytest.approx(5.0)
 
 
 def test_qc_passes_with_warnings_still_runs() -> None:
@@ -128,8 +128,10 @@ def test_assay_rule_b(monkeypatch: pytest.MonkeyPatch) -> None:
         assert out.assay == assay
 
 
-def test_unvalidated_by_default() -> None:
-    assert _run(fit_table((700, 1.0), (300, 0.5))).validated is False
+def test_shipped_flags_after_s2() -> None:
+    # Check S2 validated presence only (WGS); the clonal fraction stays not validated.
+    out = _run(fit_table((700, 1.0), (300, 0.5)))
+    assert out.validated is True and out.clonal_fraction_validated is False
 
 
 def test_cap_10000_seeded() -> None:
@@ -167,12 +169,13 @@ def test_ploidy_from_tool_when_profile_has_none() -> None:
 def test_cutoffs_file_and_copy() -> None:
     cut = ev.load_cutoffs()
     assert cut == {
-        "status": "provisional",
+        "status": "S2",
         "min_snvs": 100,
-        "min_nrpcc": 10,
+        "min_nrpcc": 6,
         "cluster_share": 0.05,
         "clonal_fraction_uncertainty": 0.15,
-        "source": "clone test 2026-12-09 (provisional)",
+        "source": "check S2 (presence only) passed 2026-12-09; cut-offs tuned on the tuning set "
+        "(docs/validation/subclonal-checks.md); clonal-fraction uncertainty still provisional",
     }
     assert _run(fit_table((700, 1.0), (300, 0.5))).cutoffs == cut
 

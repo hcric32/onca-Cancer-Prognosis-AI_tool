@@ -1,8 +1,8 @@
 {
-  "status": "provisional",
+  "status": "S2",
   "min_snvs": 100,
-  "min_nrpcc": 10,
+  "min_nrpcc": 6,
   "cluster_share": 0.05,
   "clonal_fraction_uncertainty": 0.15,
-  "source": "clone test 2026-12-09 (provisional)"
+  "source": "check S2 (presence only) passed 2026-12-09; cut-offs tuned on the tuning set (docs/validation/subclonal-checks.md); clonal-fraction uncertainty still provisional"
 }

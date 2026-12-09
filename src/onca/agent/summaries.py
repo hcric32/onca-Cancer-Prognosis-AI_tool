@@ -369,7 +369,8 @@ def _subclonal_values(
         values[vid] = Value(
             id=vid,
             display=text,
-            validated=ev.validated,
+            # The clonal fraction has its own status; the rest follow presence.
+            validated=ev.clonal_fraction_validated if key == "clonal_fraction" else ev.validated,
             result_id="",
             exploratory=exploratory,
             name=name,

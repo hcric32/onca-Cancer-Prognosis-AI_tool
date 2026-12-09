@@ -70,3 +70,16 @@ def test_old_comparison_file_still_reads() -> None:
     from onca.compare.model import ComparisonFile
 
     assert ComparisonFile.model_fields["subclonal"].default_factory is list
+
+
+def test_compare_clonal_fraction_labelled_by_its_own_flag(tmp_path: Path) -> None:
+    e = _ev("yes", validated=True, clonal_fraction_validated=False)
+    a = _tumour(tmp_path, "A", subclonal=e, given=True)
+    b = _tumour(tmp_path, "B", subclonal=None, given=False)
+    cf = build_comparison(
+        load_tumour_set([("A", a), ("B", b)], None, False), resolve_compare_params({})
+    )
+    side = cf.subclonal[0]
+    assert side.badge == "validated"
+    assert side.clonal_fraction == "0.62 (±0.15) (not validated)"
+    assert "clonal fraction 0.62 (±0.15) (not validated)" in summary_text(cf)

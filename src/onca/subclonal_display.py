@@ -48,7 +48,20 @@ def heading(ev: SubclonalEvidence) -> str:
 
 
 def badge(ev: SubclonalEvidence) -> str:
+    """The block's badge: the presence answer's status."""
     return "validated" if ev.validated else "not validated"
+
+
+def clonal_fraction_badge(ev: SubclonalEvidence) -> str:
+    """The clonal fraction's own status (S2 validated presence only)."""
+    return "validated" if ev.clonal_fraction_validated else "not validated"
+
+
+def clonal_fraction_label(ev: SubclonalEvidence) -> str:
+    """` (not validated)` after the fraction when its status differs from the block's badge;
+    otherwise empty, and the block's badge labels it."""
+    own = clonal_fraction_badge(ev)
+    return "" if own == badge(ev) else f" ({own})"
 
 
 def clonal_fraction_text(ev: SubclonalEvidence) -> str | None:
@@ -66,7 +79,7 @@ def nrpcc_text(ev: SubclonalEvidence) -> str | None:
 def clonal_fraction_line(ev: SubclonalEvidence) -> str | None:
     if (text := clonal_fraction_text(ev)) is None:
         return None
-    return f"Approximate clonal fraction: {text}"
+    return f"Approximate clonal fraction: {text}{clonal_fraction_label(ev)}"
 
 
 def clonal_fraction_notes(ev: SubclonalEvidence | None) -> list[str]:

@@ -58,11 +58,15 @@ class SubclonalEvidence(BaseModel):
     snv_ccfs: list[float]
     pyclone_version: str | None
     cutoffs: dict[str, float | str]
-    validated: bool
+    validated: bool = Field(description="Presence (the yes/no answer) is validated for this input.")
     qc_flags: list[str]
     notes: list[str] = Field(
         default_factory=list,
         description="Notes from joining the SNVs to the segments (dropped SNVs, low overlap).",
+    )
+    clonal_fraction_validated: bool = Field(
+        default=False,
+        description="The clonal fraction is validated for this input (False in older results).",
     )
 
 
@@ -157,9 +161,9 @@ def subclonal_with_table(
         version: str | None = None,
         fitted: pd.DataFrame | None = None,
     ) -> tuple[SubclonalEvidence, pd.DataFrame | None]:
-        validated = (
-            feature_validated("subclonal.presence") and INPUT_OUTSIDE_VALIDATION not in flags
-        )
+        inside = INPUT_OUTSIDE_VALIDATION not in flags
+        validated = feature_validated("subclonal.presence") and inside
+        cf_validated = feature_validated("subclonal.clonal_fraction") and inside
         table_out: pd.DataFrame | None = None
         if joined is not None:
             table_out = joined.copy()
@@ -183,6 +187,7 @@ def subclonal_with_table(
             validated=validated,
             qc_flags=flags,
             notes=notes,
+            clonal_fraction_validated=cf_validated,
         )
         return out, table_out
 

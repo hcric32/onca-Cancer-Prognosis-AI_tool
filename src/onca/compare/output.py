@@ -45,6 +45,7 @@ from onca.subclonal_display import (
     CLONAL_FRACTION_NOTE,
     CREDIT_LINE,
     badge,
+    clonal_fraction_label,
     subclonal_lines,
 )
 from onca.type_panel_display import (
@@ -304,6 +305,8 @@ def subclonal_side(t: Tumour) -> SubclonalSide:
     cf = "" if ev.clonal_fraction is None else f"{ev.clonal_fraction:.2f}"
     if cf and ev.uncertainty is not None:
         cf += f" (±{ev.uncertainty:.2f})"
+    if cf:
+        cf += clonal_fraction_label(ev)
     return SubclonalSide(
         label=t.label,
         available=True,

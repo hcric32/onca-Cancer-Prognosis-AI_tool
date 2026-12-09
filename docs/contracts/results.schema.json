@@ -1011,6 +1011,12 @@
           ],
           "title": "Clonal Fraction"
         },
+        "clonal_fraction_validated": {
+          "default": false,
+          "description": "The clonal fraction is validated for this input (False in older results).",
+          "title": "Clonal Fraction Validated",
+          "type": "boolean"
+        },
         "cutoffs": {
           "additionalProperties": {
             "anyOf": [
@@ -1112,6 +1118,7 @@
           "title": "Uncertainty"
         },
         "validated": {
+          "description": "Presence (the yes/no answer) is validated for this input.",
           "title": "Validated",
           "type": "boolean"
         }

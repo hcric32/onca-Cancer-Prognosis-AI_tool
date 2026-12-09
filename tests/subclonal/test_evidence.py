@@ -7,7 +7,7 @@ import pytest
 
 from onca.qc import QCVerdict
 from onca.subclonal import evidence as ev
-from onca.subclonal.evidence import compute_subclonal, read_fit
+from onca.subclonal.evidence import SubclonalEvidence, compute_subclonal, read_fit
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION
 from tests.helpers import patch_validated
 from tests.subclonal.helpers import fit_table, mutations, profile
@@ -175,3 +175,22 @@ def test_cutoffs_file_and_copy() -> None:
         "source": "clone test 2026-12-09 (provisional)",
     }
     assert _run(fit_table((700, 1.0), (300, 0.5))).cutoffs == cut
+
+
+def test_clonal_fraction_has_its_own_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Presence validated (S2) while the clonal fraction is not: the two flags differ.
+    patch_validated(monkeypatch, "subclonal.presence")
+    wgs = _run(fit_table((700, 1.0), (300, 0.5)), assay="wgs")
+    assert wgs.validated is True and wgs.clonal_fraction_validated is False
+    patch_validated(monkeypatch, "subclonal.presence", "subclonal.clonal_fraction")
+    both = _run(fit_table((700, 1.0), (300, 0.5)), assay="wgs")
+    assert both.validated and both.clonal_fraction_validated
+    exome = _run(fit_table((700, 1.0), (300, 0.5)), assay="exome")
+    assert not exome.validated and not exome.clonal_fraction_validated
+
+
+def test_old_evidence_without_the_flag_loads() -> None:
+    out = _run(fit_table((700, 1.0), (300, 0.5)))
+    data = out.model_dump()
+    del data["clonal_fraction_validated"]
+    assert SubclonalEvidence.model_validate(data).clonal_fraction_validated is False

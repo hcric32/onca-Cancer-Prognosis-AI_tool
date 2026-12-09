@@ -36,7 +36,7 @@ def _claim(text: str) -> Claim:
 
 
 def test_values_are_slots_only() -> None:
-    summary, values = _summary(_ev("yes", validated=True), True)
+    summary, values = _summary(_ev("yes", validated=True, clonal_fraction_validated=True), True)
     assert values["subclonal:answer"].display == "yes"
     assert values["subclonal:clonal_fraction"].display.startswith("0.62")
     assert values["subclonal:nrpcc"].display == "18"
@@ -98,3 +98,12 @@ def test_policy_blocks_outlook_with_subclonal() -> None:
     _, values = _summary(_ev("yes"), True)
     got = check_claim(_claim("A subclonal population means a poor outlook."), _ctx(values))
     assert got is not None and got.startswith("outside Onca's scope")
+
+
+def test_clonal_fraction_value_uses_its_own_flag() -> None:
+    _, values = _summary(_ev("yes", validated=True, clonal_fraction_validated=False), True)
+    assert values["subclonal:answer"].validated
+    assert values["subclonal:nrpcc"].validated and values["subclonal:n_snvs"].validated
+    assert not values["subclonal:clonal_fraction"].validated
+    _, values = _summary(_ev("yes", validated=True, clonal_fraction_validated=True), True)
+    assert values["subclonal:clonal_fraction"].validated

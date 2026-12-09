@@ -201,3 +201,22 @@ def test_note_not_in_chat() -> None:
     summary, _ = build_summary(_results(_ev("yes"), True), Pseudonyms())
     sent = summary.model_dump_json()
     assert "tends to read high" not in sent and "Dentro" not in sent
+
+
+def test_clonal_fraction_labelled_by_its_own_flag() -> None:
+    # Presence validated, clonal fraction not: presence badge "validated", the fraction line
+    # labelled "not validated" on every surface that labels it.
+    e = _ev("yes", validated=True, clonal_fraction_validated=False)
+    r = _results(e, True)
+    assert sd.badge(e) == "validated" and sd.clonal_fraction_badge(e) == "not validated"
+    line = "Approximate clonal fraction: 0.62 (±0.15) (not validated)"
+    assert line in sd.subclonal_lines(r)
+    md = sd.subclonal_markdown(r)
+    assert f"- {line}\n" in md and "- Status: validated" in md
+    block = sd.analysis_block(r)
+    assert block["badge"] == "validated" and block["clonal_fraction"] == line
+    # Same status as the block: the block's badge labels it; the exact copy is unchanged.
+    both = _ev("yes", validated=True, clonal_fraction_validated=True)
+    assert "Approximate clonal fraction: 0.62 (±0.15)" in sd.subclonal_lines(_results(both, True))
+    neither = _ev("yes")
+    assert sd.clonal_fraction_line(neither) == "Approximate clonal fraction: 0.62 (±0.15)"

@@ -137,7 +137,9 @@ def test_markdown_subsection() -> None:
     assert sd.FOOTER in md
 
 
-def test_cli_prints_line_after_type_panel(tmp_path: Path, monkeypatch: object) -> None:
+def test_cli_prints_no_subclonal_line_without_mutation_file(
+    tmp_path: Path, monkeypatch: object
+) -> None:
     monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))  # type: ignore[attr-defined]
     seg = tmp_path / "t.tsv"
     rows = ["chromosome\tstart\tend\ttotal_cn", "1\t1\t248956422\t2", "2\t1\t242193529\t3"]
@@ -157,8 +159,8 @@ def test_cli_prints_line_after_type_panel(tmp_path: Path, monkeypatch: object) -
     )
     assert result.exit_code == 0, result.output
     lines = result.output.splitlines()
-    assert sd.NO_MUTATIONS in lines
-    assert "TCGA" in lines[lines.index(sd.NO_MUTATIONS) - 1]
+    assert sd.NO_MUTATIONS not in lines
+    assert not any(line.startswith("Subclonal evidence") for line in lines)
 
 
 NOTE = (

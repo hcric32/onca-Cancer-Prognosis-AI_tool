@@ -103,9 +103,9 @@ def test_gate_reasons() -> None:
     out = compute_subclonal(profile(), mutations(99), 2.0, None, "wgs", run=fake)
     _refused(out, fake, "Too few SNVs to judge (99; needs 100 or more).")
     assert out.n_snvs == 99
-    # low depth: depth 20, purity 0.5, ploidy 2 -> nrpcc 5 (S2 cut-off: 6)
+    # low depth: depth 20, purity 0.5, ploidy 2 -> nrpcc 5 (shipped cut-off: 10)
     out = compute_subclonal(profile(), mutations(150, depth=20, alt=5), 2.0, None, "wgs", run=fake)
-    _refused(out, fake, "Read depth is too low to judge (nrpcc 5; needs 6 or more).")
+    _refused(out, fake, "Read depth is too low to judge (nrpcc 5; needs 10 or more).")
     assert out.nrpcc == pytest.approx(5.0)
 
 
@@ -171,11 +171,14 @@ def test_cutoffs_file_and_copy() -> None:
     assert cut == {
         "status": "S2",
         "min_snvs": 100,
-        "min_nrpcc": 6,
+        "min_nrpcc": 10,
         "cluster_share": 0.05,
         "clonal_fraction_uncertainty": 0.15,
         "source": "check S2 (presence only) passed 2026-12-09; cut-offs tuned on the tuning set "
-        "(docs/validation/subclonal-checks.md); clonal-fraction uncertainty still provisional",
+        "(docs/validation/subclonal-checks.md); clonal-fraction uncertainty still provisional; "
+        "min_nrpcc was raised from S2's tuned 6 to 10 by Harry on 2026-12-10 as a "
+        "deliberate, more cautious choice (S2 supported 6; evidence for nrpcc 6-10 is "
+        "simulated read thinning only)",
     }
     assert _run(fit_table((700, 1.0), (300, 0.5))).cutoffs == cut
 

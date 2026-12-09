@@ -160,7 +160,8 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
     if (licence := licence_line(results)) is not None:
         typer.echo(licence)
     typer.echo(type_panel_cli_line(results))
-    typer.echo(subclonal_cli_line(results))
+    if results.mutations_given is True:  # no mutation file: stay quiet here
+        typer.echo(subclonal_cli_line(results))
     for note in subclonal_cli_notes(results):
         typer.echo(note)
     for c in old_reference_comparisons(results):

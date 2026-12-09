@@ -36,6 +36,7 @@ def test_analyse_writes_results_and_explains_skips(
     assert data["tool_results"]["wgd"]["status"] == "skipped"
     assert data["tool_results"]["cin_signatures"]["status"] == "skipped"  # < 20 events; no R needed
     assert "To unlock Whole-genome doubling" in result.output
+    assert "Subclonal evidence" not in result.output  # no mutation file: no line
 
 
 def test_analyse_input_error_exit_code(tmp_path: Path) -> None:

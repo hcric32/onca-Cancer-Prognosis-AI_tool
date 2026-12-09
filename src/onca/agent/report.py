@@ -122,7 +122,8 @@ Write the report as claims:
 - Use kind "observation" for what the data show and "interpretation" for what it may
   mean; interpretations cite the glossary entries they rest on.
 - Never mention therapies, drugs, treatment, prognosis, survival, diagnosis or clinical
-  recommendations. Onca is for research use only.
+  recommendations, and never call a tumour aggressive, dangerous or lethal or describe its
+  outlook. Onca is for research use only.
 - Say plainly when something cannot be determined from these inputs.
 - Sections: "summary" (a few plain-language claims), "genome_state", "reference_comparison"
   (only when percentile values are present) and "caveats" (limitations you notice; Onca

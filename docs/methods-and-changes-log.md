@@ -861,3 +861,17 @@ The saved comparison is now shown in the written report (a subsection under Geno
 The old reference lines printed only for ploidy, `wgd.fraction_major_cn_ge_2` and `loh.homdel_fraction`. These tumours are themselves in the TCGA group, so their percentiles include themselves (as the spec states). Not run here: a model-written report and a live chat answer (both send data to the model and cost money); the report section, the CLI line and the chat slots are checked by the tests instead.
 
 **Tests.** `pixi run lint` passes; `pixi run test`: 2,344 passed, 1 skipped, 62 deselected (one capture test, `test_old_results_without_flag_unchanged`, was updated to pop the new `type_panel` summary entry, as it already does for `quality` and `evolution`).
+
+## 2026-12-09 — Harry's decisions on the three open items; policy filter widened (branch `policy-outlook-wording`)
+
+**Decisions (Harry, 2026-12-09).**
+
+1. **Policy filter:** block prognosis by another name. `grounding.POLICY` now also removes claims containing `outlook*`, `aggressiv*`, `*danger*`, `lethal*`, `deadl*` and `fatal*` (reason `outside Onca's scope`). This closes the gap recorded under Task 4-7 above ("poor outlook", "worse outlook", "aggressive tumour", "more dangerous"). The chat and report system prompts now also tell the model never to call a tumour aggressive, dangerous or lethal or to describe its outlook, so fewer claims are written only to be removed. No fixed Onca text uses these words (checked with a search of `src/`). Tests: 13 new cases in `tests/agent/test_grounding.py`.
+2. **Chat lookup tool over the type panel:** not built. The chat's summary values already cover every row the panel shows; revisit if real chat questions go beyond them.
+3. **Throwaway clone test (spec §5.3):** approved as the research report proposes. Compare clone count, cluster CCFs and clonal fraction with the Dentro consensus on about 20 open ICGC tumours (cluster and tumour level only; per-mutation results are controlled), and get per-mutation truth from open simulated tumours (Mendeley, CC BY 4.0). Includes downsampling to 25-500 mutations. Exploration only, no pass mark.
+
+**Correction to an earlier note.** "Consensus subclonal reconstructions are controlled" was only half right: they are controlled per mutation and open per cluster (Dentro et al. GitHub repository). TRACERx Zenodo 7018497 is restricted.
+
+**Still open for Harry:** whether Part 1 carries the two "associated with" lines the research report proposes (WGD in advanced KRAS-mutant colorectal / TP53-wild-type ER+ breast, Bielski 2018; FGA/aneuploidy in prostate, Hieronymus 2018 and Stopsack 2019). Both are on the report's must-verify list first.
+
+**Tests.** `pixi run test`: 2,357 passed, 1 skipped, 62 deselected; `pixi run lint` passes; `tests/agent` rerun after the prompt edit: 795 passed.

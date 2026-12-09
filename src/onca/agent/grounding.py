@@ -62,7 +62,9 @@ POLICY = re.compile(
     r"(?:sensitiv|respon|resistan)\w*" + _SEP + r"to|"
     r"life" + _SEP + r"expectan\w*|mortality|cur(?:e|ed|es|able|ative)|outcome\w*|relapse\w*|"
     r"malignan\w*|benign|metasta\w*|syndrome|pathogenic|"
-    r"(?:high|low|poor|favou?rable)" + _SEP + r"risk\w*)\b",
+    r"(?:high|low|poor|favou?rable)" + _SEP + r"risk\w*|"
+    # Prognosis by another name (Harry, 2026-12-09): outlook, aggression, danger, lethality.
+    r"outlook\w*|aggressiv\w*|\w*danger\w*|lethal\w*|deadl\w*|fatal\w*)\b",
     re.I,
 )
 # Words that assert how a change arose or when; the comparison chat removes them (spec §5).

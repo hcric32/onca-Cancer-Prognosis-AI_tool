@@ -670,6 +670,29 @@ def test_risk_wording_is_outside_scope(text: str) -> None:
     assert _reason(text) == "outside Onca's scope"
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "This points to a poor outlook.",
+        "A worse outlook than most.",
+        "The outlook is bad.",
+        "A favourable outlook.",
+        "This is an aggressive tumour.",
+        "It looks more aggressive than its type.",
+        "It behaves aggressively.",
+        "High aggressiveness is seen.",
+        "This tumour is more dangerous.",
+        "A dangerous profile.",
+        "A lethal pattern.",
+        "This is a deadly tumour.",
+        "A fatal course.",
+    ],
+)
+def test_outlook_and_aggression_wording_is_outside_scope(text: str) -> None:
+    # Harry 2026-12-09: Onca shows evidence and never states a prognosis by another name.
+    assert _reason(text) == "outside Onca's scope"
+
+
 def _flags_ctx(**refs: RefStatus) -> GroundingContext:
     values = {
         **VALUES,

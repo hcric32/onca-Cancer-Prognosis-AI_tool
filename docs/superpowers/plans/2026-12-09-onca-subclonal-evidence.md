@@ -424,6 +424,7 @@ Jinja2/FastAPI, pytest. Run everything in WSL with `~/.pixi/bin/pixi run …`.
   - `score_marks(test: pd.DataFrame, cutoffs: dict, spec: S1Spec) -> dict`.
 
 - [ ] **Step 1: Write failing tests on small synthetic tables:**
+  - `test_dominant_segments_keeps_subclonal_with_largest_ccf`;
   - `test_refuses_without_approval_commit` (exit 2, as `pcawg_timing._refuse_unapproved`);
   - `test_thin_reads_expected_depth`;
   - `test_choose_cutoffs_smallest_passing_grid_value` and

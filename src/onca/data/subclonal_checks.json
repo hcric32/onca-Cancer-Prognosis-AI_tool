@@ -1,0 +1,16 @@
+{
+  "s1a_max": 0.10,
+  "s1b_min": 0.80,
+  "s1c_within": 0.15,
+  "s1c_share": 0.80,
+  "s1d_max": 0.10,
+  "s1e_min": 0.50,
+  "min_clonal_sims": 25,
+  "min_subclone_sims": 60,
+  "snv_grid": [50, 100, 200, 300, 500],
+  "nrpcc_grid": [6, 8, 10, 12, 15],
+  "share_options": [0.05, 0.02],
+  "draws": 3,
+  "seed": 20261209,
+  "approval_commit": null
+}

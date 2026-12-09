@@ -935,3 +935,7 @@ Largest-subclone CCF gap (where both have one): median 0.05-0.07 at every level.
 5. **Mutation count matters little between 25 and full** (per-mutation accuracy 0.84 → 0.87, ARI 0.42 → 0.51); method and depth limit the result more than count. Combined with the real tumours, the honest statement is: below about 100 SNVs detection of any subclone falls (real tumours 56-71%), but even at full count the subclone *count* and *exact clonal fraction* are not reliable with this clusterer and these settings.
 
 **Limits.** One clusterer (PyClone-VI 0.2.0, default priors), one density pre-set (beta-binomial), one cluster-share rule, 20 simulations of one simulator; depth not varied independently of count.
+
+### Check S1 written (Part 2, subclonal evidence; branch `clone-test`)
+
+`docs/validation/subclonal-checks.md` and `src/onca/data/subclonal_checks.json` (`approval_commit` null, pending Harry) written before any code that runs the check. `scripts/validation/subclonal_s1_split.py` split the 479-simulation pool (clone-test 20 and Sim_500_1 excluded), seed 20261209, stratified by true cluster count: tuning 234 (1-cluster 16, 2: 12, 3: 62, 4: 71, 5: 73), test 245 (1-cluster 30, 2: 11, 3: 61, 4: 70, 5: 73). Split sha256 `1e7307be00853cc7a593c739f2b4dc3512c0625772717a776cd862b3bcb9b068`.

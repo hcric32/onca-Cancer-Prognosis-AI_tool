@@ -14,6 +14,7 @@ from onca.ui.app import UiSettings
 
 MAX_UPLOAD_BYTES = 200_000_000
 EXTENSION = re.compile(r"^\.[A-Za-z0-9]{1,8}(\.gz)?$")
+MUTATION_EXTENSIONS = (".maf", ".vcf", ".gz")
 _CHUNK = 1 << 20
 
 
@@ -30,11 +31,19 @@ def _extension(filename: str | None) -> str:
 
 
 def store_upload(
-    settings: UiSettings, upload: UploadFile, *, max_bytes: int = MAX_UPLOAD_BYTES
+    settings: UiSettings,
+    upload: UploadFile,
+    *,
+    max_bytes: int = MAX_UPLOAD_BYTES,
+    allowed: tuple[str, ...] | None = None,
 ) -> Path:
+    """Store an upload; ``allowed`` limits it to those file endings (``.gz`` may follow any)."""
+    suffix = _extension(upload.filename)
+    if allowed is not None and not suffix.endswith(allowed):
+        raise UploadError(f"This file type is not accepted here (use {', '.join(allowed)}).")
     folder = settings.data_dir / "ui" / "uploads" / uuid.uuid4().hex
     folder.mkdir(parents=True)
-    target = folder / f"input{_extension(upload.filename)}"
+    target = folder / f"input{suffix}"
     size = 0
     try:
         with target.open("wb") as out:

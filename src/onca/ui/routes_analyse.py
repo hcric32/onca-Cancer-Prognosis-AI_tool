@@ -22,6 +22,7 @@ from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
 from onca.formatting import purity_problem
 from onca.genome import GenomeBuild, parse_build
 from onca.ingest.formats import load_profile
+from onca.ingest.mutations import read_mutations
 from onca.params import PARAMS, ParamError, number_text, parse_set, resolve_user_params
 from onca.reference.store import load_default_reference
 from onca.results import read_results, write_results
@@ -30,10 +31,16 @@ from onca.tools.registry import default_tools
 from onca.ui.app import UiSettings, render
 from onca.ui.jobs import Job
 from onca.ui.library import analyses_dir
-from onca.ui.uploads import UploadError, store_upload
+from onca.ui.uploads import MUTATION_EXTENSIONS, UploadError, store_upload
 
 router = APIRouter()
 
+ASSAYS = {
+    "wgs": "Whole genome",
+    "exome": "Exome",
+    "panel": "Panel",
+    "not_stated": "Not stated",
+}
 REFERENCE_SUBDIR = ("reference", "ascat_tcga_hg19")
 NOT_RESULTS = "This zip is not an Onca results folder."
 MAX_UNZIPPED_BYTES = 200_000_000
@@ -99,6 +106,12 @@ def analyse_form(request: Request) -> HTMLResponse:
         cancer_types=_reference_codes(settings),
         params=list(PARAMS.values()),
         number_text=number_text,
+        assays=[
+            ("not_stated", "Not stated"),
+            ("wgs", "Whole genome"),
+            ("exome", "Exome"),
+            ("panel", "Panel"),
+        ],
     )
 
 
@@ -122,6 +135,9 @@ def start_analysis(
     purity: Annotated[str, Form()] = "",
     ploidy: Annotated[str, Form()] = "",
     set_: Annotated[list[str] | None, Form(alias="set")] = None,
+    mutations: Annotated[UploadFile | None, File()] = None,
+    mutation_sample: Annotated[str, Form()] = "",
+    assay: Annotated[str, Form()] = "not_stated",
 ) -> JSONResponse:
     settings: UiSettings = request.app.state.settings
     try:
@@ -133,12 +149,25 @@ def start_analysis(
         if not cancer_type.strip():
             raise InputError("Choose a cancer type.")
         user_params = resolve_user_params(parse_set(set_ or []))
+        if assay not in ASSAYS:
+            raise InputError(
+                f"Data type must be one of: {', '.join(ASSAYS.values())} (got {assay!r})."
+            )
     except (ValueError, InputError, ParamError) as exc:
         return _bad(str(exc))
+    has_mutations = mutations is not None and bool(mutations.filename)
     try:
         stored = store_upload(settings, file)
     except UploadError as exc:
         return _bad(str(exc))
+    stored_mutations: Path | None = None
+    if has_mutations:
+        assert mutations is not None
+        try:
+            stored_mutations = store_upload(settings, mutations, allowed=MUTATION_EXTENSIONS)
+        except UploadError as exc:
+            shutil.rmtree(stored.parent, ignore_errors=True)
+            return _bad(f"Mutation file: {exc}")
     label = client_label(file.filename)
 
     def run(job: Job) -> object:
@@ -153,6 +182,9 @@ def start_analysis(
             ploidy_value,
             user_params,
             label,
+            stored_mutations,
+            mutation_sample.strip() or None,
+            assay,
         )
 
     job = request.app.state.jobs.submit("analyse", run)
@@ -170,14 +202,31 @@ def _analyse(
     ploidy: float | None,
     user_params: dict[str, dict[str, Param]],
     label: str,
+    stored_mutations: Path | None = None,
+    mutation_sample: str | None = None,
+    assay: str = "not_stated",
 ) -> object:
-    """Run one analysis; the upload is removed afterwards, whether it worked or not."""
+    """Run one analysis; the uploads are removed afterwards, whether it worked or not."""
     try:
         return _analyse_stored(
-            settings, job, stored, build, cancer_type, sample, purity, ploidy, user_params, label
+            settings,
+            job,
+            stored,
+            build,
+            cancer_type,
+            sample,
+            purity,
+            ploidy,
+            user_params,
+            label,
+            stored_mutations,
+            mutation_sample,
+            assay,
         )
     finally:
         shutil.rmtree(stored.parent, ignore_errors=True)
+        if stored_mutations is not None:
+            shutil.rmtree(stored_mutations.parent, ignore_errors=True)
 
 
 def _analyse_stored(
@@ -191,6 +240,9 @@ def _analyse_stored(
     ploidy: float | None,
     user_params: dict[str, dict[str, Param]],
     label: str,
+    stored_mutations: Path | None = None,
+    mutation_sample: str | None = None,
+    assay: str = "not_stated",
 ) -> object:
     try:
         profile = load_profile(stored, build, sample, purity, ploidy)
@@ -201,12 +253,22 @@ def _analyse_stored(
     if profile.sample_label == stored.name.split(".")[0]:
         # The ingest named the sample after our stored file; use the user's own file name.
         profile = profile.model_copy(update={"sample_label": label})
+    mutation_set = None
+    if stored_mutations is not None:
+        mutation_set = read_mutations(stored_mutations, mutation_sample)
     try:
         store = load_default_reference(reference_dir(settings))
     except ReferenceDataError as exc:
         raise InputError(f"Reference problem: {exc}") from exc
     results, bundle = run_analysis_with_evidence(
-        profile, default_tools(), cancer_type=cancer_type, reference=store, params=user_params
+        profile,
+        default_tools(),
+        cancer_type=cancer_type,
+        reference=store,
+        params=user_params,
+        mutations=mutation_set,
+        assay=assay,
+        user_purity=purity is not None,
     )
     built = work_dir(settings)
     try:
@@ -221,6 +283,10 @@ def _analyse_stored(
     inputs = settings.data_dir / "ui" / "inputs" / name
     inputs.mkdir(parents=True)
     shutil.copy2(stored, inputs / stored.name)
+    if stored_mutations is not None:
+        shutil.copy2(
+            stored_mutations, inputs / stored_mutations.name.replace("input", "mutations", 1)
+        )
     job.redirect = f"/analysis/{name}"
     return name
 

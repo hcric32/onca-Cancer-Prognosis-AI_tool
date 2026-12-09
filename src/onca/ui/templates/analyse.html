@@ -11,6 +11,20 @@
     <input type="file" id="file" name="file" required>
   </p>
   <p>
+    <label for="mutations">Mutations (optional): MAF or VCF with read depths</label><br>
+    <input type="file" id="mutations" name="mutations" accept=".maf,.vcf,.gz">
+  </p>
+  <p>
+    <label for="mutation_sample">Mutation file sample (optional; needed for a tumour-normal VCF)</label><br>
+    <input type="text" id="mutation_sample" name="mutation_sample">
+  </p>
+  <p>
+    <label for="assay">Data type</label><br>
+    <select id="assay" name="assay">
+      {% for value, label in assays %}<option value="{{ value }}"{% if value == "not_stated" %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </p>
+  <p>
     <label for="build">Genome build</label><br>
     <select id="build" name="build">
       <option value="GRCh37">GRCh37 (hg19)</option>

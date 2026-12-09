@@ -44,11 +44,22 @@ def badge(ev: SubclonalEvidence) -> str:
     return "validated" if ev.validated else "not validated"
 
 
-def clonal_fraction_line(ev: SubclonalEvidence) -> str | None:
+def clonal_fraction_text(ev: SubclonalEvidence) -> str | None:
+    """The fraction as shown, with its spread: `0.62 (±0.15)`."""
     if ev.clonal_fraction is None:
         return None
     spread = "" if ev.uncertainty is None else f" (±{ev.uncertainty:.2f})"
-    return f"Approximate clonal fraction: {ev.clonal_fraction:.2f}{spread}"
+    return f"{ev.clonal_fraction:.2f}{spread}"
+
+
+def nrpcc_text(ev: SubclonalEvidence) -> str | None:
+    return None if ev.nrpcc is None else f"{ev.nrpcc:.0f}"
+
+
+def clonal_fraction_line(ev: SubclonalEvidence) -> str | None:
+    if (text := clonal_fraction_text(ev)) is None:
+        return None
+    return f"Approximate clonal fraction: {text}"
 
 
 def subclonal_lines(results: AnalysisResults) -> list[str]:

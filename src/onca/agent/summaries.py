@@ -4,6 +4,7 @@ leave the machine (M1b §4.1), plus the local value registry used to fill slots.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
@@ -32,6 +33,16 @@ from onca.precision import display
 from onca.qc import check_value_name, purity_note_lines, verdict_line_with_limits
 from onca.reference.store import PANCAN
 from onca.results import AnalysisResults, ReferenceComparison
+from onca.subclonal_display import (
+    ANSWER_WORDS,
+    FOOTER,
+    REFUSAL_HEADING,
+    SECTION_HEADING,
+    clonal_fraction_text,
+    nrpcc_text,
+    state,
+    subclonal_lines,
+)
 from onca.tools.base import ToolResult, ToolStatus
 from onca.type_panel_display import (
     PANEL_QC_NOTE,
@@ -191,6 +202,8 @@ class AnalysisSummary(BaseModel):
     # The TCGA type comparison: heading (or why there is none), source line and QC note. Its
     # numbers are values ("typepanel:" ids), never text here.
     type_panel: list[str] = Field(default_factory=list)
+    # The subclonal evidence block. Its numbers are values ("subclonal:" ids), never text here.
+    subclonal: list[str] = Field(default_factory=list)
 
 
 def format_scalar(key: str, value: object) -> str:
@@ -320,6 +333,58 @@ def _panel_values(
             name=f"{prefix.rstrip(': ')} {where}",
         )
     return lines
+
+
+_NUMBER_PAREN = re.compile(r"\s*\([^)]*\d[^)]*\)")
+
+
+def _safe_reason_line(reason: str) -> str:
+    """A refusal reason without its number (few SNVs, low depth) or free text (failed fit)."""
+    if reason.startswith("The fit failed"):
+        return "The fit failed."
+    return _NUMBER_PAREN.sub("", reason)
+
+
+def _subclonal_values(
+    results: AnalysisResults, values: dict[str, Value], id_prefix: str, exploratory: bool
+) -> list[str]:
+    """Add the subclonal evidence's four numbers as values and return its text lines. Mutation
+    positions and per-SNV fractions never leave the machine."""
+    if state(results) != "evidence":
+        return subclonal_lines(results)
+    ev = results.subclonal
+    assert ev is not None
+    shown: list[tuple[str, str, str]] = [
+        ("answer", ANSWER_WORDS[ev.answer], "Subclonal evidence: answer"),
+        ("n_snvs", str(ev.n_snvs), "Subclonal evidence: SNVs used"),
+    ]
+    if (depth_text := nrpcc_text(ev)) is not None:
+        shown.append(("nrpcc", depth_text, "Subclonal evidence: read depth (nrpcc)"))
+    if (fraction_text := clonal_fraction_text(ev)) is not None:
+        shown.append(
+            ("clonal_fraction", fraction_text, "Subclonal evidence: approximate clonal fraction")
+        )
+    for key, text, name in shown:
+        vid = f"{id_prefix}subclonal:{key}"
+        values[vid] = Value(
+            id=vid,
+            display=text,
+            validated=ev.validated,
+            result_id="",
+            exploratory=exploratory,
+            name=name,
+        )
+    p = f"{{{id_prefix}subclonal:"
+    depth = f"{p}nrpcc}}" if ev.nrpcc is not None else "-"
+    if ev.answer == "not_enough_data":
+        return [REFUSAL_HEADING, *(_safe_reason_line(r) for r in ev.reasons)]
+    lines = [
+        f"{SECTION_HEADING} (from {p}n_snvs}} SNVs; nrpcc {depth})",
+        f"Evidence of a subclonal population: {p}answer}}",
+    ]
+    if ev.clonal_fraction is not None:
+        lines.append(f"Approximate clonal fraction: {p}clonal_fraction}}")
+    return [*lines, FOOTER]
 
 
 def _value_name(title: str, vid: str) -> str:
@@ -530,6 +595,7 @@ def build_summary(
         v = percentile_value(c, id_prefix, exploratory=exploratory)
         values[v.id] = v
     type_panel = _panel_values(results, values, id_prefix, exploratory)
+    subclonal = _subclonal_values(results, values, id_prefix, exploratory)
     quality = [verdict_line_with_limits(results.qc), *purity_note_lines(results.qc)]
     if results.qc is not None:
         for check in results.qc.checks:
@@ -572,5 +638,6 @@ def build_summary(
         quality=quality,
         evolution=evolution,
         type_panel=type_panel,
+        subclonal=subclonal,
     )
     return summary, values

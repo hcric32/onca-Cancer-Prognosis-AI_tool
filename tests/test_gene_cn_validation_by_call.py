@@ -19,6 +19,7 @@ from onca.evidence.model import EvidenceBundle, Finding
 from onca.evolution.display import RESEARCH_LINE, evolution_line
 from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.results import AnalysisResults
+from onca.subclonal_display import NO_MUTATIONS
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION
 from onca.tools.registry import default_tools
 from onca.type_panel_display import NO_TYPE_GIVEN
@@ -190,6 +191,8 @@ def test_old_results_without_flag_unchanged(monkeypatch: pytest.MonkeyPatch) -> 
     assert dumped.pop("quality") == ["Input quality: quality checks not run"]
     # It also predates the TCGA type comparison (2026-12-09); no cancer type is given here.
     assert dumped.pop("type_panel") == [NO_TYPE_GIVEN]
+    # And the subclonal evidence (2026-12-09); no mutation file is given here.
+    assert dumped.pop("subclonal") == [NO_MUTATIONS]
     assert dumped == expected["summary"]
     assert {k: v.validated for k, v in values.items()} == expected["validated"]
 

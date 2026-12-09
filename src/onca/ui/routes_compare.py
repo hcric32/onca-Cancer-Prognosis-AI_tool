@@ -17,6 +17,7 @@ from onca.agent.sessions import load_matching_profile
 from onca.compare.model import ComparisonFile
 from onca.compare.output import (
     PANEL_TITLE,
+    SUBCLONAL_TITLE,
     VERDICT_WORDS,
     build_comparison,
     check_out,
@@ -25,6 +26,7 @@ from onca.compare.output import (
     pair_quality_text,
     panel_table,
     read_comparison,
+    subclonal_table,
     summary_text,
     write_comparison,
 )
@@ -241,6 +243,8 @@ def comparison_page(request: Request, name: str) -> HTMLResponse:
         panel_rows=panel_table(cf.type_panel),
         panel_sources=list(dict.fromkeys(s.source for s in cf.type_panel if s.source)),
         panel_old=PANEL_OLD_COMPARISON,
+        subclonal_title=SUBCLONAL_TITLE,
+        subclonal_rows=subclonal_table(cf.subclonal),
     )
 
 

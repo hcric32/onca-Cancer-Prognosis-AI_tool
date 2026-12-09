@@ -50,6 +50,7 @@ from onca.reference.store import (
     unknown_cancer_type_warning,
 )
 from onca.results import AnalysisResults, write_results
+from onca.subclonal_display import cli_line as subclonal_cli_line
 from onca.tools.base import ToolStatus
 from onca.tools.cin_signatures import DrewsBackend
 from onca.tools.registry import default_tools
@@ -158,6 +159,7 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
     if (licence := licence_line(results)) is not None:
         typer.echo(licence)
     typer.echo(type_panel_cli_line(results))
+    typer.echo(subclonal_cli_line(results))
     for c in old_reference_comparisons(results):
         typer.echo("  " + reference_line(c, " (see caveat above)"))
 

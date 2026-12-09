@@ -40,6 +40,7 @@ from onca.evolution.display import (
 from onca.formatting import custom_params_note, licence_line, reference_line, tool_status_line
 from onca.qc import QCVerdictLevel, purity_note_lines, verdict_line_with_limits
 from onca.results import AnalysisResults, read_results
+from onca.subclonal_display import analysis_block
 from onca.tools.base import ToolStatus
 from onca.type_panel_display import (
     PANEL_QC_NOTE,
@@ -114,6 +115,7 @@ class AnalysisView:
     evolution_context: list[str] = field(default_factory=list)
     research_line: str = RESEARCH_LINE
     panel: dict[str, Any] = field(default_factory=dict)
+    subclonal: dict[str, Any] = field(default_factory=dict)
 
 
 def finding_kind(finding_id: str) -> str:
@@ -299,4 +301,5 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
         differs_unavailable=_differs_unavailable(results),
         evolution_context=list(results.evolution.context) if results.evolution else [],
         panel=panel_block(results),
+        subclonal=analysis_block(results),
     )

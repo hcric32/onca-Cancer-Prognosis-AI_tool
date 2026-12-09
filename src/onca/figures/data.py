@@ -21,6 +21,7 @@ from onca.params import PARAMS, value
 from onca.precision import display
 from onca.qc import verdict_line
 from onca.results import AnalysisResults, read_results
+from onca.subclonal.evidence import SubclonalEvidence
 from onca.tools.base import ToolStatus
 from onca.type_panel import load_type_panel
 from onca.type_panel_compute import TypePanel
@@ -666,6 +667,7 @@ class FigureTables:
     panel: TypePanel | Gap | None = None
     panel_values: dict[str, list[float]] = field(default_factory=dict)
     qc_failed: bool = False
+    subclonal: SubclonalEvidence | None = None
 
 
 STRIP_QUANTILES = 101  # faint ticks per measure in figure 8: every percentile of the type
@@ -723,4 +725,5 @@ def figure_tables(inp: FigureInput, opts: Options, window: Window | None = None)
             panel=(panel := panel_table(inp.results)),
             panel_values=panel_values(panel),
             qc_failed=inp.results.qc is not None and inp.results.qc.verdict == "fails",
+            subclonal=inp.results.subclonal,
         )

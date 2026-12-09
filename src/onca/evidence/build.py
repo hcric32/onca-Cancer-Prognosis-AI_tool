@@ -394,6 +394,7 @@ def run_analysis_with_evidence(
         }
     )
     snv_rows: list[dict[str, Any]] = []
+    results = results.model_copy(update={"mutations_given": mutations is not None})
     if mutations is not None:
         try:
             ploidy: float | None = ploidy_and_baseline(profile)[0]

@@ -42,6 +42,7 @@ from onca.evolution.display import (
 from onca.params import PARAMS
 from onca.qc import check_table_markdown, not_run_line, purity_note_lines, verdict_line
 from onca.results import AnalysisResults
+from onca.subclonal_display import subclonal_markdown
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
 from onca.type_panel_display import old_reference_comparisons, panel_markdown
 
@@ -393,6 +394,7 @@ def render_markdown(
         lines.append("")
         if key == "genome_state":
             lines += panel_markdown(results)
+            lines += [subclonal_markdown(results)]
     if report.removed:
         n = len(report.removed)
         noun = "statement was" if n == 1 else "statements were"

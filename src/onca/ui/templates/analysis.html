@@ -70,6 +70,25 @@
 {% endif %}
 </section>
 
+<section id="subclonal">
+{% if view.subclonal.heading %}
+<h2>{{ view.subclonal.heading }}{% if not view.subclonal.refused %} <span class="badge">{{ view.subclonal.badge }}</span>{% endif %}</h2>
+{% if view.subclonal.refused %}
+<ul class="subclonal-reasons">{% for r in view.subclonal.reasons %}<li>{{ r }}</li>
+{% endfor %}</ul>
+{% else %}
+<p class="subclonal-answer">{{ view.subclonal.answer }}</p>
+{% if view.subclonal.clonal_fraction %}<p class="subclonal-fraction">{{ view.subclonal.clonal_fraction }}</p>
+<p class="muted subclonal-credit">{{ view.subclonal.credit }}</p>{% endif %}
+{% if view.subclonal.has_figure %}<p class="muted">Figure 9 below draws each SNV's cancer-cell fraction.</p>{% endif %}
+<p class="muted subclonal-footer">{{ view.subclonal.footer }}</p>
+{% endif %}
+{% else %}
+<h2>Subclonal evidence</h2>
+{% for l in view.subclonal.lines %}<p class="muted">{{ l }}</p>{% endfor %}
+{% endif %}
+</section>
+
 <section id="findings">
 <h2>Findings</h2>
 {% if view.evidence_error %}

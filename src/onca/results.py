@@ -101,6 +101,13 @@ class AnalysisResults(BaseModel):
             "given or for older analyses"
         ),
     )
+    mutations_given: bool | None = Field(
+        default=None,
+        description=(
+            "Whether a mutation file was given at analysis time; None for analyses saved "
+            "before subclonal evidence existed (tells those apart from 'no file given')"
+        ),
+    )
 
 
 def results_json_schema() -> str:

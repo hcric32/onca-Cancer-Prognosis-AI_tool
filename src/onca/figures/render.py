@@ -24,6 +24,7 @@ from onca.figures import data as D
 from onca.figures.options import Options
 from onca.precision import display
 from onca.qc import not_run_line, verdict_line
+from onca.subclonal_display import HISTOGRAM_CAPTION
 from onca.type_panel_compute import TypePanel
 from onca.type_panel_display import (
     PANEL_QC_NOTE,
@@ -62,6 +63,8 @@ def build_charts(t: D.FigureTables, opts: Options) -> dict[str, C.Chart]:
     }
     if t.window is not None:
         out["fig4"] = C.zoom_chart(t, opts)
+    if t.subclonal is not None and t.subclonal.snv_ccfs:
+        out["fig9"] = C.snv_histogram_chart(t, opts)
     return out
 
 
@@ -194,6 +197,8 @@ def _notes(t: D.FigureTables, opts: Options) -> str:
         lines.append(f"  {C.map_caption(t.evolution.departures)}")
         lines += [f"  {n}" for n in C.map_note_lines(t.evolution)]
     lines += _panel_notes(t)
+    if t.subclonal is not None and t.subclonal.snv_ccfs:
+        lines += ["", "Figure 9 - SNV cancer-cell fractions", f"  {HISTOGRAM_CAPTION}"]
     return "\n".join(lines) + "\n"
 
 

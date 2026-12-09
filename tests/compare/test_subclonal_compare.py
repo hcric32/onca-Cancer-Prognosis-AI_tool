@@ -1,0 +1,58 @@
+"""Subclonal evidence side by side on the comparison page and summary."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from onca.compare.output import (
+    SUBCLONAL_TITLE,
+    build_comparison,
+    subclonal_table,
+    summary_text,
+)
+from onca.compare.tumourset import load_tumour_set
+from onca.evidence.build import run_analysis_with_evidence
+from onca.evidence.bundle import write_bundle
+from onca.params import resolve_compare_params
+from onca.results import write_results
+from onca.subclonal_display import NOT_AVAILABLE_OLD
+from onca.tools.registry import default_tools
+from tests.helpers import busy_profile
+from tests.test_cin_signatures import FakeBackend
+from tests.test_subclonal_display import _ev
+
+
+def _tumour(root: Path, label: str, *, subclonal: object, given: bool | None) -> Path:
+    results, bundle = run_analysis_with_evidence(
+        busy_profile(), default_tools(FakeBackend()), cancer_type="BRCA"
+    )
+    results = results.model_copy(update={"subclonal": subclonal, "mutations_given": given})
+    out = root / "analyses" / label
+    out.mkdir(parents=True)
+    write_results(results, out / "results.json")
+    write_bundle(bundle, out, out / "results.json")
+    return out / "results.json"
+
+
+def test_compare_mixes_old_and_new(tmp_path: Path) -> None:
+    new = _tumour(tmp_path, "A", subclonal=_ev("yes"), given=True)
+    old = _tumour(tmp_path, "B", subclonal=None, given=None)
+    none = _tumour(tmp_path, "C", subclonal=None, given=False)
+    ts = load_tumour_set([("A", new), ("B", old), ("C", none)], None, False)
+    cf = build_comparison(ts, resolve_compare_params({}))
+    a, b, c = cf.subclonal
+    assert a.available and a.answer == "yes" and a.badge == "not validated"
+    assert (a.clonal_fraction, a.nrpcc, a.n_snvs) == ("0.62 (±0.15)", "18", "3412")
+    assert not b.available and b.answer == NOT_AVAILABLE_OLD
+    assert not c.available and "add a mutation file" in c.answer
+    rows = {r["measure"]: [x["text"] for x in r["cells"]] for r in subclonal_table(cf.subclonal)}
+    assert rows["Answer"][1] == NOT_AVAILABLE_OLD
+    assert rows["nrpcc"] == ["18", "-", "-"]
+    text = summary_text(cf)
+    assert f"{SUBCLONAL_TITLE}:" in text and NOT_AVAILABLE_OLD in text
+
+
+def test_old_comparison_file_still_reads() -> None:
+    from onca.compare.model import ComparisonFile
+
+    assert ComparisonFile.model_fields["subclonal"].default_factory is list

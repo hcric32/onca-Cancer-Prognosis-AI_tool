@@ -25,6 +25,7 @@ from onca.figures import data as D
 from onca.figures import theme as T
 from onca.figures.options import Options
 from onca.precision import display
+from onca.subclonal_display import HISTOGRAM_CAPTION
 from onca.type_panel_compute import TypePanel
 from onca.type_panel_display import PANEL_QC_NOTE, panel_heading, panel_rows, panel_source
 
@@ -1142,4 +1143,38 @@ def panel_strips_chart(t: D.FigureTables, opts: Options) -> Chart:
             )
         )
     chart: alt.VConcatChart = alt.vconcat(*strips).properties(title=title)
+    return chart
+
+
+SNV_TITLE = "Cancer-cell fraction of each SNV"
+
+
+def snv_histogram_chart(t: D.FigureTables, opts: Options) -> Chart:
+    """Figure 9: a histogram of each SNV's fitted cancer-cell fraction (bin width 0.05) with a
+    rule at 0.9. It shows no clusters and no clone count."""
+    ev = t.subclonal
+    values = [] if ev is None else ev.snv_ccfs
+    title = title_block(t, opts, SNV_TITLE, [HISTOGRAM_CAPTION])
+    if not values:
+        return gap_chart(D.Gap(HISTOGRAM_CAPTION), opts).properties(title=title)
+    bars = (
+        alt.Chart(_inline([{"ccf": v} for v in values]))
+        .mark_bar(color=T.SNV_BAR_COLOUR)
+        .encode(
+            x=alt.X(
+                "ccf:Q",
+                bin=alt.Bin(step=T.SNV_BIN_WIDTH, extent=[0, 1]),
+                title="Cancer-cell fraction",
+            ),
+            y=alt.Y("count():Q", title="SNVs"),
+        )
+    )
+    rule = (
+        alt.Chart(_inline([{"ccf": T.CLONAL_LINE_AT}]))
+        .mark_rule(color=T.CLONAL_LINE_COLOUR, strokeDash=[4, 3])
+        .encode(x=alt.X("ccf:Q", scale=alt.Scale(domain=[0, 1])))
+    )
+    chart: alt.LayerChart = alt.layer(bars, rule).properties(
+        width=_f(opts, "fig.width") * T.STRIP_WIDTH_RATIO, height=T.SNV_HEIGHT, title=title
+    )
     return chart

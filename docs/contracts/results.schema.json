@@ -1481,6 +1481,19 @@
       "title": "Input Sha256",
       "type": "string"
     },
+    "mutations_given": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Whether a mutation file was given at analysis time; None for analyses saved before subclonal evidence existed (tells those apart from 'no file given')",
+      "title": "Mutations Given"
+    },
     "onca_version": {
       "title": "Onca Version",
       "type": "string"

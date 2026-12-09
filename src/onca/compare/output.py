@@ -23,6 +23,7 @@ from onca.compare.model import (
     ComparisonFile,
     Pair,
     PanelSide,
+    SubclonalSide,
     TumourRef,
     ValuePair,
 )
@@ -39,6 +40,7 @@ from onca.evolution.display import (
 )
 from onca.genome import to_ucsc
 from onca.qc import QUALITY_NOT_RUN_TEXT
+from onca.subclonal_display import ANSWER_WORDS, badge, subclonal_lines
 from onca.type_panel_display import (
     PANEL_QC_NOTE,
     departures_line,
@@ -283,6 +285,67 @@ def panel_lines(sides: list[PanelSide]) -> list[str]:
     return lines + [f"  {x}" for x in sources]
 
 
+SUBCLONAL_TITLE = "Subclonal evidence"
+SUBCLONAL_ROWS = ("Answer", "Approximate clonal fraction", "nrpcc", "SNVs", "Status")
+
+
+def subclonal_side(t: Tumour) -> SubclonalSide:
+    """One tumour's column; an analysis without evidence shows why in the answer cell."""
+    ev = t.results.subclonal
+    if ev is None:
+        line = subclonal_lines(t.results)[0]
+        return SubclonalSide(label=t.label, available=False, answer=line)
+    cf = "" if ev.clonal_fraction is None else f"{ev.clonal_fraction:.2f}"
+    if cf and ev.uncertainty is not None:
+        cf += f" (±{ev.uncertainty:.2f})"
+    return SubclonalSide(
+        label=t.label,
+        available=True,
+        answer=ANSWER_WORDS[ev.answer],
+        clonal_fraction=cf,
+        nrpcc="" if ev.nrpcc is None else f"{ev.nrpcc:.0f}",
+        n_snvs=str(ev.n_snvs),
+        badge=badge(ev),
+        reasons=list(ev.reasons),
+    )
+
+
+def subclonal_table(sides: list[SubclonalSide]) -> list[dict[str, Any]]:
+    """Rows of the side-by-side table, one cell per tumour; "-" where a tumour has no value."""
+
+    def cell(s: SubclonalSide, row: str) -> dict[str, str]:
+        text = {
+            "Answer": s.answer,
+            "Approximate clonal fraction": s.clonal_fraction,
+            "nrpcc": s.nrpcc,
+            "SNVs": s.n_snvs,
+            "Status": s.badge,
+        }[row]
+        return {"text": text or "-", "badge": ""}
+
+    # A tumour with no evidence has its explanation in the answer cell and nothing below it.
+    return [{"measure": r, "cells": [cell(s, r) for s in sides]} for r in SUBCLONAL_ROWS]
+
+
+def subclonal_summary_lines(sides: list[SubclonalSide]) -> list[str]:
+    """The comparison summary's lines for subclonal evidence."""
+    if not sides:
+        return []
+    lines = [f"{SUBCLONAL_TITLE}:"]
+    for s in sides:
+        if not s.available:
+            lines.append(f"  {s.label}: {s.answer}")
+            continue
+        text = f"  {s.label}: {s.answer}"
+        if s.clonal_fraction:
+            text += f", clonal fraction {s.clonal_fraction}"
+        if s.nrpcc:
+            text += f", nrpcc {s.nrpcc}"
+        lines.append(f"{text}, {s.n_snvs} SNVs ({s.badge})")
+        lines += [f"    {r}" for r in s.reasons]
+    return lines
+
+
 def build_comparison(
     ts: TumourSet, params: Mapping[str, float], created_at: str | None = None
 ) -> ComparisonFile:
@@ -307,6 +370,7 @@ def build_comparison(
         pairs=[compare_pair(a, b, overlap) for a, b in ts.pairs()],
         evolution=evolution_lines(ts),
         type_panel=[panel_side(t) for t in ts.tumours],
+        subclonal=[subclonal_side(t) for t in ts.tumours],
     )
 
 
@@ -456,6 +520,8 @@ def summary_text(cf: ComparisonFile) -> str:
         lines += [*cf.evolution, ""]
     if cf.type_panel:
         lines += [*panel_lines(cf.type_panel), ""]
+    if cf.subclonal:
+        lines += [*subclonal_summary_lines(cf.subclonal), ""]
     return "\n".join(lines).rstrip() + "\n"
 
 

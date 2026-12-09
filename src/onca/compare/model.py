@@ -105,6 +105,22 @@ class PanelSide(BaseModel):
     qc_note: str = ""
 
 
+class SubclonalSide(BaseModel):
+    """One tumour's subclonal evidence as the comparison page shows it. Only the answer, the
+    approximate clonal fraction, nrpcc, the SNV count and the badge: never a clone count."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+    available: bool  # False: no mutation file given, or an analysis saved before the feature
+    answer: str  # "yes" / "no" / "not enough data", or the full not-available line
+    clonal_fraction: str = ""
+    nrpcc: str = ""
+    n_snvs: str = ""
+    badge: str = ""
+    reasons: list[str] = Field(default_factory=list)
+
+
 class ComparisonFile(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -120,3 +136,4 @@ class ComparisonFile(BaseModel):
     pairs: list[Pair]
     evolution: list[str] = Field(default_factory=list)  # [] in older files
     type_panel: list[PanelSide] = Field(default_factory=list)  # [] in older files
+    subclonal: list[SubclonalSide] = Field(default_factory=list)  # [] in older files

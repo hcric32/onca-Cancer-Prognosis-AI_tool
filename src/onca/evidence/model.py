@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from onca import params as P
 from onca.precision import DECIMALS, Kind, basis, display
 
-TableName = Literal["segments", "arms", "genes", "regions", "sensitivity"]
+TableName = Literal["segments", "arms", "genes", "regions", "sensitivity", "snvs"]
 FindingStatus = Literal["ok", "skipped", "failed", "withheld"]
 FindingValue = float | int | bool | str | None
 
@@ -183,6 +183,17 @@ COLUMNS: dict[TableName, dict[str, str]] = {
         "call": "call at that value, empty when not checked",
         "holds": "true, false, or not_checked",
         "note": "why a point was not checked, or what moved (region boundaries, genes, baseline)",
+    },
+    "snvs": {
+        "chromosome": "chromosome name, without chr",
+        "position": "1-based position of the single-base change",
+        "ref": "reference base",
+        "alt": "altered base",
+        "ref_count": "reads supporting the reference base",
+        "alt_count": "reads supporting the altered base",
+        "major_cn": "major-allele copy number of the segment holding the SNV (whole number)",
+        "minor_cn": "minor-allele copy number of that segment (whole number)",
+        "ccf": "fitted cancer-cell fraction (PyClone-VI), empty when no fit was made",
     },
 }
 

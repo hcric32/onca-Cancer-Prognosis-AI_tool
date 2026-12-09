@@ -95,15 +95,16 @@ def pyclone_table(snvs: pd.DataFrame, segs: pd.DataFrame, purity: float) -> pd.D
     return table[PYCLONE_COLUMNS]
 
 
-def join_segments(
+def join_with_overlap(
     ms: MutationSet, profile: TumourProfile, purity: float | None = None
-) -> tuple[pd.DataFrame, list[str]]:
+) -> tuple[pd.DataFrame, list[str], float | None]:
     """Join a tumour's SNVs to its copy-number segments for PyClone-VI.
 
     ``purity`` defaults to the profile's. Segments without allele-specific copy number are
     read as all one allele (major = total, minor = 0). Chromosome names are compared without a
     ``chr`` prefix. Returns the table (PyClone-VI's columns plus chromosome and position) and
-    the notes: dropped counts and the low-overlap note."""
+    the notes (dropped counts and the low-overlap note) and the share of eligible SNVs that fall
+    inside a segment (None when there are no SNVs)."""
     p = purity if purity is not None else profile.purity
     snvs = pd.DataFrame(
         {
@@ -130,7 +131,7 @@ def join_segments(
         }
     )
     if snvs.empty:
-        return pd.DataFrame(columns=TABLE_COLUMNS), []
+        return pd.DataFrame(columns=TABLE_COLUMNS), [], None
     table, n_eligible, n_no_segment, n_zero = _join(snvs, segs, float("nan") if p is None else p)
     notes: list[str] = []
     if n_no_segment:
@@ -140,12 +141,21 @@ def join_segments(
         noun = "SNV" if n_zero == 1 else "SNVs"
         notes.append(f"Dropped {n_zero} {noun}: inside a segment with total copy number 0.")
     in_segment = n_eligible - n_no_segment
-    if n_eligible and in_segment / n_eligible < LOW_OVERLAP_FRACTION:
-        pct = round(100 * in_segment / n_eligible)
+    overlap = in_segment / n_eligible if n_eligible else None
+    if overlap is not None and overlap < LOW_OVERLAP_FRACTION:
+        pct = round(100 * overlap)
         notes.append(
             f"Only {pct}% of SNVs fall inside the copy-number segments; check that both files "
             "are from the same tumour and genome build."
         )
+    return table, notes, overlap
+
+
+def join_segments(
+    ms: MutationSet, profile: TumourProfile, purity: float | None = None
+) -> tuple[pd.DataFrame, list[str]]:
+    """``join_with_overlap`` without the overlap share: the table and the notes."""
+    table, notes, _ = join_with_overlap(ms, profile, purity)
     return table, notes
 
 

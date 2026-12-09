@@ -13,8 +13,8 @@ Settings fixed before any fit was run (2026-12-09):
   CCF >= 0.9; subclones = counted clusters with CCF < 0.9; clonal fraction = share of all SNVs in
   clonal clusters.
 
-Run in the `clone` pixi environment. Writes validation/clone_test/fits/ and fits.tsv. Downloaded
-inputs are read as data only.
+Run in the default pixi environment (PyClone-VI is one of its dependencies). Writes
+validation/clone_test/fits/ and fits.tsv. Downloaded inputs are read as data only.
 """
 
 from __future__ import annotations

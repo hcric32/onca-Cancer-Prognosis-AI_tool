@@ -8,14 +8,14 @@ from importlib.resources import files
 from typing import Literal
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from onca.errors import ToolError
 from onca.ingest.mutations import MutationSet
 from onca.models import TumourProfile
 from onca.qc import QCVerdict
 from onca.subclonal import backend
-from onca.subclonal.convert import join_segments, nrpcc
+from onca.subclonal.convert import LOW_OVERLAP_FRACTION, join_with_overlap, nrpcc
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION
 from onca.validation_status import feature_validated
 
@@ -60,6 +60,10 @@ class SubclonalEvidence(BaseModel):
     cutoffs: dict[str, float | str]
     validated: bool
     qc_flags: list[str]
+    notes: list[str] = Field(
+        default_factory=list,
+        description="Notes from joining the SNVs to the segments (dropped SNVs, low overlap).",
+    )
 
 
 def load_cutoffs() -> dict[str, float | str]:
@@ -101,11 +105,31 @@ def compute_subclonal(
     *,
     user_purity: bool = False,
 ) -> SubclonalEvidence:
+    """The subclonal evidence alone; see ``subclonal_with_table``."""
+    return subclonal_with_table(
+        profile, ms, ploidy, qc, assay, cutoffs, run, user_purity=user_purity
+    )[0]
+
+
+def subclonal_with_table(
+    profile: TumourProfile,
+    ms: MutationSet,
+    ploidy: float | None,
+    qc: QCVerdict | None,
+    assay: str,
+    cutoffs: dict[str, float | str] | None = None,
+    run: Callable[..., pd.DataFrame] = backend.run_pyclone,
+    *,
+    user_purity: bool = False,
+) -> tuple[SubclonalEvidence, pd.DataFrame | None]:
     """Judge whether a subclonal population is detectable from one tumour's SNVs.
 
     ``ploidy`` is the ploidy tool's value, used only when the profile has none. The profile's
     purity is used; ``user_purity`` says it came from the user rather than the caller's file.
-    The first failing gate refuses, with its own reason line."""
+    The first failing gate refuses, with its own reason line. Also returns the joined SNV table
+    with each SNV's fitted cancer-cell fraction (``ccf``, NaN where no fit gave one), or None
+    when the run stopped before the join (QC fails, no purity). The table holds positions: it is
+    local data and never goes to the chat model."""
     cut = dict(load_cutoffs() if cutoffs is None else cutoffs)
     assay_v: Literal["wgs", "exome", "panel", "not_stated"] = (
         assay if assay in ("wgs", "exome", "panel") else "not_stated"  # type: ignore[assignment]
@@ -122,6 +146,8 @@ def compute_subclonal(
     share = float(cut["cluster_share"])
     n_snvs = len(ms.snvs)
     depth: float | None = None
+    joined: pd.DataFrame | None = None
+    notes: list[str] = []
 
     def done(
         answer: Answer,
@@ -129,11 +155,19 @@ def compute_subclonal(
         cf: float | None = None,
         ccfs: list[float] | None = None,
         version: str | None = None,
-    ) -> SubclonalEvidence:
+        fitted: pd.DataFrame | None = None,
+    ) -> tuple[SubclonalEvidence, pd.DataFrame | None]:
         validated = (
             feature_validated("subclonal.presence") and INPUT_OUTSIDE_VALIDATION not in flags
         )
-        return SubclonalEvidence(
+        table_out: pd.DataFrame | None = None
+        if joined is not None:
+            table_out = joined.copy()
+            table_out["ccf"] = float("nan")
+            if fitted is not None:
+                by_id = fitted.drop_duplicates("mutation_id").set_index("mutation_id")
+                table_out["ccf"] = table_out["mutation_id"].map(by_id["cellular_prevalence"])
+        out = SubclonalEvidence(
             answer=answer,
             reasons=reasons,
             clonal_fraction=cf,
@@ -148,15 +182,18 @@ def compute_subclonal(
             cutoffs=cut,
             validated=validated,
             qc_flags=flags,
+            notes=notes,
         )
+        return out, table_out
 
     if qc is not None and qc.verdict == "fails":
         return done("not_enough_data", [REASON_QC])
     if purity is None:
         return done("not_enough_data", [REASON_NO_PURITY])
-    table, notes = join_segments(ms, profile, purity)
+    table, notes, overlap = join_with_overlap(ms, profile, purity)
+    joined = table
     n_snvs = len(table)
-    if any(n.startswith("Only ") for n in notes):
+    if overlap is not None and overlap < LOW_OVERLAP_FRACTION:
         flags.append("low_snv_overlap")
     if len(table) < min_snvs:
         return done("not_enough_data", [reason_few_snvs(n_snvs, min_snvs)])
@@ -178,7 +215,8 @@ def compute_subclonal(
     except ToolError as exc:
         return done("not_enough_data", [reason_fit_failed(str(exc))])
     answer, cf, reason = read_fit(res, share)
+    version = backend.pyclone_version()
     if answer == "not_enough_data":
-        return done(answer, [reason] if reason else [])
+        return done(answer, [reason] if reason else [], version=version, fitted=res)
     ccfs = [round(float(x), 3) for x in res["cellular_prevalence"]]
-    return done(answer, [], cf, ccfs, backend.pyclone_version())
+    return done(answer, [], cf, ccfs, version, res)

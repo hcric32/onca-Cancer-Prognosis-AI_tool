@@ -7,6 +7,7 @@ Exit codes: 0 success (skipped tools are fine), 1 a tool FAILED or a command cou
 from __future__ import annotations
 
 import logging
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
@@ -38,6 +39,7 @@ from onca.formatting import (
 )
 from onca.genome import parse_build
 from onca.ingest.formats import load_profile
+from onca.ingest.mutations import read_mutations
 from onca.params import ParamError, load_params_file, parse_set, resolve_user_params
 from onca.qc import not_run_line, purity_note_lines, verdict_line
 from onca.reference.build import build_reference
@@ -68,6 +70,13 @@ app.command("explain")(explain_command)
 app.command("plot")(plot_command)
 app.command("compare")(compare_command)
 app.add_typer(figures_app, name="figures")
+
+
+class Assay(StrEnum):
+    wgs = "wgs"
+    exome = "exome"
+    panel = "panel"
+    not_stated = "not_stated"
 
 
 def warn_about_location(path: Path) -> None:
@@ -194,6 +203,22 @@ def analyse(
     set_: Annotated[
         list[str] | None, typer.Option("--set", help="Change one parameter: key=value")
     ] = None,
+    mutations: Annotated[
+        Path | None,
+        typer.Option(
+            exists=True,
+            dir_okay=False,
+            readable=True,
+            help="Somatic SNVs with read counts (MAF or VCF) for subclonal evidence",
+        ),
+    ] = None,
+    mutation_sample: Annotated[
+        str | None,
+        typer.Option(help="Sample to read in a multi-sample mutation file (e.g. the tumour)"),
+    ] = None,
+    assay: Annotated[
+        Assay, typer.Option(help="How the mutations were sequenced: wgs, exome or panel")
+    ] = Assay.not_stated,
 ) -> None:
     """Analyse one tumour's copy-number segments."""
     warn_about_location(segments)
@@ -215,11 +240,30 @@ def analyse(
     except ValueError as exc:
         raise _input_problem(str(exc)) from exc
 
+    mutation_set = None
+    if mutations is not None:
+        warn_about_location(mutations)
+        try:
+            mutation_set = read_mutations(mutations, mutation_sample)
+        except InputError as exc:
+            raise _input_problem(str(exc), exc.problems) from exc
+        for note in mutation_set.notes:
+            typer.echo(f"Note: {note}")
+    elif mutation_sample is not None or assay is not Assay.not_stated:
+        typer.echo("Note: --mutation-sample and --assay only apply with --mutations.", err=True)
+
     store = _load_reference()
     if store is None:
         typer.echo("Note: no reference cohort built; run `onca reference build` for comparisons.")
     results, bundle = run_analysis_with_evidence(
-        profile, default_tools(), cancer_type=cancer_type, reference=store, params=user_params
+        profile,
+        default_tools(),
+        cancer_type=cancer_type,
+        reference=store,
+        params=user_params,
+        mutations=mutation_set,
+        assay=assay.value,
+        user_purity=purity is not None,
     )
     if store is not None and results.cancer_type_in_reference is False:
         typer.echo(f"WARNING: {unknown_cancer_type_warning(cancer_type, store)}", err=True)

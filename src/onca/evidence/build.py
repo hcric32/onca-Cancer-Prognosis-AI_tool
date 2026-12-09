@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -26,10 +27,13 @@ from onca.evidence.model import (
 from onca.evidence.segments import segments_table
 from onca.evidence.sensitivity import add_sensitivity
 from onca.evolution.reading import assess_evolution
+from onca.ingest.mutations import MutationSet
 from onca.models import TumourProfile
 from onca.qc import assess_quality, finding_warnings
 from onca.reference.store import ReferenceStore, compare_results
 from onca.results import AnalysisResults
+from onca.subclonal import backend
+from onca.subclonal.evidence import subclonal_with_table
 from onca.tools.base import (
     INPUT_OUTSIDE_VALIDATION,
     Param,
@@ -245,6 +249,28 @@ def finalise_findings(
     return out
 
 
+def _snv_rows(table: Any) -> list[dict[str, Any]]:
+    """The joined SNV table as evidence rows (local data only: it holds positions)."""
+    rows: list[dict[str, Any]] = []
+    for r in table.itertuples(index=False):
+        ref, _, alt = str(r.mutation_id).split(":", 2)[2].partition(">")
+        ccf = None if math.isnan(r.ccf) else float(r.ccf)
+        rows.append(
+            {
+                "chromosome": str(r.chromosome),
+                "position": int(r.position),
+                "ref": ref,
+                "alt": alt,
+                "ref_count": int(r.ref_counts),
+                "alt_count": int(r.alt_counts),
+                "major_cn": int(r.major_cn),
+                "minor_cn": int(r.minor_cn),
+                "ccf": ccf,
+            }
+        )
+    return rows
+
+
 def _rows(
     collected: Mapping[str, ToolEvidence | None], table: Literal["arms", "genes", "regions"]
 ) -> list[dict[str, Any]]:
@@ -258,6 +284,7 @@ def _bundle_for(
     collected: dict[str, ToolEvidence | None],
     params: Mapping[str, Mapping[str, Param]],
     sensitivity: bool,
+    snvs: Sequence[dict[str, Any]] = (),
 ) -> EvidenceBundle:
     """Findings, tables and (optionally) sensitivity checks from one pass over the tools."""
     try:
@@ -293,6 +320,7 @@ def _bundle_for(
         "genes": _rows(collected, "genes"),
         "regions": regions,
         "sensitivity": [],
+        "snvs": list(snvs),
     }
     evidence_bundle = EvidenceBundle(
         manifest=Manifest(
@@ -319,7 +347,11 @@ def run_analysis_with_evidence(
     sensitivity: bool = True,
     *,
     bundle: bool = True,
+    mutations: MutationSet | None = None,
+    assay: str = "not_stated",
+    user_purity: bool = False,
 ) -> tuple[AnalysisResults, EvidenceBundle]:
+    """``user_purity``: the profile's purity was given by the user (it wins over the caller's)."""
     collected: dict[str, ToolEvidence | None] = {}
     tool_results: dict[str, ToolResult] = {}
     for t in tools:
@@ -361,6 +393,29 @@ def run_analysis_with_evidence(
             )
         }
     )
+    snv_rows: list[dict[str, Any]] = []
+    if mutations is not None:
+        try:
+            ploidy: float | None = ploidy_and_baseline(profile)[0]
+        except InsufficientDataError:
+            ploidy = None
+        subclonal, snv_table = subclonal_with_table(
+            profile,
+            mutations,
+            ploidy,
+            qc,
+            assay,
+            run=backend.run_pyclone,  # looked up now, so a test can replace it
+            user_purity=user_purity,
+        )
+        results = results.model_copy(
+            update={
+                "subclonal": subclonal,
+                "ingest_notes": [*results.ingest_notes, *subclonal.notes],
+            }
+        )
+        if snv_table is not None:
+            snv_rows = _snv_rows(snv_table)
     if reference is not None:
         results = results.model_copy(
             update={
@@ -385,7 +440,9 @@ def run_analysis_with_evidence(
             tables=empty_tables,
         )
 
-    return results, _bundle_for(results, profile, tools, collected, params or {}, sensitivity)
+    return results, _bundle_for(
+        results, profile, tools, collected, params or {}, sensitivity, snv_rows
+    )
 
 
 MISMATCH_MESSAGE = (

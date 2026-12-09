@@ -13,6 +13,7 @@ from onca.evolution.reading import EvolutionReading
 from onca.genome import GenomeBuild
 from onca.qc import QCVerdict
 from onca.reference.manifest import ReferenceManifest
+from onca.subclonal.evidence import SubclonalEvidence
 from onca.tools.base import ToolResult
 from onca.type_panel_compute import TypePanel
 
@@ -91,6 +92,13 @@ class AnalysisResults(BaseModel):
         description=(
             "Comparison with the TCGA cancer type; None for analyses made before it existed, "
             "or when the cancer type is missing or not in the panel (see cancer_type)."
+        ),
+    )
+    subclonal: SubclonalEvidence | None = Field(
+        default=None,
+        description=(
+            "Subclonal evidence from the user's mutations; None when no mutation file was "
+            "given or for older analyses"
         ),
     )
 

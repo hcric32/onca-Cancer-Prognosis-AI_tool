@@ -978,6 +978,163 @@
       "title": "ReferenceManifest",
       "type": "object"
     },
+    "SubclonalEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "answer": {
+          "enum": [
+            "yes",
+            "no",
+            "not_enough_data"
+          ],
+          "title": "Answer",
+          "type": "string"
+        },
+        "assay": {
+          "enum": [
+            "wgs",
+            "exome",
+            "panel",
+            "not_stated"
+          ],
+          "title": "Assay",
+          "type": "string"
+        },
+        "clonal_fraction": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Clonal Fraction"
+        },
+        "cutoffs": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "title": "Cutoffs",
+          "type": "object"
+        },
+        "n_snvs": {
+          "title": "N Snvs",
+          "type": "integer"
+        },
+        "notes": {
+          "description": "Notes from joining the SNVs to the segments (dropped SNVs, low overlap).",
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "nrpcc": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Nrpcc"
+        },
+        "purity_source": {
+          "enum": [
+            "user",
+            "caller",
+            "none"
+          ],
+          "title": "Purity Source",
+          "type": "string"
+        },
+        "purity_used": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Purity Used"
+        },
+        "pyclone_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pyclone Version"
+        },
+        "qc_flags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Qc Flags",
+          "type": "array"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "snv_ccfs": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Snv Ccfs",
+          "type": "array"
+        },
+        "uncertainty": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Uncertainty"
+        },
+        "validated": {
+          "title": "Validated",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "answer",
+        "reasons",
+        "clonal_fraction",
+        "uncertainty",
+        "n_snvs",
+        "nrpcc",
+        "purity_used",
+        "purity_source",
+        "assay",
+        "snv_ccfs",
+        "pyclone_version",
+        "cutoffs",
+        "validated",
+        "qc_flags"
+      ],
+      "title": "SubclonalEvidence",
+      "type": "object"
+    },
     "TimingDeparture": {
       "additionalProperties": false,
       "properties": {
@@ -1373,6 +1530,18 @@
     "source_format": {
       "title": "Source Format",
       "type": "string"
+    },
+    "subclonal": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SubclonalEvidence"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Subclonal evidence from the user's mutations; None when no mutation file was given or for older analyses"
     },
     "tool_results": {
       "additionalProperties": {

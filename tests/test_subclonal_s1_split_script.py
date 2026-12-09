@@ -39,5 +39,5 @@ def test_split_is_deterministic():
 
 def test_load_s1():
     s = load_s1()
-    assert s.approval_commit is None and s.snv_grid == [50, 100, 200, 300, 500]
+    assert s.approval_commit == "17da5ce" and s.snv_grid == [50, 100, 200, 300, 500]
     assert s.seed == 20261209 and s.share_options == [0.05, 0.02]

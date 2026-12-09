@@ -1060,3 +1060,24 @@ Written, uncommitted, for Harry:
 - `subclonal_cutoffs.json`: status `S2`; 100 SNVs, nrpcc 6, share 0.05, ±0.15 (still provisional).
 
 Display (commit 601afe1, whatever S2 shows): the clonal-fraction line is followed by "It tends to read high: in checks on simulated tumours it was about 0.1 above the true value on average." and the S1 credit line. This applies to the report, the browser analysis and comparison pages, the CLI and the comparison summary; the chat gets no sentence. Separate flags (commit ed8183a): `SubclonalEvidence.validated` stays the presence flag, and a new `clonal_fraction_validated` (default False; old results load with False) follows `subclonal.clonal_fraction`. The clonal-fraction line in the report, browser and comparison adds "(not validated)" whenever its status differs from presence, and the chat value `subclonal:clonal_fraction` uses the new flag, so the clonal fraction never reads validated while presence is.
+
+## 2026-12-09 — Part 2 Task 9: real-tumour check of `onca analyse --mutations` (branch `clone-test`)
+
+Description only; no accuracy claim, and Onca reports no clone count. This checks that the shipped CLI runs end to end on real PCAWG input and prints what the cut-offs say.
+
+**Tumours.** Seeded draw (numpy `default_rng(20261209)`, two names, from the sorted list of cohort tumours that are not grey-listed and are in neither the 20 clone-test tumours nor the 100 held-out tumours of the S1/S2 secondary comparison; 1,662 eligible). Segments from the PCAWG cohort files, SNVs from `pcawg_snvs.parquet` written to a MAF (`~/onca-data/scratch/task9`), purity from the cohort table, `--build hg19`. Command: `onca analyse <segments> --build hg19 --cancer-type <TCGA code> --purity <p> --mutations <maf> --assay <wgs|exome> --out <dir>`.
+
+- A: `046d7386-95c8-4501-9e55-c85bec272a7a` (pancreatic adenocarcinoma, run as PAAD, purity 0.46).
+- B: `db9ce6c6-529c-4da6-92c4-f4f3fc3fe109` (B-cell lymphoma, run as DLBC, purity 0.30).
+- Exome-like inputs: a seeded draw (seed 20261209) of 150 SNVs from each tumour's MAF, run with `--assay exome`.
+
+| Tumour | Assay | SNVs used | nrpcc | Answer | Clonal fraction | Validated badge | Flags / notes |
+|---|---|---|---|---|---|---|---|
+| A | wgs | 3,536 | 16.5 | no | 0.97 (clonal fraction not validated; "tends to read high" line shown) | presence validated | none; 21 SNVs dropped (outside segments or total copy number 0). The fit had a small cluster at CCF 0.36 holding 3% of SNVs, under the 5% share, so the answer is no |
+| B | wgs | 3,041 | 5.4 | not enough data | none | presence validated | read depth below the nrpcc 6 cut-off; no fit run; 30 SNVs dropped |
+| A, 150 SNVs | exome | 134 | 16.5 | no | 0.97 (not validated) | not validated | `input_outside_validation`; 134 after drops |
+| B, 150 SNVs | exome | 140 | 5.4 | not enough data | none | not validated | `input_outside_validation`; same depth refusal |
+
+All four runs exited 0. B did not reach a fit because its depth is below the cut-off, so the exome flag was also checked on A, which did.
+
+Checks after these edits: `pixi run lint` clean (364 files formatted), `pixi run check-files` clean, `pixi run test` 2,478 passed, 1 skipped, 62 deselected (10 min 12 s).

@@ -22,6 +22,8 @@ Supported segment-file formats: `ascat`, `gdc_ascat` (the NCI GDC "Allele-specif
 
 Outputs are written to `results.json`, the contract used by the Onca agent and UI.
 
+Optional subclonal evidence: add `--mutations tumour.maf --assay wgs` (MAF or VCF with read counts; `--assay` is `wgs`, `exome` or `panel`; `--mutation-sample` picks a sample in a multi-sample file). Onca runs PyClone-VI (installed in the default environment) and reports yes, no or not enough data for a detectable subclonal population, plus an approximate clonal fraction. The presence answer is validated for whole-genome input only; the clonal fraction is not validated and tends to read high. Exome and panel input is shown with an outside-validation flag. Onca never reports a clone count.
+
 ## Evidence behind each finding
 
 Every finding comes with the evidence it was based on: the rule, how far the value is from the cutoff, whether the call changes under small changes to ploidy or thresholds, and the segments it came from.

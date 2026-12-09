@@ -4,6 +4,14 @@ Status: APPROVED by Harry 2026-12-09 (builder check done; subclonal copy number:
 §5 (Part 2). Evidence base: the throwaway clone test, methods log 2026-12-09 (real tumours and
 simulations), and `reports/Aggressiveness and heterogeneity evidence.md`.
 
+Decisions made along the way (2026-12-09; the sections below are the design as approved):
+
+- Check S1 stopped at tuning; S2 (presence only) was approved and passed, with cut-offs 100 SNVs, nrpcc 6 and cluster share 5%.
+- The clonal fraction is shown but not validated, with the sentence "It tends to read high".
+- A separate `clonal_fraction_validated` flag sits beside the presence flag `validated`.
+- pyclone-vi is in the default pixi environment; there is no separate `clone` environment.
+- The browser upload gained `mutation_sample`.
+
 ## 1. Intent and why
 
 Harry wants Onca to show evidence about how varied a tumour is, so the person viewing it can judge.

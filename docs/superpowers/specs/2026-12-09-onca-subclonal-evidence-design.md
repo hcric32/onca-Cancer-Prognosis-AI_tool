@@ -1,6 +1,6 @@
 # Onca: subclonal evidence from the user's own mutations (Part 2 design)
 
-Status: DRAFT for Harry's review, 2026-12-09 (builder check done; Harry answered the subclonal copy-number question: keep). Parent: `2026-12-08-onca-aggressiveness-design.md`
+Status: APPROVED by Harry 2026-12-09 (builder check done; subclonal copy number: keep; Claude's calls accepted). Parent: `2026-12-08-onca-aggressiveness-design.md`
 §5 (Part 2). Evidence base: the throwaway clone test, methods log 2026-12-09 (real tumours and
 simulations), and `reports/Aggressiveness and heterogeneity evidence.md`.
 

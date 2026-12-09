@@ -907,3 +907,31 @@ Largest-subclone CCF gap (where both have one): median 0.05-0.07 at every level.
 5. The cluster-share cut trades missed small subclones against false ones; Part 2 would need it fixed by a pre-registered check, not chosen from this test.
 
 **Simulations (PhylogicNDT500, Mendeley by4gbgr9gd v2, CC BY 4.0).** The file list is now verified (report must-verify item 4): `training_PhylogicNDT500_simulations_12_16.tar.gz` 447.2 MB (sha256 `09df91525c5e…`), `testing_SimClone1000_input.tar.gz` 436.5 MB, `testing_SimClone1000_truth.tar.gz` 2,477.6 MB. Automated download returns HTTP 403; Harry to download PhylogicNDT500 in a browser. Not run yet.
+
+## 2026-12-09 — Throwaway clone test, simulated tumours with per-mutation truth (branch `clone-test`)
+
+**Data.** PhylogicNDT500 simulations from Dentro et al. 2021 (Mendeley by4gbgr9gd v2, CC BY 4.0, credit: Dentro et al., "Characterizing genetic intra-tumor heterogeneity across 2,658 human cancer genomes", Cell 2021). Harry downloaded `training_PhylogicNDT500_simulations_12_16.tar.gz` in a browser (automated download returns 403); sha256 `09df91525c5e53bc7f3cdd7b7a1107836a670eec2c720e174724a88a88294f30` matches Mendeley's. Archive listed first (no absolute or `..` paths); only the text folders were extracted (≥ 3 alt read sets, never `_all`). 500 simulations: 1-5 true clusters, 1,383-6,924 SNVs, purity 0.16-0.99; 384 have some subclonal copy-number segments.
+
+**Method** (`scripts/validation/clone_test_sim.py`, fixed before any simulation was fitted except the one trial below): 4 simulations at each true cluster count 1-5 (seed 20261209); same filters, PyClone-VI settings, downsampling and cluster reading as the real tumours; only clonal copy-number segments used. Truth: mutation clonal if its true cluster's CCF ≥ 0.9. Per fit: clonal/subclonal call accuracy per mutation, subclonal recall, adjusted Rand index (ARI) against the true clusters.
+
+**Trial on Sim_500_1 (not in the 20).** Purity 0.4, nrpcc about 7, true clusters CCF 1.0/0.62/0.46. Input checked: naive CCFs from read counts separate the clusters (medians 1.0/0.69/0.57). PyClone-VI (beta-binomial) put 4,656 of 4,658 SNVs in one cluster at CCF 0.80, so every clonal mutation was called subclonal (accuracy 0.48). The binomial density did better but still poorly (one subclone at 0.71, clonal fraction 0.30 vs true 0.52). Not used further.
+
+**Results (20 simulations, 520 fits):**
+
+| SNVs | subclone count exact | within ±1 | subclone found when true has one | none found when truly clonal | clonal fraction gap, median (IQR) | per-mutation clonal call accuracy | ARI |
+|---|---|---|---|---|---|---|---|
+| 25 | 35% | 79% | 75% | 100% | 0.140 (0.000-0.280) | 0.840 | 0.418 |
+| 50 | 37% | 76% | 78% | 100% | 0.140 (0.020-0.260) | 0.850 | 0.471 |
+| 100 | 41% | 71% | 80% | 100% | 0.100 (0.010-0.230) | 0.855 | 0.460 |
+| 200 | 40% | 70% | 81% | 100% | 0.112 (0.005-0.247) | 0.870 | 0.476 |
+| 500 | 42% | 73% | 81% | 100% | 0.106 (0.007-0.233) | 0.870 | 0.507 |
+| full | 40% | 75% | 88% | 100% | 0.113 (0.005-0.265) | 0.869 | 0.509 |
+
+**Reading.**
+1. **Against truth, the fits are much worse than against the consensus.** Clonal fraction gap about 0.11 (vs about 0.01 against Dentro on real tumours). Either the real tumours are easier (all nrpcc ≥ 10, chosen that way) or the consensus shares PyClone-VI-like biases; this test cannot tell which. The real-tumour agreement must not be quoted as accuracy.
+2. **Main failure: subclones near the clonal peak are merged into it.** Clonal fraction is mostly overestimated (e.g. true 0.49 → 0.84, 0.38 → 0.75, 0.58 → 0.84); two simulations with one subclone (true clonal fraction 0.55 and 0.85) were called fully clonal. With 3-4 true subclones, 1-2 were found.
+3. **Truly clonal tumours were always right:** no false subclone in any of the 4, at any level (100%).
+4. **Low depth gives the opposite, worse failure:** the one simulation with nrpcc < 10 (Sim_500_460, 6.5) and the trial (about 7) collapsed into a single sub-clonal cluster, calling every mutation subclonal. This supports gating on nrpcc (research report recommendation 2).
+5. **Mutation count matters little between 25 and full** (per-mutation accuracy 0.84 → 0.87, ARI 0.42 → 0.51); method and depth limit the result more than count. Combined with the real tumours, the honest statement is: below about 100 SNVs detection of any subclone falls (real tumours 56-71%), but even at full count the subclone *count* and *exact clonal fraction* are not reliable with this clusterer and these settings.
+
+**Limits.** One clusterer (PyClone-VI 0.2.0, default priors), one density pre-set (beta-binomial), one cluster-share rule, 20 simulations of one simulator; depth not varied independently of count.

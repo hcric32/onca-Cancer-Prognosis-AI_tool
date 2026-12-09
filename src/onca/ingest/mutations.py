@@ -103,6 +103,13 @@ class _Collector:
         self, chrom: str, pos: str, ref: str, alt: str, ref_n: int | None, alt_n: int | None
     ) -> None:
         chrom = _strip_chr(chrom)
+        try:
+            position = int(pos)
+        except ValueError:
+            raise InputError(
+                "A mutation has a position that is not a whole number.",
+                [f"Chromosome {chrom}, position {pos!r}."],
+            ) from None
         ref, alt = ref.strip().upper(), alt.strip().upper()
         if not _is_snv(ref, alt):
             self.dropped["not_snv"] += 1
@@ -116,7 +123,7 @@ class _Collector:
         if alt_n < 1:
             self.dropped["no_alt"] += 1
             return
-        key = (chrom, int(pos), ref, alt)
+        key = (chrom, position, ref, alt)
         if key in self._seen:
             self.dropped["duplicate"] += 1
             return
@@ -124,7 +131,7 @@ class _Collector:
         self.snvs.append(
             SNV(
                 chromosome=chrom,
-                position=int(pos),
+                position=position,
                 ref=ref,
                 alt=alt,
                 ref_count=ref_n,
@@ -199,7 +206,16 @@ def _read_vcf(text: IO[str], sample: str | None) -> tuple[_Collector, str | None
         elif line.startswith("#CHROM"):
             samples = line.split("\t")[9:]
         elif line.strip():
-            records.append(line.split("\t"))
+            fields = line.split("\t")
+            if len(fields) < 9:
+                raise InputError(
+                    "A row in this VCF has too few columns.",
+                    [
+                        f"Row starting {line[:40]!r} has {len(fields)} columns; a VCF row "
+                        "needs at least 9 (through FORMAT) plus a sample column."
+                    ],
+                )
+            records.append(fields)
     if samples is None:
         raise InputError("This VCF has no #CHROM header line.")
     if not has_ad_header and not any("AD" in r[8].split(":") for r in records if len(r) > 8):

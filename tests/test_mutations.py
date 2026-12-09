@@ -14,14 +14,21 @@ from onca.ingest.mutations import SNV, read_mutations
 DATA = Path(__file__).parent / "data"
 
 
+def _fixture(tmp_path: Path, name: str) -> Path:
+    """Copy a stored fixture (kept as .txt so no genomic file is tracked) to its real name."""
+    out = tmp_path / name
+    out.write_bytes((DATA / f"{name}.txt").read_bytes())
+    return out
+
+
 def _note_with(notes: tuple[str, ...], word: str) -> str:
     matches = [n for n in notes if word in n]
     assert matches, f"no note mentioning {word!r} in {notes}"
     return matches[0]
 
 
-def test_maf_reads_counts() -> None:
-    path = DATA / "mutations_small.maf"
+def test_maf_reads_counts(tmp_path: Path) -> None:
+    path = _fixture(tmp_path, "mutations_small.maf")
     ms = read_mutations(path)
     assert ms.source_format == "maf"
     assert ms.input_sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
@@ -36,8 +43,8 @@ def test_maf_reads_counts() -> None:
     assert len(ms.notes) == 3
 
 
-def test_vcf_ad_reads_named_sample() -> None:
-    ms = read_mutations(DATA / "mutations_mutect2.vcf", sample="TUMOR")
+def test_vcf_ad_reads_named_sample(tmp_path: Path) -> None:
+    ms = read_mutations(_fixture(tmp_path, "mutations_mutect2.vcf"), sample="TUMOR")
     assert ms.source_format == "vcf"
     assert ms.sample == "TUMOR"
     assert ms.snvs == (
@@ -49,23 +56,23 @@ def test_vcf_ad_reads_named_sample() -> None:
     assert "1 " in _note_with(ms.notes, "FILTER")
 
 
-def test_two_sample_vcf_needs_sample_choice() -> None:
+def test_two_sample_vcf_needs_sample_choice(tmp_path: Path) -> None:
     with pytest.raises(InputError) as exc:
-        read_mutations(DATA / "mutations_mutect2.vcf")
+        read_mutations(_fixture(tmp_path, "mutations_mutect2.vcf"))
     text = str(exc.value) + " ".join(exc.value.problems)
     assert "NORMAL" in text
     assert "TUMOR" in text
 
 
-def test_unknown_sample_named() -> None:
+def test_unknown_sample_named(tmp_path: Path) -> None:
     with pytest.raises(InputError) as exc:
-        read_mutations(DATA / "mutations_mutect2.vcf", sample="BOGUS")
+        read_mutations(_fixture(tmp_path, "mutations_mutect2.vcf"), sample="BOGUS")
     assert "BOGUS" in str(exc.value)
 
 
-def test_vcf_without_ad_explains() -> None:
+def test_vcf_without_ad_explains(tmp_path: Path) -> None:
     with pytest.raises(InputError) as exc:
-        read_mutations(DATA / "mutations_strelka.vcf", sample="TUMOR")
+        read_mutations(_fixture(tmp_path, "mutations_strelka.vcf"), sample="TUMOR")
     text = str(exc.value) + " ".join(exc.value.problems)
     assert "AD" in text
     assert "t_ref_count" in text
@@ -99,7 +106,7 @@ def test_chr_prefix_stripped(tmp_path: Path) -> None:
     ("name", "sample"), [("mutations_small.maf", None), ("mutations_mutect2.vcf", "TUMOR")]
 )
 def test_gzip_inputs(tmp_path: Path, name: str, sample: str | None) -> None:
-    plain = DATA / name
+    plain = _fixture(tmp_path, name)
     gz = tmp_path / (name + ".gz")
     gz.write_bytes(gzip.compress(plain.read_bytes()))
     a = read_mutations(plain, sample=sample)
@@ -107,3 +114,19 @@ def test_gzip_inputs(tmp_path: Path, name: str, sample: str | None) -> None:
     assert a.snvs == b.snvs
     assert a.notes == b.notes
     assert a.source_format == b.source_format
+
+
+@pytest.mark.parametrize(
+    "row",
+    ["chr1\t100\t.\tA\tT\t.\tPASS", "chr1\tabc\t.\tA\tT\t.\tPASS\t.\tGT:AD\t0/1:5,5"],
+)
+def test_malformed_vcf_row_is_plain_error(tmp_path: Path, row: str) -> None:
+    header = (
+        "##fileformat=VCFv4.2\n"
+        '##FORMAT=<ID=AD,Number=R,Type=Integer,Description="d">\n'
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tTUMOR\n"
+    )
+    p = tmp_path / "bad.vcf"
+    p.write_text(header + row + "\n")
+    with pytest.raises(InputError):
+        read_mutations(p)

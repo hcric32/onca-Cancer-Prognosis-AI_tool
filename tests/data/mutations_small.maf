@@ -1,0 +1,7 @@
+Hugo_Symbol	Chromosome	Start_Position	Reference_Allele	Tumor_Seq_Allele2	Variant_Type	Tumor_Sample_Barcode	t_ref_count	t_alt_count
+GENEA	chr1	100	A	T	SNP	TUMOR1	80	20
+GENEB	2	200	C	G	SNP	TUMOR1	50	10
+GENEC	3	300	G	A	SNP	TUMOR1	90	0
+GENED	X	400	A	T	SNP	TUMOR1	70	30
+GENEE	5	500	AT	A	DEL	TUMOR1	60	15
+GENEF	7	700	T	C	SNP	TUMOR1	60	30

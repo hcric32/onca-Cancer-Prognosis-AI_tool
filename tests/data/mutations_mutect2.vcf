@@ -1,0 +1,12 @@
+##fileformat=VCFv4.2
+##FILTER=<ID=PASS,Description="All filters passed">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	NORMAL	TUMOR
+chr1	100	.	A	T	.	PASS	.	GT:AD:DP	0/0:50,0:50	0/1:80,20:100
+chr2	200	.	C	G	.	PASS	.	GT:AD:DP	0/0:40,1:41	0/1:50,10:60
+chr3	300	.	G	A	.	germline	.	GT:AD:DP	0/1:30,30:60	0/1:40,40:80
+chr4	400	.	A	C,T	.	.	.	GT:AD:DP	0/0:60,0,0:60	1/2:60,10,5:75
+chrX	500	.	A	T	.	PASS	.	GT:AD:DP	0/0:60,0:60	0/1:60,20:80
+chr5	600	.	AT	A	.	PASS	.	GT:AD:DP	0/0:60,0:60	0/1:60,20:80

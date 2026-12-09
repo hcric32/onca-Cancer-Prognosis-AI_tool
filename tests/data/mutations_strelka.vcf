@@ -1,0 +1,6 @@
+##fileformat=VCFv4.1
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">
+##FORMAT=<ID=AU,Number=2,Type=Integer,Description="A counts">
+##FORMAT=<ID=TU,Number=2,Type=Integer,Description="T counts">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	NORMAL	TUMOR
+chr1	100	.	A	T	.	PASS	.	DP:AU:TU	50:50,50:0,0	100:80,80:20,20

@@ -965,3 +965,36 @@ Written while the tuning sweep was paused (`scripts/validation/subclonal_s1.py`,
 9. **Code path:** the join is `convert.pyclone_table` (the same `_join` as `join_segments`), and the reading is the shipped `evidence.read_fit`. Each segment with subclonal copy number takes its largest-CCF row; on a tie, the first row in file order.
 10. **Printed uncertainty on a pass:** the 80th-percentile clonal-fraction gap, rounded up to 0.01 (at least 0.01), and never more than 0.15.
 11. **Secondary comparison (descriptive):** a seeded draw (20261209) of 100 held-out PCAWG tumours: not grey-listed, in the Dentro consensus summary, not among the 20 clone-test tumours. Same gate and fit at the tuned cut-offs, run only after the test set. Reported as agreement with the consensus (any consensus subclone below CCF 0.9, and one holding at least the share cut) and as the clonal-fraction gap, never as accuracy.
+
+### Check S1: tuning result (tuning set only; test set not opened)
+
+Full tuning sweep: `scripts/validation/subclonal_s1.py tune` (commit 3a2caac). All 234 tuning simulations, 7,020 cases (count sweep 3,510 fits; depth sweep 2,805 fits and 705 skipped because the simulation's own nrpcc was below the level), 0 PyClone-VI failures. Run time 44 minutes for the last 147 simulations (8 workers); the first 87 ran earlier with 16 workers, and that run was stopped by the host for low memory. Rows: `ONCA_DATA_DIR/validation/subclonal_s1/tuning_rows.tsv`, `tuning_choice.json`.
+
+**Pre-registered rule applied: no grid point met marks S1a-S1d, for either share option.** S1 cut-offs (tuned): none. S1c (clonal fraction within ±0.15, mark ≥ 0.80) was 0.51-0.69 at every level. S1a, S1b and S1d were met almost everywhere. Because no depth level passed, no depth cut-off was applied to the count sweep.
+
+| Share | Sweep | Level | S1a (≤ 0.10) | S1b (≥ 0.80) | S1c (≥ 0.80) | S1d (≤ 0.10) | Sims |
+|---|---|---|---|---|---|---|---|
+| 5% | depth | 6 | 0.000 (n 50) | 0.895 | 0.597 | 0.071 | 229 |
+| 5% | depth | 8 | 0.000 (44) | 0.926 | 0.630 | 0.071 | 217 |
+| 5% | depth | 10 | 0.000 (35) | 0.952 | 0.628 | 0.054 | 193 |
+| 5% | depth | 12 | 0.000 (33) | 0.957 | 0.630 | 0.031 | 174 |
+| 5% | depth | 15 | 0.000 (26) | 0.981 | 0.675 | 0.025 | 122 |
+| 5% | count | 50 | 0.000 (51) | 0.786 | 0.512 | 0.113 | 234 |
+| 5% | count | 100 | 0.000 (51) | 0.844 | 0.552 | 0.063 | 234 |
+| 5% | count | 200 | 0.000 (51) | 0.900 | 0.646 | 0.056 | 234 |
+| 5% | count | 300 | 0.000 (52) | 0.896 | 0.654 | 0.040 | 234 |
+| 5% | count | 500 | 0.000 (54) | 0.911 | 0.691 | 0.054 | 234 |
+| 2% | depth | 6 | 0.000 (50) | 0.908 | 0.597 | 0.071 | 229 |
+| 2% | depth | 8 | 0.000 (44) | 0.945 | 0.629 | 0.069 | 217 |
+| 2% | depth | 10 | 0.000 (35) | 0.974 | 0.624 | 0.048 | 193 |
+| 2% | depth | 12 | 0.000 (33) | 0.976 | 0.629 | 0.029 | 174 |
+| 2% | depth | 15 | 0.000 (26) | 0.991 | 0.675 | 0.025 | 122 |
+| 2% | count | 50 | 0.000 (51) | 0.805 | 0.512 | 0.113 | 234 |
+| 2% | count | 100 | 0.000 (51) | 0.854 | 0.552 | 0.063 | 234 |
+| 2% | count | 200 | 0.020 (51) | 0.910 | 0.646 | 0.056 | 234 |
+| 2% | count | 300 | 0.000 (52) | 0.915 | 0.653 | 0.040 | 234 |
+| 2% | count | 500 | 0.000 (54) | 0.928 | 0.689 | 0.051 | 234 |
+
+S1a n is the number of truly clonal cases (the 16 one-cluster tuning simulations plus a few with only tiny subclones, × 3 draws).
+
+By the pre-registered rule, S1 stops here, the test set is not opened, and the result goes to Harry.

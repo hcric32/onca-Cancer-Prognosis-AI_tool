@@ -1002,3 +1002,32 @@ By the pre-registered rule, S1 stops here, the test set is not opened, and the r
 ### Check S1: outcome written (left for Harry before committing)
 
 S1 outcome: **stopped at tuning; no grid point met the marks.** Written to `subclonal_checks.json` (`results`), the results section of the checks doc, and the evidence text of both `validation_status.json` keys. Both keys stay `validated: false`. `subclonal_cutoffs.json` is unchanged: status `provisional`, 100 SNVs, nrpcc 10, share 0.05, ±0.15. There were no tuned values, so there is no "S1 failed" set. The test set was not opened. The secondary PCAWG comparison was not run, because it needs the tuned cut-offs.
+
+### Check S2 (presence only): cut-offs before the test set
+
+Check S2 was approved by Harry on 2026-12-09 (`s2.approval_commit` be3d803). The script is `scripts/validation/subclonal_s2.py` (commit 601afe1). It imports S1's code; the reading rules stay `evidence.read_fit`. `tune` read the cached S1 tuning rows as they are (`ONCA_DATA_DIR/validation/subclonal_s1/tuning_rows.tsv`: 234 simulations, the same set as the split's tuning set; no new fit). It applied S1's rule with S1c removed. **The test set has not been opened**: there is no S2 or S1 test row, fit or marker.
+
+**S2 cut-offs (tuned): min_snvs 100, min_nrpcc 6, cluster_share 0.05**
+
+How the rule picked them:
+
+- **Depth.** Every depth level met S2a (point), S2b and S2d for both share options, so the minimum nrpcc is 6 for both.
+- **Count.** The count sweep was scored on cases with nrpcc ≥ 6. At 50 SNVs it failed S2d for both shares (0.112). At 100 SNVs it met all three marks for both shares: 5% gave S2a 0.000 (n 48), S2b 0.861 and S2d 0.063; 2% gave 0.000, 0.872 and 0.063.
+- **Share.** Both shares give 100 SNVs, so the tie goes to 5%.
+
+The full table is in `ONCA_DATA_DIR/validation/subclonal_s2/tuning_choice.json`.
+
+Interpretive decisions, fixed now, before the test set:
+
+1. **Inherited from S1.** S1's decisions 1-9 (2026-12-09, above) apply unchanged, together with decision 11 (the secondary comparison) at the S2 cut-offs. S1 decision 10 (the printed uncertainty) does not apply: under S2 the ±0.15 stays.
+2. **Tuning.** Only the S2a point mark is used (≤ 0.10); the Wilson bound is not applied. Under S1 decision 4, a level meets the marks by itself, and the levels above it are not also required to.
+3. **S2a Wilson bound.** It is the 95% Wilson score upper bound (z = 1.96) on k/n, counted over joint-test fits that meet all of these:
+   - the simulation is truly clonal (the 2% rule);
+   - the fit is above the gate (SNVs ≥ 100, nrpcc ≥ 6);
+   - the collapse guard answered it rather than refusing it.
+
+   There is one fit per simulation, so n counts distinct simulations. k is the number of those fits that say "yes". S2a passes only if the pooled point is ≤ 0.10 **and** the upper bound is ≤ 0.20.
+4. **The other marks.** S2b, S2d, S2e, minimum data and the verdict are scored as in S1, on the same pooled cases (joint test, plus the count sweep at 100 SNVs and the depth sweep at nrpcc 6, 3 draws each). Each part is also reported on its own.
+5. **Clonal fraction.** The signed gap (fit minus truth) is reported descriptively, without a mark.
+6. **Pilot timing.** The pilot timed the test plan on the first tuning simulations (`pilot`, set `pilot_tuning`, under `subclonal_s2/`). It never touches the test set, and its rows are not scored.
+7. **Bugs.** If a bug is found after the test run, the test set is not run again. The bug is reported to Harry.

@@ -40,7 +40,13 @@ from onca.evolution.display import (
 )
 from onca.genome import to_ucsc
 from onca.qc import QUALITY_NOT_RUN_TEXT
-from onca.subclonal_display import ANSWER_WORDS, badge, subclonal_lines
+from onca.subclonal_display import (
+    ANSWER_WORDS,
+    CLONAL_FRACTION_NOTE,
+    CREDIT_LINE,
+    badge,
+    subclonal_lines,
+)
 from onca.type_panel_display import (
     PANEL_QC_NOTE,
     departures_line,
@@ -327,6 +333,11 @@ def subclonal_table(sides: list[SubclonalSide]) -> list[dict[str, Any]]:
     return [{"measure": r, "cells": [cell(s, r) for s in sides]} for r in SUBCLONAL_ROWS]
 
 
+def subclonal_notes(sides: list[SubclonalSide]) -> list[str]:
+    """The reads-high note and credit line, once, when any tumour shows a clonal fraction."""
+    return [CLONAL_FRACTION_NOTE, CREDIT_LINE] if any(s.clonal_fraction for s in sides) else []
+
+
 def subclonal_summary_lines(sides: list[SubclonalSide]) -> list[str]:
     """The comparison summary's lines for subclonal evidence."""
     if not sides:
@@ -343,7 +354,7 @@ def subclonal_summary_lines(sides: list[SubclonalSide]) -> list[str]:
             text += f", nrpcc {s.nrpcc}"
         lines.append(f"{text}, {s.n_snvs} SNVs ({s.badge})")
         lines += [f"    {r}" for r in s.reasons]
-    return lines
+    return lines + [f"  {n}" for n in subclonal_notes(sides)]
 
 
 def build_comparison(

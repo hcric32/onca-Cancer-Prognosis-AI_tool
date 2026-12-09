@@ -19,6 +19,13 @@ FOOTER = (
     "This shows whether a subclonal population is detectable in one sample. It does not give "
     "the number of clones, and it is not a measure of outlook."
 )
+# Shown right after the clonal-fraction line wherever it appears (not in chat). The number is
+# S1's tuning result (mean signed gap +0.11 to +0.19), hence the credit line (Harry, 2026-12-09).
+CLONAL_FRACTION_NOTE = (
+    "It tends to read high: in checks on simulated tumours it was about 0.1 above the true value "
+    "on average."
+)
+CREDIT_LINE = "Checked on simulations from Dentro et al. 2021 (CC BY 4.0)."
 HISTOGRAM_CAPTION = (
     "Cancer-cell fraction of each SNV (display only, not a validated output). Line at 0.9: clonal."
 )
@@ -62,6 +69,13 @@ def clonal_fraction_line(ev: SubclonalEvidence) -> str | None:
     return f"Approximate clonal fraction: {text}"
 
 
+def clonal_fraction_notes(ev: SubclonalEvidence | None) -> list[str]:
+    """The reads-high note and the credit line, when a clonal fraction is shown."""
+    if ev is None or clonal_fraction_text(ev) is None:
+        return []
+    return [CLONAL_FRACTION_NOTE, CREDIT_LINE]
+
+
 def subclonal_lines(results: AnalysisResults) -> list[str]:
     """The block's lines, in order, exact copy. The heading is the first line."""
     which = state(results)
@@ -75,7 +89,7 @@ def subclonal_lines(results: AnalysisResults) -> list[str]:
         return [REFUSAL_HEADING, *ev.reasons]
     lines = [heading(ev), f"Evidence of a subclonal population: {ANSWER_WORDS[ev.answer]}"]
     if (cf := clonal_fraction_line(ev)) is not None:
-        lines.append(cf)
+        lines += [cf, *clonal_fraction_notes(ev)]
     return [*lines, FOOTER]
 
 
@@ -92,6 +106,11 @@ def cli_line(results: AnalysisResults) -> str:
     if ev.clonal_fraction is not None:
         line += f", clonal fraction ~{ev.clonal_fraction:.2f}"
     return line
+
+
+def cli_notes(results: AnalysisResults) -> list[str]:
+    """Lines `onca analyse` prints after `cli_line` (the note follows the clonal fraction)."""
+    return clonal_fraction_notes(results.subclonal)
 
 
 def subclonal_markdown(results: AnalysisResults) -> str:
@@ -121,6 +140,7 @@ def analysis_block(results: AnalysisResults) -> dict[str, object]:
         "badge": badge(ev),
         "answer": f"Evidence of a subclonal population: {ANSWER_WORDS[ev.answer]}",
         "clonal_fraction": clonal_fraction_line(ev) or "",
+        "clonal_fraction_notes": clonal_fraction_notes(ev),
         "reasons": list(ev.reasons),
         "footer": FOOTER if ev.answer != "not_enough_data" else "",
         "has_figure": bool(ev.snv_ccfs),

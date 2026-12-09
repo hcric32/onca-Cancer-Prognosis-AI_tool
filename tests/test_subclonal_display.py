@@ -56,6 +56,9 @@ def test_lines_yes_exact_copy() -> None:
         "Subclonal evidence (from 3412 SNVs; nrpcc 18)",
         "Evidence of a subclonal population: yes",
         "Approximate clonal fraction: 0.62 (±0.15)",
+        "It tends to read high: in checks on simulated tumours it was about 0.1 above the true "
+        "value on average.",
+        "Checked on simulations from Dentro et al. 2021 (CC BY 4.0).",
         "This shows whether a subclonal population is detectable in one sample. It does not "
         "give the number of clones, and it is not a measure of outlook.",
     ]
@@ -158,9 +161,43 @@ def test_cli_prints_line_after_type_panel(tmp_path: Path, monkeypatch: object) -
     assert "TCGA" in lines[lines.index(sd.NO_MUTATIONS) - 1]
 
 
-def test_no_credit_line_while_provisional() -> None:
+NOTE = (
+    "It tends to read high: in checks on simulated tumours it was about 0.1 above the true "
+    "value on average."
+)
+CREDIT = "Checked on simulations from Dentro et al. 2021 (CC BY 4.0)."
+
+
+def test_clonal_fraction_note_and_credit_follow_the_line() -> None:
+    assert sd.CLONAL_FRACTION_NOTE == NOTE and sd.CREDIT_LINE == CREDIT
     r = _results(_ev("yes"), True)
-    assert r.subclonal is not None and r.subclonal.cutoffs["status"] == "provisional"
-    text = " ".join([*sd.subclonal_lines(r), sd.subclonal_markdown(r), sd.cli_line(r)])
-    assert "Dentro" not in text and "Checked on simulations" not in text
-    assert "credit" not in sd.analysis_block(r)
+    lines = sd.subclonal_lines(r)
+    i = lines.index("Approximate clonal fraction: 0.62 (±0.15)")
+    assert lines[i + 1 : i + 3] == [NOTE, CREDIT]
+    assert lines[-1] == sd.FOOTER
+    md = sd.subclonal_markdown(r)
+    assert f"- Approximate clonal fraction: 0.62 (±0.15)\n- {NOTE}\n- {CREDIT}\n" in md
+    block = sd.analysis_block(r)
+    assert block["clonal_fraction_notes"] == [NOTE, CREDIT]
+    assert sd.cli_notes(r) == [NOTE, CREDIT]
+
+
+def test_no_note_without_a_clonal_fraction() -> None:
+    for r in (
+        _results(_ev("not_enough_data", reasons=[ev.REASON_COLLAPSE], snv_ccfs=[]), True),
+        _results(None, False),
+        _results(None, None),
+    ):
+        text = " ".join([*sd.subclonal_lines(r), sd.subclonal_markdown(r), sd.cli_line(r)])
+        assert NOTE not in text and "Dentro" not in text
+        assert sd.cli_notes(r) == []
+        assert not sd.analysis_block(r).get("clonal_fraction_notes")
+
+
+def test_note_not_in_chat() -> None:
+    from onca.agent.pseudonyms import Pseudonyms
+    from onca.agent.summaries import build_summary
+
+    summary, _ = build_summary(_results(_ev("yes"), True), Pseudonyms())
+    sent = summary.model_dump_json()
+    assert "tends to read high" not in sent and "Dentro" not in sent

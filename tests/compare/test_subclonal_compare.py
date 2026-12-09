@@ -7,6 +7,7 @@ from pathlib import Path
 from onca.compare.output import (
     SUBCLONAL_TITLE,
     build_comparison,
+    subclonal_notes,
     subclonal_table,
     summary_text,
 )
@@ -15,7 +16,7 @@ from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import write_bundle
 from onca.params import resolve_compare_params
 from onca.results import write_results
-from onca.subclonal_display import NOT_AVAILABLE_OLD
+from onca.subclonal_display import CLONAL_FRACTION_NOTE, CREDIT_LINE, NOT_AVAILABLE_OLD
 from onca.tools.registry import default_tools
 from tests.helpers import busy_profile
 from tests.test_cin_signatures import FakeBackend
@@ -50,6 +51,19 @@ def test_compare_mixes_old_and_new(tmp_path: Path) -> None:
     assert rows["nrpcc"] == ["18", "-", "-"]
     text = summary_text(cf)
     assert f"{SUBCLONAL_TITLE}:" in text and NOT_AVAILABLE_OLD in text
+    # The reads-high note and the S1 credit line once, after the clonal fractions.
+    assert subclonal_notes(cf.subclonal) == [CLONAL_FRACTION_NOTE, CREDIT_LINE]
+    assert text.count(CLONAL_FRACTION_NOTE) == 1 and text.count(CREDIT_LINE) == 1
+    assert text.index("clonal fraction 0.62") < text.index(CLONAL_FRACTION_NOTE)
+
+
+def test_no_note_when_no_tumour_has_a_clonal_fraction(tmp_path: Path) -> None:
+    old = _tumour(tmp_path, "B", subclonal=None, given=None)
+    none = _tumour(tmp_path, "C", subclonal=None, given=False)
+    ts = load_tumour_set([("B", old), ("C", none)], None, False)
+    cf = build_comparison(ts, resolve_compare_params({}))
+    assert subclonal_notes(cf.subclonal) == []
+    assert CLONAL_FRACTION_NOTE not in summary_text(cf)
 
 
 def test_old_comparison_file_still_reads() -> None:

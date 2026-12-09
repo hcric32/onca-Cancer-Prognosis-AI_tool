@@ -26,6 +26,7 @@ from onca.compare.output import (
     pair_quality_text,
     panel_table,
     read_comparison,
+    subclonal_notes,
     subclonal_table,
     summary_text,
     write_comparison,
@@ -245,6 +246,7 @@ def comparison_page(request: Request, name: str) -> HTMLResponse:
         panel_old=PANEL_OLD_COMPARISON,
         subclonal_title=SUBCLONAL_TITLE,
         subclonal_rows=subclonal_table(cf.subclonal),
+        subclonal_notes=subclonal_notes(cf.subclonal),
     )
 
 

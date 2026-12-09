@@ -41,7 +41,14 @@ def test_block_shows_answer_badge_and_footer(ui_client: TestClient, tmp_path: Pa
     assert "Subclonal evidence (from 3412 SNVs; nrpcc 18)" in text
     assert "Evidence of a subclonal population: yes" in text
     assert "Approximate clonal fraction: 0.62 (±0.15)" in text
-    assert sd.FOOTER in text and "Dentro" not in text
+    assert sd.FOOTER in text
+    # The reads-high note and the S1 credit line follow the clonal-fraction line.
+    cf = text.index("Approximate clonal fraction: 0.62 (±0.15)")
+    assert cf < text.index(sd.CLONAL_FRACTION_NOTE) < text.index(sd.CREDIT_LINE)
+    assert text.index(sd.CREDIT_LINE) < text.index(sd.FOOTER)
+    refused = _ev("not_enough_data", reasons=[sd.REFUSAL_HEADING], snv_ccfs=[])
+    page = _page(ui_client, _analysis(tmp_path, "t1r", subclonal=refused, mutations_given=True))
+    assert sd.CREDIT_LINE not in page and sd.CLONAL_FRACTION_NOTE not in page
     assert 'class="badge">not validated' in text
     charts = ui_client.get(f"/analysis/{name}/charts").json()["specs"]
     assert "fig9" in charts
@@ -55,3 +62,22 @@ def test_block_refusal_and_missing(ui_client: TestClient, tmp_path: Path) -> Non
     assert sd.NO_MUTATIONS in _page(ui_client, none)
     old = _analysis(tmp_path, "t4", subclonal=None, mutations_given=None)
     assert sd.NOT_AVAILABLE_OLD in _page(ui_client, old)
+
+
+def test_comparison_page_note_after_table(ui_client: TestClient, tmp_path: Path) -> None:
+    from onca.compare.output import build_comparison, comparison_tables, write_comparison
+    from onca.compare.tumourset import load_tumour_set
+    from onca.params import resolve_compare_params
+    from tests.compare.test_subclonal_compare import _tumour
+
+    a = _tumour(tmp_path / "src", "A", subclonal=_ev("yes"), given=True)
+    b = _tumour(tmp_path / "src", "B", subclonal=None, given=False)
+    ts = load_tumour_set([("A", a), ("B", b)], None, False)
+    cf = build_comparison(ts, resolve_compare_params({}))
+    write_comparison(cf, comparison_tables(cf, ts), tmp_path / "comparisons" / "ab")
+    resp = ui_client.get("/comparison/ab")
+    assert resp.status_code == 200, resp.text
+    page = html.unescape(resp.text)
+    table_end = page.index("</table>", page.index("subclonal-table"))
+    after = page[table_end : page.index("</section>", table_end)]
+    assert after.index(sd.CLONAL_FRACTION_NOTE) < after.index(sd.CREDIT_LINE)

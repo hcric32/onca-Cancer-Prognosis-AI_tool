@@ -4,8 +4,9 @@ Written 2026-12-09 for Harry's sign-off, before any code that runs it. Spec:
 `docs/superpowers/specs/2026-12-09-onca-subclonal-evidence-design.md` §5. The numbers are also in
 `src/onca/data/subclonal_checks.json` (read by `onca.subclonal.checks.load_s1`).
 
-**Approval: pending.** `approval_commit` in `subclonal_checks.json` stays null until Harry approves.
-The marks below are Claude's proposal for Harry to accept or change.
+**Approval: APPROVED by Harry on 2026-12-09, as written (marks, minimum data and grids together),
+before check S1 was run.** `approval_commit` in `subclonal_checks.json` records 17da5ce, the commit
+that wrote these marks; no mark has changed since.
 
 ## Simulation split
 

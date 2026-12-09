@@ -875,3 +875,35 @@ The old reference lines printed only for ploidy, `wgd.fraction_major_cn_ge_2` an
 **Still open for Harry:** whether Part 1 carries the two "associated with" lines the research report proposes (WGD in advanced KRAS-mutant colorectal / TP53-wild-type ER+ breast, Bielski 2018; FGA/aneuploidy in prostate, Hieronymus 2018 and Stopsack 2019). Both are on the report's must-verify list first.
 
 **Tests.** `pixi run test`: 2,357 passed, 1 skipped, 62 deselected; `pixi run lint` passes; `tests/agent` rerun after the prompt edit: 795 passed.
+
+## 2026-12-09 — Throwaway clone test (spec 2026-12-08 §5.3), real tumours (branch `clone-test`)
+
+Exploration only, no pass mark (spec §5.3). Reference: the open PCAWG consensus (Dentro et al. 2021, GitHub v1.1_20181121 summary and structures). The consensus is not truth; per-mutation truth waits for the simulations (below).
+
+**Tumours** (`scripts/validation/clone_test_select.py`, rule fixed before any fit): from the 1,830-tumour open ICGC cohort built for the WGS timing check, not grey-listed, nrpcc ≥ 10, 1,000-50,000 SNVs → 1,026 candidates; 6 / 7 / 7 drawn from consensus subclone strata 0 / 1 / ≥2, one per purity bin, seed 20261209, one per cancer type within a stratum, preferring unused types. The first version allowed one per type across all strata; the 0-subclone stratum (28 candidates) has too few types for that, so the rule was relaxed before any fit. Result: 20 tumours, 17 types, purity 0.28-0.96, 1,100-47,496 SNVs, 6 doubled; every ≥2 tumour has exactly 2 consensus subclones (Harry kept the draw as it stood).
+
+**Fits** (`scripts/validation/clone_test_run.py`, settings fixed before the run): PyClone-VI 0.2.0 in a separate `clone` pixi environment (default environment's 350 packages unchanged). Autosomal single-base SNVs with ≥ 1 alt read in a consensus segment with total copy number ≥ 1; normal copy number 2; consensus purity. Full fit capped at 10,000 SNVs; downsampled to 25/50/100/200/500 SNVs, 5 seeded draws each; beta-binomial, ≤ 10 clusters, 10 restarts. A cluster counts if it holds ≥ 5% and ≥ 2 SNVs; clonal if mean CCF ≥ 0.9. 520 fits.
+
+**Results against the consensus** (`scripts/validation/clone_test_compare.py`):
+
+| SNVs | subclone count exact | within ±1 | subclone found when consensus has one | none found when consensus has none | clonal fraction gap, median (IQR) | agrees with own full fit |
+|---|---|---|---|---|---|---|
+| 25 | 45% | 93% | 56% | 93% | 0.040 (0.003-0.100) | 73% |
+| 50 | 48% | 93% | 63% | 100% | 0.025 (0.002-0.065) | 79% |
+| 100 | 51% | 95% | 71% | 100% | 0.015 (0.002-0.044) | 84% |
+| 200 | 50% | 93% | 69% | 100% | 0.011 (0.002-0.039) | 87% |
+| 500 | 48% | 92% | 67% | 100% | 0.010 (0.003-0.026) | 90% |
+| full | 50% | 90% | 64% | 100% | 0.009 (0.002-0.027) | 100% |
+
+Largest-subclone CCF gap (where both have one): median 0.05-0.07 at every level.
+
+**Post-hoc check (not pre-set)** (`scripts/validation/clone_test_posthoc.py`): at the full fit, most "missed" consensus subclones held < 6% of SNVs, below the 5% cluster rule. Re-reading the same fits: at a 1% cut the full fit finds a subclone in 93% of tumours that have one (exact count 65%, within ±1 100%), but at 500 SNVs it calls a false subclone in 20% of consensus-clonal tumours (none-found falls to 80%). At 25-50 SNVs the cut makes no difference (56-66% found).
+
+**Reading.**
+1. The clonal fraction is the robust measure: within about 0.01 of the consensus from 200 SNVs up, about 0.04 (IQR to 0.10) at 25.
+2. Clone count undercounts: PyClone-VI merges or drops small subclones; exact agreement about half the time, ±1 about 90-100%.
+3. No sharp collapse point: detection of an existing subclone is about 56% at 25 SNVs, about 63% at 50, about 70% from 100 (5% rule). A first estimate of the minimum for "is there a subclone at all" is about 100 SNVs, tentative.
+4. **Caveat that matters for exomes:** downsampling here keeps WGS depth (nrpcc ≥ 10) per mutation. Exomes have fewer mutations *and* different depth; this test shows the effect of count only, not of depth. The minimum must not be applied to exomes until depth is tested too (report recommendation 2: gate on nrpcc as well as count).
+5. The cluster-share cut trades missed small subclones against false ones; Part 2 would need it fixed by a pre-registered check, not chosen from this test.
+
+**Simulations (PhylogicNDT500, Mendeley by4gbgr9gd v2, CC BY 4.0).** The file list is now verified (report must-verify item 4): `training_PhylogicNDT500_simulations_12_16.tar.gz` 447.2 MB (sha256 `09df91525c5e…`), `testing_SimClone1000_input.tar.gz` 436.5 MB, `testing_SimClone1000_truth.tar.gz` 2,477.6 MB. Automated download returns HTTP 403; Harry to download PhylogicNDT500 in a browser. Not run yet.

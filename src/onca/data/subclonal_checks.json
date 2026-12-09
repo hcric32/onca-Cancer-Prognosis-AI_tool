@@ -34,6 +34,6 @@
     "s2e_min": 0.50,
     "min_clonal_sims": 25,
     "min_subclone_sims": 60,
-    "approval_commit": null
+    "approval_commit": "be3d803"
   }
 }

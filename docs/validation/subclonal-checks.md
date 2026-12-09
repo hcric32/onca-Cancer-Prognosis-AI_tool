@@ -115,10 +115,11 @@ Checked on simulations from Dentro et al. 2021 (CC BY 4.0).
 
 ---
 
-# Check S2: presence only (DRAFT for Harry's sign-off, 2026-12-09)
+# Check S2: presence only (APPROVED by Harry 2026-12-09)
 
-**Approval: pending.** `s2.approval_commit` in `subclonal_checks.json` stays null until Harry
-approves. Nothing below has been run. S1's result above stands unchanged; S2 is a new check, not a
+**Approval: APPROVED by Harry on 2026-12-09, as written, before S2 was run.**
+`s2.approval_commit` in `subclonal_checks.json` records be3d803, the commit that wrote S2; nothing
+has changed since. S1's result above stands unchanged; S2 is a new check, not a
 re-reading of S1.
 
 **Why S2.** S1 judged its marks together and stopped at tuning because the clonal fraction (S1c)

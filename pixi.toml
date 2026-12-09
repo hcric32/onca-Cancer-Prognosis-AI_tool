@@ -18,6 +18,7 @@ uvicorn = ">=0.30"
 jinja2 = ">=3.1"
 python-multipart = ">=0.0.9"
 pyliftover = "*"
+pyclone-vi = "*"
 
 [feature.dev.dependencies]
 pytest = ">=8"
@@ -39,10 +40,6 @@ bioconductor-variantannotation = "*"
 r-vgam = "*"
 bioconductor-genomeinfodbdata = "*"
 
-# Throwaway clone test (spec 2026-12-08 §5.3) only; kept out of the default environment.
-[feature.clone.dependencies]
-pyclone-vi = "*"
-
 [pypi-dependencies]
 onca = { path = ".", editable = true }
 anthropic = ">=1.11"
@@ -50,7 +47,6 @@ vl-convert-python = "==1.9.0.post1"
 
 [environments]
 default = { features = ["dev", "r"], solve-group = "main" }
-clone = { features = ["dev", "clone"] }
 
 [tasks]
 test = "pytest -m 'not r and not reference and not llm'"

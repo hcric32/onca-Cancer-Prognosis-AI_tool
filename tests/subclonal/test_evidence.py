@@ -1,0 +1,177 @@
+from __future__ import annotations
+
+from typing import Any
+
+import pandas as pd
+import pytest
+
+from onca.qc import QCVerdict
+from onca.subclonal import evidence as ev
+from onca.subclonal.evidence import compute_subclonal, read_fit
+from onca.tools.base import INPUT_OUTSIDE_VALIDATION
+from tests.helpers import patch_validated
+from tests.subclonal.helpers import fit_table, mutations, profile
+
+
+class Fake:
+    def __init__(self, result: pd.DataFrame) -> None:
+        self.result, self.calls = result, []
+
+    def __call__(self, table: pd.DataFrame, *a: Any, **k: Any) -> pd.DataFrame:
+        self.calls.append(table)
+        return self.result
+
+
+def _run(result: pd.DataFrame, n: int = 120, **kw: Any) -> ev.SubclonalEvidence:
+    kw.setdefault("assay", "wgs")
+    return compute_subclonal(profile(), mutations(n), 2.0, None, run=Fake(result), **kw)
+
+
+def _qc(verdict: str) -> QCVerdict:
+    return QCVerdict(
+        verdict=verdict,  # type: ignore[arg-type]
+        checks=[],
+        not_run=[],
+        thresholds_approved=True,
+        registry_version="t",
+        purity=0.5,
+        deep_deletion_purity_note=False,
+    )
+
+
+def test_yes_when_subclonal_cluster_counts() -> None:
+    out = _run(fit_table((700, 1.0), (300, 0.5)))
+    assert out.answer == "yes"
+    assert out.clonal_fraction == pytest.approx(0.70)
+    assert out.uncertainty == 0.15
+    assert out.reasons == []
+    assert len(out.snv_ccfs) == 1000 and set(out.snv_ccfs) == {1.0, 0.5}
+
+
+def test_no_when_only_clonal() -> None:
+    out = _run(fit_table((500, 1.0), (500, 0.95)))
+    assert out.answer == "no"
+    assert out.clonal_fraction == 1.0
+
+
+def test_small_cluster_below_share_ignored() -> None:
+    out = _run(fit_table((970, 1.0), (30, 0.4)))
+    assert out.answer == "no"
+    assert out.clonal_fraction == pytest.approx(0.97)
+
+
+def test_cluster_of_one_snv_never_counts() -> None:
+    answer, cf, _ = read_fit(fit_table((19, 1.0), (1, 0.4)), 0.01)
+    assert answer == "no" and cf == pytest.approx(0.95)
+
+
+def test_collapse_guard() -> None:
+    out = _run(fit_table((1000, 0.8)))
+    assert out.answer == "not_enough_data"
+    assert out.reasons == ["The fit could not separate a clonal group."]
+    assert out.clonal_fraction is None and out.uncertainty is None
+
+
+def test_read_fit_returns_reason_on_collapse() -> None:
+    assert read_fit(fit_table((50, 0.7), (50, 0.5)), 0.05) == (
+        "not_enough_data",
+        None,
+        "The fit could not separate a clonal group.",
+    )
+
+
+def _refused(out: ev.SubclonalEvidence, fake: Fake, reason: str) -> None:
+    assert out.answer == "not_enough_data"
+    assert out.reasons == [reason]
+    assert fake.calls == []
+
+
+def test_gate_reasons() -> None:
+    fake = Fake(fit_table((100, 1.0)))
+    # QC fails
+    out = compute_subclonal(profile(), mutations(150), 2.0, _qc("fails"), "wgs", run=fake)
+    _refused(out, fake, "Input quality fails, so this cannot be judged.")
+    # no purity
+    out = compute_subclonal(profile(purity=None), mutations(150), 2.0, None, "wgs", run=fake)
+    _refused(
+        out,
+        fake,
+        "No tumour purity was given or found, so allele fractions cannot be converted.",
+    )
+    assert out.purity_source == "none" and out.purity_used is None
+    # too few SNVs
+    out = compute_subclonal(profile(), mutations(99), 2.0, None, "wgs", run=fake)
+    _refused(out, fake, "Too few SNVs to judge (99; needs 100 or more).")
+    assert out.n_snvs == 99
+    # low depth: depth 30, purity 0.5, ploidy 2 -> nrpcc 7.5
+    out = compute_subclonal(profile(), mutations(150, depth=30, alt=8), 2.0, None, "wgs", run=fake)
+    _refused(out, fake, "Read depth is too low to judge (nrpcc 8; needs 10 or more).")
+    assert out.nrpcc == pytest.approx(7.5)
+
+
+def test_qc_passes_with_warnings_still_runs() -> None:
+    fake = Fake(fit_table((700, 1.0), (300, 0.5)))
+    out = compute_subclonal(
+        profile(), mutations(150), 2.0, _qc("passes_with_warnings"), "wgs", run=fake
+    )
+    assert out.answer == "yes" and len(fake.calls) == 1
+
+
+def test_assay_rule_b(monkeypatch: pytest.MonkeyPatch) -> None:
+    patch_validated(monkeypatch, "subclonal.presence")
+    wgs = _run(fit_table((700, 1.0), (300, 0.5)), assay="wgs")
+    assert wgs.validated and INPUT_OUTSIDE_VALIDATION not in wgs.qc_flags
+    for assay in ("exome", "panel", "not_stated"):
+        out = _run(fit_table((700, 1.0), (300, 0.5)), assay=assay)
+        assert INPUT_OUTSIDE_VALIDATION in out.qc_flags
+        assert out.validated is False
+        assert out.assay == assay
+
+
+def test_unvalidated_by_default() -> None:
+    assert _run(fit_table((700, 1.0), (300, 0.5))).validated is False
+
+
+def test_cap_10000_seeded() -> None:
+    fake1, fake2 = Fake(fit_table((100, 1.0))), Fake(fit_table((100, 1.0)))
+    ms = mutations(12_000)
+    compute_subclonal(profile(), ms, 2.0, None, "wgs", run=fake1)
+    compute_subclonal(profile(), ms, 2.0, None, "wgs", run=fake2)
+    a, b = fake1.calls[0], fake2.calls[0]
+    assert len(a) == 10_000
+    assert a["mutation_id"].tolist() == b["mutation_id"].tolist()
+    out = compute_subclonal(profile(), ms, 2.0, None, "wgs", run=Fake(fit_table((100, 1.0))))
+    assert out.n_snvs == 12_000 and "snvs_capped_at_10000" in out.qc_flags
+
+
+def test_purity_one_and_source_recorded() -> None:
+    fake = Fake(fit_table((700, 1.0), (300, 0.5)))
+    out = compute_subclonal(
+        profile(purity=1.0), mutations(150), 2.0, None, "wgs", run=fake, user_purity=True
+    )
+    assert out.answer == "yes"
+    assert out.purity_used == 1.0 and out.purity_source == "user"
+    assert fake.calls[0]["tumour_content"].eq(1.0).all()
+    assert out.nrpcc == pytest.approx(50.0)  # 100 * 1 / (1 * 2 + 0)
+    caller = compute_subclonal(profile(purity=0.6), mutations(150), 2.0, None, "wgs", run=fake)
+    assert caller.purity_source == "caller" and caller.purity_used == 0.6
+
+
+def test_ploidy_from_tool_when_profile_has_none() -> None:
+    out = compute_subclonal(
+        profile(ploidy=None), mutations(150), 4.0, None, "wgs", run=Fake(fit_table((100, 1.0)))
+    )
+    assert out.nrpcc == pytest.approx(100 * 0.5 / (0.5 * 4 + 1))
+
+
+def test_cutoffs_file_and_copy() -> None:
+    cut = ev.load_cutoffs()
+    assert cut == {
+        "status": "provisional",
+        "min_snvs": 100,
+        "min_nrpcc": 10,
+        "cluster_share": 0.05,
+        "clonal_fraction_uncertainty": 0.15,
+        "source": "clone test 2026-12-09 (provisional)",
+    }
+    assert _run(fit_table((700, 1.0), (300, 0.5))).cutoffs == cut

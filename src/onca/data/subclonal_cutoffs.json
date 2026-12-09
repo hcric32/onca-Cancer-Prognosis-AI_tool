@@ -1,0 +1,8 @@
+{
+  "status": "provisional",
+  "min_snvs": 100,
+  "min_nrpcc": 10,
+  "cluster_share": 0.05,
+  "clonal_fraction_uncertainty": 0.15,
+  "source": "clone test 2026-12-09 (provisional)"
+}

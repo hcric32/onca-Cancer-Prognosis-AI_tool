@@ -38,6 +38,7 @@ from onca.figures.options import resolve_options
 from onca.figures.render import EMBED_ACTIONS
 from onca.params import COMPARE_PARAMS, ParamError, number_text, parse_set, resolve_compare_params
 from onca.results import read_results
+from onca.subclonal_display import STATUS_LABEL
 from onca.ui.app import UiSettings, render
 from onca.ui.chat import NO_KEY, inputs_dir, key_missing, safe_file_name, tumour_input_name
 from onca.ui.jobs import Job
@@ -246,6 +247,7 @@ def comparison_page(request: Request, name: str) -> HTMLResponse:
         panel_old=PANEL_OLD_COMPARISON,
         subclonal_title=SUBCLONAL_TITLE,
         subclonal_rows=subclonal_table(cf.subclonal),
+        subclonal_status_row=STATUS_LABEL,
         subclonal_notes=subclonal_notes(cf.subclonal),
     )
 

@@ -381,7 +381,7 @@ class ComparisonSession(ChatSession):
         analyses: dict[str, AnalysisSummary] = {}
         for t in self.tumours:
             refs = _TumourRefs(self.pseudonyms, t.key, self._tumour_of)
-            summary, values = build_summary(t.results, refs, id_prefix=f"{t.key}:")
+            summary, values = build_summary(t.results, refs, id_prefix=f"{t.key}:", subclonal=False)
             analyses[t.key] = summary
             # Names are local only (the closing line): say which tumour each belongs to.
             for vid, v in values.items():
@@ -861,7 +861,12 @@ class ComparisonSession(ChatSession):
             t = self._by_key[k]
             derived = derive_profile(self._profiles[k], chromosomes, args.ploidy)
             made[k] = self._run_with_timeout(
-                derived, tools, None, params[k], cancer_type=t.results.cancer_type
+                derived,
+                tools,
+                None,
+                params[k],
+                cancer_type=t.results.cancer_type,
+                original=t.results,
             )
         name = f"x{self._reruns + 1}"
         run_dir = self.workspace.run_dir(name)

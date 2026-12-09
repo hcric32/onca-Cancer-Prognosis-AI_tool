@@ -776,7 +776,10 @@ class ChatSession:
         params: dict[str, dict[str, Param]],
         *,
         cancer_type: str | None,
+        original: AnalysisResults,
     ) -> tuple[AnalysisResults, EvidenceBundle]:
+        """``original``: the saved analysis being re-run (its mutation-file state is kept)."""
+        evidence = original.subclonal
         pool = ThreadPoolExecutor(max_workers=1)
         future = pool.submit(
             run_analysis_with_evidence,
@@ -786,9 +789,16 @@ class ChatSession:
             reference=reference,
             params=params,
             sensitivity=True,
+            user_purity=evidence is not None and evidence.purity_source == "user",
         )
         try:
-            return future.result(timeout=RERUN_TIMEOUT_S)
+            rerun, bundle = future.result(timeout=RERUN_TIMEOUT_S)
+            # The re-run has no mutation file, so it does not recompute subclonal evidence.
+            # Keep whether the original had one: then the re-run says "not recomputed" rather
+            # than asking for a mutation file the tumour already had.
+            if original.mutations_given:
+                rerun = rerun.model_copy(update={"mutations_given": True})
+            return rerun, bundle
         except FutureTimeout as exc:
             raise ChatToolError(
                 f"The re-analysis took too long (over {RERUN_TIMEOUT_S:g} s) and was abandoned."
@@ -851,6 +861,7 @@ class ChatSession:
             self.reference if whole_genome else None,
             params,
             cancer_type=self.results.cancer_type,
+            original=self.results,
         )
         name = f"x{self._reruns + 1}"
         folder = self.workspace.run_dir(name)

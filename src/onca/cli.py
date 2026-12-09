@@ -252,8 +252,10 @@ def analyse(
             mutation_set = read_mutations(mutations, mutation_sample)
         except InputError as exc:
             raise _input_problem(str(exc), exc.problems) from exc
-        for note in mutation_set.notes:
-            typer.echo(f"Note: {note}")
+        # Saved with the analysis notes, as the browser does; the report prints them.
+        profile = profile.model_copy(
+            update={"ingest_notes": [*profile.ingest_notes, *mutation_set.notes]}
+        )
     elif mutation_sample is not None or assay is not Assay.not_stated:
         typer.echo("Note: --mutation-sample and --assay only apply with --mutations.", err=True)
 

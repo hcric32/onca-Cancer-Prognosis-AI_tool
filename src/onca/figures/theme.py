@@ -3,6 +3,8 @@ them later, so every visual constant lives here or in an option, never inline in
 
 from __future__ import annotations
 
+from onca.subclonal.evidence import CLONAL_CCF
+
 # Okabe-Ito colour-blind-safe palette.
 DEFAULTS: dict[str, object] = {
     "fig.cn_cap": 8.0,
@@ -123,7 +125,7 @@ STRIP_VALIDATED_COLOUR = "#222222"
 STRIP_NOT_VALIDATED_COLOUR = "#999999"
 
 SNV_BIN_WIDTH = 0.05
-CLONAL_LINE_AT = 0.9
+CLONAL_LINE_AT = CLONAL_CCF
 SNV_BAR_COLOUR = "#777777"
 CLONAL_LINE_COLOUR = "#222222"
 SNV_HEIGHT = 200.0

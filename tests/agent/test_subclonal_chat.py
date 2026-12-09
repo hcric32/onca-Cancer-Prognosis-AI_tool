@@ -6,7 +6,7 @@ import re
 
 from onca import subclonal_display as sd
 from onca.agent.glossary import glossary_ids
-from onca.agent.grounding import Claim, GroundingContext, check_claim
+from onca.agent.grounding import NUMBER_WORDS, Claim, GroundingContext, check_claim
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import build_summary
 from onca.results import AnalysisResults
@@ -91,7 +91,7 @@ def test_glossary_entries() -> None:
 def test_clone_count_claim_removed() -> None:
     _, values = _summary(_ev("yes"), True)
     got = check_claim(_claim("There are two clones."), _ctx(values))
-    assert got is not None
+    assert got == NUMBER_WORDS
 
 
 def test_policy_blocks_outlook_with_subclonal() -> None:
@@ -107,3 +107,24 @@ def test_clonal_fraction_value_uses_its_own_flag() -> None:
     assert not values["subclonal:clonal_fraction"].validated
     _, values = _summary(_ev("yes", validated=True, clonal_fraction_validated=True), True)
     assert values["subclonal:clonal_fraction"].validated
+
+
+def test_compare_chat_leaves_out_subclonal() -> None:
+    import inspect
+
+    from onca.agent import compare_chat
+
+    summary, values = build_summary(_results(_ev("yes"), True), Pseudonyms(), subclonal=False)
+    assert summary.subclonal == []
+    assert not any("subclonal:" in vid for vid in values)
+    src = inspect.getsource(compare_chat)
+    calls = src.count("build_summary(")
+    assert calls >= 1 and calls == src.count("subclonal=False")
+
+
+def test_glossary_nrpcc_plain_definition() -> None:
+    from onca.agent.glossary import load_glossary
+
+    text = next(e for e in load_glossary() if e.id == "g:nrpcc").text
+    assert "per copy of a chromosome" in text and "purity" in text and "ploidy" in text
+    assert "clone" not in text.lower() and "outlook" not in text.lower()

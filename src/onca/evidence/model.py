@@ -193,7 +193,8 @@ COLUMNS: dict[TableName, dict[str, str]] = {
         "alt_count": "reads supporting the altered base",
         "major_cn": "major-allele copy number of the segment holding the SNV (whole number)",
         "minor_cn": "minor-allele copy number of that segment (whole number)",
-        "ccf": "fitted cancer-cell fraction (PyClone-VI), empty when no fit was made",
+        "ccf": "fitted cancer-cell fraction (PyClone-VI), empty when no fit was made, or the SNV "
+        "was outside the 10,000 fitted",
     },
 }
 

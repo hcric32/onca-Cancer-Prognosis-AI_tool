@@ -106,12 +106,8 @@ def analyse_form(request: Request) -> HTMLResponse:
         cancer_types=_reference_codes(settings),
         params=list(PARAMS.values()),
         number_text=number_text,
-        assays=[
-            ("not_stated", "Not stated"),
-            ("wgs", "Whole genome"),
-            ("exome", "Exome"),
-            ("panel", "Panel"),
-        ],
+        # "Not stated" (the default) first, then the rest in ASSAYS order.
+        assays=sorted(ASSAYS.items(), key=lambda kv: kv[0] != "not_stated"),
     )
 
 
@@ -256,6 +252,10 @@ def _analyse_stored(
     mutation_set = None
     if stored_mutations is not None:
         mutation_set = read_mutations(stored_mutations, mutation_sample)
+        # Keep the mutation reader's notes with the analysis notes, as the CLI does.
+        profile = profile.model_copy(
+            update={"ingest_notes": [*profile.ingest_notes, *mutation_set.notes]}
+        )
     try:
         store = load_default_reference(reference_dir(settings))
     except ReferenceDataError as exc:

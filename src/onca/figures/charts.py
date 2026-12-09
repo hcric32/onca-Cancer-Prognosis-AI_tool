@@ -1153,10 +1153,9 @@ def snv_histogram_chart(t: D.FigureTables, opts: Options) -> Chart:
     """Figure 9: a histogram of each SNV's fitted cancer-cell fraction (bin width 0.05) with a
     rule at 0.9. It shows no clusters and no clone count."""
     ev = t.subclonal
+    # Drawn only when the SNVs have fitted fractions (see render.py), so never empty here.
     values = [] if ev is None else ev.snv_ccfs
     title = title_block(t, opts, SNV_TITLE, [HISTOGRAM_CAPTION])
-    if not values:
-        return gap_chart(D.Gap(HISTOGRAM_CAPTION), opts).properties(title=title)
     bars = (
         alt.Chart(_inline([{"ccf": v} for v in values]))
         .mark_bar(color=T.SNV_BAR_COLOUR)

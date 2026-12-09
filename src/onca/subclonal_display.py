@@ -15,6 +15,16 @@ SECTION_HEADING = "Subclonal evidence"
 REFUSAL_HEADING = "Subclonal evidence: not enough data"
 NO_MUTATIONS = "Subclonal evidence: add a mutation file (MAF or VCF) to see this."
 NOT_AVAILABLE_OLD = "Subclonal evidence: not available for analyses saved before this feature."
+# A chat re-analysis of a tumour whose original analysis had a mutation file: the re-run has no
+# mutations, so it does not recompute the evidence (final review ruling, 2026-12-10).
+NOT_RECOMPUTED = (
+    "Subclonal evidence: not recomputed in this re-analysis. Run a new analysis with the "
+    "mutation file to see it."
+)
+HEADING_FORMAT = SECTION_HEADING + " (from {n} SNVs; nrpcc {depth})"
+ANSWER_PREFIX = "Evidence of a subclonal population: "
+CLONAL_FRACTION_PREFIX = "Approximate clonal fraction: "
+STATUS_LABEL = "Status (presence)"
 FOOTER = (
     "This shows whether a subclonal population is detectable in one sample. It does not give "
     "the number of clones, and it is not a measure of outlook."
@@ -30,21 +40,31 @@ HISTOGRAM_CAPTION = (
     "Cancer-cell fraction of each SNV (display only, not a validated output). Line at 0.9: clonal."
 )
 
-State = Literal["evidence", "no_mutations", "old"]
+State = Literal["evidence", "no_mutations", "not_recomputed", "old"]
 ANSWER_WORDS = {"yes": "yes", "no": "no", "not_enough_data": "not enough data"}
 
 
 def state(results: AnalysisResults) -> State:
-    """Evidence saved; no mutation file given; or saved before the feature existed (the
+    """Evidence saved; no mutation file given; a chat re-analysis of a tumour that had one
+    (``mutations_given`` True but no evidence); or saved before the feature existed (the
     results then carry no ``mutations_given`` at all)."""
     if results.subclonal is not None:
         return "evidence"
-    return "old" if results.mutations_given is None else "no_mutations"
+    if results.mutations_given is None:
+        return "old"
+    return "not_recomputed" if results.mutations_given else "no_mutations"
+
+
+_STATE_LINES = {
+    "old": NOT_AVAILABLE_OLD,
+    "no_mutations": NO_MUTATIONS,
+    "not_recomputed": NOT_RECOMPUTED,
+}
 
 
 def heading(ev: SubclonalEvidence) -> str:
     depth = "-" if ev.nrpcc is None else f"{ev.nrpcc:.0f}"
-    return f"{SECTION_HEADING} (from {ev.n_snvs} SNVs; nrpcc {depth})"
+    return HEADING_FORMAT.format(n=ev.n_snvs, depth=depth)
 
 
 def badge(ev: SubclonalEvidence) -> str:
@@ -65,10 +85,12 @@ def clonal_fraction_label(ev: SubclonalEvidence) -> str:
 
 
 def clonal_fraction_text(ev: SubclonalEvidence) -> str | None:
-    """The fraction as shown, with its spread: `0.62 (±0.15)`."""
+    """The fraction as shown: `0.62`. Its spread `(±0.15)` is shown only once the clonal
+    fraction is validated (final review ruling, 2026-12-10)."""
     if ev.clonal_fraction is None:
         return None
-    spread = "" if ev.uncertainty is None else f" (±{ev.uncertainty:.2f})"
+    show_spread = ev.clonal_fraction_validated and ev.uncertainty is not None
+    spread = f" (±{ev.uncertainty:.2f})" if show_spread else ""
     return f"{ev.clonal_fraction:.2f}{spread}"
 
 
@@ -79,7 +101,7 @@ def nrpcc_text(ev: SubclonalEvidence) -> str | None:
 def clonal_fraction_line(ev: SubclonalEvidence) -> str | None:
     if (text := clonal_fraction_text(ev)) is None:
         return None
-    return f"Approximate clonal fraction: {text}{clonal_fraction_label(ev)}"
+    return f"{CLONAL_FRACTION_PREFIX}{text}{clonal_fraction_label(ev)}"
 
 
 def clonal_fraction_notes(ev: SubclonalEvidence | None) -> list[str]:
@@ -92,15 +114,13 @@ def clonal_fraction_notes(ev: SubclonalEvidence | None) -> list[str]:
 def subclonal_lines(results: AnalysisResults) -> list[str]:
     """The block's lines, in order, exact copy. The heading is the first line."""
     which = state(results)
-    if which == "old":
-        return [NOT_AVAILABLE_OLD]
-    if which == "no_mutations":
-        return [NO_MUTATIONS]
+    if which != "evidence":
+        return [_STATE_LINES[which]]
     ev = results.subclonal
     assert ev is not None
     if ev.answer == "not_enough_data":
         return [REFUSAL_HEADING, *ev.reasons]
-    lines = [heading(ev), f"Evidence of a subclonal population: {ANSWER_WORDS[ev.answer]}"]
+    lines = [heading(ev), f"{ANSWER_PREFIX}{ANSWER_WORDS[ev.answer]}"]
     if (cf := clonal_fraction_line(ev)) is not None:
         lines += [cf, *clonal_fraction_notes(ev)]
     return [*lines, FOOTER]
@@ -109,15 +129,15 @@ def subclonal_lines(results: AnalysisResults) -> list[str]:
 def cli_line(results: AnalysisResults) -> str:
     """The one summary line `onca analyse` prints."""
     which = state(results)
-    if which == "old":
-        return NOT_AVAILABLE_OLD
-    if which == "no_mutations":
-        return NO_MUTATIONS
+    if which != "evidence":
+        return _STATE_LINES[which]
     ev = results.subclonal
     assert ev is not None
     line = f"Subclonal evidence: {ANSWER_WORDS[ev.answer]}"
     if ev.clonal_fraction is not None:
         line += f", clonal fraction ~{ev.clonal_fraction:.2f}"
+        if not ev.clonal_fraction_validated:
+            line += f" ({clonal_fraction_badge(ev)})"
     return line
 
 
@@ -131,12 +151,12 @@ def subclonal_markdown(results: AnalysisResults) -> str:
     lines = subclonal_lines(results)
     ev = results.subclonal
     if ev is None:
-        return "\n".join([f"### {SECTION_HEADING}", "", lines[0], ""])
+        return "\n".join([f"### {lines[0]}", ""])
     out = [f"### {lines[0]}", ""]
     if ev.answer == "not_enough_data":
         out += [f"- {r}" for r in ev.reasons]
     else:
-        out += [f"- {x}" for x in lines[1:-1]] + [f"- Status: {badge(ev)}", "", lines[-1]]
+        out += [f"- {x}" for x in lines[1:-1]] + [f"- {STATUS_LABEL}: {badge(ev)}", "", lines[-1]]
     return "\n".join([*out, ""])
 
 
@@ -151,7 +171,7 @@ def analysis_block(results: AnalysisResults) -> dict[str, object]:
         "refused": ev.answer == "not_enough_data",
         "heading": REFUSAL_HEADING if ev.answer == "not_enough_data" else heading(ev),
         "badge": badge(ev),
-        "answer": f"Evidence of a subclonal population: {ANSWER_WORDS[ev.answer]}",
+        "answer": f"{ANSWER_PREFIX}{ANSWER_WORDS[ev.answer]}",
         "clonal_fraction": clonal_fraction_line(ev) or "",
         "clonal_fraction_notes": clonal_fraction_notes(ev),
         "reasons": list(ev.reasons),

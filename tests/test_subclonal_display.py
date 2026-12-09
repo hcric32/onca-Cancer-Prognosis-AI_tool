@@ -55,7 +55,7 @@ def test_lines_yes_exact_copy() -> None:
     assert sd.subclonal_lines(_results(_ev("yes"), True)) == [
         "Subclonal evidence (from 3412 SNVs; nrpcc 18)",
         "Evidence of a subclonal population: yes",
-        "Approximate clonal fraction: 0.62 (±0.15)",
+        "Approximate clonal fraction: 0.62",
         "It tends to read high: in checks on simulated tumours it was about 0.1 above the true "
         "value on average.",
         "Checked on simulations from Dentro et al. 2021 (CC BY 4.0).",
@@ -64,7 +64,7 @@ def test_lines_yes_exact_copy() -> None:
     ]
     assert sd.subclonal_lines(_results(_ev("no", clonal_fraction=1.0), True))[1].endswith(": no")
     assert sd.cli_line(_results(_ev("yes"), True)) == (
-        "Subclonal evidence: yes, clonal fraction ~0.62"
+        "Subclonal evidence: yes, clonal fraction ~0.62 (not validated)"
     )
 
 
@@ -126,7 +126,7 @@ def test_never_mentions_count() -> None:
 def test_badge_not_validated_for_exome() -> None:
     exome = _ev("yes", assay="exome", validated=False, qc_flags=["input_outside_validation"])
     assert sd.badge(exome) == "not validated"
-    assert "Status: not validated" in sd.subclonal_markdown(_results(exome, True))
+    assert "Status (presence): not validated" in sd.subclonal_markdown(_results(exome, True))
     assert sd.badge(_ev("yes", validated=True)) == "validated"
     assert sd.analysis_block(_results(exome, True))["badge"] == "not validated"
 
@@ -172,11 +172,11 @@ def test_clonal_fraction_note_and_credit_follow_the_line() -> None:
     assert sd.CLONAL_FRACTION_NOTE == NOTE and sd.CREDIT_LINE == CREDIT
     r = _results(_ev("yes"), True)
     lines = sd.subclonal_lines(r)
-    i = lines.index("Approximate clonal fraction: 0.62 (±0.15)")
+    i = lines.index("Approximate clonal fraction: 0.62")
     assert lines[i + 1 : i + 3] == [NOTE, CREDIT]
     assert lines[-1] == sd.FOOTER
     md = sd.subclonal_markdown(r)
-    assert f"- Approximate clonal fraction: 0.62 (±0.15)\n- {NOTE}\n- {CREDIT}\n" in md
+    assert f"- Approximate clonal fraction: 0.62\n- {NOTE}\n- {CREDIT}\n" in md
     block = sd.analysis_block(r)
     assert block["clonal_fraction_notes"] == [NOTE, CREDIT]
     assert sd.cli_notes(r) == [NOTE, CREDIT]
@@ -209,14 +209,65 @@ def test_clonal_fraction_labelled_by_its_own_flag() -> None:
     e = _ev("yes", validated=True, clonal_fraction_validated=False)
     r = _results(e, True)
     assert sd.badge(e) == "validated" and sd.clonal_fraction_badge(e) == "not validated"
-    line = "Approximate clonal fraction: 0.62 (±0.15) (not validated)"
+    line = "Approximate clonal fraction: 0.62 (not validated)"
     assert line in sd.subclonal_lines(r)
     md = sd.subclonal_markdown(r)
-    assert f"- {line}\n" in md and "- Status: validated" in md
+    assert f"- {line}\n" in md and "- Status (presence): validated" in md
     block = sd.analysis_block(r)
     assert block["badge"] == "validated" and block["clonal_fraction"] == line
-    # Same status as the block: the block's badge labels it; the exact copy is unchanged.
+    # Same status as the block: the block's badge labels it. The ± shows only once validated.
     both = _ev("yes", validated=True, clonal_fraction_validated=True)
     assert "Approximate clonal fraction: 0.62 (±0.15)" in sd.subclonal_lines(_results(both, True))
     neither = _ev("yes")
-    assert sd.clonal_fraction_line(neither) == "Approximate clonal fraction: 0.62 (±0.15)"
+    assert sd.clonal_fraction_line(neither) == "Approximate clonal fraction: 0.62"
+
+
+def test_clonal_fraction_spread_only_once_validated() -> None:
+    assert sd.clonal_fraction_text(_ev("yes")) == "0.62"
+    assert sd.clonal_fraction_text(_ev("yes", clonal_fraction_validated=True)) == "0.62 (±0.15)"
+
+
+def test_cli_line_labels_the_clonal_fraction() -> None:
+    line = sd.cli_line(_results(_ev("yes"), True))
+    assert line == "Subclonal evidence: yes, clonal fraction ~0.62 (not validated)"
+    both = _ev("yes", validated=True, clonal_fraction_validated=True)
+    assert sd.cli_line(_results(both, True)) == "Subclonal evidence: yes, clonal fraction ~0.62"
+
+
+def test_not_recomputed_state() -> None:
+    assert sd.NOT_RECOMPUTED == (
+        "Subclonal evidence: not recomputed in this re-analysis. Run a new analysis with the "
+        "mutation file to see it."
+    )
+    r = _results(None, True)
+    assert sd.state(r) == "not_recomputed"
+    assert sd.subclonal_lines(r) == [sd.NOT_RECOMPUTED]
+    assert sd.cli_line(r) == sd.NOT_RECOMPUTED
+    assert sd.NOT_RECOMPUTED in sd.subclonal_markdown(r)
+    assert sd.state(_results(None, False)) == "no_mutations"
+
+
+def test_markdown_heading_not_repeated_without_evidence() -> None:
+    for r in (_results(None, False), _results(None, None), _results(None, True)):
+        md = sd.subclonal_markdown(r)
+        assert md.startswith(f"### {sd.SECTION_HEADING}: ")
+        assert md.count(sd.SECTION_HEADING) == 1
+
+
+def test_reason_and_caption_literals() -> None:
+    assert ev.REASON_QC == "Input quality fails, so this cannot be judged."
+    assert ev.REASON_NO_PURITY == (
+        "No tumour purity was given or found, so allele fractions cannot be converted."
+    )
+    assert ev.REASON_COLLAPSE == "The fit could not separate a clonal group."
+    assert ev.REASON_NOT_INSTALLED == "PyClone-VI is not installed, so this was not run."
+    assert sd.HISTOGRAM_CAPTION == (
+        "Cancer-cell fraction of each SNV (display only, not a validated output). "
+        "Line at 0.9: clonal."
+    )
+
+
+def test_no_clone_count_in_browser_block() -> None:
+    for e in (_ev("yes"), _ev("no"), _ev("not_enough_data", reasons=[ev.REASON_COLLAPSE])):
+        block = sd.analysis_block(_results(e, True))
+        assert COUNT.search(repr(block)) is None

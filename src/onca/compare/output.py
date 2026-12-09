@@ -44,8 +44,10 @@ from onca.subclonal_display import (
     ANSWER_WORDS,
     CLONAL_FRACTION_NOTE,
     CREDIT_LINE,
+    STATUS_LABEL,
     badge,
     clonal_fraction_label,
+    clonal_fraction_text,
     subclonal_lines,
 )
 from onca.type_panel_display import (
@@ -293,7 +295,7 @@ def panel_lines(sides: list[PanelSide]) -> list[str]:
 
 
 SUBCLONAL_TITLE = "Subclonal evidence"
-SUBCLONAL_ROWS = ("Answer", "Approximate clonal fraction", "nrpcc", "SNVs", "Status")
+SUBCLONAL_ROWS = ("Answer", "Approximate clonal fraction", "nrpcc", "SNVs", STATUS_LABEL)
 
 
 def subclonal_side(t: Tumour) -> SubclonalSide:
@@ -302,11 +304,9 @@ def subclonal_side(t: Tumour) -> SubclonalSide:
     if ev is None:
         line = subclonal_lines(t.results)[0]
         return SubclonalSide(label=t.label, available=False, answer=line)
-    cf = "" if ev.clonal_fraction is None else f"{ev.clonal_fraction:.2f}"
-    if cf and ev.uncertainty is not None:
-        cf += f" (±{ev.uncertainty:.2f})"
-    if cf:
-        cf += clonal_fraction_label(ev)
+    text = clonal_fraction_text(ev)
+    cf = "" if text is None else text + clonal_fraction_label(ev)
+    refused = ev.answer == "not_enough_data"
     return SubclonalSide(
         label=t.label,
         available=True,
@@ -314,7 +314,8 @@ def subclonal_side(t: Tumour) -> SubclonalSide:
         clonal_fraction=cf,
         nrpcc="" if ev.nrpcc is None else f"{ev.nrpcc:.0f}",
         n_snvs=str(ev.n_snvs),
-        badge=badge(ev),
+        # A refusal has no badge, as in the report and on the analysis page.
+        badge="" if refused else badge(ev),
         reasons=list(ev.reasons),
     )
 
@@ -322,15 +323,17 @@ def subclonal_side(t: Tumour) -> SubclonalSide:
 def subclonal_table(sides: list[SubclonalSide]) -> list[dict[str, Any]]:
     """Rows of the side-by-side table, one cell per tumour; "-" where a tumour has no value."""
 
-    def cell(s: SubclonalSide, row: str) -> dict[str, str]:
+    def cell(s: SubclonalSide, row: str) -> dict[str, Any]:
         text = {
             "Answer": s.answer,
             "Approximate clonal fraction": s.clonal_fraction,
             "nrpcc": s.nrpcc,
             "SNVs": s.n_snvs,
-            "Status": s.badge,
+            STATUS_LABEL: s.badge,
         }[row]
-        return {"text": text or "-", "badge": ""}
+        # A refusal's reason lines go under its answer, as in the summary and analysis page.
+        reasons = list(s.reasons) if row == "Answer" else []
+        return {"text": text or "-", "badge": "", "reasons": reasons}
 
     # A tumour with no evidence has its explanation in the answer cell and nothing below it.
     return [{"measure": r, "cells": [cell(s, r) for s in sides]} for r in SUBCLONAL_ROWS]
@@ -355,7 +358,7 @@ def subclonal_summary_lines(sides: list[SubclonalSide]) -> list[str]:
             text += f", clonal fraction {s.clonal_fraction}"
         if s.nrpcc:
             text += f", nrpcc {s.nrpcc}"
-        lines.append(f"{text}, {s.n_snvs} SNVs ({s.badge})")
+        lines.append(f"{text}, {s.n_snvs} SNVs" + (f" ({s.badge})" if s.badge else ""))
         lines += [f"    {r}" for r in s.reasons]
     return lines + [f"  {n}" for n in subclonal_notes(sides)]
 

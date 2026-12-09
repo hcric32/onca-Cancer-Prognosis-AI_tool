@@ -43,7 +43,7 @@ def test_compare_mixes_old_and_new(tmp_path: Path) -> None:
     cf = build_comparison(ts, resolve_compare_params({}))
     a, b, c = cf.subclonal
     assert a.available and a.answer == "yes" and a.badge == "not validated"
-    assert (a.clonal_fraction, a.nrpcc, a.n_snvs) == ("0.62 (±0.15)", "18", "3412")
+    assert (a.clonal_fraction, a.nrpcc, a.n_snvs) == ("0.62", "18", "3412")
     assert not b.available and b.answer == NOT_AVAILABLE_OLD
     assert not c.available and "add a mutation file" in c.answer
     rows = {r["measure"]: [x["text"] for x in r["cells"]] for r in subclonal_table(cf.subclonal)}
@@ -81,5 +81,52 @@ def test_compare_clonal_fraction_labelled_by_its_own_flag(tmp_path: Path) -> Non
     )
     side = cf.subclonal[0]
     assert side.badge == "validated"
-    assert side.clonal_fraction == "0.62 (±0.15) (not validated)"
-    assert "clonal fraction 0.62 (±0.15) (not validated)" in summary_text(cf)
+    assert side.clonal_fraction == "0.62 (not validated)"
+    assert "clonal fraction 0.62 (not validated)" in summary_text(cf)
+
+
+def test_refusal_has_no_badge_and_shows_reasons(tmp_path: Path) -> None:
+    from onca.subclonal import evidence as ev
+
+    refused = _ev("not_enough_data", reasons=[ev.REASON_COLLAPSE], snv_ccfs=[])
+    a = _tumour(tmp_path, "A", subclonal=refused, given=True)
+    b = _tumour(tmp_path, "B", subclonal=_ev("yes"), given=True)
+    cf = build_comparison(
+        load_tumour_set([("A", a), ("B", b)], None, False), resolve_compare_params({})
+    )
+    side = cf.subclonal[0]
+    assert side.badge == ""
+    rows = {r["measure"]: r["cells"] for r in subclonal_table(cf.subclonal)}
+    assert rows["Status (presence)"][0]["text"] == "-"
+    assert rows["Status (presence)"][1]["text"] == "not validated"
+    assert rows["Answer"][0]["reasons"] == [ev.REASON_COLLAPSE]
+    assert rows["Answer"][1]["reasons"] == []
+    text = summary_text(cf)
+    a_line = next(x for x in text.splitlines() if x.strip().startswith("A: not enough data"))
+    assert "validated" not in a_line
+    assert ev.REASON_COLLAPSE in text
+
+
+def test_no_clone_count_in_compare_summary(tmp_path: Path) -> None:
+    from tests.test_subclonal_display import COUNT
+
+    a = _tumour(tmp_path, "A", subclonal=_ev("yes"), given=True)
+    b = _tumour(tmp_path, "B", subclonal=_ev("no"), given=True)
+    cf = build_comparison(
+        load_tumour_set([("A", a), ("B", b)], None, False), resolve_compare_params({})
+    )
+    assert COUNT.search(summary_text(cf)) is None
+
+
+def test_old_comparison_json_without_subclonal_loads(tmp_path: Path) -> None:
+    from onca.compare.model import ComparisonFile
+
+    a = _tumour(tmp_path, "A", subclonal=_ev("yes"), given=True)
+    b = _tumour(tmp_path, "B", subclonal=None, given=False)
+    cf = build_comparison(
+        load_tumour_set([("A", a), ("B", b)], None, False), resolve_compare_params({})
+    )
+    data = cf.model_dump(mode="json")
+    del data["subclonal"]
+    old = ComparisonFile.model_validate(data)
+    assert old.subclonal == []

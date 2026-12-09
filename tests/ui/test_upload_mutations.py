@@ -135,3 +135,31 @@ def test_bad_assay_value_rejected(ui_client: TestClient, tmp_path: Path) -> None
     assert not (tmp_path / "ui" / "uploads").exists() or not list(
         (tmp_path / "ui" / "uploads").iterdir()
     )
+
+
+def test_upload_keeps_mutation_reader_notes(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from onca.ui import routes_analyse
+
+    real = routes_analyse.read_mutations
+
+    def noted(*a: object, **k: object) -> object:
+        return real(*a, **k).model_copy(update={"notes": ("Reader note for the test.",)})  # type: ignore[arg-type]
+
+    monkeypatch.setattr(backend, "run_pyclone", Fake())
+    monkeypatch.setattr(routes_analyse, "read_mutations", noted)
+    resp = post(ui_client, tmp_path, ("m.maf", maf_bytes()), assay="wgs", purity="0.6")
+    job = finish(ui_client, resp.json()["job"])
+    assert job.state == "done", job.error
+    name = (job.redirect or "").removeprefix("/analysis/")
+    results = read_results(tmp_path / "analyses" / name / "results.json")
+    assert "Reader note for the test." in results.ingest_notes
+
+
+def test_assay_options_follow_assays(ui_client: TestClient) -> None:
+    from onca.ui.routes_analyse import ASSAYS
+
+    html = ui_client.get("/analyse").text
+    at = [html.index(f">{label}</option>") for label in ASSAYS.values()]
+    assert html.index(">Not stated</option>") == min(at)

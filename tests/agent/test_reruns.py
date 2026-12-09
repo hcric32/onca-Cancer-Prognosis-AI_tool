@@ -616,3 +616,25 @@ def test_rolled_back_turn_leaves_no_card(tmp_path: Path) -> None:
     fake._responses.append(text_response(answer_json()))
     again = s.ask("go on")
     assert again.runs == [] and again.drawings == []
+
+
+@pytest.mark.parametrize(("given", "want"), [(True, "not_recomputed"), (False, "no_mutations")])
+def test_rerun_says_subclonal_not_recomputed(tmp_path: Path, given: bool, want: str) -> None:
+    from onca import subclonal_display as sd
+    from tests.test_subclonal_display import _ev
+
+    s, _ = amp6_session(
+        tmp_path,
+        [
+            tool_response([rerun(settings=[setting("gene.amp_ploidy_factor", 3.5)])]),
+            text_response(answer_json()),
+        ],
+    )
+    s.results = s.results.model_copy(
+        update={"mutations_given": given, "subclonal": _ev("yes") if given else None}
+    )
+    s.ask("What if amplification needed 3.5 times ploidy?")
+    saved = read_results(s.runs["x1"].tumours[None])
+    assert saved.subclonal is None and sd.state(saved) == want
+    if given:
+        assert sd.subclonal_lines(saved) == [sd.NOT_RECOMPUTED]

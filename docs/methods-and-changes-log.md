@@ -1081,3 +1081,13 @@ Description only; no accuracy claim, and Onca reports no clone count. This check
 All four runs exited 0. B did not reach a fit because its depth is below the cut-off, so the exome flag was also checked on A, which did.
 
 Checks after these edits: `pixi run lint` clean (364 files formatted), `pixi run check-files` clean, `pixi run test` 2,478 passed, 1 skipped, 62 deselected (10 min 12 s).
+
+## 2026-12-10 — Part 2 final review fixes: subclonal display (branch `clone-test`)
+
+No method, number, check, cut-off or validation data changed. Display and saving only:
+
+- **Clonal fraction shown without its ± while not validated.** The spread `(±0.15)` appears only once `subclonal.clonal_fraction` is validated; until then the fraction shows alone (e.g. `Approximate clonal fraction: 0.62 (not validated)` where it is labelled), on the report, browser, CLI, comparison and chat value. The reads-high note and credit line are kept. The CLI line now labels the fraction `(not validated)`.
+- **Chat re-analysis line.** A chat re-run has no mutation file, so it does not recompute subclonal evidence. When the original analysis had one, the saved re-run keeps `mutations_given: true` with no evidence and shows `Subclonal evidence: not recomputed in this re-analysis. Run a new analysis with the mutation file to see it.` (no new field; `results.schema.json` regenerated for the field description). With no mutation file originally, the "add a mutation file" line stays.
+- **Comparison chat leaves out subclonal evidence.** Its summaries no longer carry the subclonal block or values (its grounding already drops every (sub)clonal claim). The single-analysis chat is unchanged.
+- **Glossary `nrpcc` corrected:** reads per copy of a chromosome in the tumour cells, adjusted for purity and ploidy.
+- Also: no badge on comparison refusals and their reason lines shown in the browser table; "Status" renamed "Status (presence)"; the report no longer repeats "Subclonal evidence" as heading and first line when there is no evidence; mutation-reader notes are saved with the analysis notes in the browser and CLI.

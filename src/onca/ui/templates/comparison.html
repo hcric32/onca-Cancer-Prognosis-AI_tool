@@ -78,7 +78,7 @@
 <table class="key-numbers subclonal-table">
 <thead><tr><th scope="col">Measure</th>{% for s in cf.subclonal %}<th scope="col">{{ s.label }}</th>{% endfor %}</tr></thead>
 <tbody>
-{% for r in subclonal_rows %}<tr><td>{{ r.measure }}</td>{% for c in r.cells %}<td>{% if r.measure == "Status" and c.text != "-" %}<span class="badge">{{ c.text }}</span>{% else %}{{ c.text }}{% endif %}</td>{% endfor %}</tr>
+{% for r in subclonal_rows %}<tr><td>{{ r.measure }}</td>{% for c in r.cells %}<td>{% if r.measure == subclonal_status_row and c.text != "-" %}<span class="badge">{{ c.text }}</span>{% else %}{{ c.text }}{% endif %}{% for x in c.reasons %}<br><span class="muted">{{ x }}</span>{% endfor %}</td>{% endfor %}</tr>
 {% endfor %}
 </tbody>
 </table>

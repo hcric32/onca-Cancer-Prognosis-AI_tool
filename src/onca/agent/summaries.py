@@ -34,10 +34,12 @@ from onca.qc import check_value_name, purity_note_lines, verdict_line_with_limit
 from onca.reference.store import PANCAN
 from onca.results import AnalysisResults, ReferenceComparison
 from onca.subclonal_display import (
+    ANSWER_PREFIX,
     ANSWER_WORDS,
+    CLONAL_FRACTION_PREFIX,
     FOOTER,
+    HEADING_FORMAT,
     REFUSAL_HEADING,
-    SECTION_HEADING,
     clonal_fraction_text,
     nrpcc_text,
     state,
@@ -375,16 +377,16 @@ def _subclonal_values(
             exploratory=exploratory,
             name=name,
         )
-    p = f"{{{id_prefix}subclonal:"
-    depth = f"{p}nrpcc}}" if ev.nrpcc is not None else "-"
     if ev.answer == "not_enough_data":
         return [REFUSAL_HEADING, *(_safe_reason_line(r) for r in ev.reasons)]
+    p = f"{{{id_prefix}subclonal:"
+    depth = f"{p}nrpcc}}" if ev.nrpcc is not None else "-"
     lines = [
-        f"{SECTION_HEADING} (from {p}n_snvs}} SNVs; nrpcc {depth})",
-        f"Evidence of a subclonal population: {p}answer}}",
+        HEADING_FORMAT.format(n=f"{p}n_snvs}}", depth=depth),
+        f"{ANSWER_PREFIX}{p}answer}}",
     ]
     if ev.clonal_fraction is not None:
-        lines.append(f"Approximate clonal fraction: {p}clonal_fraction}}")
+        lines.append(f"{CLONAL_FRACTION_PREFIX}{p}clonal_fraction}}")
     return [*lines, FOOTER]
 
 
@@ -557,7 +559,10 @@ def build_summary(
     *,
     id_prefix: str = "",
     exploratory: bool = False,
+    subclonal: bool = True,
 ) -> tuple[AnalysisSummary, dict[str, Value]]:
+    """``subclonal=False`` leaves the subclonal block and its values out (the comparison chat:
+    its grounding drops every (sub)clonal claim there anyway)."""
     values: dict[str, Value] = {}
     tools: list[ToolSummary] = []
     for name, r in results.tool_results.items():
@@ -596,7 +601,9 @@ def build_summary(
         v = percentile_value(c, id_prefix, exploratory=exploratory)
         values[v.id] = v
     type_panel = _panel_values(results, values, id_prefix, exploratory)
-    subclonal = _subclonal_values(results, values, id_prefix, exploratory)
+    subclonal_block = (
+        _subclonal_values(results, values, id_prefix, exploratory) if subclonal else []
+    )
     quality = [verdict_line_with_limits(results.qc), *purity_note_lines(results.qc)]
     if results.qc is not None:
         for check in results.qc.checks:
@@ -639,6 +646,6 @@ def build_summary(
         quality=quality,
         evolution=evolution,
         type_panel=type_panel,
-        subclonal=subclonal,
+        subclonal=subclonal_block,
     )
     return summary, values

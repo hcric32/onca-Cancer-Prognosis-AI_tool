@@ -292,3 +292,21 @@ def test_cli_mutation_sample_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert result.exit_code == 0, result.output
     data = json.loads((tmp_path / "out" / "results.json").read_text())
     assert data["subclonal"]["answer"] == "not_enough_data"
+
+
+def test_cli_keeps_mutation_reader_notes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from onca import cli as cli_mod
+
+    real = cli_mod.read_mutations
+
+    def noted(*a: object, **k: object) -> object:
+        return real(*a, **k).model_copy(update={"notes": ("Reader note for the test.",)})  # type: ignore[arg-type]
+
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(backend, "run_pyclone", Fake())
+    monkeypatch.setattr(cli_mod, "read_mutations", noted)
+    result = _cli(tmp_path, "--mutations", str(_maf(tmp_path)), "--purity", "0.6")
+    assert result.exit_code == 0, result.output
+    data = json.loads((tmp_path / "out" / "results.json").read_text())
+    assert "Reader note for the test." in data["ingest_notes"]
+    assert result.output.count("Note: Reader note for the test.") == 1

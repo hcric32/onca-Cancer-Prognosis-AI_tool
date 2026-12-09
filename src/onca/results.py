@@ -105,7 +105,9 @@ class AnalysisResults(BaseModel):
         default=None,
         description=(
             "Whether a mutation file was given at analysis time; None for analyses saved "
-            "before subclonal evidence existed (tells those apart from 'no file given')"
+            "before subclonal evidence existed (tells those apart from 'no file given'). True "
+            "with no subclonal evidence: a chat re-analysis of a tumour that had a mutation "
+            "file, where the evidence was not recomputed"
         ),
     )
 

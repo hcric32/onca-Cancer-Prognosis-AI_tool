@@ -11,6 +11,7 @@ from onca import subclonal_display as sd
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import write_bundle
 from onca.results import write_results
+from onca.subclonal.evidence import REASON_COLLAPSE
 from onca.tools.registry import default_tools
 from tests.helpers import busy_profile
 from tests.test_cin_signatures import FakeBackend
@@ -40,13 +41,13 @@ def test_block_shows_answer_badge_and_footer(ui_client: TestClient, tmp_path: Pa
     text = _page(ui_client, name)
     assert "Subclonal evidence (from 3412 SNVs; nrpcc 18)" in text
     assert "Evidence of a subclonal population: yes" in text
-    assert "Approximate clonal fraction: 0.62 (±0.15)" in text
+    assert "Approximate clonal fraction: 0.62" in text
     assert sd.FOOTER in text
     # The reads-high note and the S1 credit line follow the clonal-fraction line.
-    cf = text.index("Approximate clonal fraction: 0.62 (±0.15)")
+    cf = text.index("Approximate clonal fraction: 0.62")
     assert cf < text.index(sd.CLONAL_FRACTION_NOTE) < text.index(sd.CREDIT_LINE)
     assert text.index(sd.CREDIT_LINE) < text.index(sd.FOOTER)
-    refused = _ev("not_enough_data", reasons=[sd.REFUSAL_HEADING], snv_ccfs=[])
+    refused = _ev("not_enough_data", reasons=[REASON_COLLAPSE], snv_ccfs=[])
     page = _page(ui_client, _analysis(tmp_path, "t1r", subclonal=refused, mutations_given=True))
     assert sd.CREDIT_LINE not in page and sd.CLONAL_FRACTION_NOTE not in page
     assert 'class="badge">not validated' in text
@@ -55,9 +56,11 @@ def test_block_shows_answer_badge_and_footer(ui_client: TestClient, tmp_path: Pa
 
 
 def test_block_refusal_and_missing(ui_client: TestClient, tmp_path: Path) -> None:
-    refused = _ev("not_enough_data", reasons=[sd.REFUSAL_HEADING], snv_ccfs=[])
+    refused = _ev("not_enough_data", reasons=[REASON_COLLAPSE], snv_ccfs=[])
     name = _analysis(tmp_path, "t2", subclonal=refused, mutations_given=True)
-    assert sd.REFUSAL_HEADING in _page(ui_client, name)
+    page = _page(ui_client, name)
+    assert sd.REFUSAL_HEADING in page
+    assert REASON_COLLAPSE in page
     none = _analysis(tmp_path, "t3", subclonal=None, mutations_given=False)
     assert sd.NO_MUTATIONS in _page(ui_client, none)
     old = _analysis(tmp_path, "t4", subclonal=None, mutations_given=None)
@@ -81,3 +84,22 @@ def test_comparison_page_note_after_table(ui_client: TestClient, tmp_path: Path)
     table_end = page.index("</table>", page.index("subclonal-table"))
     after = page[table_end : page.index("</section>", table_end)]
     assert after.index(sd.CLONAL_FRACTION_NOTE) < after.index(sd.CREDIT_LINE)
+
+
+def test_comparison_page_shows_refusal_reasons(ui_client: TestClient, tmp_path: Path) -> None:
+    from onca.compare.output import build_comparison, comparison_tables, write_comparison
+    from onca.compare.tumourset import load_tumour_set
+    from onca.params import resolve_compare_params
+    from tests.compare.test_subclonal_compare import _tumour
+
+    refused = _ev("not_enough_data", reasons=[REASON_COLLAPSE], snv_ccfs=[])
+    a = _tumour(tmp_path / "src", "A", subclonal=refused, given=True)
+    b = _tumour(tmp_path / "src", "B", subclonal=_ev("yes"), given=True)
+    ts = load_tumour_set([("A", a), ("B", b)], None, False)
+    cf = build_comparison(ts, resolve_compare_params({}))
+    write_comparison(cf, comparison_tables(cf, ts), tmp_path / "comparisons" / "ar")
+    page = html.unescape(ui_client.get("/comparison/ar").text)
+    start = page.index("subclonal-table")
+    table = page[start : page.index("</table>", start)]
+    assert REASON_COLLAPSE in table
+    assert "Status (presence)" in table

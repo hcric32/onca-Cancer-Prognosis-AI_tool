@@ -12,5 +12,17 @@
   "share_options": [0.05, 0.02],
   "draws": 3,
   "seed": 20261209,
-  "approval_commit": "17da5ce"
+  "approval_commit": "17da5ce",
+  "results": {
+    "run_date": "2026-12-09",
+    "verdict": "stopped at tuning: no grid point met the marks",
+    "test_set_opened": false,
+    "cutoffs": null,
+    "tuning_sims": 234,
+    "tuning_cases": 7020,
+    "fit_failures": 0,
+    "s1c_range": [0.512, 0.691],
+    "reason": "S1c (clonal fraction within 0.15, mark >= 0.80) was 0.51-0.69 at every grid point for both share options; S1a, S1b and S1d were met almost everywhere",
+    "recorded_in": "docs/methods-and-changes-log.md (commit b628d57)"
+  }
 }

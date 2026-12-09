@@ -95,3 +95,20 @@ Otherwise the verdict is "not enough data to judge", as check 1 was in 2026-11.
 
 **Secondary (descriptive only, no mark):** the same pipeline on held-out real PCAWG tumours against
 the Dentro consensus, reported as agreement, never accuracy.
+
+## Results (2026-12-09)
+
+**Verdict: stopped at tuning. No grid point met the marks, so no cut-offs were set and the test set was not opened.** Both outputs (`subclonal.presence`, `subclonal.clonal_fraction`) stay not validated. The cut-offs file stays provisional. The secondary real-tumour comparison was not run: it is "the same pipeline" at the tuned cut-offs, and there are none.
+
+Tuning set: 234 simulations, 7,020 cases, 0 fit failures (`scripts/validation/subclonal_s1.py`). Interpretive decisions and the full tuning table are in `docs/methods-and-changes-log.md` (2026-12-09; commits 40ede56 and b628d57).
+
+| Mark | Range over all grid points, both share options | Mark |
+|---|---|---|
+| S1a (yes when truly clonal) | 0.000-0.020 (26-54 truly clonal cases per grid point) | ≤ 0.10 |
+| S1b (yes with a clear subclone) | 0.786-0.991 (below the mark only at 50 SNVs, 5% share) | ≥ 0.80 |
+| S1c (clonal fraction within ±0.15) | **0.512-0.691** | ≥ 0.80 |
+| S1d (collapse guard refusals) | 0.025-0.113 (above the mark only at 50 SNVs) | ≤ 0.10 |
+
+S1c failed everywhere. The clonal fraction was overestimated: across grid points the mean signed gap (fit minus truth) was +0.11 to +0.19 and the median +0.07 to +0.14. This is consistent with the clone-test finding that PyClone-VI merges subclones near the clonal peak into the clonal cluster, but S1 did not test that mechanism. Giving SNVs in subclonal copy-number segments the dominant state may also contribute. Presence calls (S1a, S1b) met their marks at most grid points. That is a descriptive observation only: S1 judges the marks together, so it does not validate presence on its own. Next steps are Harry's decision.
+
+Checked on simulations from Dentro et al. 2021 (CC BY 4.0).

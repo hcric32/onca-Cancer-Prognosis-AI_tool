@@ -998,3 +998,7 @@ Full tuning sweep: `scripts/validation/subclonal_s1.py tune` (commit 3a2caac). A
 S1a n is the number of truly clonal cases (the 16 one-cluster tuning simulations plus a few with only tiny subclones, × 3 draws).
 
 By the pre-registered rule, S1 stops here, the test set is not opened, and the result goes to Harry.
+
+### Check S1: outcome written (left for Harry before committing)
+
+S1 outcome: **stopped at tuning; no grid point met the marks.** Written to `subclonal_checks.json` (`results`), the results section of the checks doc, and the evidence text of both `validation_status.json` keys. Both keys stay `validated: false`. `subclonal_cutoffs.json` is unchanged: status `provisional`, 100 SNVs, nrpcc 10, share 0.05, ±0.15. There were no tuned values, so there is no "S1 failed" set. The test set was not opened. The secondary PCAWG comparison was not run, because it needs the tuned cut-offs.

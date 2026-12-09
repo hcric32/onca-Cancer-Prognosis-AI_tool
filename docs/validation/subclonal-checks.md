@@ -112,3 +112,63 @@ Tuning set: 234 simulations, 7,020 cases, 0 fit failures (`scripts/validation/su
 S1c failed everywhere. The clonal fraction was overestimated: across grid points the mean signed gap (fit minus truth) was +0.11 to +0.19 and the median +0.07 to +0.14. This is consistent with the clone-test finding that PyClone-VI merges subclones near the clonal peak into the clonal cluster, but S1 did not test that mechanism. Giving SNVs in subclonal copy-number segments the dominant state may also contribute. Presence calls (S1a, S1b) met their marks at most grid points. That is a descriptive observation only: S1 judges the marks together, so it does not validate presence on its own. Next steps are Harry's decision.
 
 Checked on simulations from Dentro et al. 2021 (CC BY 4.0).
+
+---
+
+# Check S2: presence only (DRAFT for Harry's sign-off, 2026-12-09)
+
+**Approval: pending.** `s2.approval_commit` in `subclonal_checks.json` stays null until Harry
+approves. Nothing below has been run. S1's result above stands unchanged; S2 is a new check, not a
+re-reading of S1.
+
+**Why S2.** S1 judged its marks together and stopped at tuning because the clonal fraction (S1c)
+failed. Harry chose (2026-12-09) to validate the yes / no presence answer on its own, with a
+stricter rule for false "yes" because few simulations are truly clonal.
+
+**Disclosed before writing:** S2 was written after S1's tuning results were seen (S1a 0.00-0.02,
+S1b 0.79-0.99, S1d 0.03-0.11 over the grid). The tuning set is therefore not fresh, and S2 does not
+claim it is. What keeps S2 honest is that the **test set has never been opened** (no test-set row
+or fit exists; checked in the S1 review) and that the cut-off rule below is mechanical.
+
+**Unchanged from S1:** pool, split (`subclonal_s1_split.json`), fixed method, subclonal copy
+number rule, truth definitions, what a case is, both sweeps, grids, draws, seed, collapse guard,
+and the joint test on the test set. The cached S1 tuning rows are reused as they are.
+
+**Cut-offs (tuning set only, mechanical):** the S1 rule with S1c removed. In each sweep, the
+smallest grid value at which the tuning set meets S2a (point mark only), S2b and S2d; share cut 5%
+or 2%, whichever gives the lower minimum SNVs, ties to 5%. If nothing meets them, S2 stops and
+presence stays not validated. The chosen cut-offs are committed to the methods log before the test
+set is opened. The test set is then run once.
+
+**Marks** (test set, tuned cut-offs, cases above the gate; pooled as in S1):
+
+| # | Question | Mark |
+|---|---|---|
+| S2a | Truly clonal: how often does Onca say "yes"? | ≤ 10%, **and** the 95% Wilson upper bound ≤ 20% |
+| S2b | A true subclone holds ≥ 10% of SNVs: how often does Onca say "yes"? | ≥ 80% |
+| S2d | Share of cases refused by the collapse guard | ≤ 10% |
+| S2e | Share of test simulations at full count and own depth that pass the gate | ≥ 50% |
+
+- **S2a upper bound (Harry, 2026-12-09):** computed on the joint test only, one fit per truly
+  clonal simulation, so n counts independent simulations (at most 30), not correlated draws. For
+  example 0 of 30 gives an upper bound of about 11% (pass); 2 of 30 gives about 21% (fail).
+- **No clonal-fraction mark.** The clonal fraction stays not validated whatever S2 shows.
+
+**Minimum data:** as S1: ≥ 25 distinct truly clonal and ≥ 60 distinct clear-subclone test
+simulations above the gate, else "not enough data to judge".
+
+**Outcomes:**
+
+- **Pass:** `subclonal.presence` becomes validated. `subclonal.clonal_fraction` stays not
+  validated. The cut-offs file takes the tuned values with `status: "S2"`; the ±0.15 stays as the
+  printed uncertainty, still provisional.
+- **Fail or not enough data:** presence stays not validated, and the cut-offs file takes the
+  tuned values (if any) with `status: "S2 failed"`. Harry decides next steps.
+- The verdict comes to Harry before any status change is committed.
+
+**Display change for the clonal fraction (Harry, 2026-12-09), whatever S2 shows:** the line stays,
+labelled not validated, followed by: `It tends to read high: in checks on simulated tumours it was
+about 0.1 above the true value on average.` The S1 credit line appears with it.
+
+**Secondary (descriptive only):** after the test set, the held-out PCAWG comparison from S1's plan
+at the S2 cut-offs, reported as agreement, never accuracy.

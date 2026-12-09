@@ -78,8 +78,7 @@
 {% endfor %}</ul>
 {% else %}
 <p class="subclonal-answer">{{ view.subclonal.answer }}</p>
-{% if view.subclonal.clonal_fraction %}<p class="subclonal-fraction">{{ view.subclonal.clonal_fraction }}</p>
-<p class="muted subclonal-credit">{{ view.subclonal.credit }}</p>{% endif %}
+{% if view.subclonal.clonal_fraction %}<p class="subclonal-fraction">{{ view.subclonal.clonal_fraction }}</p>{% endif %}
 {% if view.subclonal.has_figure %}<p class="muted">Figure 9 below draws each SNV's cancer-cell fraction.</p>{% endif %}
 <p class="muted subclonal-footer">{{ view.subclonal.footer }}</p>
 {% endif %}

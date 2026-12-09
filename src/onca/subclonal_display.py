@@ -22,7 +22,6 @@ FOOTER = (
 HISTOGRAM_CAPTION = (
     "Cancer-cell fraction of each SNV (display only, not a validated output). Line at 0.9: clonal."
 )
-CREDIT = "Checked on simulations from Dentro et al. 2021 (CC BY 4.0)."
 
 State = Literal["evidence", "no_mutations", "old"]
 ANSWER_WORDS = {"yes": "yes", "no": "no", "not_enough_data": "not enough data"}
@@ -65,7 +64,7 @@ def subclonal_lines(results: AnalysisResults) -> list[str]:
         return [REFUSAL_HEADING, *ev.reasons]
     lines = [heading(ev), f"Evidence of a subclonal population: {ANSWER_WORDS[ev.answer]}"]
     if (cf := clonal_fraction_line(ev)) is not None:
-        lines += [cf, CREDIT]
+        lines.append(cf)
     return [*lines, FOOTER]
 
 
@@ -112,7 +111,6 @@ def analysis_block(results: AnalysisResults) -> dict[str, object]:
         "answer": f"Evidence of a subclonal population: {ANSWER_WORDS[ev.answer]}",
         "clonal_fraction": clonal_fraction_line(ev) or "",
         "reasons": list(ev.reasons),
-        "credit": CREDIT if ev.clonal_fraction is not None else "",
         "footer": FOOTER if ev.answer != "not_enough_data" else "",
         "has_figure": bool(ev.snv_ccfs),
     }

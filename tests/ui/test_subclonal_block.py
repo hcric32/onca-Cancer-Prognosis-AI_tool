@@ -41,7 +41,7 @@ def test_block_shows_answer_badge_and_footer(ui_client: TestClient, tmp_path: Pa
     assert "Subclonal evidence (from 3412 SNVs; nrpcc 18)" in text
     assert "Evidence of a subclonal population: yes" in text
     assert "Approximate clonal fraction: 0.62 (±0.15)" in text
-    assert sd.FOOTER in text and sd.CREDIT in text
+    assert sd.FOOTER in text and "Dentro" not in text
     assert 'class="badge">not validated' in text
     charts = ui_client.get(f"/analysis/{name}/charts").json()["specs"]
     assert "fig9" in charts

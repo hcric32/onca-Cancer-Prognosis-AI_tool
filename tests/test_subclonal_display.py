@@ -56,7 +56,6 @@ def test_lines_yes_exact_copy() -> None:
         "Subclonal evidence (from 3412 SNVs; nrpcc 18)",
         "Evidence of a subclonal population: yes",
         "Approximate clonal fraction: 0.62 (±0.15)",
-        "Checked on simulations from Dentro et al. 2021 (CC BY 4.0).",
         "This shows whether a subclonal population is detectable in one sample. It does not "
         "give the number of clones, and it is not a measure of outlook.",
     ]
@@ -157,3 +156,11 @@ def test_cli_prints_line_after_type_panel(tmp_path: Path, monkeypatch: object) -
     lines = result.output.splitlines()
     assert sd.NO_MUTATIONS in lines
     assert "TCGA" in lines[lines.index(sd.NO_MUTATIONS) - 1]
+
+
+def test_no_credit_line_while_provisional() -> None:
+    r = _results(_ev("yes"), True)
+    assert r.subclonal is not None and r.subclonal.cutoffs["status"] == "provisional"
+    text = " ".join([*sd.subclonal_lines(r), sd.subclonal_markdown(r), sd.cli_line(r)])
+    assert "Dentro" not in text and "Checked on simulations" not in text
+    assert "credit" not in sd.analysis_block(r)

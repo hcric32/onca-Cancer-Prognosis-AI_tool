@@ -1,0 +1,58 @@
+Table 3 Assessment and Recommended Use of the Endpoints of OS, PFI, DFI, and DSS
+
+Type	N	OS (Accurately Defined)			PFI (Accurately Defined)			DFI (Accurately Defined)			DSS (Approximately Defined)			Explanation/Caution
+		Use	Event	Censored	Use	Event	Censored	Use	Event	Censored	Use	Event	Censored	
+ACC	92	Y	34	58	Y	49	43	Y*	14	39	Y app.	30	60	number of events is small
+BLCA	412	Y	181	231	Y	177	235	Y	32	157	Y app.	124	274	
+BRCA	1097	Y*	151	946	Y	145	952	Y	84	869	Y App.*	83	995	need a longer follow-up for OS and DSS
+CESC	307	Y	71	236	Y	71	236	Y	26	150	Y acc.	54	249	
+CHOL	45	Y	22	23	Y	23	22	Y*	10	18	Y app.*	18	24	sample size is too small for OS, DSS, DFI, and PFI
+COAD	459	Y	102	357	Y	123	336	Y	24	166	Y app.	64	379	
+DLBC	48	X	9	39	Y*	12	36	×	4	24	×	4	44	sample size and number of events are too small, need a longer follow-up
+ESCA	185	Y	77	108	Y	87	98	Y	23	66	Y app.	51	132	
+GBM	596	Y	491	105	Y	506	90	×	2	1	Y app.	445	110	number of disease-free cases is small
+HNSC	528	Y	223	305	Y	198	330	Y	28	106	Y app.	130	372	
+KICH	113	Y*	13	100	Y*	17	96	×	6	65	Y app.*	10	103	number of events is too small, need a longer follow-up
+KIRC	537	Y	177	360	Y	162	375	Y*	15	102	Y app.	110	415	number of events is small
+KIRP	291	Y	44	247	Y	58	233	Y	28	156	Y app.	28	259	
+LAML	200	Y	133	67	NA	NA	NA	NA	NA	NA	NA	NA	NA	only has OS data
+LGG	515	Y*	125	390	Y	192	323	Y	20	114	Y app.*	113	394	need a longer follow-up for OS and DSS
+LIHC	377	Y	132	245	Y	185	192	Y	147	176	Y app.*	80	288	need a longer follow-up DSS
+LUAD	522	Y	188	334	Y	213	309	Y	92	217	Y app.	116	370	
+LUSC	504	Y	219	285	Y	149	355	Y	63	241	Y app.	91	361	
+MESO	87	Y	74	13	Y	61	26	×	7	8	Y app.	43	23	sample size for DFI is small
+OV	587	Y	349	236	Y	414	173	Y	196	90	Y app.	302	246	
+PAAD	185	Y	100	85	Y	110	75	Y	23	46	Y acc.	79	99	
+PCPG	179	×	6	173	×	21	158	×	4	156	×	4	175	need a longer follow-up for OS, DSS, DFI, and PFI; number of events is small
+PRAD	500	Y*	10	490	Y	93	407	Y	30	310	×	5	493	need a longer follow-up for OS and DSS
+READ	170	Y*	26	144	Y	39	131	×	7	41	Y app.*	15	149	need a longer follow-up for OS, DSS, and DFI; number of events for DFI is too small
+SARC	261	Y	99	162	Y	139	122	Y	67	86	Y app.	81	174	
+SKCM	470	Y	216	247	Y	309	154	NA	NA	NA	Y app.	190	267	no information to derive DFI
+STAD	443	Y	172	271	Y	143	300	Y	46	213	Y app.	103	313	
+TGCT	134	×	4	130	Y	35	99	Y	27	78	×	3	131	number of events is small for OS and DSS; need a longer follow-up
+THCA	507	Y*	16	491	Y	52	455	Y	26	332	×	7	494	number of events is small for OS and DSS; need a longer follow-up
+THYM	124	×	9	115	Y	22	102	NA	NA	NA	×	4	120	number of events is too small for OS and DSS; need a longer follow-up; no information to derive DFI
+UCEC	548	Y	91	457	Y	124	424	Y	57	369	Y app.	60	486	
+UCS	57	Y	35	22	Y	37	20	Y*	10	17	Y app.	31	24	sample size is small
+UVM	80	Y	23	57	Y	30	50	NA	NA	NA	Y acc.	21	59	no information to derive DFI
+
+Y recommended for use (passed at least passed one of the 3 tests in step 1 and the supplemental checks in step 2 as described in the STAR Methods);
+
+× not recommended for use;
+
+* caution, see the explanation/caution column; app., approximate; acc., accurate.
+
+Table 4 NTE Development from Patients Who Were Never Disease-Free Compared with Those Who Were Once Disease-Free
+
+Type	No.	Disease-Freea		With Disease		HRb	95% CIb
+		No.c	Event (n)	No.c	Event (n)		
+ACC	92	52	13	11	10	14.48	5.59-37.5*
+BLCA	412	177	32	49	40	9.68	5.98-15.67*
+BRCA	1097	890	80	31	4	1.81	0.66-4.95
+CESC	307	172	26	16	7	4.7	2.02-10.94*
+CHOL	45	23	7	4	2	2.31	0.48-11.19
+COAD	459	187	22	24	15	10.13	5.19-19.74*
+DLBC	48	27	4	6	3	21.99	2.25-215.2*
+ESCA	185	78	17	13	10	3.84	1.75-8.41*
+GBM	596	3	2	17	14	6.62	0.83-52.61**
+HNSC	528	132	28	9	7	9.47	4.01-22

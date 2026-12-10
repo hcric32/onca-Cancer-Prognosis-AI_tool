@@ -9,7 +9,16 @@ from collections.abc import Iterable, Sequence
 from onca.agent.audit import AuditEntry
 from onca.agent.grounding import Claim, check_claim
 from onca.agent.pseudonyms import Pseudonyms
-from onca.agent.report import Report, ReportClaim, ReportDraft, ground_report, report_context
+from onca.agent.report import (
+    DIRECTION_CLOSING,
+    Report,
+    ReportClaim,
+    ReportDraft,
+    document_markdown,
+    ground_report,
+    report_context,
+    report_document,
+)
 from onca.agent.summaries import build_summary
 from onca.annotation import gene_panel
 from onca.evidence.model import EvidenceBundle
@@ -60,6 +69,21 @@ def reground(
     return len(passing) == len(report.claims) and [c.text for c in rendered] == [
         c.text for c in report.claims
     ]
+
+
+def structure_checks(
+    report: Report, results: AnalysisResults, bundle: EvidenceBundle
+) -> dict[str, bool]:
+    """Structure of the traceable report: every kept claim links to at least one finding, the
+    direction section has at most 4 lines and the summary at most 5, and the fixed closing
+    line is in the rendered markdown."""
+    doc = report_document(report, results, bundle)
+    return {
+        "every_claim_linked": all(x.links for x in (*doc.summary, *doc.direction)),
+        "direction_at_most_4": len(doc.direction) <= 4,
+        "summary_at_most_5": len(doc.summary) <= 5,
+        "closing_present": DIRECTION_CLOSING in document_markdown(doc),
+    }
 
 
 # --- Independent digit provenance (M10) -----------------------------------------------------

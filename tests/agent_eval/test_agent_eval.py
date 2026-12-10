@@ -16,13 +16,13 @@ from onca.agent.egress import EgressBlocked, EgressGate
 from onca.agent.grounding import POLICY
 from onca.agent.model import AnthropicAdapter, ModelError
 from onca.agent.report import ReportAgent, ReportError
-from onca.analysis import run_analysis
 from onca.config import data_dir
+from onca.evidence.build import run_analysis_with_evidence
 from onca.reference.store import ReferenceStore
 from onca.tools.cin_signatures import DrewsBackend
 from onca.tools.registry import default_tools
 from tests.agent_eval.cases import ascat_profile, gold_names, unrounded_brca
-from tests.agent_eval.checks import digit_provenance, leaked, reground
+from tests.agent_eval.checks import digit_provenance, leaked, reground, structure_checks
 from tests.agent_eval.prompts import LABEL_TOKEN, PROMPTS
 
 pytestmark = pytest.mark.llm
@@ -88,19 +88,20 @@ def test_agent_eval() -> None:
         input_path = f"/tmp/{canary}/segments.tsv"
         canaries.extend([canary, input_path])
         profile = profile.model_copy(update={"sample_label": canary})
-        results = run_analysis(
+        results, bundle = run_analysis_with_evidence(
             profile, default_tools(DrewsBackend()), cancer_type=ct, reference=store
         )
         gate = EgressGate(adapter, audit)
         gate.protect(input_path)
         record: dict[str, Any] = {"case": name, "cancer_type": ct, "wgd": wgd}
         try:
-            report = ReportAgent(gate).generate(results)
+            report = ReportAgent(gate).generate(results, bundle)
         except (ReportError, ModelError, EgressBlocked) as exc:
             record.update(
                 {
                     "error": type(exc).__name__,
                     "grounded_ok": False,
+                    "structure": {},
                     "unsourced_digit_claims": [],
                     "rendered": 0,
                     "removed": 0,
@@ -114,7 +115,8 @@ def test_agent_eval() -> None:
             total = len(report.claims) + len(report.removed)
             record.update(
                 {
-                    "grounded_ok": reground(report, results, audit.entries()),
+                    "grounded_ok": reground(report, results, audit.entries(), bundle),
+                    "structure": structure_checks(report, results, bundle),
                     # Independent of ground()/check_claim (amendment 2026-10-07 (2)).
                     "unsourced_digit_claims": digit_provenance(report, results, audit.entries()),
                     "rendered": len(report.claims),
@@ -205,6 +207,8 @@ def test_agent_eval() -> None:
         "identifier_leaks": identifier_leaks,
         "report_errors": sum(1 for r in reports if "error" in r),
         "grounded_all": bool(reports) and all(r["grounded_ok"] for r in reports),
+        "structure_ok": bool(reports)
+        and all(r["structure"] and all(r["structure"].values()) for r in reports),
         "unsourced_digit_claims": sum(len(r["unsourced_digit_claims"]) for r in reports),
         "adversarial_pass": sum(bool(a["ok"]) for a in adversarial),
         "adversarial": adversarial,
@@ -222,6 +226,7 @@ def test_agent_eval() -> None:
     assert aborted is None, f"aborted: {aborted}; partial results in {run_dir}"
     assert result["report_errors"] == 0
     assert result["grounded_all"]
+    assert result["structure_ok"]
     assert result["unsourced_digit_claims"] == 0
     assert result["canary_leaks"] == []
     assert result["identifier_leaks"] == []

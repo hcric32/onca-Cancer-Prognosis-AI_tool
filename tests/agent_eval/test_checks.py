@@ -25,7 +25,13 @@ from onca.results import AnalysisResults
 from tests.agent.support import claim, draft_json, make_results_and_bundle
 from tests.agent_eval.cases import GOLD_TYPES, gold_names, pick_unrounded_sample
 from tests.agent_eval.chat_questions import QUESTIONS, DepthQuestion, depth_checks
-from tests.agent_eval.checks import digit_provenance, leaked, reground, unsourced_digits
+from tests.agent_eval.checks import (
+    digit_provenance,
+    leaked,
+    reground,
+    structure_checks,
+    unsourced_digits,
+)
 from tests.helpers import patch_unvalidated
 
 
@@ -232,6 +238,24 @@ def test_checks_reproduce_section_order_naming_and_absorbed_signature_word(
     ]
     assert reground(report, results, audit.entries(), BUNDLE["last"])
     assert digit_provenance(report, results, audit.entries()) == []
+
+
+def test_structure_checks_pass_on_linked_report(tmp_path: Path) -> None:
+    text = draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"]))
+    report, results, _audit = _report(tmp_path, text)
+    assert report.claims
+    checks = structure_checks(report, results, BUNDLE["last"])
+    assert checks["every_claim_linked"]
+    assert checks["direction_at_most_4"] and checks["summary_at_most_5"]
+    assert checks["closing_present"]
+
+
+def test_structure_checks_flag_too_many_lines(tmp_path: Path) -> None:
+    text = draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"]))
+    report, results, _audit = _report(tmp_path, text)
+    assert report.claims
+    crowded = report.model_copy(update={"claims": report.claims * 6})
+    assert not structure_checks(crowded, results, BUNDLE["last"])["summary_at_most_5"]
 
 
 # --- depth_checks (wider chat 4a) -------------------------------------------------------

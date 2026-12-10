@@ -21,7 +21,7 @@ from onca.evidence.explain import (
     margin_kind,
     margin_text,
     readable_point,
-    validation_word,
+    status_text,
 )
 from onca.evidence.model import EvidenceBundle, Finding, Pointer, param_text
 from onca.genome import CHROMOSOMES
@@ -272,7 +272,7 @@ def _entry(
             location=location,
             figures=[],
             evidence=f"{f.status} — {f.reason or 'no reason recorded'}",
-            status=validation_word(f),
+            status=status_text(f),
             detail=[],
             genes=[],
         )
@@ -282,7 +282,7 @@ def _entry(
         location=location,
         figures=figures_for(f.id),
         evidence=evidence,
-        status=validation_word(f),
+        status=status_text(f),
         fragile=_fragile(f, bundle),
         arm_scale=arm_scale,
         detail=detail,

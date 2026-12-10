@@ -96,6 +96,25 @@ def validation_word(f: Finding) -> str:
     return "validated, see caveat" if v.caveat else "validated"
 
 
+def status_text(f: Finding) -> str:
+    """The finding's status in three parts that say something, joined with " · ": the method,
+    the known-biology checks, and whether the value was supplied."""
+    v = f.validation
+    parts: list[str] = []
+    if v.input == "supplied":
+        parts.append("supplied by you")
+    elif v.method == "validated":
+        parts.append("validated method, see caveat" if v.caveat else "validated method")
+    elif v.method == "not_validated":
+        why = f" ({v.method_reason})" if v.method_reason else ""
+        parts.append(f"not validated method{why}")
+    if v.failed_checks:
+        parts.append(f"biology checks failed: {'; '.join(v.failed_checks)}")
+    elif v.biology_total > 0:
+        parts.append(f"biology checks {v.biology_passed} of {v.biology_total} passed")
+    return " · ".join(parts)
+
+
 def _not_applicable_text(f: Finding) -> str:
     """ "; does not depend on ploidy" naming each parameter whose points cannot change the call
     (they are not counted as checks)."""

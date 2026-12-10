@@ -305,9 +305,12 @@ def test_status_word_replaces_inline_tags() -> None:
     for results, bundle in (_busy(), _focal_amp(), _arm_amp()):
         for e in _entries(build_findings(bundle, results)):
             assert "(not validated)" not in e.evidence
-            assert e.status.startswith(("validated", "not validated", "custom parameters"))
+            assert e.status.startswith(
+                ("validated method", "not validated method", "supplied by you")
+            )
     results, bundle = _busy()
-    assert _entry(build_findings(bundle, results), "cin:CX1").status == "not validated"
+    cin = _entry(build_findings(bundle, results), "cin:CX1")
+    assert cin.status.startswith("not validated method")
 
 
 def test_build_findings_is_deterministic() -> None:

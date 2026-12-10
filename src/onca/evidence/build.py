@@ -154,20 +154,28 @@ def _finding_validated(
     r: ToolResult,
     failed: Sequence[str],
     region_genes: Mapping[str, Sequence[str]],
+    *,
+    ignore_checks: bool = False,
 ) -> bool:
     """A gene finding of gene_cn takes its call type's status (spec §5.2); a finding whose
-    value is a feature with its own entry takes that entry's; any other its tool's."""
-    if failed:
+    value is a feature with its own entry takes that entry's; any other its tool's.
+    ``ignore_checks``: what the answer would be with no failed known-biology check recorded
+    (the method alone)."""
+    if failed and not ignore_checks:
         return False
     kind, _, gene = f.id.partition(":")
     if f.tool == "gene_cn" and kind == "gene":
         return f.call is not None and validation_status.gene_call_result_validated(
-            r.qc_flags, f.call, gene
+            r.qc_flags, f.call, gene, ignore_failed_checks=ignore_checks
         )
     if f.tool == "gene_cn" and kind == "region":
         chromosome = gene.partition("-")[2].partition("-")[0]
         return f.call is not None and validation_status.region_result_validated(
-            r.qc_flags, f.call, chromosome, region_genes.get(gene, ())
+            r.qc_flags,
+            f.call,
+            chromosome,
+            region_genes.get(gene, ()),
+            ignore_failed_checks=ignore_checks,
         )
     feature = finding_feature(f.id)
     method_validated = (
@@ -175,6 +183,11 @@ def _finding_validated(
         if feature is not None
         else validation_status.tool_validated(f.tool)
     )
+    if ignore_checks:
+        # The result's method_not_validated flag may have been set by a failed check alone
+        # (see _label); judge the method by its other causes.
+        flagged = CUSTOM_PARAMS_FLAG in r.qc_flags or INPUT_OUTSIDE_VALIDATION in r.qc_flags
+        return not flagged and validation_status.tool_validated(f.tool) and method_validated
     return "method_not_validated" not in r.qc_flags and method_validated
 
 
@@ -190,6 +203,64 @@ def _validation_note(f: Finding, custom: bool) -> str | None:
     ):
         return validation_status.SEX_CHROMOSOME_REGION_NOTE
     return None
+
+
+def _input(f: Finding, results: AnalysisResults) -> Literal["supplied", "computed"]:
+    """Purity is always supplied (Onca never estimates it); ploidy only when the caller gave it."""
+    if f.id == "purity":
+        return "supplied"
+    if f.id == "ploidy":
+        ploidy = results.tool_results.get("ploidy")
+        data = ploidy.data if ploidy is not None else None
+        if data is not None and data.get("ploidy_source") == "caller":
+            return "supplied"
+    return "computed"
+
+
+def _method(
+    f: Finding,
+    r: ToolResult,
+    region_genes: Mapping[str, Sequence[str]],
+    input_: str,
+    note: str | None,
+) -> tuple[Literal["validated", "not_validated", "not_applicable"], str | None]:
+    """Whether the method is validated for this finding, ignoring failed known-biology checks
+    (those are the biology part), and why not."""
+    if input_ == "supplied":
+        return "not_applicable", None
+    if _finding_validated(f, r, (), region_genes, ignore_checks=True):
+        return "validated", None
+    if CUSTOM_PARAMS_FLAG in r.qc_flags:
+        return "not_validated", "custom settings"
+    if INPUT_OUTSIDE_VALIDATION in r.qc_flags:
+        return "not_validated", "input outside validation"
+    if note == validation_status.SEX_CHROMOSOME_REGION_NOTE:
+        return "not_validated", "not validated on chrX/Y"
+    kind = f.id.partition(":")[0]
+    if f.tool == "gene_cn" and kind in ("gene", "region") and f.call is not None:
+        return "not_validated", f"{kind} {f.call.replace('_', ' ')} calls are not validated"
+    return "not_validated", None
+
+
+def _check_counts(f: Finding, region_genes: Mapping[str, Sequence[str]]) -> tuple[int, int]:
+    """(passed, total) known-biology checks that concern a finding (the places and scoping of
+    ``_failed_checks``)."""
+    kind, _, key = f.id.partition(":")
+    genes: Sequence[str] = ()
+    if kind == "gene":
+        genes = [key]
+    elif kind == "region":
+        genes = region_genes.get(key, ())
+    also = None
+    if kind == "region" and f.tool == "gene_cn" and f.call in validation_status.GENE_CALL_KEYS:
+        also = validation_status.GENE_CALL_KEYS[f.call]
+    return validation_status.finding_check_counts(
+        f.tool,
+        feature=_check_key(f),
+        genes=genes,
+        arm=key if kind == "arm" else None,
+        also_feature=also,
+    )
 
 
 def _region_genes(regions: Sequence[Mapping[str, Any]]) -> dict[str, list[str]]:
@@ -227,12 +298,22 @@ def finalise_findings(
         )
         custom = CUSTOM_PARAMS_FLAG in r.qc_flags
         failed = _failed_checks(f, region_genes or {})
+        note = _validation_note(f, custom)
+        input_ = _input(f, results)
+        method, method_reason = _method(f, r, region_genes or {}, input_, note)
+        # The tool's biology checks say nothing about a value the user supplied.
+        passed, total = (0, 0) if input_ == "supplied" else _check_counts(f, region_genes or {})
         validation = f.validation.model_copy(
             update={
                 "validated": _finding_validated(f, r, failed, region_genes or {}),
                 "failed_checks": failed,
                 "caveat": validation_status.tool_caveat(f.tool),
-                "note": _validation_note(f, custom),
+                "note": note,
+                "method": method,
+                "method_reason": method_reason,
+                "biology_passed": passed,
+                "biology_total": total,
+                "input": input_,
             }
         )
         out.append(

@@ -132,6 +132,13 @@ def load_validation_status() -> dict[str, FeatureStatus]:
     return _load_default()
 
 
+def _outcomes(key: str) -> list[CheckOutcome]:
+    """Every known-biology outcome stored under ``key`` and under its tool."""
+    status = load_validation_status()
+    keys = [key] if "." not in key else [key, key.split(".", 1)[0]]
+    return [o for k in keys if (e := status.get(k)) is not None for o in e.known_biology]
+
+
 def failed_checks(
     key: str, *, gene: str | None = None, arm: str | None = None
 ) -> list[CheckOutcome]:
@@ -190,6 +197,28 @@ def finding_failed_checks(
         if (o.gene is None or o.gene in genes) and (o.arm is None or o.arm == arm)
     ]
     return list(dict.fromkeys(names))
+
+
+def finding_check_counts(
+    tool: str,
+    *,
+    feature: str | None = None,
+    genes: Collection[str] = (),
+    arm: str | None = None,
+    also_feature: str | None = None,
+) -> tuple[int, int]:
+    """(passed, total) known-biology checks recorded for one finding of ``tool``: looked up in
+    the same places, with the same gene and arm scoping, as ``finding_failed_checks``;
+    "not checked" outcomes are not counted. ``also_feature``: a second feature key to look in
+    (a check recorded under both keys counts once)."""
+    seen: dict[tuple[str, str | None, str | None, str | None], bool] = {}
+    for key in dict.fromkeys([feature or tool, *([also_feature] if also_feature else [])]):
+        for o in _outcomes(key):
+            if o.status == "not checked":
+                continue
+            if (o.gene is None or o.gene in genes) and (o.arm is None or o.arm == arm):
+                seen[(o.id, o.cancer_type, o.gene, o.arm)] = o.status == "passed"
+    return sum(seen.values()), len(seen)
 
 
 FAILED_CHECKS_CLOSING = "Failed known-biology checks: "
@@ -306,7 +335,9 @@ def gene_call_validated(call: str) -> bool:
     return key is not None and feature_validated(key)
 
 
-def gene_call_result_validated(qc_flags: Collection[str], call: str, gene: str) -> bool:
+def gene_call_result_validated(
+    qc_flags: Collection[str], call: str, gene: str, *, ignore_failed_checks: bool = False
+) -> bool:
     """Whether one gene's call on a gene_cn result is validated: the result was labelled by call
     type, used standard settings on validated input, the call type is validated, and no failed
     known-biology check (on the call's key or on the gene_cn tool) concerns the gene."""
@@ -317,12 +348,20 @@ def gene_call_result_validated(qc_flags: Collection[str], call: str, gene: str) 
         and CUSTOM_PARAMS_FLAG not in qc_flags
         and INPUT_OUTSIDE_VALIDATION not in qc_flags
         and gene_call_validated(call)
-        and not finding_failed_checks("gene_cn", feature=GENE_CALL_KEYS[call], genes=[gene])
+        and (
+            ignore_failed_checks
+            or not finding_failed_checks("gene_cn", feature=GENE_CALL_KEYS[call], genes=[gene])
+        )
     )
 
 
 def region_result_validated(
-    qc_flags: Collection[str], call: str, chromosome: str, genes: Sequence[str]
+    qc_flags: Collection[str],
+    call: str,
+    chromosome: str,
+    genes: Sequence[str],
+    *,
+    ignore_failed_checks: bool = False,
 ) -> bool:
     """Whether one region finding of a gene_cn result is validated: an autosomal region, standard
     settings on validated input, its call type's region key is validated, and no failed
@@ -336,7 +375,7 @@ def region_result_validated(
         and CUSTOM_PARAMS_FLAG not in qc_flags
         and INPUT_OUTSIDE_VALIDATION not in qc_flags
         and feature_validated(key)
-        and not finding_failed_checks("gene_cn", feature=key, genes=genes)
+        and (ignore_failed_checks or not finding_failed_checks("gene_cn", feature=key, genes=genes))
     )
 
 

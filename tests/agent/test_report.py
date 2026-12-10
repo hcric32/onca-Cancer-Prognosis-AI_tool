@@ -723,8 +723,8 @@ def test_gene_citations_link_to_their_region_entry_by_name() -> None:
         f"region:{second['region_id']}",
     ]
     names = ", ".join(first["genes"][:2]) if len(first["genes"]) > 1 else a
-    assert links[0].label == f"{names} (chr6 amplified region), Fig 3"
-    assert links[1].label == f"{b} (chr6 amplified region), Fig 3"
+    assert links[0].label == f"{names} (chr6 (6p) amplified region), Fig 3"
+    assert links[1].label == f"{b} (chr6 (6p) amplified region), Fig 3"
     # A region cited after one of its genes adds no second link.
     again = claim_links(_rendered([f"gene:{a}", f"region:{first['region_id']}"]), view, bundle)
     assert len(again) == 1

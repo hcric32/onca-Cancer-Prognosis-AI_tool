@@ -616,6 +616,8 @@ def _entry_markdown(e: FindingEntry) -> list[str]:
     if e.fragile:
         second += f" · ⚠ {e.fragile} (see {ASSUMPTIONS_TITLE})"
     lines = [head, f"  {second}"]
+    if e.peaks:
+        lines.append(f"  {e.peaks}")
     if e.detail:
         lines.append(f"  Detail: {'; '.join(e.detail)}")
     return lines

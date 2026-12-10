@@ -17,6 +17,7 @@ from onca.findings_display import (
     build_findings,
     figure_text,
     figures_for,
+    region_title,
     top_cin,
 )
 from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
@@ -139,7 +140,9 @@ def test_genome_wide_group_comes_first_in_fixed_order() -> None:
         "homdel_fraction",
     ]
     assert ids[7] == "aneuploidy_score"
-    assert ids[8:] == [f.id for f in top_cin(bundle.findings)] == ["cin:CX1", "cin:CX3", "cin:CX2"]
+    top = [f.id for f in top_cin(bundle.findings)]
+    assert ids[8:-1] == top == ["cin:CX1", "cin:CX3", "cin:CX2"]
+    assert ids[-1] == "genes_unchanged"
     assert all(e.location == "genome-wide" for e in genome.entries)
     assert "subclonal" not in ids  # no mutation file given
 
@@ -163,7 +166,7 @@ def test_subclonal_entry_closes_the_genome_group() -> None:
         qc_flags=[],
     )
     with_ev = results.model_copy(update={"subclonal": ev, "mutations_given": True})
-    entry = build_findings(bundle, with_ev).groups[0].entries[-1]
+    entry = build_findings(bundle, with_ev).groups[0].entries[-2]
     assert entry.finding_id == "subclonal" and entry.title == "Subclonal evidence"
     assert entry.figures == [9]
     # Presence validated (S2), clonal fraction not: both named, no "rough estimate" wording.
@@ -182,7 +185,7 @@ def test_chromosome_groups_hold_arm_then_region_entries() -> None:
     assert six.title == "Chromosome 6"
     assert [e.finding_id for e in six.entries] == ["arm:6p", _region_id(bundle, "region:")]
     assert six.entries[0].title == "6p gain" and six.entries[0].location == "6p (arm)"
-    assert six.entries[1].title == "chr6 amplified region"
+    assert six.entries[1].title == "chr6 (6p) amplified region"
     assert six.entries[1].location == "chr6:1-58,500,000"
 
 
@@ -195,8 +198,8 @@ def test_quiet_chromosomes_listed_and_not_grouped() -> None:
     results, bundle = _busy()
     view = build_findings(bundle, results)
     grouped = [g.key for g in view.groups[1:]]
-    assert grouped == ["18"]
-    assert view.quiet_chromosomes == [c for c in AUTOSOMES if c != "18"]
+    assert "18" in grouped
+    assert view.quiet_chromosomes == [c for c in AUTOSOMES if c not in grouped]
 
 
 def test_region_entry_names_genes_with_trace_rows() -> None:
@@ -214,11 +217,12 @@ def test_region_entry_names_genes_with_trace_rows() -> None:
         assert g.copy_number == row["copy_number"] and g.state == row["state"]
     assert entry.figures == [3]
     assert entry.evidence.startswith(
-        "peak copy number 8.00; named genes' lowest copy number 8.00 (cutoff "
+        "peak copy number 8.00; 8.00 copies (+6.00 above ploidy 2.00); major 7, minor 1; "
+        "on 6p, which is called neutral; named genes' lowest copy number 8.00 (cutoff "
     )
     assert re.search(r", margin \+\d+\.\d\d copies\); genes ", entry.evidence)
     deep = _entry(view, _region_id(bundle, "region:deep_deletion-9"))
-    assert deep.title == "chr9 deep-deleted region"
+    assert deep.title == "chr9 (9p) deep-deleted region"
     assert deep.evidence.startswith("lowest copy number 0.00")
 
 
@@ -304,6 +308,8 @@ def test_flat_profile_has_only_genome_group() -> None:
 def test_status_word_replaces_inline_tags() -> None:
     for results, bundle in (_busy(), _focal_amp(), _arm_amp()):
         for e in _entries(build_findings(bundle, results)):
+            if e.finding_id == "genes_unchanged":
+                continue
             assert "(not validated)" not in e.evidence
             assert e.status.startswith(
                 ("validated method", "not validated method", "supplied by you")
@@ -559,12 +565,12 @@ def test_subclonal_status_names_presence_and_fraction() -> None:
         qc_flags=[],
     )
     with_ev = results.model_copy(update={"subclonal": ev, "mutations_given": True})
-    entry = build_findings(bundle, with_ev).groups[0].entries[-1]
+    entry = build_findings(bundle, with_ev).groups[0].entries[-2]
     assert entry.status == "presence validated; clonal fraction not validated"
     assert "rough estimate" not in entry.evidence and "unchecked" not in entry.evidence
     both = ev.model_copy(update={"clonal_fraction_validated": True})
     entry = build_findings(bundle, results.model_copy(update={"subclonal": both})).groups[0]
-    last = entry.entries[-1]
+    last = entry.entries[-2]
     assert last.status == "validated" and "validated" not in last.evidence
 
 
@@ -776,3 +782,135 @@ def test_gene_calls_are_counted_by_old_and_new_call() -> None:
     )
     assert line.text.startswith("3 panel gene calls change if ploidy is lowered by 0.10 or 0.20")
     assert line.text.endswith(": 2 losses become neutral; 1 loss becomes deep-deleted")
+
+
+# ---- report truthfulness: regions on arms, other genes -----------------------------------
+
+
+def _with_other_genes(
+    bundle: EvidenceBundle, symbols: list[str], state: str = "loss", **extra: object
+) -> EvidenceBundle:
+    """The bundle plus synthetic changed panel genes on chr17p shown in genes_other:17."""
+    from onca.evidence.placement import other_genes_findings
+
+    rows = [
+        {
+            "symbol": s,
+            "chromosome": "17",
+            "start": 1000 + i,
+            "end": 2000 + i,
+            "state": state,
+            "copy_number": "1.0",
+            "min_cn": "1.0",
+            "arm": "17p",
+            "arm_call": "not_called",
+            "state_share": "1.0",
+            "other_cn": "",
+            "shown_in": "genes_other:17",
+            **extra,
+        }
+        for i, s in enumerate(symbols)
+    ]
+    tables = {**bundle.tables, "genes": [*bundle.tables.get("genes", []), *rows]}
+    findings = [*bundle.findings, *other_genes_findings(rows)]
+    return bundle.model_copy(update={"tables": tables, "findings": findings})
+
+
+def test_region_title_names_arm() -> None:
+    assert region_title("amplification", "6", "6p") == "chr6 (6p) amplified region"
+
+
+def test_region_title_two_arms() -> None:
+    assert region_title("amplification", "8", "8p;8q") == "chr8 (8p–8q) amplified region"  # noqa: RUF001
+
+
+def test_region_title_without_arms_has_no_brackets() -> None:
+    assert region_title("deep_deletion", "9") == "chr9 deep-deleted region"
+
+
+def test_region_entry_title_and_copy_level() -> None:
+    results, bundle = _focal_amp()
+    view = build_findings(bundle, results)
+    entry = _entry(view, _region_id(bundle, "region:amplification"))
+    assert entry.title == "chr6 (6p) amplified region"
+    assert "8.00 copies (+" in entry.evidence
+    assert "major " in entry.evidence
+
+
+def test_region_on_opposite_arm_says_so() -> None:
+    results, bundle = _focal_amp()
+    rid = _region_id(bundle, "region:amplification")
+    regions = [
+        {**r, "arm_calls": "loss"} if r["region_id"] == rid.removeprefix("region:") else r
+        for r in bundle.tables["regions"]
+    ]
+    bundle = bundle.model_copy(update={"tables": {**bundle.tables, "regions": regions}})
+    entry = _entry(build_findings(bundle, results), rid)
+    assert "on 6p, which is called loss" in entry.evidence
+
+
+def test_region_peaks_line() -> None:
+    results, bundle = _focal_amp()
+    rid = _region_id(bundle, "region:amplification")
+    seg = next(
+        s
+        for s in bundle.tables["segments"]
+        if str(s["chromosome"]) == "6" and float(s["total_cn"]) == 8.0
+    )
+    regions = [
+        {**r, "peaks": f"{seg['segment_id']}:8.00", "base_cn": "4.00"}
+        if f"region:{r['region_id']}" == rid
+        else r
+        for r in bundle.tables["regions"]
+    ]
+    bundle = bundle.model_copy(update={"tables": {**bundle.tables, "regions": regions}})
+    entry = _entry(build_findings(bundle, results), rid)
+    assert entry.peaks is not None
+    assert entry.peaks.startswith("Contains higher segments: 8.00 copies at chr6:")
+    assert entry.peaks.endswith("on a 4.00-copy base.")
+
+
+def test_other_genes_entry_names_tp53() -> None:
+    results, bundle = _focal_amp()
+    bundle = _with_other_genes(bundle, ["TP53", "MAP2K4"])
+    view = build_findings(bundle, results)
+    entry = _entry(view, "genes_other:17")
+    assert "17p (arm not called" in entry.evidence
+    assert "TP53 loss 1.00" in entry.evidence
+    assert "17" not in view.quiet_chromosomes
+    assert next(g for g in view.groups if g.key == "17").entries[-1] is entry
+
+
+def test_other_genes_partial_wording() -> None:
+    results, bundle = _focal_amp()
+    bundle = _with_other_genes(
+        bundle, ["IRF2"], state="deep_deletion", state_share="0.9", other_cn="1.00", min_cn="0.0"
+    )
+    entry = _entry(build_findings(bundle, results), "genes_other:17")
+    assert (
+        "IRF2 deep-deleted (partial: 90% of the gene at its lowest level, 0.00; "
+        "the rest at 1.00)" in entry.evidence
+    )
+
+
+def test_other_genes_cap_8() -> None:
+    results, bundle = _focal_amp()
+    genes = [f"G{i}" for i in range(12)]
+    entry = _entry(build_findings(_with_other_genes(bundle, genes), results), "genes_other:17")
+    assert entry.evidence.count(" loss ") == 8
+    assert "4 more" in entry.evidence
+    assert all(g in " ".join(entry.detail) for g in genes)
+
+
+def test_unchanged_entry_last_in_genome_group() -> None:
+    results, bundle = _busy()
+    view = build_findings(bundle, results)
+    assert view.groups[0].entries[-1].finding_id == "genes_unchanged"
+
+
+def test_no_changed_genes_builds_and_renders() -> None:
+    results, bundle = run_analysis_with_evidence(
+        uniform_profile(1.0, 1.0), default_tools(FakeBackend())
+    )
+    view = build_findings(bundle, results)
+    assert not any(e.finding_id.startswith("genes_other:") for g in view.groups for e in g.entries)

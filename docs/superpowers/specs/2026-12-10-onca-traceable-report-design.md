@@ -57,7 +57,7 @@ Harry chose A on 2026-12-10: the reader is a scientist who wants to check quickl
 
 1. **Header:** sample, cancer type, build, Onca version, research use only, plus the one-line input-quality verdict ("Input quality: passes", with a pointer to the table in section 8).
 2. **Summary** (model, at most 5 lines): what was found.
-3. **Bottom line: what the evidence suggests about direction** (model, at most 4 lines, see 5.4), ending with a fixed line: "This is evidence from one sample, not a prediction of outcome. Research use only."
+3. **Bottom line: what the evidence suggests about direction** (model, at most 4 lines, see 5.4), ending with a fixed line: "This is evidence from one sample, not a forecast. Research use only." (The first wording, "not a prediction of outcome", trips Onca's own policy filter, so it was changed while planning.)
 4. **Calls that depend on assumptions** (Onca, see 5.3). Omitted with a one-line "No call changed under the sensitivity checks" when empty.
 5. **Findings by genome location** (Onca, see 5.2).
 6. **Evolution path** (Onca, the existing section, cleaned up, see 5.6).
@@ -160,7 +160,7 @@ Each line links to the entries it names. Findings whose sensitivity was not chec
   - an evolution event (strand 3).
 
   These link to the matching section or row. No new finding types are added to the bundle. The "subclonal evidence" entry in 5.2 is built from `results.subclonal`, not the bundle.
-- **Missing or stale bundle.** `onca report` and the browser rebuild the evidence bundle (the existing, deterministic `onca evidence build` path) before the model call. If that fails, no report is written and the error says why.
+- **Missing or stale bundle.** A rebuild needs the original segments file (`results.json` stores only its hash). The browser rebuilds from the input it stored for the analysis. `onca report` rebuilds when given `--input <segments>`. Without an input, or if the rebuild fails, no report is written and the error says how to fix it. (Corrected while planning: the approved text said "rebuild automatically" without this condition.)
 - **Bundle read before the model call.** Finding IDs and titles are now sent to the model, as the chat already does (`agent/index.py`). The comment in `routes_report._write` and `write_report` saying the bundle is read only after the model call is updated. Every request stays recorded in the egress audit log. **Coordinates (Harry, 2026-12-10, on Claude's recommendation):** finding IDs and titles are sent with their genomic coordinates, as the chat does. Somatic copy-number positions do not identify a person; sample and patient IDs stay pseudonymised. Revisit for both chat and report if Onca is used on real patient data.
 - **report.json stays a record of the model's output and the metadata.** Finding entries are not stored in it. They are rebuilt from the bundle when `report.md` and `report.html` are written. `report.json` gains the bundle's hash, so a reader can tell which evidence the report was built on.
 - **Arm-scale "amplified" regions are flagged.** This comes from Claude Science's review of the 6p claim, which asked "whether a whole-arm gain is being reported as a focal amplification". When a region covers most of an arm (share and cutoff left to the builder, recorded in the cut-offs file), its entry says: "spans 97% of 6p: an arm-level gain at this ploidy, not a focal amplification". This is computed from existing coordinates; no method changes.

@@ -42,6 +42,13 @@
 - **Test commands** run inside WSL: `wsl bash -lc 'export PATH=$HOME/.pixi/bin:$PATH; cd /mnt/c/Users/Harry/OneDrive/Desktop/ideas/onca && pixi run pytest <args>'`. When calling from Git Bash, put this in a script file, because Git Bash expands `$PATH` too early.
 - **No paid model calls** without Harry's go-ahead. Task 8's report eval is the only one.
 
+## Logged for later (from Claude Science's review, 2026-12-10; not in this plan)
+
+- **Borderline for ploidy-scaled cutoffs** is measured in copies (+0.20), not ploidy units (0.10), so these genes are not flagged borderline. This is a method change and needs its own decision.
+- **The region count** ("5 amplification regions" and its percentile) counts an arm-level gain as an amplification region. Separating broad from focal is a method change.
+- **`fig3.png`:** chr6 gene labels overlap.
+- **Per-region zoom figure** with panels: copy number with cutoff and genes; allele state; the effect of ploidy.
+
 ## Review Focus
 
 1. **A tumour with no arm or region calls** (flat profile): Findings show only the Genome-wide group plus the "No arm, region or named gene called on: …" line, and the assumptions block shows the empty sentence. Pinned in Task 1 and Task 2.
@@ -104,6 +111,8 @@ def top_cin(findings: Sequence[Finding]) -> list[Finding]   # moved from report.
 - **Chromosome groups:** natural order. Each holds gained or lost arm findings, then region findings.
 - **Genes:** amplified or deep-deleted panel genes are named only through their region's `genes` list. A gained or lost arm's evidence ends `; N panel genes at <state>`, and its `detail` lists those genes. A gene belongs to the arm whose span (from `bundle.tables["arms"]`) contains its midpoint.
 - **Arm-scale flag:** set only for amplification regions with overlap ÷ arm length ≥ `ARM_SCALE_SHARE`. The percentage is shown rounded to a whole number.
+- **Region entries show the named genes' copy number next to the peak,** so a peak from a gene-free segment is not read as the genes' level: `peak copy number 6.00; named genes at 4.00 (cutoff 3.80, margin +0.20)`. (Claude Science review: the 6.0 peak sat next to genes at 4.0.)
+- **The arm-scale text carries the genes' level and cutoff:** `spans 98% of 6p: an arm-level gain to 4.00 copies at this ploidy (cutoff 3.80), not a focal amplification`.
 - **`status != "ok"`:** the entry's evidence is the refusal (`"<status> — <reason>"`), with `figures=[]`, `fragile=None` and `detail=[]`.
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_findings_display.py`. Bundles come from `run_analysis_with_evidence(busy_profile(), default_tools(FakeBackend()))` (see `tests/agent/test_report.py:336`). Edit findings with `model_copy` to force cases.
@@ -137,8 +146,8 @@ def test_build_findings_is_deterministic(): ...         # two calls -> equal mod
 ### Task 2: Calls that depend on assumptions
 
 **Files:**
-- Modify: `src/onca/findings_display.py`
-- Test: `tests/test_findings_display.py`
+- Modify: `src/onca/findings_display.py`, `src/onca/evidence/sensitivity.py` (label only)
+- Test: `tests/test_findings_display.py`, `tests/evidence/test_sensitivity.py`
 
 **Interfaces:**
 - Consumes: `FindingsView` and `build_findings` from Task 1.
@@ -159,6 +168,7 @@ def assumption_lines(bundle: EvidenceBundle, results: AnalysisResults) -> list[A
 - **Any other changed finding:** `"{title}: changes at {conditions}"`.
 - **Borderline without change:** `"Borderline: {title} (margin {margin text})"`.
 - **Order:** region lines, then other changes, then borderline. Within each, keep the bundle's order.
+- **Ploidy labels must not round a tested value onto a cutoff.** Change the label made in `src/onca/evidence/sensitivity.py::_grid` from `f"ploidy {display('ploidy', ploidy)}"` to `f"ploidy {d:+.2f} ({ploidy:.4f})"`, e.g. `ploidy +0.10 (2.0001)`. (Claude Science review: "ploidy 2.00" was tested at 2.00007, and at exactly 2.00 the call holds.) The assumption line then reads `… are no longer called if ploidy is raised by 0.10 or 0.20 (tested at 2.0001 and 2.1001; Onca's estimate 1.9001)`. Update tests in `tests/evidence/test_sensitivity.py` that pin the old label. Only the label string changes, in newly built bundles; no method or call changes.
 
 - [ ] **Step 1: Write the failing tests.**
 
@@ -169,6 +179,7 @@ def test_genes_in_listed_region_are_folded_not_listed(): ...
     # no line's finding_ids is only a gene id; region line's finding_ids include the gene ids
 def test_other_finding_change_line(): ...      # "Aneuploidy score: changes at arm.altered_fraction 75%"
 def test_borderline_line(): ...
+def test_ploidy_label_shows_shift_and_four_decimals(): ...  # "ploidy +0.10 (" in tested labels
 def test_no_changes_gives_empty_list(): ...    # renderer shows NO_ASSUMPTIONS (Task 4)
 ```
 

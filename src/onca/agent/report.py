@@ -28,7 +28,7 @@ from onca.agent.model import ModelRequest, strict_json_schema
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import AnalysisSummary, build_summary, ref_statuses
 from onca.evidence.explain import format_compact
-from onca.evidence.model import EvidenceBundle, Finding, param_text
+from onca.evidence.model import EvidenceBundle, param_text
 from onca.evolution.display import (
     RESEARCH_LINE,
     evidence_sentence,
@@ -39,6 +39,7 @@ from onca.evolution.display import (
     next_event_rows,
     next_event_sentence,
 )
+from onca.findings_display import top_cin
 from onca.params import PARAMS
 from onca.qc import check_table_markdown, not_run_line, purity_note_lines, verdict_line
 from onca.results import AnalysisResults
@@ -100,7 +101,6 @@ EVIDENCE_INTRO = (
 EVIDENCE_UNAVAILABLE = (
     "Evidence is not available for this analysis. Run `onca evidence build` to create it."
 )
-TOP_CIN = 3
 FOOTER = (
     "Generated locally by Onca (research use only). Only pseudonymised summaries were sent to "
     "the language model; every request is recorded in the local audit log (`onca egress log`)."
@@ -339,19 +339,6 @@ class ReportAgent:
         )
 
 
-def _top_cin(findings: Sequence[Finding]) -> list[Finding]:
-    """The CIN signature findings with the highest activity (ties keep the bundle's order)."""
-    active = [
-        f
-        for f in findings
-        if f.id.startswith("cin:")
-        and f.status == "ok"
-        and isinstance(f.value, int | float)
-        and not isinstance(f.value, bool)
-    ]
-    return sorted(active, key=lambda f: -float(f.value or 0))[:TOP_CIN]
-
-
 def _evidence_lines(evidence: EvidenceBundle | None) -> list[str]:
     """The Evidence section's body, built only from the local bundle: WGD and ploidy, the
     aneuploidy score, every gained or lost arm, every region, and the strongest CIN signatures."""
@@ -365,7 +352,7 @@ def _evidence_lines(evidence: EvidenceBundle | None) -> list[str]:
         if f.id.startswith("arm:") and f.status == "ok" and f.call in ("gain", "loss")
     ]
     chosen += [f for f in evidence.findings if f.id.startswith("region:")]
-    chosen += _top_cin(evidence.findings)
+    chosen += top_cin(evidence.findings)
     if not chosen:
         return ["The evidence bundle holds no findings for this section."]
     return [EVIDENCE_INTRO, "", *(f"- {format_compact(f, evidence)}" for f in chosen)]

@@ -13,7 +13,6 @@ from typing import Any
 from onca import validation_status
 from onca.agent.index import IndexLine, build_index
 from onca.agent.pseudonyms import Pseudonyms
-from onca.agent.report import _top_cin as top_cin
 from onca.agent.summaries import build_summary
 from onca.analysis import params_from_results
 from onca.evidence.build import live_failed_checks
@@ -37,6 +36,7 @@ from onca.evolution.display import (
     placement_lines,
     uncommon_rows,
 )
+from onca.findings_display import top_cin
 from onca.formatting import custom_params_note, licence_line, reference_line, tool_status_line
 from onca.qc import QCVerdictLevel, purity_note_lines, verdict_line_with_limits
 from onca.results import AnalysisResults, read_results

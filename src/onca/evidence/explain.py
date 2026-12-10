@@ -46,7 +46,7 @@ def margin_kind(units: str | None) -> Kind:
     return "copy_number" if units == "copies" else "fraction"
 
 
-def _margin_text(value: float, units: str | None, *, signed: bool) -> str:
+def margin_text(value: float, units: str | None, *, signed: bool) -> str:
     """A margin in copies (2 decimals) or percentage points (1 decimal). A margin that rounds to
     zero is shown as zero, never "-0.0"."""
     sign = "+" if signed else ""
@@ -226,11 +226,11 @@ def format_finding(f: Finding, bundle: EvidenceBundle) -> str:
         if f.margin is not None and f.threshold is not None:
             kind = margin_kind(f.margin_units)
             line = (
-                f"Margin: {_margin_text(f.margin, f.margin_units, signed=True)} "
+                f"Margin: {margin_text(f.margin, f.margin_units, signed=True)} "
                 f"from the cutoff {display(kind, f.threshold)}"
             )
             if f.borderline is not None and f.borderline_margin is not None:
-                within = _margin_text(f.borderline_margin, f.margin_units, signed=False)
+                within = margin_text(f.borderline_margin, f.margin_units, signed=False)
                 meaning = f"borderline means within {within} of the cutoff"
                 line += (
                     f" (borderline; {meaning})" if f.borderline else f" (not borderline; {meaning})"
@@ -255,7 +255,7 @@ def format_finding(f: Finding, bundle: EvidenceBundle) -> str:
     return NL.join(lines)
 
 
-def _compact_measured(f: Finding, bundle: EvidenceBundle) -> str | None:
+def compact_measured(f: Finding, bundle: EvidenceBundle) -> str | None:
     """What was measured, in a few words: the deciding arm fraction for arms, the peak copy
     number and genes for regions, the doubled fraction for WGD, the activity for CIN signatures;
     None when the headline's value says enough."""
@@ -279,7 +279,7 @@ def _compact_measured(f: Finding, bundle: EvidenceBundle) -> str | None:
     return None
 
 
-def _compact_sensitivity(f: Finding) -> str:
+def compact_sensitivity(f: Finding) -> str:
     s = f.sensitivity
     if s.status == "holds":
         text = "holds under sensitivity"
@@ -308,7 +308,7 @@ def format_compact(f: Finding, bundle: EvidenceBundle) -> str:
     source = f"(evidence/{_evidence_table(f)}.csv)"
     word = validation_word(f)
     flag = "" if word.startswith("validated") else f" ({word})"
-    measured = _compact_measured(f, bundle)
+    measured = compact_measured(f, bundle)
     if measured:
         call = (f.call or "").replace("_", " ")
         named = not call or re.search(rf"\b{re.escape(call)}\b", f.title, re.I)
@@ -317,10 +317,10 @@ def format_compact(f: Finding, bundle: EvidenceBundle) -> str:
         line = _headline(f.title, f.call or f.display)
     if f.margin is not None and f.threshold is not None:
         kind = margin_kind(f.margin_units)
-        margin = _margin_text(f.margin, f.margin_units, signed=True)
+        margin = margin_text(f.margin, f.margin_units, signed=True)
         borderline = ", borderline" if f.borderline else ""
         line += f" (cutoff {display(kind, f.threshold)}, margin {margin}{borderline})"
-    return f"{line}{flag}; {_compact_sensitivity(f)} {source}"
+    return f"{line}{flag}; {compact_sensitivity(f)} {source}"
 
 
 def format_list(bundle: EvidenceBundle) -> str:
@@ -333,3 +333,7 @@ def format_list(bundle: EvidenceBundle) -> str:
         result = f.display if f.status == "ok" else f.status
         out.append(f"{f.id:<{width}}  {_headline(f.title, result)}")
     return NL.join(out)
+
+
+# The private name is kept for existing callers (tests/evidence/test_explain.py).
+_margin_text = margin_text

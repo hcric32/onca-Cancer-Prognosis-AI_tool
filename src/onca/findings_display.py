@@ -1,0 +1,493 @@
+"""The report's finding entries, grouped by genome location (traceable report, spec 5.2).
+
+Deterministic: every entry is built from the local evidence bundle and the saved results, with
+the wording of ``onca.evidence.explain``. Nothing here builds a model request, draws a figure or
+checks whether a figure file exists; figures are named by number only ("Figure 3 (regions)").
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+from pydantic import BaseModel
+
+from onca import subclonal_display as sd
+from onca.evidence.explain import (
+    compact_measured,
+    compact_sensitivity,
+    finding_row,
+    margin_kind,
+    margin_text,
+    readable_point,
+    validation_word,
+)
+from onca.evidence.model import EvidenceBundle, Finding, Pointer
+from onca.genome import CHROMOSOMES
+from onca.precision import display
+from onca.results import AnalysisResults
+
+FIGURE_NAMES: dict[int, str] = {
+    1: "genome-wide copy number",
+    2: "arm map",
+    3: "regions",
+    5: "evolution path",
+    6: "evolution map",
+    7: "arm bars",
+    8: "type panel",
+    9: "SNV clonality",
+}
+# An amplification region covering at least this share of one arm is flagged as arm-scale
+# (Claude Science review of the 6p claim; display only, no method change).
+ARM_SCALE_SHARE: float = 0.9
+TOP_CIN = 3
+
+GENOME_KEY = "genome"
+GENOME_TITLE = "Genome-wide"
+GENOME_LOCATION = "genome-wide"
+SUBCLONAL_ID = "subclonal"
+_GENOME_IDS = (
+    "ploidy",
+    "purity",
+    "wgd",
+    "fga",
+    "wgii",
+    "loh_fraction",
+    "homdel_fraction",
+    "aneuploidy_score",
+)
+_FIGURES_BY_ID: dict[str, list[int]] = {
+    "ploidy": [1],
+    "fga": [1],
+    "wgii": [1],
+    "loh_fraction": [1],
+    "homdel_fraction": [1],
+    "wgd": [1],
+    "aneuploidy_score": [2, 7],
+    SUBCLONAL_ID: [9],
+    "evolution": [5, 6],
+}
+_FIGURES_BY_KIND: dict[str, list[int]] = {"arm": [2, 7], "region": [3], "gene": [3], "cin": [8]}
+_REGION_TITLES = {"amplification": "Amplified region", "deep_deletion": "Deep-deleted region"}
+
+
+def figure_text(n: int) -> str:
+    """ "Figure 3 (regions)"."""
+    return f"Figure {n} ({FIGURE_NAMES[n]})"
+
+
+def figures_for(finding_id: str) -> list[int]:
+    """The figures that show a finding (spec 5.2 table); [] for kinds no figure shows."""
+    if finding_id in _FIGURES_BY_ID:
+        return list(_FIGURES_BY_ID[finding_id])
+    kind, sep, _ = finding_id.partition(":")
+    return list(_FIGURES_BY_KIND.get(kind, [])) if sep else []
+
+
+def top_cin(findings: Sequence[Finding]) -> list[Finding]:
+    """The CIN signature findings with the highest activity (ties keep the bundle's order)."""
+    active = [
+        f
+        for f in findings
+        if f.id.startswith("cin:")
+        and f.status == "ok"
+        and isinstance(f.value, int | float)
+        and not isinstance(f.value, bool)
+    ]
+    return sorted(active, key=lambda f: -float(f.value or 0))[:TOP_CIN]
+
+
+class GeneTrace(BaseModel):
+    symbol: str
+    chromosome: str
+    start: int
+    end: int
+    copy_number: float
+    state: str
+    segment_ids: list[str]
+
+
+class FindingEntry(BaseModel):
+    finding_id: str
+    title: str
+    location: str
+    figures: list[int]
+    evidence: str
+    status: str
+    fragile: str | None = None
+    arm_scale: str | None = None
+    detail: list[str]
+    genes: list[GeneTrace]
+
+
+class FindingGroup(BaseModel):
+    key: str
+    title: str
+    entries: list[FindingEntry]
+
+
+class FindingsView(BaseModel):
+    groups: list[FindingGroup]
+    quiet_chromosomes: list[str]
+
+
+# ---- table values (rows read from disk hold strings) -------------------------------------
+
+
+def _num(value: Any) -> float | None:
+    try:
+        return None if value in (None, "") else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _int(value: Any) -> int:
+    return int(float(value))
+
+
+def _names(value: Any) -> list[str]:
+    """A ;-separated list as written to disk, or the list itself."""
+    if isinstance(value, str):
+        return [x for x in value.split(";") if x]
+    return [str(x) for x in value or []]
+
+
+def _chromosome_order(chromosome: str) -> tuple[int, str]:
+    if chromosome in CHROMOSOMES:
+        return CHROMOSOMES.index(chromosome), ""
+    return len(CHROMOSOMES), chromosome
+
+
+# ---- shared text -------------------------------------------------------------------------
+
+
+def _cutoff_text(f: Finding) -> str:
+    """ " (cutoff 80%, margin +12.0 points, borderline)", as in the Evidence section."""
+    if f.margin is None or f.threshold is None:
+        return ""
+    margin = margin_text(f.margin, f.margin_units, signed=True)
+    cutoff = display(margin_kind(f.margin_units), f.threshold)
+    borderline = ", borderline" if f.borderline else ""
+    return f" (cutoff {cutoff}, margin {margin}{borderline})"
+
+
+def _fragile(f: Finding) -> str | None:
+    s = f.sensitivity
+    if s.status != "changes" or not s.changed_at:
+        return None
+    points = ", ".join(readable_point(p) for p in s.changed_at)
+    return f"depends on assumptions: changes at {points}"
+
+
+def _pointer_detail(p: Pointer) -> str:
+    source = f"evidence/{p.table}.csv"
+    if p.keys:
+        return f"{p.key_column} {', '.join(p.keys)} ({source})"
+    if p.filter:
+        return f"{source} ({p.filter})"
+    return source
+
+
+def _detail(f: Finding, extra: Sequence[str] = ()) -> list[str]:
+    """Rule, evidence rows and file, sensitivity and the values tested, then the finding id."""
+    lines = [f"rule: {f.rule}"] if f.rule else []
+    lines += [_pointer_detail(p) for p in f.evidence]
+    lines.append(f"sensitivity: {compact_sensitivity(f)}")
+    if f.sensitivity.tested:
+        tested = ", ".join(readable_point(p) for p in f.sensitivity.tested)
+        lines.append(f"sensitivity values tested: {tested}")
+    return [*lines, *extra, f"finding id: {f.id}"]
+
+
+def _entry(
+    f: Finding,
+    *,
+    title: str,
+    location: str,
+    evidence: str,
+    detail: list[str],
+    arm_scale: str | None = None,
+    genes: list[GeneTrace] | None = None,
+) -> FindingEntry:
+    if f.status != "ok":
+        # A refusal: the reason is the evidence; no figure, no assumption marker, no rows.
+        return FindingEntry(
+            finding_id=f.id,
+            title=title,
+            location=location,
+            figures=[],
+            evidence=f"{f.status} — {f.reason or 'no reason recorded'}",
+            status=validation_word(f),
+            detail=[],
+            genes=[],
+        )
+    return FindingEntry(
+        finding_id=f.id,
+        title=title,
+        location=location,
+        figures=figures_for(f.id),
+        evidence=evidence,
+        status=validation_word(f),
+        fragile=_fragile(f),
+        arm_scale=arm_scale,
+        detail=detail,
+        genes=genes or [],
+    )
+
+
+# ---- genome-wide -------------------------------------------------------------------------
+
+
+def _genome_entry(f: Finding, bundle: EvidenceBundle) -> FindingEntry:
+    measured = compact_measured(f, bundle)
+    call = (f.call or "").replace("_", " ")
+    text = f.display or call
+    if measured:
+        text = f"{call} — {measured}" if call else measured
+    return _entry(
+        f,
+        title=f.title,
+        location=GENOME_LOCATION,
+        evidence=text + _cutoff_text(f),
+        detail=_detail(f),
+    )
+
+
+def _subclonal_entry(results: AnalysisResults) -> FindingEntry | None:
+    ev = results.subclonal
+    if ev is None:
+        return None
+    if ev.answer == "not_enough_data":
+        reasons = "; ".join(ev.reasons) or "no reason recorded"
+        return FindingEntry(
+            finding_id=SUBCLONAL_ID,
+            title=sd.SECTION_HEADING,
+            location=GENOME_LOCATION,
+            figures=[],
+            evidence=f"not enough data — {reasons}",
+            status=sd.badge(ev),
+            detail=[],
+            genes=[],
+        )
+    evidence = f"{sd.ANSWER_PREFIX}{sd.ANSWER_WORDS[ev.answer]}"
+    if (cf := sd.clonal_fraction_text(ev)) is not None:
+        # The fraction has its own status; named only when it differs from the entry's status
+        # (as a phrase, not an inline "(not validated)" tag).
+        own = sd.clonal_fraction_badge(ev)
+        evidence += f"; approximate clonal fraction {cf}"
+        evidence += f", {own}" if own != sd.badge(ev) else ""
+    return FindingEntry(
+        finding_id=SUBCLONAL_ID,
+        title=sd.SECTION_HEADING,
+        location=GENOME_LOCATION,
+        figures=figures_for(SUBCLONAL_ID),
+        evidence=evidence,
+        status=sd.badge(ev),
+        detail=[
+            sd.heading(ev),
+            *sd.clonal_fraction_notes(ev),
+            sd.FOOTER,
+            f"finding id: {SUBCLONAL_ID}",
+        ],
+        genes=[],
+    )
+
+
+def _genome_group(bundle: EvidenceBundle, results: AnalysisResults) -> FindingGroup:
+    by_id = {f.id: f for f in bundle.findings}
+    chosen = [by_id[i] for i in _GENOME_IDS if i in by_id] + top_cin(bundle.findings)
+    entries = [_genome_entry(f, bundle) for f in chosen]
+    if (sub := _subclonal_entry(results)) is not None:
+        entries.append(sub)
+    return FindingGroup(key=GENOME_KEY, title=GENOME_TITLE, entries=entries)
+
+
+# ---- arms --------------------------------------------------------------------------------
+
+
+def _arm_genes(arm: dict[str, Any] | None, state: str, bundle: EvidenceBundle) -> list[str]:
+    """Panel genes at `state` whose midpoint lies inside the arm's span."""
+    if arm is None:
+        return []
+    lo, hi, chromosome = _int(arm["start"]), _int(arm["end"]), str(arm["chromosome"])
+    return [
+        str(g["symbol"])
+        for g in bundle.tables.get("genes", [])
+        if str(g["chromosome"]) == chromosome
+        and g["state"] == state
+        and lo <= (_int(g["start"]) + _int(g["end"])) / 2 <= hi
+    ]
+
+
+def _arm_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry]:
+    arm_name = f.id.removeprefix("arm:")
+    row = finding_row(f, bundle, "arms")
+    chromosome = str(row["chromosome"]) if row else arm_name[:-1]
+    call = f.call or ""
+    genes = _arm_genes(row, call, bundle)
+    evidence = (compact_measured(f, bundle) or f.display) + _cutoff_text(f)
+    evidence += f"; {len(genes)} panel genes at {call}"
+    extra = [f"panel genes at {call}: {', '.join(genes)}"] if genes else []
+    entry = _entry(
+        f,
+        title=f"{arm_name} {call}".strip(),
+        location=f"{arm_name} (arm)",
+        evidence=evidence,
+        detail=_detail(f, extra),
+    )
+    return chromosome, entry
+
+
+# ---- regions -----------------------------------------------------------------------------
+
+
+def _gene_traces(region: dict[str, Any], bundle: EvidenceBundle) -> list[GeneTrace]:
+    rows = {str(g["symbol"]): g for g in bundle.tables.get("genes", [])}
+    segment_ids = _names(region.get("segment_ids"))
+    traces = []
+    for symbol in _names(region.get("genes")):
+        g = rows.get(symbol)
+        if g is None or (cn := _num(g.get("copy_number"))) is None:
+            continue
+        traces.append(
+            GeneTrace(
+                symbol=symbol,
+                chromosome=str(g["chromosome"]),
+                start=_int(g["start"]),
+                end=_int(g["end"]),
+                copy_number=cn,
+                state=str(g["state"]),
+                segment_ids=segment_ids,
+            )
+        )
+    return traces
+
+
+def _named_level(
+    kind: str, genes: list[GeneTrace], bundle: EvidenceBundle
+) -> tuple[str, str, str, bool] | None:
+    """(copy-number text, cutoff, smallest margin, borderline) of the named genes in the
+    region's own state, from their deciding (lowest overlapping) copy number; None if none."""
+    rows = {str(g["symbol"]): g for g in bundle.tables.get("genes", [])}
+    by_id = {f.id: f for f in bundle.findings}
+    lows: list[float] = []
+    margins: list[float] = []
+    cutoffs: list[float] = []
+    borderline = False
+    for g in genes:
+        if g.state != kind:
+            continue
+        row, finding = rows[g.symbol], by_id.get(f"gene:{g.symbol}")
+        low, margin = _num(row.get("min_cn")), _num(row.get("margin"))
+        if low is None or margin is None or finding is None or finding.threshold is None:
+            continue
+        lows.append(low)
+        margins.append(margin)
+        cutoffs.append(finding.threshold)
+        borderline = borderline or str(row.get("borderline")).lower() == "true"
+    if not lows:
+        return None
+    levels = sorted({display("copy_number", x) for x in lows}, key=float)
+    level = levels[0] if len(levels) == 1 else f"{levels[0]}-{levels[-1]}"
+    cutoff = display("copy_number", min(cutoffs) if kind == "amplification" else max(cutoffs))
+    margin = margin_text(min(margins), "copies", signed=True).removesuffix(" copies")
+    return level, cutoff, margin, borderline
+
+
+def _arm_scale(
+    region: dict[str, Any], level: tuple[str, str, str, bool] | None, bundle: EvidenceBundle
+) -> str | None:
+    """The arm-scale flag for an amplification region covering most of one arm."""
+    chromosome = str(region["chromosome"])
+    start, end = _int(region["start"]), _int(region["end"])
+    best: tuple[float, str] | None = None
+    for arm in bundle.tables.get("arms", []):
+        if str(arm["chromosome"]) != chromosome:
+            continue
+        lo, hi = _int(arm["start"]), _int(arm["end"])
+        overlap = min(end, hi) - max(start, lo) + 1
+        share = overlap / (hi - lo + 1)
+        if overlap > 0 and (best is None or share > best[0]):
+            best = (share, str(arm["arm"]))
+    if best is None or best[0] < ARM_SCALE_SHARE:
+        return None
+    spans = f"spans {display('fraction', min(best[0], 1.0))} of {best[1]}"
+    if level is None:
+        return f"{spans}: an arm-level gain at this ploidy, not a focal amplification"
+    copies, cutoff = level[0], level[1]
+    return (
+        f"{spans}: an arm-level gain to {copies} copies at this ploidy (cutoff {cutoff}), "
+        "not a focal amplification"
+    )
+
+
+def _region_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry]:
+    region = finding_row(f, bundle, "regions")
+    kind = f.call or (str(region["type"]) if region else "")
+    title = _REGION_TITLES.get(kind, "Region")
+    if region is None:
+        rest = f.id.removeprefix("region:")
+        chromosome = rest.rsplit("-", 2)[1] if rest.count("-") >= 2 else rest
+        return chromosome, _entry(
+            f, title=title, location=f"chr{chromosome}", evidence=f.display, detail=_detail(f)
+        )
+    chromosome = str(region["chromosome"])
+    location = (
+        f"chr{chromosome}:{display('coordinate', _int(region['start']))}-"
+        f"{display('coordinate', _int(region['end']))}"
+    )
+    genes = _gene_traces(region, bundle)
+    level = _named_level(kind, genes, bundle)
+    peak = "peak" if kind == "amplification" else "lowest"
+    evidence = f"{peak} copy number {f.display}"
+    if level is not None:
+        copies, cutoff, margin, borderline = level
+        smallest = "margin" if "-" not in copies else "smallest margin"
+        evidence += (
+            f"; named genes at {copies} (cutoff {cutoff}, {smallest} {margin}"
+            f"{', borderline' if borderline else ''})"
+        )
+    elif not genes:
+        evidence += "; no panel genes"
+    arm_scale = _arm_scale(region, level, bundle) if kind == "amplification" else None
+    entry = _entry(
+        f,
+        title=title,
+        location=location,
+        evidence=evidence,
+        detail=_detail(f),
+        arm_scale=arm_scale,
+        genes=genes,
+    )
+    return chromosome, entry
+
+
+# ---- the view ----------------------------------------------------------------------------
+
+
+def build_findings(bundle: EvidenceBundle, results: AnalysisResults) -> FindingsView:
+    """Genome-wide entries first, then one group per chromosome (gained or lost arms, then
+    regions), in natural order; chromosomes with nothing called are listed, not grouped."""
+    arms: dict[str, list[FindingEntry]] = {}
+    regions: dict[str, list[FindingEntry]] = {}
+    for f in bundle.findings:
+        if f.id.startswith("arm:") and f.status == "ok" and f.call in ("gain", "loss"):
+            chromosome, entry = _arm_entry(f, bundle)
+            arms.setdefault(chromosome, []).append(entry)
+        elif f.id.startswith("region:"):
+            chromosome, entry = _region_entry(f, bundle)
+            regions.setdefault(chromosome, []).append(entry)
+    called = sorted(set(arms) | set(regions), key=_chromosome_order)
+    groups = [_genome_group(bundle, results)] + [
+        FindingGroup(
+            key=c, title=f"Chromosome {c}", entries=[*arms.get(c, []), *regions.get(c, [])]
+        )
+        for c in called
+    ]
+    seen = {
+        str(row["chromosome"])
+        for table in ("arms", "segments")
+        for row in bundle.tables.get(table, [])
+    }
+    quiet = sorted(seen - set(called), key=_chromosome_order)
+    return FindingsView(groups=groups, quiet_chromosomes=quiet)

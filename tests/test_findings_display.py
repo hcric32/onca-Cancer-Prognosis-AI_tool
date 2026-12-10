@@ -10,8 +10,10 @@ from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.model import EvidenceBundle, Sensitivity
 from onca.findings_display import (
     ARM_SCALE_SHARE,
+    NO_ASSUMPTIONS,
     FindingEntry,
     FindingsView,
+    assumption_lines,
     build_findings,
     figure_text,
     figures_for,
@@ -313,3 +315,132 @@ def test_arm_with_no_genes_at_its_call_has_no_gene_count() -> None:
     assert "panel genes" not in entry.evidence
     assert entry.evidence.endswith(")")
     assert not any(d.startswith("panel genes") for d in entry.detail)
+
+
+# ---- calls that depend on assumptions (Task 2) --------------------------------------------
+
+PLOIDY_UP = ["ploidy +0.10 (2.0001)", "ploidy +0.20 (2.1001)"]
+
+
+@cache
+def _two_amps() -> tuple[AnalysisResults, EvidenceBundle]:
+    profile = _with_pieces(
+        {"6": [(43_000_000, 44_000_000, 8.0)], "4": [(55_000_000, 56_000_000, 8.0)]}
+    )
+    return run_analysis_with_evidence(profile, default_tools(FakeBackend()))
+
+
+def _amp_ids(bundle: EvidenceBundle) -> list[str]:
+    return [f.id for f in bundle.findings if f.id.startswith("region:amplification")]
+
+
+def _fragile_bundle(bundle: EvidenceBundle, ids: list[str], changed: list[str]) -> EvidenceBundle:
+    sens = Sensitivity(status="changes", tested=changed, changed_at=changed)
+    for i in ids:
+        bundle = _replace(bundle, i, sensitivity=sens)
+    return bundle
+
+
+def test_regions_with_same_change_merge_into_one_line() -> None:
+    results, bundle = _two_amps()
+    ids = _amp_ids(bundle)
+    assert len(ids) == 2
+    lines = assumption_lines(_fragile_bundle(bundle, ids, PLOIDY_UP), results)
+    assert len(lines) == 1
+    assert lines[0].finding_ids == ids
+    assert lines[0].text.startswith("2 amplification regions (chr4, chr6)")
+    assert (
+        "are no longer called if ploidy is raised by 0.10 or 0.20 "
+        "(tested at 2.0001 and 2.1001; Onca's estimate 1.9001)"
+    ) in lines[0].text
+
+
+def test_regions_with_different_changes_stay_separate() -> None:
+    results, bundle = _two_amps()
+    a, b = _amp_ids(bundle)
+    bundle = _fragile_bundle(bundle, [a], PLOIDY_UP[:1])
+    bundle = _fragile_bundle(bundle, [b], PLOIDY_UP)
+    lines = assumption_lines(bundle, results)
+    assert [x.finding_ids for x in lines] == [[a], [b]]
+    assert lines[0].text.startswith("1 amplification region (")
+
+
+def test_genes_in_listed_region_are_folded_not_listed() -> None:
+    results, bundle = _focal_amp()
+    rid = _region_id(bundle, "region:amplification-6")
+    region = next(r for r in bundle.tables["regions"] if f"region:{r['region_id']}" == rid)
+    symbols = list(region["genes"])
+    assert symbols
+    bundle = _fragile_bundle(bundle, [rid], PLOIDY_UP)
+    gene_ids = [f"gene:{s}" for s in symbols]
+    bundle = _fragile_bundle(bundle, gene_ids, PLOIDY_UP)
+    lines = assumption_lines(bundle, results)
+    assert len(lines) == 1
+    assert lines[0].finding_ids[0] == rid
+    assert set(gene_ids) <= set(lines[0].finding_ids)
+    assert not any(all(i.startswith("gene:") for i in x.finding_ids) for x in lines)
+    assert f"including the {len(symbols)} amplified genes on 6p" in lines[0].text
+
+
+def _clean(bundle: EvidenceBundle) -> EvidenceBundle:
+    """Every finding holds under sensitivity and none is borderline."""
+    clean = [
+        f.model_copy(update={"sensitivity": Sensitivity(status="holds"), "borderline": False})
+        for f in bundle.findings
+    ]
+    return bundle.model_copy(update={"findings": clean})
+
+
+def test_other_finding_change_line() -> None:
+    results, bundle = _busy()
+    bundle = _clean(bundle)
+    changed = ["arm.altered_fraction 75%"]
+    sens = Sensitivity(status="changes", tested=changed, changed_at=changed)
+    bundle = _replace(bundle, "aneuploidy_score", sensitivity=sens)
+    lines = assumption_lines(bundle, results)
+    line = next(x for x in lines if x.finding_ids == ["aneuploidy_score"])
+    assert line.text == "Aneuploidy score: changes at arm.altered_fraction 75%"
+
+
+def test_borderline_line_comes_last_with_margin() -> None:
+    results, bundle = _busy()
+    bundle = _clean(bundle)
+    changed = ["arm.altered_fraction 75%"]
+    sens = Sensitivity(status="changes", tested=changed, changed_at=changed)
+    bundle = _replace(bundle, "aneuploidy_score", sensitivity=sens)
+    bundle = _replace(bundle, "wgii", borderline=True, margin=0.012, margin_units="fraction")
+    lines = assumption_lines(bundle, results)
+    assert [x.finding_ids for x in lines] == [["aneuploidy_score"], ["wgii"]]
+    title = next(f.title for f in bundle.findings if f.id == "wgii")
+    assert lines[1].text == f"Borderline: {title} (margin +1.2 points)"
+
+
+def test_refused_finding_is_not_an_assumption_line() -> None:
+    results, bundle = _busy()
+    bundle = _replace(
+        bundle,
+        "loh_fraction",
+        status="skipped",
+        reason="no allele-specific copy number",
+        sensitivity=Sensitivity(status="changes", changed_at=["ploidy +0.10 (2.0001)"]),
+        borderline=True,
+    )
+    assert all("loh_fraction" not in x.finding_ids for x in assumption_lines(bundle, results))
+
+
+def test_ploidy_label_shows_shift_and_four_decimals() -> None:
+    _, bundle = _busy()
+    tested = [t for f in bundle.findings for t in f.sensitivity.tested if t.startswith("ploidy")]
+    assert tested
+    assert all(re.fullmatch(r"ploidy [+-]0\.[12]0 \(\d+\.\d{4}\)", t) for t in tested)
+    assert any(t.startswith("ploidy +0.10 (") for t in tested)
+
+
+def test_no_changes_gives_empty_list() -> None:
+    results, bundle = _busy()
+    clean = [
+        f.model_copy(update={"sensitivity": Sensitivity(status="holds"), "borderline": False})
+        for f in bundle.findings
+    ]
+    assert assumption_lines(bundle.model_copy(update={"findings": clean}), results) == []
+    assert NO_ASSUMPTIONS == "No call changed under the sensitivity checks."

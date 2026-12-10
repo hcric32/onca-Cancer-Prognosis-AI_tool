@@ -7,6 +7,7 @@ checks whether a figure file exists; figures are named by number only ("Figure 3
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -501,3 +502,143 @@ def build_findings(bundle: EvidenceBundle, results: AnalysisResults) -> Findings
     }
     quiet = sorted(seen - set(called), key=_chromosome_order)
     return FindingsView(groups=groups, quiet_chromosomes=quiet)
+
+
+# ---- calls that depend on assumptions ----------------------------------------------------
+
+TIMES = "×"  # noqa: RUF001
+NO_ASSUMPTIONS = "No call changed under the sensitivity checks."
+_PLOIDY_LABEL = re.compile(r"ploidy ([+-]\d+\.\d+) \((\d+\.\d+)\)")
+
+
+class AssumptionLine(BaseModel):
+    text: str
+    finding_ids: list[str]
+
+
+def _join(items: Sequence[str], last: str = "and") -> str:
+    if len(items) <= 2:
+        return f" {last} ".join(items)
+    return f"{', '.join(items[:-1])} {last} {items[-1]}"
+
+
+def _conditions(changed_at: Sequence[str]) -> str:
+    """The sensitivity points a call changes at: the ploidy shifts in words, others as they are."""
+    shifts: list[tuple[float, float]] = []
+    others: list[str] = []
+    for label in changed_at:
+        m = _PLOIDY_LABEL.fullmatch(label)
+        if m:
+            shifts.append((float(m.group(1)), float(m.group(2))))
+        else:
+            others.append(label)
+    parts: list[str] = []
+    if shifts:
+        moves = []
+        for word, sign in (("raised", 1), ("lowered", -1)):
+            amounts = [f"{abs(d):.2f}" for d, _ in shifts if d * sign > 0]
+            if amounts:
+                moves.append(f"{word} by {' or '.join(amounts)}")
+        values = _join([f"{v:.4f}" for _, v in shifts])
+        estimate = f"{shifts[0][1] - shifts[0][0]:.4f}"
+        parts.append(
+            f"if ploidy is {' or '.join(moves)} (tested at {values}; Onca's estimate {estimate})"
+        )
+    if others:
+        parts.append(f"at {', '.join(others)}")
+    return " or ".join(parts)
+
+
+def _arm_of(chromosome: str, position: float, bundle: EvidenceBundle) -> str:
+    for arm in bundle.tables.get("arms", []):
+        if str(arm["chromosome"]) == chromosome and _int(arm["start"]) <= position <= _int(
+            arm["end"]
+        ):
+            return str(arm["arm"])
+    return chromosome
+
+
+def _region_facts(f: Finding, bundle: EvidenceBundle) -> tuple[str, str, list[GeneTrace]]:
+    """(kind, chromosome, gene traces) of a region finding."""
+    region = finding_row(f, bundle, "regions")
+    if region is None:
+        rest = f.id.removeprefix("region:")
+        kind, _, tail = rest.partition("-")
+        return f.call or kind, tail.rsplit("-", 1)[0] if "-" in tail else tail, []
+    return f.call or str(region["type"]), str(region["chromosome"]), _gene_traces(region, bundle)
+
+
+def _listed(f: Finding) -> bool:
+    return f.status == "ok" and (bool(f.sensitivity.changed_at) or f.borderline is True)
+
+
+def _region_line(
+    kind: str,
+    group: list[tuple[Finding, str, list[GeneTrace]]],
+    bundle: EvidenceBundle,
+    folded: dict[str, Finding],
+) -> AssumptionLine:
+    noun, gene_word = (
+        ("amplification", "amplified")
+        if kind == "amplification"
+        else ("deep-deletion", "deep-deleted")
+    )
+    counts: dict[str, int] = {}
+    for _, chromosome, _ in group:
+        counts[chromosome] = counts.get(chromosome, 0) + 1
+    where = ", ".join(f"chr{c}" if n == 1 else f"chr{c} {TIMES}{n}" for c, n in counts.items())
+    n = len(group)
+    ids = [f.id for f, _, _ in group]
+    on_arm: dict[str, int] = {}
+    for _, _, genes in group:
+        for g in genes:
+            if f"gene:{g.symbol}" in folded and f"gene:{g.symbol}" not in ids:
+                ids.append(f"gene:{g.symbol}")
+                arm = _arm_of(g.chromosome, (g.start + g.end) / 2, bundle)
+                on_arm[arm] = on_arm.get(arm, 0) + 1
+    text = f"{n} {noun} region{'s' if n != 1 else ''} ({where})"
+    if on_arm:
+        text += ", including " + _join(
+            [f"the {k} {gene_word} genes on {arm}" for arm, k in on_arm.items()]
+        )
+    verb = "is" if n == 1 else "are"
+    cond = _conditions(group[0][0].sensitivity.changed_at)
+    text += f" {verb} no longer called {cond}"
+    return AssumptionLine(text=text, finding_ids=ids)
+
+
+def assumption_lines(bundle: EvidenceBundle, results: AnalysisResults) -> list[AssumptionLine]:
+    """Calls that change under a sensitivity check or sit close to a cutoff: region lines
+    (regions with the same change merge; gene findings inside them are folded in), then other
+    changed findings, then borderline calls. Empty when nothing depends on an assumption."""
+    listed = [f for f in bundle.findings if _listed(f)]
+    regions = [f for f in listed if f.id.startswith("region:") and f.sensitivity.changed_at]
+    facts = {f.id: _region_facts(f, bundle) for f in regions}
+    in_region = {f"gene:{g.symbol}" for f in regions for g in facts[f.id][2]}
+    folded = {f.id: f for f in listed if f.id in in_region}
+    lines: list[AssumptionLine] = []
+    groups: dict[tuple[str, tuple[str, ...]], list[tuple[Finding, str, list[GeneTrace]]]] = {}
+    for f in regions:
+        kind, chromosome, genes = facts[f.id]
+        groups.setdefault((kind, tuple(f.sensitivity.changed_at)), []).append(
+            (f, chromosome, genes)
+        )
+    lines += [_region_line(kind, g, bundle, folded) for (kind, _), g in groups.items()]
+    claimed = {f.id for f in regions} | set(folded)
+    for f in listed:
+        if f.id not in claimed and f.sensitivity.changed_at:
+            lines.append(
+                AssumptionLine(
+                    text=f"{f.title}: changes at {', '.join(f.sensitivity.changed_at)}",
+                    finding_ids=[f.id],
+                )
+            )
+    for f in listed:
+        if f.id not in claimed and not f.sensitivity.changed_at:
+            margin = (
+                f" (margin {margin_text(f.margin, f.margin_units, signed=True)})"
+                if f.margin is not None
+                else ""
+            )
+            lines.append(AssumptionLine(text=f"Borderline: {f.title}{margin}", finding_ids=[f.id]))
+    return lines

@@ -157,7 +157,7 @@ def test_format_compact_lines() -> None:
     by_id = {f.id: f for f in bundle.findings}
     assert format_compact(by_id["arm:18p"], bundle) == (
         "Arm 18p: loss — 87% of the arm lost (cutoff 80%, margin +7.0 points); changes under "
-        "sensitivity at: ploidy 2.47 (baseline becomes 2 copies at ploidy 2.47) "
+        "sensitivity at: ploidy -0.20 (2.4667) (baseline becomes 2 copies at ploidy 2.47) "
         "(evidence/arms.csv)"
     )
     assert format_compact(by_id["wgd"], bundle).startswith(

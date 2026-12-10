@@ -86,7 +86,8 @@ def _grid(
             _Point(
                 "ploidy",
                 ploidy,
-                f"ploidy {display('ploidy', ploidy)}",
+                # four decimals: a two-decimal label could round a tested value onto a cutoff
+                f"ploidy {d:+.2f} ({ploidy:.4f})",
                 profile.model_copy(update={"ploidy": ploidy}),
                 overrides,
                 None if ploidy > 0 else NON_POSITIVE_NOTE,

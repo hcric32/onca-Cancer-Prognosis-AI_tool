@@ -178,16 +178,23 @@ def _finding_validated(
             ignore_failed_checks=ignore_checks,
         )
     feature = finding_feature(f.id)
-    method_validated = (
-        validation_status.feature_validated(feature)
-        if feature is not None
-        else validation_status.tool_validated(f.tool)
-    )
+    if feature is not None:
+        method_validated = (
+            validation_status.feature_method_validated(feature)
+            if ignore_checks
+            else validation_status.feature_validated(feature)
+        )
+    else:
+        method_validated = (
+            validation_status.tool_method_validated(f.tool)
+            if ignore_checks
+            else validation_status.tool_validated(f.tool)
+        )
     if ignore_checks:
         # The result's method_not_validated flag may have been set by a failed check alone
         # (see _label); judge the method by its other causes.
         flagged = CUSTOM_PARAMS_FLAG in r.qc_flags or INPUT_OUTSIDE_VALIDATION in r.qc_flags
-        return not flagged and validation_status.tool_validated(f.tool) and method_validated
+        return not flagged and validation_status.tool_method_validated(f.tool) and method_validated
     return "method_not_validated" not in r.qc_flags and method_validated
 
 
@@ -238,7 +245,13 @@ def _method(
         return "not_validated", "not validated on chrX/Y"
     kind = f.id.partition(":")[0]
     if f.tool == "gene_cn" and kind in ("gene", "region") and f.call is not None:
-        return "not_validated", f"{kind} {f.call.replace('_', ' ')} calls are not validated"
+        call_ok = (
+            validation_status.gene_call_method_validated(f.call)
+            if kind == "gene"
+            else validation_status.region_call_method_validated(f.call)
+        )
+        if not call_ok:
+            return "not_validated", f"{kind} {f.call.replace('_', ' ')} calls are not validated"
     return "not_validated", None
 
 

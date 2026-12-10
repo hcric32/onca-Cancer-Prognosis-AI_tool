@@ -232,7 +232,7 @@ def _deciding_line(f: Finding, bundle: EvidenceBundle) -> str | None:
 
 def format_finding(f: Finding, bundle: EvidenceBundle) -> str:
     """The evidence behind one finding as plain lines; omits lines that do not apply."""
-    lines = [f"{_headline(f.title, f.display)}  ({validation_word(f)})"]
+    lines = [f"{_headline(f.title, f.display)}  ({status_text(f)})"]
     if f.status != "ok":
         lines.append(f"Status: {f.status} — {f.reason or 'no reason recorded'}")
     else:

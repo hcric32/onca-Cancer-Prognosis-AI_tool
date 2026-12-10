@@ -279,6 +279,33 @@ def _outcomes_line(outcomes: list[CheckOutcome]) -> str | None:
     return "; ".join([line, *parts])
 
 
+def entry_method_validated(entry: FeatureStatus | None) -> bool:
+    """Whether the entry's method is validated apart from failed known-biology checks. The
+    loader forbids ``validated`` with a failed check, so an entry whose only blocker is a failed
+    known-biology check is recorded not validated; it counts here when it has a counted,
+    passed recorded check and no blocking or unchecked recorded check."""
+    if entry is None:
+        return False
+    if entry.validated:
+        return True
+    if not any(o.status == "failed" for o in entry.known_biology):
+        return False
+    if blocking_checks(entry) or unchecked_checks(entry):
+        return False
+    return any(
+        c.status == "passed" and c.counts_toward_status and c.superseded_by is None
+        for c in entry.checks
+    )
+
+
+def tool_method_validated(tool_name: str) -> bool:
+    return entry_method_validated(load_validation_status().get(tool_name))
+
+
+def feature_method_validated(feature: str) -> bool:
+    return entry_method_validated(_feature_entry(feature))
+
+
 def tool_validated(tool_name: str) -> bool:
     entry = load_validation_status().get(tool_name)
     return entry is not None and entry.validated
@@ -335,6 +362,17 @@ def gene_call_validated(call: str) -> bool:
     return key is not None and feature_validated(key)
 
 
+def gene_call_method_validated(call: str) -> bool:
+    """Like ``gene_call_validated``, apart from failed known-biology checks."""
+    key = GENE_CALL_KEYS.get(call)
+    return key is not None and feature_method_validated(key)
+
+
+def region_call_method_validated(call: str) -> bool:
+    key = REGION_CALL_KEYS.get(call)
+    return key is not None and feature_method_validated(key)
+
+
 def gene_call_result_validated(
     qc_flags: Collection[str], call: str, gene: str, *, ignore_failed_checks: bool = False
 ) -> bool:
@@ -343,11 +381,17 @@ def gene_call_result_validated(
     known-biology check (on the call's key or on the gene_cn tool) concerns the gene."""
     from onca.analysis import CUSTOM_PARAMS_FLAG  # local: onca.analysis imports this module
 
+    # A failed check on the gene_cn tool key stops the call-type labelling (BY_CALL_FLAG); when
+    # the checks are ignored that is not a fault of the method.
+    by_call = BY_CALL_FLAG in qc_flags or (ignore_failed_checks and bool(failed_checks("gene_cn")))
+    call_validated = (
+        gene_call_method_validated(call) if ignore_failed_checks else gene_call_validated(call)
+    )
     return (
-        BY_CALL_FLAG in qc_flags
+        by_call
         and CUSTOM_PARAMS_FLAG not in qc_flags
         and INPUT_OUTSIDE_VALIDATION not in qc_flags
-        and gene_call_validated(call)
+        and call_validated
         and (
             ignore_failed_checks
             or not finding_failed_checks("gene_cn", feature=GENE_CALL_KEYS[call], genes=[gene])
@@ -374,7 +418,7 @@ def region_result_validated(
         and chromosome in AUTOSOME_NAMES
         and CUSTOM_PARAMS_FLAG not in qc_flags
         and INPUT_OUTSIDE_VALIDATION not in qc_flags
-        and feature_validated(key)
+        and (feature_method_validated(key) if ignore_failed_checks else feature_validated(key))
         and (ignore_failed_checks or not finding_failed_checks("gene_cn", feature=key, genes=genes))
     )
 

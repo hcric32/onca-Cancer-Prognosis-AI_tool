@@ -4,13 +4,15 @@ The old ``validated`` flag is unchanged."""
 from __future__ import annotations
 
 import functools
+import json
+from pathlib import Path
 
 import pytest
 
 from onca import validation_status as vs
 from onca.annotation import gene_panel
 from onca.evidence.build import run_analysis_with_evidence
-from onca.evidence.explain import status_text
+from onca.evidence.explain import format_finding, status_text
 from onca.evidence.model import EvidenceBundle, Finding
 from onca.genome import GenomeBuild
 from onca.tools.registry import default_tools
@@ -143,3 +145,61 @@ def test_sex_chromosome_region_reason() -> None:
     regions = [f for f in _bundle(prof).findings if f.id.startswith("region:")]
     assert regions
     assert all(f.validation.method_reason == "not validated on chrX/Y" for f in regions)
+
+
+def _real_loader_state(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, key: str, **outcome: object
+) -> None:
+    """The shipped status with one failed known-biology check added to ``key``, loaded by the
+    real loader (which refuses ``validated`` with a failed check, so the entry is recorded
+    not validated, as it would be in a real status file)."""
+    raw = json.loads(
+        (Path(vs.__file__).parent / "data" / "validation_status.json").read_text(encoding="utf-8")
+    )
+    raw[key]["known_biology"] = [check_outcome(status="failed", **outcome).model_dump()]
+    raw[key]["validated"] = False
+    p = tmp_path / "status.json"
+    p.write_text(json.dumps(raw), encoding="utf-8")
+    status = vs._load(p)
+    assert not status[key].validated
+    monkeypatch.setattr(vs, "load_validation_status", lambda: status)
+
+
+def test_real_loader_failed_tool_check_is_biology_not_method(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _real_loader_state(
+        monkeypatch,
+        tmp_path,
+        "aneuploidy",
+        id="x",
+        output="aneuploidy",
+        arm="11q",
+        statement="11q check",
+    )
+    f = by_id(_bundle(_profile()), "arm:11q")
+    assert f.validation.validated is False
+    assert f.validation.method == "validated" and f.validation.method_reason is None
+    assert (f.validation.biology_passed, f.validation.biology_total) == (0, 1)
+    assert status_text(f).startswith("validated method · biology checks failed: 11q check")
+
+
+def test_real_loader_failed_gene_cn_check_is_biology_not_method(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _real_loader_state(
+        monkeypatch, tmp_path, "gene_cn", id="y", gene="CCND1", statement="CCND1 check"
+    )
+    b = _bundle(_profile())
+    amp = by_id(b, "gene:CCND1")
+    assert amp.validation.validated is False
+    assert amp.validation.method == "validated" and amp.validation.method_reason is None
+    assert "biology checks failed: CCND1 check" in status_text(amp)
+    gained = next(f for f in b.findings if f.id.startswith("gene:") and f.call == "gain")
+    assert gained.validation.method_reason == "gene gain calls are not validated"
+
+
+def test_format_finding_shows_three_part_status() -> None:
+    b = _plain()
+    f = by_id(b, "gene:CCND1")
+    assert status_text(f) in format_finding(f, b).splitlines()[0]

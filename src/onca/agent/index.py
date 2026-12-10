@@ -15,6 +15,7 @@ EVIDENCE_REASONS = {
     "missing": "No evidence was built for this analysis.",
     "damaged": "The evidence files are damaged.",
     "mismatch": "The evidence belongs to a different run of this analysis.",
+    "outdated": "The evidence was made by an older version of Onca.",
 }
 QUIET_CALLS = frozenset({"neutral", "no"})
 

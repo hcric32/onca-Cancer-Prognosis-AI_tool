@@ -28,7 +28,16 @@ from onca.type_panel_compute import TypePanel
 from onca.type_panel_display import panel_unavailable
 
 FigureErrorKind = Literal[
-    "missing", "mismatch", "damaged", "results", "zoom", "folder", "comparison", "stale", "cap"
+    "missing",
+    "mismatch",
+    "damaged",
+    "outdated",
+    "results",
+    "zoom",
+    "folder",
+    "comparison",
+    "stale",
+    "cap",
 ]
 REBUILD_HINT = "Run `onca evidence build <results.json> --input <segments file>` to rebuild them."
 

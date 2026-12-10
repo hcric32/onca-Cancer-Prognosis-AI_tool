@@ -1,3 +1,4 @@
+import json
 import shutil
 from pathlib import Path
 
@@ -50,6 +51,17 @@ def test_missing_evidence_is_a_figure_error(tmp_path: Path) -> None:
     with pytest.raises(FigureError) as e:
         load_figure_input(results)
     assert e.value.kind == "missing" and "onca evidence build" in str(e.value)
+
+
+def test_outdated_evidence_is_a_figure_error(tmp_path: Path) -> None:
+    results = written(tmp_path)
+    mp = results.parent / "evidence" / "manifest.json"
+    manifest = json.loads(mp.read_text(encoding="utf-8"))
+    manifest["schema_version"] = "1"
+    mp.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(FigureError) as e:
+        load_figure_input(results)
+    assert e.value.kind == "outdated" and "older version of Onca" in str(e.value)
 
 
 def test_unreadable_results_is_a_figure_error(tmp_path: Path) -> None:

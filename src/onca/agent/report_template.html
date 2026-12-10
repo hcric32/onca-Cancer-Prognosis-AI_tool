@@ -38,7 +38,7 @@ table.rt{border-collapse:collapse;font-size:.9rem}table.rt th,table.rt td{border
 {% for g in doc.findings.groups %}<h3>{{ g.title }}</h3>
 {% for e in g.entries %}<div class="entry" id="{{ e.finding_id }}">
 <div><strong>{{ e.title }}</strong> · {{ e.location }}{% if e.figures %} · {{ figs(e) }}{% endif %}</div>
-<div>{{ e.evidence }} · {{ e.status }}{% if e.arm_scale %} · {{ e.arm_scale }}{% endif %}</div>
+<div>{{ e.evidence }}{% if e.status %} · {{ e.status }}{% endif %}{% if e.arm_scale %} · {{ e.arm_scale }}{% endif %}</div>
 {% if e.peaks %}<div>{{ e.peaks }}</div>
 {% endif %}{% if e.fragile %}<div class="warn">⚠ {{ e.fragile }} (see {{ titles.assumptions }})</div>
 {% endif %}{% set ns = namespace(shown=[]) %}{% for d in e.detail if not (e.genes and d.startswith("Genes: ")) %}{% set ns.shown = ns.shown + [d] %}{% endfor %}{% set shown = ns.shown %}{% if shown or e.genes %}<details><summary>Detail</summary>

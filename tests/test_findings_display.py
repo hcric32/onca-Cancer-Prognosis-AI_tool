@@ -7,7 +7,7 @@ from functools import cache
 from pathlib import Path
 
 from onca.evidence.build import run_analysis_with_evidence
-from onca.evidence.model import EvidenceBundle, Sensitivity
+from onca.evidence.model import EvidenceBundle, Finding, Sensitivity
 from onca.findings_display import (
     ARM_SCALE_SHARE,
     NO_ASSUMPTIONS,
@@ -121,7 +121,8 @@ def _lost_row(finding_id: str, label: str) -> dict[str, object]:
 def _with_rows(bundle: EvidenceBundle, rows: list[dict[str, object]]) -> EvidenceBundle:
     """The bundle with `rows` placed before its own sensitivity rows (they are found first)."""
     tables = {**bundle.tables, "sensitivity": [*rows, *bundle.tables.get("sensitivity", [])]}
-    return bundle.model_copy(update={"tables": tables})
+    findings = [f.model_copy(update={"flip_point": None}) for f in bundle.findings]
+    return bundle.model_copy(update={"tables": tables, "findings": findings})
 
 
 def test_genome_wide_group_comes_first_in_fixed_order() -> None:
@@ -386,7 +387,7 @@ def _amp_ids(bundle: EvidenceBundle) -> list[str]:
 def _fragile_bundle(bundle: EvidenceBundle, ids: list[str], changed: list[str]) -> EvidenceBundle:
     sens = Sensitivity(status="changes", tested=changed, changed_at=changed)
     for i in ids:
-        bundle = _replace(bundle, i, sensitivity=sens)
+        bundle = _replace(bundle, i, sensitivity=sens, flip_point=None)
     return bundle
 
 
@@ -914,3 +915,79 @@ def test_no_changed_genes_builds_and_renders() -> None:
     )
     view = build_findings(bundle, results)
     assert not any(e.finding_id.startswith("genes_other:") for g in view.groups for e in g.entries)
+
+
+def test_flip_point_wording() -> None:
+    from onca.evidence.model import FlipPoint
+
+    results, bundle = _two_amps()
+    ids = _amp_ids(bundle)[:1]
+    bundle = _with_rows(bundle, [_lost_row(i, label) for i in ids for label in PLOIDY_UP])
+    bundle = _fragile_bundle(bundle, ids, PLOIDY_UP)
+    bundle = _replace(bundle, ids[0], flip_point=FlipPoint(above=2.0001, above_call=""))
+    text = assumption_lines(bundle, results)[0].text
+    assert "just above ploidy 2.00" in text and "tested at" not in text
+
+
+def test_assumption_line_says_your_ploidy() -> None:
+    from onca.evidence.model import FlipPoint, Validation
+
+    results, bundle = _two_amps()
+    ids = _amp_ids(bundle)[:1]
+    bundle = _with_rows(bundle, [_lost_row(i, label) for i in ids for label in PLOIDY_UP])
+    bundle = _fragile_bundle(bundle, ids, PLOIDY_UP)
+    pl = next(f for f in bundle.findings if f.id == "ploidy")
+    bundle = _replace(
+        bundle, "ploidy", validation=pl.validation.model_copy(update={"input": "supplied"})
+    )
+    line = assumption_lines(bundle, results)[0]
+    assert "your ploidy" in line.text and "Onca's estimate" not in line.text
+    bundle = _replace(bundle, ids[0], flip_point=FlipPoint(above=2.0001, above_call=""))
+    line = assumption_lines(bundle, results)[0]
+    assert "your ploidy" in line.text and "Onca's estimate" not in line.text
+    assert Validation is not None
+
+
+def test_not_informative_line_first_and_not_borderline() -> None:
+    from onca.evidence.model import BaselineRange, FlipPoint
+
+    results, bundle = _two_amps()
+    rng = BaselineRange(baseline=2, low=1.5, high=2.5, low_inclusive=True, high_inclusive=True)
+    sens = Sensitivity(status="not_informative", tested=["x"], not_informative=["x"])
+    arm = next(f for f in bundle.findings if f.id.startswith("arm:"))
+    bundle = _replace(
+        bundle,
+        arm.id,
+        sensitivity=sens,
+        baseline_range=rng,
+        borderline=True,
+        flip_point=FlipPoint(above=2.5001, above_call="gain", below=1.4999, below_call="loss"),
+    )
+    lines = assumption_lines(bundle, results)
+    assert lines[0].text.startswith("Ploidy tests are not informative for arm calls")
+    assert "from 1.50–2.50" in lines[0].text  # noqa: RUF001
+    assert "just above 2.50 or just below 1.50" in lines[0].text
+    assert lines[0].finding_ids == [arm.id]
+    assert not any(arm.id in x.finding_ids for x in lines[1:])
+
+
+def test_copy_level_below_ploidy_wording() -> None:
+    from onca.findings_display import _copy_level
+
+    _, bundle = _two_amps()
+    bundle = _replace(bundle, "ploidy", value=2.0)
+    assert "(1.00 below ploidy 2.00)" in _copy_level({"base_cn": 1.0}, bundle)
+    assert "(+2.00 above ploidy 2.00)" in _copy_level({"base_cn": 4.0}, bundle)
+
+
+def test_other_genes_entry_keeps_symbol_without_table_row() -> None:
+    from onca.evidence.model import Pointer
+    from onca.findings_display import _other_genes_entry
+
+    _, bundle = _busy()
+    f = next((x for x in bundle.findings if x.id.startswith("genes_other:")), None)
+    if f is None:
+        f = Finding(id="genes_other:7", tool="gene_cn", title="Other genes", display="x")
+    ev = [*f.evidence, Pointer(table="genes", key_column="symbol", keys=["ZZZNOROW"])]
+    _, entry = _other_genes_entry(f.model_copy(update={"evidence": ev}), bundle)
+    assert any("ZZZNOROW" in d for d in entry.detail)

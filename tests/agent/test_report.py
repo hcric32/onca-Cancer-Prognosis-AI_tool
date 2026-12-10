@@ -808,8 +808,7 @@ def test_departures_value_has_no_brackets() -> None:
 
     results = make_results()
     tp = results.type_panel
-    if tp is None:
-        pytest.skip("no type panel in the synthetic results")
+    assert tp is not None, "the synthetic results have no type panel"
     for departures, doubled in ((0, True), (None, False), (None, None)):
         r = tp.model_copy(update={"departures": departures, "doubled": doubled})
         value = departures_value(r)
@@ -820,3 +819,72 @@ def test_departures_value_has_no_brackets() -> None:
     assert departures_line(r).endswith("0 (validated events only; no percentile)")
     _, values = build_summary(results.model_copy(update={"type_panel": r}), Pseudonyms())
     assert values["typepanel:departures"].display == "0, counting validated events only"
+
+
+def test_whole_number_limit_and_held_fixed_caveat() -> None:
+    from onca.agent.report import HELD_FIXED_LIMIT, WHOLE_NUMBER_LIMIT
+    from onca.evidence.model import FlipPoint
+
+    results, bundle = _pair()
+    segs = [dict(s, total_cn=float(round(s["total_cn"]))) for s in bundle.tables["segments"]]
+    whole = bundle.model_copy(update={"tables": {**bundle.tables, "segments": segs}})
+    assert WHOLE_NUMBER_LIMIT in report_limits(results, whole)
+    segs[0] = dict(segs[0], total_cn=2.5)
+    frac = bundle.model_copy(update={"tables": {**bundle.tables, "segments": segs}})
+    assert WHOLE_NUMBER_LIMIT not in report_limits(results, frac)
+    flipped = [
+        f.model_copy(update={"flip_point": FlipPoint(above=2.0001, above_call="")})
+        for f in whole.findings
+    ]
+    limits = report_limits(results, whole.model_copy(update={"findings": flipped}))
+    assert limits.count(HELD_FIXED_LIMIT) == 1
+    assert HELD_FIXED_LIMIT not in report_limits(results, whole)
+
+
+def test_report_gene_coverage_fails_on_dropped_gene() -> None:
+    from onca.agent.report import check_report_genes
+    from onca.findings_display import FindingsView
+
+    _results, bundle = _pair()
+    genes = [dict(g) for g in bundle.tables["genes"]]
+    genes[0] = dict(genes[0], symbol="TP53", shown_in="region:x")
+    b = bundle.model_copy(update={"tables": {**bundle.tables, "genes": genes}})
+    from types import SimpleNamespace
+
+    empty = SimpleNamespace(findings=FindingsView(groups=[], quiet_chromosomes=[]))
+    with pytest.raises(ReportError, match="TP53"):
+        check_report_genes(empty, b)  # type: ignore[arg-type]
+
+
+def test_region_label_keeps_genes_when_cited_first() -> None:
+    from onca.agent.report import RenderedClaim, claim_links
+    from onca.findings_display import build_findings
+
+    results, bundle = _pair()
+    view = build_findings(bundle, results)
+    row = next((g for g in bundle.tables["genes"] if g.get("region_id")), None)
+    if row is None:
+        pytest.skip("no gene in a region in the synthetic bundle")
+    rid = f"region:{row['region_id']}"
+    claim = RenderedClaim(text="x", citations=[rid, f"gene:{row['symbol']}"], closing=None)
+    if rid not in {e.finding_id for g in view.groups for e in g.entries}:
+        pytest.skip("region has no entry")
+    links = claim_links(claim, view, bundle)
+    assert str(row["symbol"]) in links[0].label
+
+
+def test_empty_status_has_no_dangling_separator() -> None:
+    from onca.agent.report import _entry_markdown
+    from onca.findings_display import FindingEntry
+
+    e = FindingEntry(
+        finding_id="a",
+        title="T",
+        location="chr1",
+        figures=[],
+        evidence="ev",
+        status="",
+        detail=[],
+        genes=[],
+    )
+    assert _entry_markdown(e)[1] == "  ev"

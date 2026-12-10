@@ -23,7 +23,7 @@ from onca.evidence.explain import (
     readable_point,
     status_text,
 )
-from onca.evidence.model import EvidenceBundle, Finding, Pointer, param_text
+from onca.evidence.model import EvidenceBundle, Finding, FlipPoint, Pointer, param_text
 from onca.evidence.placement import gene_arm
 from onca.genome import CHROMOSOMES
 from onca.precision import display
@@ -620,7 +620,9 @@ def _copy_level(region: dict[str, Any], bundle: EvidenceBundle) -> str:
     text = f"; {base:.2f} copies"
     ploidy = _ploidy(bundle)
     if ploidy is not None:
-        text += f" ({base - ploidy:+.2f} above ploidy {ploidy:.2f})"
+        diff = base - ploidy
+        side = "above" if diff >= 0 else "below"
+        text += f" ({abs(diff):{'+' if diff >= 0 else ''}.2f} {side} ploidy {ploidy:.2f})"
     ids = set(_names(region.get("segment_ids")))
     at_base = [
         s
@@ -721,6 +723,7 @@ def _other_genes_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, Finding
     by_id = {x.id: x for x in bundle.findings}
     symbols = [k for p in f.evidence if p.table == "genes" for k in p.keys]
     genes = [rows[s] for s in symbols if s in rows]
+    missing = [s for s in dict.fromkeys(symbols) if s not in rows]
     clauses: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for g in genes:
         key = (str(g.get("arm") or ""), str(g.get("arm_call") or ""), "")
@@ -746,7 +749,13 @@ def _other_genes_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, Finding
         named += len(shown)
         if shown:
             parts.append(f"{label}: {', '.join(shown)}{status}")
-    hidden = len(genes) - named
+    if missing:  # evidence names a gene the table has no row for: still shown, bare
+        bare = ", ".join(missing)
+        full.append(f"no table row: {bare}")
+        if named < MAX_NAMED_GENES:
+            parts.append(f"no table row: {bare}")
+            named += len(missing)
+    hidden = len(genes) + len(missing) - named
     evidence = "; ".join(parts)
     if hidden:
         evidence += f" and {hidden} more (all in Detail)"
@@ -805,6 +814,7 @@ def build_findings(bundle: EvidenceBundle, results: AnalysisResults) -> Findings
 
 TIMES = "×"  # noqa: RUF001
 NO_ASSUMPTIONS = "No call changed under the sensitivity checks."
+EPS_TEST = 0.0001
 _PLOIDY_LABEL = re.compile(r"ploidy ([+-]\d+\.\d+) \((\d+\.\d+)\)")
 _SPLIT_CALL = re.compile(r"split into (\d+) regions")
 # What a call becomes, as the complement of "becomes"/"become": (one, many).
@@ -907,9 +917,15 @@ def _join(items: Sequence[str], last: str = "and") -> str:
     return f"{', '.join(items[:-1])} {last} {items[-1]}"
 
 
-def _conditions(changed_at: Sequence[str], estimate: float | None = None) -> str:
-    """The sensitivity points a call changes at: the ploidy shifts in words (with the baseline
-    change they bring, inside their own brackets), then the others as readable points."""
+def _conditions(
+    changed_at: Sequence[str],
+    estimate: float | None = None,
+    flip: FlipPoint | None = None,
+    supplied: bool = False,
+) -> str:
+    """The sensitivity points a call changes at: the ploidy shifts in words, then the others as
+    readable points. With a flip point a shift is "just above ploidy 2.00" (the cutoff the
+    call changes at); without one it is the tested grid values."""
     shifts: list[tuple[float, float]] = []
     others: list[str] = []
     for label in changed_at:
@@ -919,27 +935,48 @@ def _conditions(changed_at: Sequence[str], estimate: float | None = None) -> str
         else:
             others.append(label)
     shifts.sort(key=lambda s: abs(s[0]))
+    owner = "your ploidy" if supplied else "Onca's ploidy estimate"
     parts: list[str] = []
     if shifts:
         moves = []
+        old = []
         for word, sign in (("raised", 1), ("lowered", -1)):
+            point = None
+            if flip is not None:
+                point = flip.above if sign > 0 else flip.below
             amounts = [f"{abs(d):.2f}" for d, _ in shifts if d * sign > 0]
-            if amounts:
-                moves.append(f"{word} by {' or '.join(amounts)}")
-        values = _join([f"{v:.4f}" for _, v in shifts])
-        shown = f"{estimate if estimate is not None else shifts[0][1] - shifts[0][0]:.4f}"
-        inner = f"tested at {values}; Onca's estimate {shown}"
-        if estimate is not None:
-            moved = next((v for _, v in shifts if round(v) != round(estimate)), None)
-            if moved is not None:
-                inner += (
-                    f"; the baseline copy number changes from {round(estimate)} to "
-                    f"{round(moved)} at these values"
-                )
-        parts.append(f"if ploidy is {' or '.join(moves)} ({inner})")
+            if point is not None and amounts:
+                cutoff = point - EPS_TEST if sign > 0 else point + EPS_TEST
+                side = "above" if sign > 0 else "below"
+                moves.append(f"just {side} ploidy {cutoff:.2f}")
+            elif amounts:
+                old.append(f"{word} by {' or '.join(amounts)}")
+        if moves:
+            text = f"if {owner} is {' or '.join(moves)}"
+            if old:
+                text += f", or {owner} is {' or '.join(old)}"
+            parts.append(text)
+        elif old:
+            values = _join([f"{v:.4f}" for _, v in shifts])
+            shown = f"{estimate if estimate is not None else shifts[0][1] - shifts[0][0]:.4f}"
+            who = "your ploidy" if supplied else "Onca's estimate"
+            inner = f"tested at {values}; {who} {shown}"
+            if estimate is not None:
+                moved = next((v for _, v in shifts if round(v) != round(estimate)), None)
+                if moved is not None:
+                    inner += (
+                        f"; the baseline copy number changes from {round(estimate)} to "
+                        f"{round(moved)} at these values"
+                    )
+            parts.append(f"if ploidy is {' or '.join(old)} ({inner})")
     if others:
         parts.append(f"at {', '.join(readable_point(o) for o in others)}")
     return " or ".join(parts)
+
+
+def _ploidy_supplied(bundle: EvidenceBundle) -> bool:
+    f = next((x for x in bundle.findings if x.id == "ploidy"), None)
+    return f is not None and f.validation.input == "supplied"
 
 
 def _ploidy_estimate(bundle: EvidenceBundle) -> float | None:
@@ -969,6 +1006,8 @@ def _region_facts(f: Finding, bundle: EvidenceBundle) -> tuple[str, str, list[Ge
 
 
 def _listed(f: Finding) -> bool:
+    if f.sensitivity.status == "not_informative":
+        return False
     return f.status == "ok" and (bool(f.sensitivity.changed_at) or f.borderline is True)
 
 
@@ -1004,6 +1043,7 @@ def _region_line(
     bundle: EvidenceBundle,
     folded: dict[str, Finding],
     rows: dict[str, list[dict[str, Any]]],
+    supplied: bool = False,
 ) -> AssumptionLine:
     noun = "amplification" if kind == "amplification" else "deep-deletion"
     counts: dict[str, int] = {}
@@ -1020,14 +1060,15 @@ def _region_line(
                 ids.append(gid)
                 genes.append((g, folded[gid]))
     estimate = _ploidy_estimate(bundle)
+    flip = group[0][0].flip_point
     text = f"{n} {noun} {_plural(n, 'region')} ({where}) "
     if outcomes:
         text += " or ".join(
-            f"{_region_outcome(call, spans, n)} {_conditions(labels, estimate)}"
+            f"{_region_outcome(call, spans, n)} {_conditions(labels, estimate, flip, supplied)}"
             for call, spans, labels in outcomes
         )
     else:  # no row says what happens: name the change only
-        cond = _conditions(group[0][0].sensitivity.changed_at, estimate)
+        cond = _conditions(group[0][0].sensitivity.changed_at, estimate, flip, supplied)
         text += f"{_plural(n, 'changes', 'change')} {cond}"
     if genes:
         text += f"; {_folded_genes_text(genes, rows, bundle)} there"
@@ -1043,13 +1084,18 @@ def _arm_key(name: str) -> tuple[int, str]:
 
 
 def _one_call_line(
-    f: Finding, name: str, outcomes: list[Outcome], estimate: float | None
+    f: Finding,
+    name: str,
+    outcomes: list[Outcome],
+    estimate: float | None,
+    supplied: bool = False,
 ) -> AssumptionLine:
     """ "17p (not called) becomes a loss at arm altered-fraction cutoff 75%", with one clause
     per outcome when the call changes differently at different points."""
     old = call_word(f.call or "")
     text = f"{name} ({old}) " + " or ".join(
-        f"{_becomes(call, 1)} {_conditions(labels, estimate)}" for call, _, labels in outcomes
+        f"{_becomes(call, 1)} {_conditions(labels, estimate, f.flip_point, supplied)}"
+        for call, _, labels in outcomes
     )
     return AssumptionLine(text=text, finding_ids=[f.id])
 
@@ -1059,6 +1105,7 @@ def _arm_lines(
     cond: tuple[str, ...],
     rows: dict[str, list[dict[str, Any]]],
     estimate: float | None,
+    supplied: bool = False,
 ) -> list[AssumptionLine]:
     """Arm calls that change at the same points: one line naming each arm's old and new call;
     an arm that changes differently at different points gets its own line."""
@@ -1077,7 +1124,9 @@ def _arm_lines(
     if len(simple) == 1:
         f, call = simple[0]
         lines.append(
-            _one_call_line(f, f.id.removeprefix("arm:"), [(call, "", list(cond))], estimate)
+            _one_call_line(
+                f, f.id.removeprefix("arm:"), [(call, "", list(cond))], estimate, supplied
+            )
         )
     elif simple:
         by_change: dict[tuple[str, str], list[str]] = {}
@@ -1088,16 +1137,18 @@ def _arm_lines(
             names.sort(key=_arm_key)
             clauses.append(f"{', '.join(names)} ({call_word(old)}) {_becomes(new, len(names))}")
         n = len(simple)
-        text = f"{n} arm calls change {_conditions(cond, estimate)}: {'; '.join(clauses)}"
+        when = _conditions(cond, estimate, fs[0].flip_point, supplied)
+        text = f"{n} arm calls change {when}: {'; '.join(clauses)}"
         lines.append(AssumptionLine(text=text, finding_ids=[f.id for f, _ in simple]))
     for f, outcomes in mixed:
-        lines.append(_one_call_line(f, f.id.removeprefix("arm:"), outcomes, estimate))
+        lines.append(_one_call_line(f, f.id.removeprefix("arm:"), outcomes, estimate, supplied))
     if unknown:
         names = sorted((f.id.removeprefix("arm:") for f in unknown), key=_arm_key)
         n = len(unknown)
         text = (
             f"{n} {_plural(n, 'arm call')} ({', '.join(names)}) "
-            f"{_plural(n, 'changes', 'change')} {_conditions(cond, estimate)}"
+            f"{_plural(n, 'changes', 'change')} "
+            f"{_conditions(cond, estimate, unknown[0].flip_point, supplied)}"
         )
         lines.append(AssumptionLine(text=text, finding_ids=[f.id for f in unknown]))
     return lines
@@ -1108,6 +1159,7 @@ def _gene_line(
     cond: tuple[str, ...],
     rows: dict[str, list[dict[str, Any]]],
     estimate: float | None,
+    supplied: bool = False,
 ) -> AssumptionLine:
     """Panel gene calls that change at the same points: counted by old and new call; genes
     that are amplified or deep-deleted now are named."""
@@ -1124,7 +1176,7 @@ def _gene_line(
         counts[key] = counts.get(key, 0) + 1
     text = (
         f"{n} {_plural(n, 'panel gene call')}{listed} {_plural(n, 'changes', 'change')} "
-        f"{_conditions(cond, estimate)}"
+        f"{_conditions(cond, estimate, fs[0].flip_point, supplied)}"
     )
     clauses = []
     for (old, new), k in counts.items():
@@ -1137,24 +1189,41 @@ def _gene_line(
     return AssumptionLine(text=text, finding_ids=[f.id for f in fs])
 
 
-def _value_line(f: Finding, rows: dict[str, list[dict[str, Any]]], estimate: float | None) -> str:
+def _value_line(
+    f: Finding,
+    rows: dict[str, list[dict[str, Any]]],
+    estimate: float | None,
+    supplied: bool = False,
+) -> str:
     """ "Aneuploidy score 9 becomes 10 at ..."; a non-number call is bracketed:
     "Whole-genome doubling (no) becomes yes at ..."."""
     outcomes = changed_outcomes(f, rows.get(f.id, []))
     if not outcomes:
-        return f"{f.title}: changes {_conditions(f.sensitivity.changed_at, estimate)}"
+        return (
+            f"{f.title}: changes "
+            f"{_conditions(f.sensitivity.changed_at, estimate, f.flip_point, supplied)}"
+        )
     old = f.display or call_word(f.call or "")
     head = f"{f.title} {old}" if _num(old) is not None else f"{f.title} ({old})"
-    clauses = [f"{call_word(call)} {_conditions(labels, estimate)}" for call, _, labels in outcomes]
+    clauses = [
+        f"{call_word(call)} {_conditions(labels, estimate, f.flip_point, supplied)}"
+        for call, _, labels in outcomes
+    ]
     return f"{head} becomes {' or '.join(clauses)}"
 
 
 def assumption_lines(bundle: EvidenceBundle, results: AnalysisResults) -> list[AssumptionLine]:
+    first = not_informative_line(bundle)
+    return ([first] if first else []) + _assumption_lines(bundle, results)
+
+
+def _assumption_lines(bundle: EvidenceBundle, results: AnalysisResults) -> list[AssumptionLine]:
     """Calls that change under a sensitivity check or sit close to a cutoff, worded from the
     sensitivity rows (what each call becomes): region lines (regions with the same outcome at
     the same points merge; gene findings inside them are folded in), then arm, gene and other
     changed findings, then borderline calls. Empty when nothing depends on an assumption."""
     rows = sensitivity_rows(bundle)
+    supplied = _ploidy_supplied(bundle)
     listed = [f for f in bundle.findings if _listed(f)]
     regions = [f for f in listed if f.id.startswith("region:") and f.sensitivity.changed_at]
     facts = {f.id: _region_facts(f, bundle) for f in regions}
@@ -1169,12 +1238,14 @@ def assumption_lines(bundle: EvidenceBundle, results: AnalysisResults) -> list[A
         key: tuple[object, ...] = (
             kind,
             tuple(f.sensitivity.changed_at),
+            f.flip_point.above if f.flip_point else None,
+            f.flip_point.below if f.flip_point else None,
             tuple((c, s, tuple(ls)) for c, s, ls in outcomes),
         )
         groups.setdefault(key, []).append((f, chromosome, genes))
         outcome_of[key] = outcomes
     lines += [
-        _region_line(str(key[0]), g, outcome_of[key], bundle, folded, rows)
+        _region_line(str(key[0]), g, outcome_of[key], bundle, folded, rows, supplied)
         for key, g in groups.items()
     ]
     claimed = {f.id for f in regions} | set(folded)
@@ -1184,15 +1255,24 @@ def assumption_lines(bundle: EvidenceBundle, results: AnalysisResults) -> list[A
         by_cond: dict[tuple[str, ...], list[Finding]] = {}
         for f in changed:
             if f.id.startswith(prefix):
-                by_cond.setdefault(tuple(f.sensitivity.changed_at), []).append(f)
-        for cond, fs in by_cond.items():
+                fp = f.flip_point
+                key = (
+                    *f.sensitivity.changed_at,
+                    fp.above if fp else None,
+                    fp.below if fp else None,
+                )
+                by_cond.setdefault(key, []).append(f)  # type: ignore[arg-type]
+        for fs in by_cond.values():
+            cond = tuple(fs[0].sensitivity.changed_at)
             if prefix == "arm:":
-                lines += _arm_lines(fs, cond, rows, estimate)
+                lines += _arm_lines(fs, cond, rows, estimate, supplied)
             else:
-                lines.append(_gene_line(fs, cond, rows, estimate))
+                lines.append(_gene_line(fs, cond, rows, estimate, supplied))
     for f in changed:
         if not f.id.startswith(("arm:", "gene:")):
-            lines.append(AssumptionLine(text=_value_line(f, rows, estimate), finding_ids=[f.id]))
+            lines.append(
+                AssumptionLine(text=_value_line(f, rows, estimate, supplied), finding_ids=[f.id])
+            )
     for f in listed:
         if f.id not in claimed and not f.sensitivity.changed_at:
             margin = (
@@ -1202,3 +1282,29 @@ def assumption_lines(bundle: EvidenceBundle, results: AnalysisResults) -> list[A
             )
             lines.append(AssumptionLine(text=f"Borderline: {f.title}{margin}", finding_ids=[f.id]))
     return lines
+
+
+def not_informative_line(bundle: EvidenceBundle) -> AssumptionLine | None:
+    """One line for every finding whose call no ploidy in 1.0-8.0 changes (spec 5)."""
+    fs = [f for f in bundle.findings if f.sensitivity.status == "not_informative"]
+    if not fs:
+        return None
+    ranges = [f.baseline_range for f in fs if f.baseline_range is not None]
+    first = ranges[0] if ranges else None
+    base = f"{first.baseline}" if first else "the same"
+    span = first.text() if first else "1.00\u20138.00"
+    above = [f.flip_point.above for f in fs if f.flip_point and f.flip_point.above is not None]
+    below = [f.flip_point.below for f in fs if f.flip_point and f.flip_point.below is not None]
+    near = []
+    if above:
+        near.append(f"just above {min(above) - EPS_TEST:.2f}")
+    if below:
+        near.append(f"just below {max(below) + EPS_TEST:.2f}")
+    nearest = " or ".join(near) if near else "none between 1.0 and 8.0"
+    text = (
+        "Ploidy tests are not informative for arm calls, the aneuploidy score and gene "
+        f"gain/loss here: the baseline stays {base} copies for any ploidy from {span} "
+        "(FGA and wGII are measured against the same baseline). "
+        f"The nearest ploidy that changes these calls is {nearest}."
+    )
+    return AssumptionLine(text=text, finding_ids=[f.id for f in fs])

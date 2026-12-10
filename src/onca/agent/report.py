@@ -4,6 +4,7 @@ two model sections, deterministic checks, and local rendering of everything else
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -81,6 +82,14 @@ QUALITY_POINTER = " (table under Input quality)"
 SECTION_ANCHORS = frozenset({"typepanel", "evolution"})
 NO_BUNDLE = "No evidence bundle for this analysis."
 QUIET_PREFIX = "No arm, region or named gene called on: "
+WHOLE_NUMBER_LIMIT = (
+    "Copy numbers here are whole numbers per segment, so subclonal changes are not visible at "
+    "any scale, including whole arms. Subclonal evidence (if shown) comes from mutations, not "
+    "copy number."
+)
+HELD_FIXED_LIMIT = (
+    "Ploidy tests move the ploidy with the segments held fixed; they do not re-fit the profile."
+)
 NOT_VALIDATED_LIMIT = "Not validated: {tools}; details under Methods and in results.json."
 # Link labels for value citations that point at a part of the report, not a finding entry:
 # value-id prefix -> (link id, label, figure).
@@ -311,7 +320,7 @@ def deterministic_caveats(results: AnalysisResults) -> list[str]:
     return list(dict.fromkeys(text for _, _, text in _caveat_items(results)))
 
 
-def report_limits(results: AnalysisResults) -> list[str]:
+def report_limits(results: AnalysisResults, bundle: EvidenceBundle | None = None) -> list[str]:
     """Limits of this analysis (spec §5.5): the deterministic caveats without what the report
     shows elsewhere (quality, evolution, known-biology checks), and one line per distinct
     limit: every per-tool validation note collapses into one line, and a fixed caveat that
@@ -336,7 +345,20 @@ def report_limits(results: AnalysisResults) -> list[str]:
     ]
     if unvalidated:
         limits.insert(0, NOT_VALIDATED_LIMIT.format(tools=", ".join(unvalidated)))
+    if bundle is not None:
+        cns = [_cn(s.get("total_cn")) for s in bundle.tables.get("segments", [])]
+        if cns and all(c is not None and float(c).is_integer() for c in cns):
+            limits.append(WHOLE_NUMBER_LIMIT)
+        if any(f.flip_point is not None for f in bundle.findings):
+            limits.append(HELD_FIXED_LIMIT)
     return limits
+
+
+def _cn(value: object) -> float | None:
+    try:
+        return float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
 
 
 def known_biology_checks(results: AnalysisResults) -> list[str]:
@@ -511,8 +533,12 @@ def claim_links(
             labels[target] = label
             if target != c and symbol is not None:
                 genes[target] = [symbol]
-        elif target in genes and symbol is not None and symbol not in genes[target]:
-            genes[target].append(symbol)
+        elif symbol is not None and target != c:
+            # the region was cited before its gene: the label still names the gene
+            if target not in genes:
+                genes[target] = []
+            if symbol not in genes[target]:
+                genes[target].append(symbol)
     links = []
     for target in order:
         label = labels[target]
@@ -583,7 +609,7 @@ def report_document(
         n = len(report.removed)
         noun = "statement was" if n == 1 else "statements were"
         removed_note = f"{n} {noun} removed by Onca's grounding checks (details in report.json)."
-    return ReportDocument(
+    doc = ReportDocument(
         title=f"Onca report — {results.sample_label}",
         header=[
             f"Cancer type: {results.cancer_type or 'not given'} · Genome build: "
@@ -598,19 +624,41 @@ def report_document(
         panel_title=_panel_title(results),
         panel=panel_markdown(results),
         quality=quality,
-        limits=report_limits(results),
+        limits=report_limits(results, bundle),
         checks=known_biology_checks(results),
         removed_note=removed_note,
         methods=report.methods,
         footer=FOOTER,
     )
+    check_report_genes(doc, bundle)
+    return doc
+
+
+def check_report_genes(doc: ReportDocument, bundle: EvidenceBundle) -> None:
+    """Every changed gene (non-empty shown_in) must appear as a whole word in some entry's
+    evidence, peaks or detail text; a render-side drop fails here by name."""
+    text = " ".join(
+        part
+        for g in doc.findings.groups
+        for e in g.entries
+        for part in (e.evidence, e.peaks or "", *e.detail)
+    )
+    missing = [
+        sym
+        for row in bundle.tables.get("genes", [])
+        if row.get("shown_in")
+        and (sym := str(row["symbol"]))
+        and not re.search(rf"(?<![A-Za-z0-9_-]){re.escape(sym)}(?![A-Za-z0-9_-])", text)
+    ]
+    if missing:
+        raise ReportError(f"Changed genes missing from the report: {', '.join(missing)}")
 
 
 def _entry_markdown(e: FindingEntry) -> list[str]:
     head = f"- **{e.title}** · {e.location}"
     if e.figures:
         head += " · " + ", ".join(figure_text(n) for n in e.figures)
-    second = f"{e.evidence} · {e.status}"
+    second = f"{e.evidence} · {e.status}" if e.status else e.evidence
     if e.arm_scale:
         second += f" · {e.arm_scale}"
     if e.fragile:

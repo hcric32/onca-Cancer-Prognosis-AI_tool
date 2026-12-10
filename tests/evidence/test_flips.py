@@ -178,3 +178,22 @@ def test_direction_skips_and_few_reruns(monkeypatch) -> None:  # type: ignore[no
         if f.flip_point and f.call == "gain" and f.id.startswith(("arm:", "gene:")):
             assert f.flip_point.below is None or f.flip_point.below_call is not None
     assert n["c"] <= 14
+
+
+def test_gene_gain_flips_to_amplification_at_exact_ploidy() -> None:
+    # CCND1 at 4 copies: amplification when cn >= factor x ploidy, so exactly at 4 / factor.
+    from onca.annotation import gene_panel
+    from onca.genome import GenomeBuild
+
+    g = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "CCND1")
+    specs = [
+        ("11", 1, g.start - 1, 2.0, 1.0, 1.0),
+        ("11", g.start, g.end, 4.0, 3.0, 1.0),
+        ("11", g.end + 1, 135 * MB, 2.0, 1.0, 1.0),
+        ("1", 1, 200 * MB, 2.0, 1.0, 1.0),
+    ]
+    f = by_id(_bundle(make_profile(specs, ploidy=2.05)), "gene:CCND1")
+    assert f.flip_point is not None
+    assert f.flip_point.below is not None
+    assert f.flip_point.below_call == "amplification"
+    assert f.flip_point.below < 2.05

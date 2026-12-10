@@ -145,6 +145,23 @@ def add_flip_points(
             return baseline_breakpoints(base_ploidy)
         return [], []
 
+    def _with_amplification(
+        f: Finding, sides: tuple[list[float], list[float]]
+    ) -> tuple[list[float], list[float]]:
+        """A gene gain or neutral call becomes an amplification once ploidy falls to
+        min_cn / factor (amplification when cn >= factor x ploidy: that ploidy exactly)."""
+        if not f.id.startswith("gene:") or f.call not in ("gain", "neutral"):
+            return sides
+        row = genes.get(f.id.removeprefix("gene:"))
+        min_cn = None if row is None else row.get("min_cn")
+        if min_cn is None:
+            return sides
+        point = round(float(min_cn) / factor, 10)
+        up, down = sides
+        if LOW <= point < base_ploidy and point not in down:
+            down = sorted([*down, point], key=lambda p: abs(p - base_ploidy))
+        return up, down
+
     def resolve(
         tool: Tool, wanted: dict[str, list[float]], targets: dict[str, Finding], base_regions: Any
     ) -> dict[str, tuple[float, str]]:
@@ -187,7 +204,9 @@ def add_flip_points(
             and f.call is not None
             and depends_on(f, "ploidy")
         }
-        sides = {fid: _sides(f, candidates(f)) for fid, f in targets.items()}
+        sides = {
+            fid: _with_amplification(f, _sides(f, candidates(f))) for fid, f in targets.items()
+        }
         up = resolve(tool, {fid: s[0] for fid, s in sides.items()}, targets, regions)
         down = resolve(tool, {fid: s[1] for fid, s in sides.items()}, targets, regions)
         for fid, (u, d) in sides.items():

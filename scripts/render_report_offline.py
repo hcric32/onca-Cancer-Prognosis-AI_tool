@@ -4,7 +4,8 @@
 
 Reads <analysis_dir>/results.json, <analysis_dir>/evidence and <analysis_dir>/report/report.json.
 Keeps only the old report's `summary` claims, re-grounds them against the current context and
-drops the rest, then writes <out_dir>/report.md. A dev tool: it checks structure, not the model.
+drops the rest, then writes <out_dir>/report.md and report.html. A dev tool: it checks
+structure, not the model.
 """
 
 from __future__ import annotations
@@ -18,8 +19,10 @@ from onca.agent.report import (
     Report,
     evidence_sha256,
     ground_report,
+    render_html,
     render_markdown,
     report_context,
+    report_document,
 )
 from onca.evidence.bundle import read_bundle
 from onca.results import read_results
@@ -51,6 +54,8 @@ def main(analysis_dir: Path, out_dir: Path) -> None:
     )
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "report.md").write_text(render_markdown(report, results, bundle), encoding="utf-8")
+    doc = report_document(report, results, bundle)
+    (out_dir / "report.html").write_text(render_html(doc), encoding="utf-8")
     print(
         f"{analysis_dir.name}: kept {len(rendered)} summary claims of {len(claims)}; "
         f"removed {len(removed)}"

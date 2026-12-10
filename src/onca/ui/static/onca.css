@@ -44,3 +44,8 @@ th, td { text-align: left; padding: 0.2rem 0.6rem; border-bottom: 1px solid #ddd
 .small { font-size: 0.85em; }
 pre.report, pre.audit-json { white-space: pre-wrap; overflow-wrap: anywhere; background: #f4f4f4; padding: 0.6rem; }
 .report-actions { margin: 1rem 0; }
+
+.onca-report table.rt { border-collapse: collapse; font-size: 0.9rem; }
+.onca-report table.rt th, .onca-report table.rt td { border: 1px solid #ccc; padding: 0.2rem 0.4rem; vertical-align: top; }
+.onca-report .entry { margin: 0.6rem 0; }
+.onca-report .warn { color: #8a4b00; }

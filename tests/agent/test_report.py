@@ -26,6 +26,7 @@ from onca.agent.report import (
     ReportError,
     deterministic_caveats,
     ground_report,
+    render_html,
     render_markdown,
     report_context,
     report_document,
@@ -139,7 +140,8 @@ def test_write_report_outputs_markdown_and_json(tmp_path: Path) -> None:
     results, bundle = _pair()
     ra, _ = agent(tmp_path, GOOD)
     report = ra.generate(results, bundle)
-    md_path, json_path = write_report(report, results, tmp_path / "out", bundle)
+    md_path, json_path, html_path = write_report(report, results, tmp_path / "out", bundle)
+    assert html_path.name == "report.html" and html_path.is_file()
     md = md_path.read_text(encoding="utf-8")
     assert "## Methods" in md and f"grounding rules (version {RULESET_VERSION})" in md
     assert "1 statement was removed" in md
@@ -311,7 +313,7 @@ def test_report_md_never_shows_model_text_from_removed_claims(tmp_path: Path) ->
     )
     results, bundle = _pair()
     ra, _ = agent(tmp_path, text)
-    md_path, json_path = write_report(
+    md_path, json_path, _ = write_report(
         ra.generate(results, bundle), results, tmp_path / "out", bundle
     )
     md = md_path.read_text(encoding="utf-8")
@@ -617,3 +619,56 @@ def test_caveats_name_the_feature_of_a_feature_check(monkeypatch: pytest.MonkeyP
         f"{title}: fraction genome altered: Known-biology checks: 1 of 1 passed"
         in deterministic_caveats(results)
     )
+
+
+# --- HTML report (Task 6) -------------------------------------------------------------------
+
+
+def _html_doc(tmp_path: Path, text: str = "Ploidy is {ploidy.ploidy}.") -> Any:
+    results, bundle = _pair()
+    ra, _ = agent(tmp_path, draft_json(claim(text, ["r1", "ploidy"])))
+    return report_document(ra.generate(results, bundle), results, bundle)
+
+
+def test_html_folds_detail_and_shows_fragile_line(tmp_path: Path) -> None:
+    from onca.findings_display import GeneTrace
+
+    doc = _html_doc(tmp_path)
+    e = doc.findings.groups[0].entries[0]
+    e.detail = ["rule: x"]
+    e.fragile = "depends on assumptions: changes at ploidy"
+    e.arm_scale = "arm scale line"
+    e.genes = [
+        GeneTrace(
+            symbol="CCND1",
+            chromosome="11",
+            start=1,
+            end=2,
+            copy_number=6.0,
+            state="amplified",
+            segment_ids=["seg1"],
+        )
+    ]
+    html = render_html(doc)
+    folded = html.split("<details>")[1].split("</details>")[0]
+    assert "<summary>Detail</summary>" in folded and "rule: x" in folded
+    for col in ("Gene", "Position", "Segments", "Copy number", "State"):
+        assert f"<th>{col}</th>" in folded
+    assert "<td>CCND1</td>" in folded and "seg1" in folded
+    before = html.split("<details>")[0]
+    assert "⚠ depends on assumptions" in before and "arm scale line" in before
+    assert html.startswith("<!DOCTYPE html>")
+
+
+def test_html_escapes_model_text(tmp_path: Path) -> None:
+    html = render_html(_html_doc(tmp_path, 'Ploidy {ploidy.ploidy} <b>&"'))
+    assert "&lt;b&gt;&amp;&#34;" in html
+    assert "<b>&" not in html
+
+
+def test_html_figure_links_only_with_href(tmp_path: Path) -> None:
+    doc = _html_doc(tmp_path)
+    assert "<a href" not in render_html(doc)
+    linked = render_html(doc, figure_href=lambda n: f"/c#fig{n}")
+    assert '<a href="/c#fig1">Figure 1 (genome-wide copy number)</a>' in linked
+    assert "<style>" not in render_html(doc, fragment=True)

@@ -14,7 +14,15 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from onca.agent.audit import AuditLog, default_audit_dir
 from onca.agent.egress import EgressGate
-from onca.agent.report import ReportAgent, ReportError, require_bundle, write_report
+from onca.agent.report import (
+    Report,
+    ReportAgent,
+    ReportError,
+    render_html,
+    report_document,
+    require_bundle,
+    write_report,
+)
 from onca.agent.sessions import _Snapshot
 from onca.evidence.bundle import EvidenceError, read_bundle
 from onca.evidence.model import EvidenceBundle
@@ -112,6 +120,25 @@ def _report_file(request: Request, name: str, stamp: str) -> Path:
     return path
 
 
+def _rendered(request: Request, *, entry_name: str, folder: Path) -> str | None:
+    """The report as HTML from report.json, results.json and the bundle; None for a report
+    written before report.html existed, or when those can no longer be read (the page then
+    shows report.md as text)."""
+    if not (folder / "report.html").is_file():
+        return None
+    entry = analysis_by_name(request.app.state.settings, entry_name)
+    try:
+        report = Report.model_validate_json((folder / "report.json").read_text(encoding="utf-8"))
+        results = read_results(entry.path)
+        bundle = require_bundle(_load_evidence(entry))
+    except (OSError, ValueError, ReportError):
+        return None
+    doc = report_document(report, results, bundle)
+    return render_html(
+        doc, figure_href=lambda n: f"/analysis/{entry.name}/charts#fig{n}", fragment=True
+    )
+
+
 @router.get("/analysis/{name}/report/{stamp}", response_class=HTMLResponse)
 def report_page(request: Request, name: str, stamp: str) -> HTMLResponse:
     path = _report_file(request, name, stamp)
@@ -119,7 +146,8 @@ def report_page(request: Request, name: str, stamp: str) -> HTMLResponse:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise HTTPException(status_code=404) from exc
-    return render(request, "report.html", name=name, stamp=stamp, text=text)
+    html = _rendered(request, entry_name=name, folder=path.parent)
+    return render(request, "report.html", name=name, stamp=stamp, text=text, html=html)
 
 
 @router.get("/analysis/{name}/report/{stamp}/report.md")

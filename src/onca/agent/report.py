@@ -4,11 +4,12 @@ two model sections, deterministic checks, and local rendering of everything else
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, get_args
 
+from jinja2 import Environment, PackageLoader
 from pydantic import BaseModel, ValidationError
 
 from onca import validation_status
@@ -613,13 +614,80 @@ def render_markdown(report: Report, results: AnalysisResults, bundle: EvidenceBu
     return document_markdown(report_document(report, results, bundle))
 
 
+_HTML = Environment(loader=PackageLoader("onca.agent", package_path=""), autoescape=True)
+
+
+def _line_blocks(lines: list[str]) -> list[dict[str, object]]:
+    """Markdown-ish lines (headings, bullets, one table) as simple blocks for the HTML."""
+    out: list[dict[str, object]] = []
+    for line in lines:
+        if not line.strip():
+            continue
+        last = out[-1] if out else None
+        if line.startswith("|"):
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if set("".join(cells)) <= set("-: "):
+                continue  # the table's separator row
+            if last and last["kind"] == "table":
+                last["rows"].append(cells)  # type: ignore[attr-defined]
+            else:
+                out.append({"kind": "table", "rows": [cells]})
+        elif line.startswith("- "):
+            if last and last["kind"] == "ul":
+                last["items"].append(line[2:])  # type: ignore[attr-defined]
+            else:
+                out.append({"kind": "ul", "items": [line[2:]]})
+        elif line.startswith("### "):
+            out.append({"kind": "h3", "text": line[4:]})
+        else:
+            out.append({"kind": "p", "text": line})
+    return out
+
+
+def render_html(
+    doc: ReportDocument,
+    figure_href: Callable[[int], str] | None = None,
+    *,
+    fragment: bool = False,
+) -> str:
+    """The report as HTML, in the markdown's order. With figure_href, each "Figure N (name)"
+    is a link. fragment=True gives just the report <div> (for the browser page, which has
+    its own styles). Model text is autoescaped; no raw HTML is ever emitted from it."""
+    return _HTML.get_template("report_template.html").render(
+        doc=doc,
+        figure_href=figure_href,
+        figure_text=figure_text,
+        fragment=fragment,
+        titles={
+            **SECTION_TITLES,
+            "assumptions": ASSUMPTIONS_TITLE,
+            "findings": FINDINGS_TITLE,
+            "evolution": EVOLUTION_TITLE,
+            "quality": QUALITY_TITLE,
+            "limits": LIMITS_TITLE,
+            "checks": CHECKS_TITLE,
+            "methods": METHODS_TITLE,
+        },
+        empty=EMPTY_SECTION,
+        no_assumptions=NO_ASSUMPTIONS,
+        direction_closing=DIRECTION_CLOSING,
+        quiet_prefix=QUIET_PREFIX,
+        evolution=_line_blocks(doc.evolution),
+        panel=_line_blocks(doc.panel),
+        quality=_line_blocks(doc.quality),
+    )
+
+
 def write_report(
     report: Report, results: AnalysisResults, out_dir: Path, bundle: EvidenceBundle
-) -> tuple[Path, Path]:
-    """Write report.md (built from the report, results and the local bundle) and report.json.
-    The bundle is never part of report.json; only its hash is."""
+) -> tuple[Path, Path, Path]:
+    """Write report.md, report.json and report.html (built from the report, results and the
+    local bundle). The bundle is never part of report.json; only its hash is."""
     out_dir.mkdir(parents=True, exist_ok=True)
     md_path, json_path = out_dir / "report.md", out_dir / "report.json"
-    md_path.write_text(render_markdown(report, results, bundle), encoding="utf-8", newline="\n")
+    html_path = out_dir / "report.html"
+    doc = report_document(report, results, bundle)
+    md_path.write_text(document_markdown(doc), encoding="utf-8", newline="\n")
     json_path.write_text(report.model_dump_json(indent=2), encoding="utf-8", newline="\n")
-    return md_path, json_path
+    html_path.write_text(render_html(doc), encoding="utf-8", newline="\n")
+    return md_path, json_path, html_path

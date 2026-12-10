@@ -1,0 +1,69 @@
+{%- macro blocks(items) -%}
+{%- for b in items -%}
+{%- if b.kind == "h3" %}<h3>{{ b.text }}</h3>
+{%- elif b.kind == "p" %}<p>{{ b.text }}</p>
+{%- elif b.kind == "ul" %}<ul>{% for t in b["items"] %}<li>{{ t }}</li>{% endfor %}</ul>
+{%- else %}<table class="rt"><thead><tr>{% for c in b["rows"][0] %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+<tbody>{% for r in b["rows"][1:] %}<tr>{% for c in r %}<td>{{ c }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+{%- endif %}
+{% endfor -%}
+{%- endmacro -%}
+{%- macro item(x) -%}
+<li>{{ x.text }}{% if x.links %} [{{ x.links | map(attribute="label") | join("; ") }}]{% endif %}{% if x.closing %} {{ x.closing }}{% endif %}</li>
+{%- endmacro -%}
+{%- macro figs(e) -%}
+{%- for n in e.figures %}{{ ", " if not loop.first }}{% set href = figure_href(n) if figure_href else None %}{% if href %}<a href="{{ href }}">{{ figure_text(n) }}</a>{% else %}{{ figure_text(n) }}{% endif %}{% endfor -%}
+{%- endmacro -%}
+{%- if not fragment -%}
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>{{ doc.title }}</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:60rem;margin:1.5rem auto;padding:0 1rem;line-height:1.45}
+table.rt{border-collapse:collapse;font-size:.9rem}table.rt th,table.rt td{border:1px solid #ccc;padding:.2rem .4rem;vertical-align:top}
+.entry{margin:.6rem 0}.warn{color:#8a4b00}details{margin-top:.2rem}
+</style></head><body>
+{%- endif %}
+<div class="onca-report">
+<h1>{{ doc.title }}</h1>
+{% for h in doc.header %}<p>{{ h }}</p>
+{% endfor %}
+<h2>{{ titles.summary }}</h2>
+{% if doc.summary %}<ul>{% for x in doc.summary %}{{ item(x) }}{% endfor %}</ul>{% else %}<p>{{ empty }}</p>{% endif %}
+<h2>{{ titles.direction }}</h2>
+{% if doc.direction %}<ul>{% for x in doc.direction %}{{ item(x) }}{% endfor %}</ul>{% else %}<p>{{ empty }}</p>{% endif %}
+<p>{{ direction_closing }}</p>
+<h2>{{ titles.assumptions }}</h2>
+{% if doc.assumptions %}<ul>{% for a in doc.assumptions %}<li>{{ a.text }}</li>{% endfor %}</ul>{% else %}<p>{{ no_assumptions }}</p>{% endif %}
+<h2>{{ titles.findings }}</h2>
+{% for g in doc.findings.groups %}<h3>{{ g.title }}</h3>
+{% for e in g.entries %}<div class="entry" id="{{ e.finding_id }}">
+<div><strong>{{ e.title }}</strong> · {{ e.location }}{% if e.figures %} · {{ figs(e) }}{% endif %}</div>
+<div>{{ e.evidence }} · {{ e.status }}{% if e.arm_scale %} · {{ e.arm_scale }}{% endif %}</div>
+{% if e.fragile %}<div class="warn">⚠ {{ e.fragile }} (see {{ titles.assumptions }})</div>
+{% endif %}{% if e.detail or e.genes %}<details><summary>Detail</summary>
+{% if e.detail %}<p>{{ e.detail | join("; ") }}</p>
+{% endif %}{% if e.genes %}<table class="rt"><thead><tr><th>Gene</th><th>Position</th><th>Segments</th><th>Copy number</th><th>State</th></tr></thead>
+<tbody>{% for x in e.genes %}<tr><td>{{ x.symbol }}</td><td>{{ x.chromosome }}:{{ x.start }}-{{ x.end }}</td><td>{{ x.segment_ids | join(", ") }}</td><td>{{ x.copy_number }}</td><td>{{ x.state }}</td></tr>{% endfor %}</tbody></table>
+{% endif %}</details>
+{% endif %}</div>
+{% endfor %}{% endfor %}
+{% if doc.findings.quiet_chromosomes %}<p>{{ quiet_prefix }}{{ doc.findings.quiet_chromosomes | join(", ") }}</p>{% endif %}
+<h2>{{ titles.evolution }}</h2>
+{{ blocks(evolution) }}
+<h2>{{ doc.panel_title }}</h2>
+{{ blocks(panel) }}
+<h2>{{ titles.quality }}</h2>
+{{ blocks(quality) }}
+<h2>{{ titles.limits }}</h2>
+{% if doc.limits %}<ul>{% for t in doc.limits %}<li>{{ t }}</li>{% endfor %}</ul>{% else %}<p>{{ empty }}</p>{% endif %}
+{% if doc.checks %}<h2>{{ titles.checks }}</h2>
+<ul>{% for t in doc.checks %}<li>{{ t }}</li>{% endfor %}</ul>
+{% endif %}{% if doc.removed_note %}<p><em>{{ doc.removed_note }}</em></p>{% endif %}
+<h2>{{ titles.methods }}</h2>
+<p>{{ doc.methods }}</p>
+<hr>
+<p>{{ doc.footer }}</p>
+</div>
+{%- if not fragment %}
+</body></html>
+{%- endif %}

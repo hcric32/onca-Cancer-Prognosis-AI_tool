@@ -96,7 +96,7 @@ def report_command(
         raise typer.Exit(code=1) from exc
     target = out or results_path.parent
     try:
-        md, js = write_report(report, results, target, require_bundle(evidence))
+        md, js, html = write_report(report, results, target, require_bundle(evidence))
     except OSError as exc:
         typer.echo(
             f"Report not written to {target}: {exc}. The model call was made and is in the "
@@ -106,7 +106,7 @@ def report_command(
         raise typer.Exit(code=1) from exc
     typer.echo(
         f"Report written to {md} ({len(report.claims)} statements; {len(report.removed)} "
-        f"removed by grounding checks; details in {js})."
+        f"removed by grounding checks; details in {js}; HTML in {html})."
     )
 
 

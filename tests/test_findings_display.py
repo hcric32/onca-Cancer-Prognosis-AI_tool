@@ -345,6 +345,7 @@ def test_regions_with_same_change_merge_into_one_line() -> None:
     results, bundle = _two_amps()
     ids = _amp_ids(bundle)
     assert len(ids) == 2
+    bundle = _replace(bundle, "ploidy", value=1.9001)
     lines = assumption_lines(_fragile_bundle(bundle, ids, PLOIDY_UP), results)
     assert len(lines) == 1
     assert lines[0].finding_ids == ids
@@ -444,3 +445,11 @@ def test_no_changes_gives_empty_list() -> None:
     ]
     assert assumption_lines(bundle.model_copy(update={"findings": clean}), results) == []
     assert NO_ASSUMPTIONS == "No call changed under the sensitivity checks."
+
+
+def test_ploidy_estimate_comes_from_the_ploidy_finding() -> None:
+    results, bundle = _two_amps()
+    ids = _amp_ids(bundle)
+    bundle = _replace(bundle, "ploidy", value=1.98764)
+    lines = assumption_lines(_fragile_bundle(bundle, ids, PLOIDY_UP), results)
+    assert "Onca's estimate 1.9876)" in lines[0].text

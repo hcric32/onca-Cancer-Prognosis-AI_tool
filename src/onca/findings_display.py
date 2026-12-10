@@ -522,7 +522,7 @@ def _join(items: Sequence[str], last: str = "and") -> str:
     return f"{', '.join(items[:-1])} {last} {items[-1]}"
 
 
-def _conditions(changed_at: Sequence[str]) -> str:
+def _conditions(changed_at: Sequence[str], estimate: float | None = None) -> str:
     """The sensitivity points a call changes at: the ploidy shifts in words, others as they are."""
     shifts: list[tuple[float, float]] = []
     others: list[str] = []
@@ -540,13 +540,20 @@ def _conditions(changed_at: Sequence[str]) -> str:
             if amounts:
                 moves.append(f"{word} by {' or '.join(amounts)}")
         values = _join([f"{v:.4f}" for _, v in shifts])
-        estimate = f"{shifts[0][1] - shifts[0][0]:.4f}"
+        shown = f"{estimate if estimate is not None else shifts[0][1] - shifts[0][0]:.4f}"
         parts.append(
-            f"if ploidy is {' or '.join(moves)} (tested at {values}; Onca's estimate {estimate})"
+            f"if ploidy is {' or '.join(moves)} (tested at {values}; Onca's estimate {shown})"
         )
     if others:
         parts.append(f"at {', '.join(others)}")
     return " or ".join(parts)
+
+
+def _ploidy_estimate(bundle: EvidenceBundle) -> float | None:
+    """Onca's ploidy estimate: the bundle's ploidy finding value."""
+    f = next((x for x in bundle.findings if x.id == "ploidy"), None)
+    v = f.value if f is not None else None
+    return float(v) if isinstance(v, int | float) and not isinstance(v, bool) else None
 
 
 def _arm_of(chromosome: str, position: float, bundle: EvidenceBundle) -> str:
@@ -602,7 +609,7 @@ def _region_line(
             [f"the {k} {gene_word} genes on {arm}" for arm, k in on_arm.items()]
         )
     verb = "is" if n == 1 else "are"
-    cond = _conditions(group[0][0].sensitivity.changed_at)
+    cond = _conditions(group[0][0].sensitivity.changed_at, _ploidy_estimate(bundle))
     text += f" {verb} no longer called {cond}"
     return AssumptionLine(text=text, finding_ids=ids)
 

@@ -518,3 +518,43 @@ def test_caveats_name_the_feature_of_a_feature_check(monkeypatch: pytest.MonkeyP
         f"{title}: fraction genome altered: Known-biology checks: 1 of 1 passed"
         in deterministic_caveats(results)
     )
+
+
+# --- report layout (Harry's review, 2026-12-10) -------------------------------------------
+
+
+def _laid_out(caveats: list[str]) -> str:
+    rep = _fake_report().model_copy(update={"caveats": caveats})
+    return render_markdown(rep, make_results())
+
+
+def test_summary_comes_first() -> None:
+    md = _laid_out([])
+    heads = [line for line in md.splitlines() if line.startswith("## ")]
+    assert heads[0] == "## Summary"
+    assert heads.index("## Input quality") < heads.index("## Genome state")
+
+
+def test_caveats_hold_no_pass_lines_or_repeats_of_other_sections() -> None:
+    from onca.evolution.display import RESEARCH_LINE
+    from onca.qc import not_run_line
+
+    shared = "ASCAT and ABSOLUTE disagree on genome-doubling solutions."
+    md = _laid_out(
+        [
+            f"Ploidy and genome alteration: {shared}",
+            f"Whole-genome doubling: {shared}",
+            "Arm-level aneuploidy: Known-biology checks: 6 of 6 passed",
+            RESEARCH_LINE,
+            not_run_line(),
+            "Real caveat that must stay.",
+        ]
+    )
+    cav = _section(md, "Caveats")
+    assert "Real caveat that must stay." in cav
+    assert cav.count(shared) == 1
+    assert "Known-biology" not in cav and not_run_line() not in cav
+    # Pass lines are still shown, in their own section (every outcome is shown).
+    assert "Arm-level aneuploidy: Known-biology checks: 6 of 6 passed" in _section(
+        md, "Validation checks"
+    )

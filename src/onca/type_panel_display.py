@@ -93,6 +93,11 @@ def doubling_line(r: TypePanel) -> str:
 
 def departures_line(r: TypePanel) -> str:
     if r.departures is None:
+        if r.doubled is False:
+            return (
+                "Departures from the type's path: not available (no doubling detected; "
+                "departures are measured against the doubled path)"
+            )
         return "Departures from the type's path: not available"
     return f"Departures from the type's path: {r.departures} (validated events only; no percentile)"
 
@@ -124,11 +129,20 @@ def panel_markdown(results: AnalysisResults) -> list[str]:
     lines = [f"### {panel_heading(r)}", "", panel_source(r), ""]
     if _qc_failed(results):
         lines += [f"Note: {PANEL_QC_NOTE}", ""]
+    # Only the three strongest CIN signatures are listed; the rest are in figure 8.
+    cin = sorted((x for x in r.rows if x.measure.startswith(CIN)), key=lambda x: -x.value)
+    keep = {id(x) for x in cin[:3]}
     items = [
         row["text"]
         + ("" if row["badge"] == "validated" else f" (not validated{_reason(row['reason'])})")
-        for row in panel_rows(r)
+        for raw, row in zip(r.rows, panel_rows(r), strict=True)
+        if not raw.measure.startswith(CIN) or id(raw) in keep
     ]
+    if len(cin) > 3:
+        items.append(
+            f"{len(cin) - 3} other CIN signatures: weaker activity, shown in figure 8 and "
+            "results.json"
+        )
     items += [doubling_line(r), departures_line(r)]
     lines += [f"- {t}" for t in items] + [""]
     return lines

@@ -144,12 +144,14 @@ def test_markdown_notes_and_single_research_line():
     assert DRAFT_NOTE not in clean and QC_NOTE not in clean
 
 
-def test_report_section_after_input_quality(monkeypatch: pytest.MonkeyPatch):
+def test_report_section_follows_genome_state(monkeypatch: pytest.MonkeyPatch):
     patch_luad_path(monkeypatch)
     results = _results(doubled_with_17p_loss())
     assert results.evolution is not None and results.evolution.status == "placed"
     md = render_markdown(_report(), results)
-    assert md.index("## Input quality") < md.index("## Evolution path") < md.index("## Summary")
+    order = ["## Summary", "## Input quality", "## Genome state", "## Evolution path"]
+    assert [md.index(h) for h in order] == sorted(md.index(h) for h in order)
+    assert md.index("## Evolution path") < md.index("## Comparison with the reference cohort")
     section = md.split("## Evolution path\n")[1].split("\n## ")[0]
     assert evolution_line(results.evolution) in section
     assert "17p loss" in section and "| Event |" in section

@@ -1115,3 +1115,17 @@ Applies in both the CLI (`onca analyse --mutations`) and the browser upload. No 
 **Why no evolution path for the liver example.** The evolution path times events against whole-genome doubling (before or after it). This tumour has no doubling (major allele ≥ 2 copies over 9% of the genome, threshold 50%), so there is no reference point and figures 5 and 6 say so; this is by design.
 
 Checks: `pixi run lint` clean; `pixi run check-files` clean; `pixi run test` 2,516 passed, 1 skipped, 62 deselected; typecheck shows the 3 errors already on main, none new.
+
+## 2026-12-10 — Report review fixes (display only)
+
+From Harry's review of the PCAWG liver example report. No method, number, check, cut-off or validation data changed.
+
+- **Report order.** The report now opens with Summary, then Input quality, Genome state (with the subclonal block and the evolution path after it), Comparison with the reference cohort (with the TCGA type panel), Caveats, then a new **Validation checks** section. Before, Input quality and the evolution path came ahead of the Summary.
+- **Caveats split and trimmed.** "Known-biology checks: n of n passed" lines move from Caveats to Validation checks. Caveat lines the report already shows elsewhere (quality verdict and checks, evolution section lines, research line) are left out, and a caveat that several tools share word for word is shown once.
+- **No repeated "(not validated)".** The end label is no longer added when the statement already says "not validated" (or "exploratory") in its own words; before, the liver report had lines like "the deletion call is not validated (not validated)".
+- **TCGA type panel.** Only the three strongest CIN signatures are listed; the rest are summarised as "N other CIN signatures: weaker activity, shown in figure 8 and results.json". When the tumour is not doubled, the departures line now gives the reason: "not available (no doubling detected; departures are measured against the doubled path)".
+- Two older tests that fixed the old section order (`test_qc_display.py`, `evolution/test_display.py`) were updated to the new order.
+
+Re-run on the liver example (37 statements, 0 removed) and the doubled breast demo `TCGA-3C-AAAU-demo` (38 statements, 1 removed); both read correctly, and the demo's evolution section and caveats are intact. Still open, for the report-structure stage: tool-level caveats repeat the model's own caveats in different words; a statement that mixes validated and unvalidated values still labels each unvalidated value inline (the demo's TP53/RB1/ESR1 line has three labels); "Evolution path: Evolution path not available" repeats its heading; and the evolution line's "0 before-doubling, 0 after-doubling events counted" (validated events only) reads as contradicting the table below it.
+
+Checks: `pixi run lint` clean (366 files formatted); `pixi run check-files` clean; `pixi run test` 2,521 passed, 1 skipped, 62 deselected.

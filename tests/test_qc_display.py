@@ -82,11 +82,11 @@ def test_table_and_not_run_line():
     assert "array noise (MAPD), logR/BAF disagreement" in line
 
 
-def test_report_has_input_quality_section_after_header():
+def test_report_has_input_quality_section_after_summary():
     results, _ = _failing()
     md = render_markdown(_report(), results)
-    _, _, rest = md.partition("## ")
-    assert rest.startswith("Input quality\n")
+    headings = [line for line in md.splitlines() if line.startswith("## ")]
+    assert headings[:2] == ["## Summary", "## Input quality"]
     section = md.split("## Input quality\n")[1].split("\n## ")[0]
     assert verdict_line(results.qc) in section
     assert check_table_markdown(results.qc)[0] in section

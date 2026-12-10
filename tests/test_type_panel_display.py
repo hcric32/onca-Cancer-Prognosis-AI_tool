@@ -259,4 +259,25 @@ def test_report_shows_panel_section(results):
     md = render_markdown(_report(), results)
     assert f"### {panel_heading(results.type_panel)}" in md
     assert md.index("## Genome state") < md.index("### How this tumour compares with TCGA")
-    assert md.index("### How this tumour compares") < md.index("## Comparison with the reference")
+    # Placed with the reference-cohort comparison it overlaps (report review 2026-12-10).
+    assert md.index("## Comparison with the reference") < md.index("### How this tumour compares")
+    assert md.index("### How this tumour compares") < md.index("## Caveats")
+
+
+def test_departures_line_says_why_when_not_doubled():
+    line = departures_line(_tp(departures=None, doubled=False))
+    assert "not available" in line and "no doubling" in line
+
+
+def test_report_panel_lists_only_strongest_cin_signatures(results):
+    cin = [
+        _row(measure=f"cin_signatures.CX{i}", value=v)
+        for i, v in [(1, 0.65), (2, 0.14), (3, 0.15), (4, 0.01), (5, 0.0), (6, 0.0)]
+    ]
+    tp = _tp(rows=[_row(), *cin])
+    md = "\n".join(panel_markdown(results.model_copy(update={"type_panel": tp})))
+    shown = [line for line in md.splitlines() if line.startswith("- CIN signature")]
+    assert len(shown) == 3
+    assert any("CX1" in s for s in shown) and any("CX3" in s for s in shown)
+    assert any("CX2" in s for s in shown)
+    assert "3 other CIN signatures" in md

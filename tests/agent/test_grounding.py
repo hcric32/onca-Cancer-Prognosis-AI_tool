@@ -802,6 +802,16 @@ def test_same_status_values_get_one_end_label() -> None:
     assert r.not_validated is True
 
 
+def test_end_label_not_repeated_when_claim_already_says_it() -> None:
+    # The model wrote "not validated" itself: the end label must not repeat it.
+    ctx = _ctx({"a": ("1.0", False, False)})
+    r = render_claim(c("A is {a}; this call is not validated.", ["a"]), ctx)
+    assert r.text == "A is 1.0; this call is not validated."
+    assert r.not_validated is True
+    r = render_claim(c("A is {a} and is Not Validated.", ["a"]), ctx)
+    assert "(not validated)" not in r.text
+
+
 def test_validated_and_unvalidated_values_keep_inline_labels() -> None:
     # a is validated, b is not: the label stays on b, in either order, never on a's clause.
     ctx = _ctx({"a": ("1.0", True, False), "b": ("2.0", False, False)})

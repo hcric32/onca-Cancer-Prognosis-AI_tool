@@ -292,8 +292,13 @@ def check_claim(claim: Claim, ctx: GroundingContext) -> str | None:
     return None if failed is None else failed[0]
 
 
-def _label(exploratory: bool, unvalidated: bool) -> str:
-    words = [w for w, on in (("exploratory", exploratory), ("not validated", unvalidated)) if on]
+def _label(exploratory: bool, unvalidated: bool, said: str = "") -> str:
+    """The label for the given statuses, leaving out any word the text already says."""
+    words = [
+        w
+        for w, on in (("exploratory", exploratory), ("not validated", unvalidated))
+        if on and w not in said.lower()
+    ]
     return f" ({', '.join(words)})" if words else ""
 
 
@@ -373,12 +378,15 @@ def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
             cited_exploratory |= status.exploratory
     if one_label:
         suffix = _label(
-            inline_exploratory or cited_exploratory, inline_unvalidated or cited_unvalidated
+            inline_exploratory or cited_exploratory,
+            inline_unvalidated or cited_unvalidated,
+            filled,
         )
     else:
         suffix = _label(
             cited_exploratory and not inline_exploratory,
             cited_unvalidated and not inline_unvalidated,
+            filled,
         )
     if suffix:
         stop = _TRAILING_STOP.search(filled)

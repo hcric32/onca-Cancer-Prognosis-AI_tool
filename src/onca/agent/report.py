@@ -371,6 +371,36 @@ def _evidence_lines(evidence: EvidenceBundle | None) -> list[str]:
     return [EVIDENCE_INTRO, "", *(f"- {format_compact(f, evidence)}" for f in chosen)]
 
 
+def _split_caveats(lines: Sequence[str], results: AnalysisResults) -> tuple[list[str], list[str]]:
+    """Caveats for the Caveats section, and known-biology outcomes for their own section.
+
+    Lines the report already shows elsewhere (quality verdict and checks, evolution section,
+    research line) are left out, and a caveat shared by several tools is shown once."""
+    shown_elsewhere = {verdict_line(results.qc), not_run_line(), RESEARCH_LINE}
+    shown_elsewhere |= set(evolution_markdown(results.evolution))
+    if (ev := results.evolution) is not None:
+        # The evolution section's table already shows each event and next event.
+        shown_elsewhere |= {evidence_sentence(x) for x in evidence_table_rows(ev)}
+        shown_elsewhere |= {next_event_sentence(ev, x) for x in next_event_rows(ev)}
+        shown_elsewhere |= set(evolution_notes(ev)) | set(ev.context)
+    if results.qc is not None:
+        shown_elsewhere |= {c.sentence for c in results.qc.checks}
+    caveats: list[str] = []
+    checks: list[str] = []
+    seen: set[str] = set()
+    for line in lines:
+        if line in shown_elsewhere or line.startswith("Evolution path"):
+            continue
+        if "Known-biology checks" in line:
+            checks.append(line)
+            continue
+        body = line.split(": ", 1)[1] if ": " in line else line
+        if body not in seen:
+            seen.add(body)
+            caveats.append(line)
+    return caveats, checks
+
+
 def render_markdown(
     report: Report, results: AnalysisResults, evidence: EvidenceBundle | None = None
 ) -> str:
@@ -381,20 +411,25 @@ def render_markdown(
         f"{results.build} · Onca {results.onca_version} · Research use only",
         "",
     ]
-    lines += ["## Input quality", "", verdict_line(results.qc), ""]
-    if results.qc is not None:
-        lines += [*check_table_markdown(results.qc), "", not_run_line(), ""]
-    lines += evolution_markdown(results.evolution)
+    caveats, checks = _split_caveats(report.caveats, results)
     for key, title in SECTION_TITLES.items():
         lines += [f"## {title}", ""]
         items = [c.text for c in report.claims if c.section == key]
         if key == "caveats":
-            items += report.caveats
+            items += caveats
         lines += [f"- {t}" for t in items] if items else [EMPTY_SECTION]
         lines.append("")
-        if key == "genome_state":
-            lines += panel_markdown(results)
+        if key == "summary":
+            lines += ["## Input quality", "", verdict_line(results.qc), ""]
+            if results.qc is not None:
+                lines += [*check_table_markdown(results.qc), "", not_run_line(), ""]
+        elif key == "genome_state":
             lines += [subclonal_markdown(results)]
+            lines += evolution_markdown(results.evolution)
+        elif key == "reference_comparison":
+            lines += panel_markdown(results)
+    if checks:
+        lines += ["## Validation checks", "", *(f"- {t}" for t in checks), ""]
     if report.removed:
         n = len(report.removed)
         noun = "statement was" if n == 1 else "statements were"

@@ -36,7 +36,7 @@ VALIDATED_IDS = {
         if f"{n}{a}" not in {"13p", "14p", "15p", "21p", "22p"}
     ),
 }
-TOTAL_FINDINGS = 683
+TOTAL_FINDINGS = 706  # 683 plus the genes_other:<chr> and genes_unchanged findings
 
 
 def _bundle(profile, params=None):  # type: ignore[no-untyped-def]

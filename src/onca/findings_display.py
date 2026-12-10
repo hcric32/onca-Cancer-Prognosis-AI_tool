@@ -24,6 +24,7 @@ from onca.evidence.explain import (
     status_text,
 )
 from onca.evidence.model import EvidenceBundle, Finding, Pointer, param_text
+from onca.evidence.placement import gene_arm
 from onca.genome import CHROMOSOMES
 from onca.precision import display
 from onca.results import AnalysisResults
@@ -368,13 +369,10 @@ def _arm_genes(arm: dict[str, Any] | None, state: str, bundle: EvidenceBundle) -
     """Panel genes at `state` whose midpoint lies inside the arm's span."""
     if arm is None:
         return []
-    lo, hi, chromosome = _int(arm["start"]), _int(arm["end"]), str(arm["chromosome"])
     return [
         str(g["symbol"])
         for g in bundle.tables.get("genes", [])
-        if str(g["chromosome"]) == chromosome
-        and g["state"] == state
-        and lo <= (_int(g["start"]) + _int(g["end"])) / 2 <= hi
+        if g["state"] == state and gene_arm(g, [arm]) == str(arm["arm"])
     ]
 
 

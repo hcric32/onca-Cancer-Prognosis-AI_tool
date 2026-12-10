@@ -173,8 +173,7 @@ COLUMNS: dict[TableName, dict[str, str]] = {
         "baseline": "baseline copy number (rounded ploidy)",
         "state": "gain, loss or neutral against the baseline (segment rounded, as for FGA)",
         "loh": "true when minor copy number < 0.5 and total >= 0.5; empty without alleles",
-        "above_ploidy": "true when the segment is above the baseline (gain) at the analysed "
-        "ploidy; empty when not applicable",
+        "above_ploidy": "total copy number minus the analysed ploidy (2 decimals)",
     },
     "arms": {
         "arm": "chromosome arm (Taylor et al. 2018)",

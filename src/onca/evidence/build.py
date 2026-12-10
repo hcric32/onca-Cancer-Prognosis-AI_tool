@@ -24,6 +24,13 @@ from onca.evidence.model import (
     TableName,
     ToolEvidence,
 )
+from onca.evidence.placement import (
+    check_gene_homes,
+    other_genes_findings,
+    place_genes,
+    place_regions,
+    unchanged_genes_finding,
+)
 from onca.evidence.segments import segments_table
 from onca.evidence.sensitivity import add_sensitivity
 from onca.evolution.reading import assess_evolution
@@ -382,9 +389,9 @@ def _bundle_for(
 ) -> EvidenceBundle:
     """Findings, tables and (optionally) sensitivity checks from one pass over the tools."""
     try:
-        _, baseline = ploidy_and_baseline(profile)
+        ploidy, baseline = ploidy_and_baseline(profile)
     except InsufficientDataError:
-        baseline = DEFAULT_BASELINE
+        ploidy, baseline = float(DEFAULT_BASELINE), DEFAULT_BASELINE
     findings: list[Finding] = []
     for name, r in results.tool_results.items():
         try:
@@ -408,10 +415,32 @@ def _bundle_for(
             )
     regions = _rows(collected, "regions")
     findings = finalise_findings(results, findings, _region_genes(regions))
+    segments = segments_table(profile, baseline, ploidy)
+    arms = _rows(collected, "arms")
+    regions = place_regions(regions, arms, segments)
+    genes = place_genes(_rows(collected, "genes"), arms, regions, segments, findings)
+    new = other_genes_findings(genes)
+    if genes:
+        new.append(unchanged_genes_finding(genes))
+    if (gene_result := results.tool_results.get("gene_cn")) is not None:
+        new = [
+            f.model_copy(
+                update={
+                    "tool_version": gene_result.provenance.tool_version,
+                    "result_id": gene_result.result_id,
+                    "source": f.source.model_copy(
+                        update={"citation": gene_result.provenance.citation}
+                    ),
+                }
+            )
+            for f in new
+        ]
+    findings = [*findings, *new]
+    check_gene_homes(genes, findings)
     tables: dict[TableName, list[dict[str, Any]]] = {
-        "segments": segments_table(profile, baseline),
-        "arms": _rows(collected, "arms"),
-        "genes": _rows(collected, "genes"),
+        "segments": segments,
+        "arms": arms,
+        "genes": genes,
         "regions": regions,
         "sensitivity": [],
         "snvs": list(snvs),

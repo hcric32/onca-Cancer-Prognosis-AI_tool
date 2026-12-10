@@ -131,7 +131,8 @@ def test_subclonal_entry_closes_the_genome_group() -> None:
     assert entry.finding_id == "subclonal" and entry.title == "Subclonal evidence"
     assert entry.figures == [9] and entry.status == "validated"
     assert entry.evidence == (
-        "Evidence of a subclonal population: yes; approximate clonal fraction 0.62, not validated"
+        "Evidence of a subclonal population: yes; approximate clonal fraction 0.62 "
+        "(a rough estimate, accuracy unchecked)"
     )
 
 
@@ -176,7 +177,7 @@ def test_region_entry_names_genes_with_trace_rows() -> None:
         assert g.copy_number == row["copy_number"] and g.state == row["state"]
     assert entry.figures == [3]
     assert entry.evidence.startswith("peak copy number 8.00; named genes at 8.00 (cutoff ")
-    assert re.search(r", margin \+\d+\.\d\d copies\)$", entry.evidence)
+    assert re.search(r", margin \+\d+\.\d\d copies\); genes ", entry.evidence)
     deep = _entry(view, _region_id(bundle, "region:deep_deletion-9"))
     assert deep.title == "Deep-deleted region"
     assert deep.evidence.startswith("lowest copy number 0.00")
@@ -453,3 +454,64 @@ def test_ploidy_estimate_comes_from_the_ploidy_finding() -> None:
     bundle = _replace(bundle, "ploidy", value=1.98764)
     lines = assumption_lines(_fragile_bundle(bundle, ids, PLOIDY_UP), results)
     assert "Onca's estimate 1.9876)" in lines[0].text
+
+
+# ---- real-data check fixes (Task 5) ------------------------------------------------------
+
+PLOIDY_DOWN = ["ploidy -0.20 (2.3928)", "ploidy -0.10 (2.4928)"]
+
+
+def test_many_arm_changes_merge_into_one_line_with_baseline_clause() -> None:
+    results, bundle = _busy()
+    bundle = _clean(bundle)
+    bundle = _replace(bundle, "ploidy", value=2.5928)
+    arms = [f.id for f in bundle.findings if f.id.startswith("arm:")]
+    assert len(arms) >= 5
+    bundle = _fragile_bundle(bundle, arms, PLOIDY_DOWN)
+    lines = assumption_lines(bundle, results)
+    assert len(lines) == 1 and lines[0].finding_ids == arms
+    assert lines[0].text.startswith(f"{len(arms)} arm calls (")
+    assert (
+        "change if ploidy is lowered by 0.10 or 0.20 (tested at 2.4928 and 2.3928; "
+        "Onca's estimate 2.5928); the baseline copy number changes from 3 to 2 there"
+    ) in lines[0].text
+
+
+def test_no_baseline_clause_when_rounding_holds() -> None:
+    results, bundle = _two_amps()
+    bundle = _replace(bundle, "ploidy", value=1.9001)
+    lines = assumption_lines(_fragile_bundle(bundle, _amp_ids(bundle), PLOIDY_UP), results)
+    assert "baseline" not in lines[0].text
+
+
+def test_region_entry_names_its_genes_and_traces_them() -> None:
+    results, bundle = _arm_amp()
+    entry = _entry(build_findings(bundle, results), _region_id(bundle, "region:"))
+    symbols = [g.symbol for g in entry.genes]
+    assert symbols
+    assert entry.evidence.endswith("genes " + ", ".join(symbols))
+    assert entry.detail[0].startswith(f"Genes: {symbols[0]} chr6:")
+    assert "copies (seg" in entry.detail[0]
+
+
+def test_subclonal_entry_has_one_status_word() -> None:
+    results, bundle = _busy()
+    ev = SubclonalEvidence(
+        answer="yes",
+        reasons=[],
+        clonal_fraction=0.62,
+        uncertainty=0.15,
+        n_snvs=3412,
+        nrpcc=18.2,
+        purity_used=0.6,
+        purity_source="caller",
+        assay="wgs",
+        snv_ccfs=[0.5, 0.95],
+        pyclone_version="0.13",
+        cutoffs={},
+        validated=True,
+        qc_flags=[],
+    )
+    with_ev = results.model_copy(update={"subclonal": ev, "mutations_given": True})
+    entry = build_findings(bundle, with_ev).groups[0].entries[-1]
+    assert entry.status == "validated" and "validated" not in entry.evidence

@@ -280,7 +280,8 @@ def _subclonal_entry(results: AnalysisResults) -> FindingEntry | None:
         # (as a phrase, not an inline "(not validated)" tag).
         own = sd.clonal_fraction_badge(ev)
         evidence += f"; approximate clonal fraction {cf}"
-        evidence += f", {own}" if own != sd.badge(ev) else ""
+        # One status word per entry: the fraction's caveat is worded, not a second label.
+        evidence += " (a rough estimate, accuracy unchecked)" if own != sd.badge(ev) else ""
     return FindingEntry(
         finding_id=SUBCLONAL_ID,
         title=sd.SECTION_HEADING,
@@ -374,6 +375,14 @@ def _gene_traces(region: dict[str, Any], bundle: EvidenceBundle) -> list[GeneTra
     return traces
 
 
+def _gene_trace_text(genes: list[GeneTrace]) -> str:
+    return "Genes: " + "; ".join(
+        f"{g.symbol} chr{g.chromosome}:{display('coordinate', g.start)}-"
+        f"{display('coordinate', g.end)} {g.copy_number:.2f} copies ({', '.join(g.segment_ids)})"
+        for g in genes
+    )
+
+
 def _named_level(
     kind: str, genes: list[GeneTrace], bundle: EvidenceBundle
 ) -> tuple[str, str, str, bool] | None:
@@ -460,13 +469,16 @@ def _region_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry
         )
     elif not genes:
         evidence += "; no panel genes"
+    genes = sorted(genes, key=lambda g: (g.start, g.end))
+    if genes:
+        evidence += "; genes " + ", ".join(g.symbol for g in genes)
     arm_scale = _arm_scale(region, level, bundle) if kind == "amplification" else None
     entry = _entry(
         f,
         title=title,
         location=location,
         evidence=evidence,
-        detail=_detail(f),
+        detail=([_gene_trace_text(genes)] if genes else []) + _detail(f),
         arm_scale=arm_scale,
         genes=genes,
     )
@@ -532,6 +544,7 @@ def _conditions(changed_at: Sequence[str], estimate: float | None = None) -> str
             shifts.append((float(m.group(1)), float(m.group(2))))
         else:
             others.append(label)
+    shifts.sort(key=lambda s: abs(s[0]))
     parts: list[str] = []
     if shifts:
         moves = []
@@ -546,7 +559,14 @@ def _conditions(changed_at: Sequence[str], estimate: float | None = None) -> str
         )
     if others:
         parts.append(f"at {', '.join(others)}")
-    return " or ".join(parts)
+    text = " or ".join(parts)
+    if shifts and estimate is not None:
+        moved = next((v for _, v in shifts if round(v) != round(estimate)), None)
+        if moved is not None:
+            text += (
+                f"; the baseline copy number changes from {round(estimate)} to {round(moved)} there"
+            )
+    return text
 
 
 def _ploidy_estimate(bundle: EvidenceBundle) -> float | None:
@@ -614,6 +634,41 @@ def _region_line(
     return AssumptionLine(text=text, finding_ids=ids)
 
 
+def _arm_key(name: str) -> tuple[int, str]:
+    m = re.match(r"(\d+|[XY])(.*)", name)
+    if m is None:
+        return (99, name)
+    chrom = int(m.group(1)) if m.group(1).isdigit() else 23
+    return (chrom, m.group(2))
+
+
+def _group_line(
+    fs: list[Finding],
+    cond: tuple[str, ...],
+    prefix: str,
+    one: str,
+    many: str,
+    named: bool,
+    estimate: float | None,
+) -> AssumptionLine:
+    """One line for every arm (or panel gene) call that changes at the same sensitivity points."""
+    n = len(fs)
+    names = [f.id.removeprefix(prefix) for f in fs]
+    if prefix == "arm:":
+        names.sort(key=_arm_key)
+        listed = f" ({', '.join(names)})"
+    else:
+        hot = [
+            f.id.removeprefix(prefix)
+            for f in fs
+            if f.call and ("amplif" in f.call or "deep" in f.call)
+        ]
+        listed = f" ({', '.join(hot)})" if named and hot else ""
+    verb = "changes" if n == 1 else "change"
+    text = f"{n} {one if n == 1 else many}{listed} {verb} {_conditions(cond, estimate)}"
+    return AssumptionLine(text=text, finding_ids=[f.id for f in fs])
+
+
 def assumption_lines(bundle: EvidenceBundle, results: AnalysisResults) -> list[AssumptionLine]:
     """Calls that change under a sensitivity check or sit close to a cutoff: region lines
     (regions with the same change merge; gene findings inside them are folded in), then other
@@ -632,14 +687,22 @@ def assumption_lines(bundle: EvidenceBundle, results: AnalysisResults) -> list[A
         )
     lines += [_region_line(kind, g, bundle, folded) for (kind, _), g in groups.items()]
     claimed = {f.id for f in regions} | set(folded)
-    for f in listed:
-        if f.id not in claimed and f.sensitivity.changed_at:
-            lines.append(
-                AssumptionLine(
-                    text=f"{f.title}: changes at {', '.join(f.sensitivity.changed_at)}",
-                    finding_ids=[f.id],
-                )
-            )
+    estimate = _ploidy_estimate(bundle)
+    changed = [f for f in listed if f.id not in claimed and f.sensitivity.changed_at]
+    for prefix, one, many, named in (
+        ("arm:", "arm call", "arm calls", False),
+        ("gene:", "panel gene call", "panel gene calls", True),
+    ):
+        by_cond: dict[tuple[str, ...], list[Finding]] = {}
+        for f in changed:
+            if f.id.startswith(prefix):
+                by_cond.setdefault(tuple(f.sensitivity.changed_at), []).append(f)
+        for cond, fs in by_cond.items():
+            lines.append(_group_line(fs, cond, prefix, one, many, named, estimate))
+    for f in changed:
+        if not f.id.startswith(("arm:", "gene:")):
+            cond = _conditions(f.sensitivity.changed_at, estimate)
+            lines.append(AssumptionLine(text=f"{f.title}: changes {cond}", finding_ids=[f.id]))
     for f in listed:
         if f.id not in claimed and not f.sensitivity.changed_at:
             margin = (

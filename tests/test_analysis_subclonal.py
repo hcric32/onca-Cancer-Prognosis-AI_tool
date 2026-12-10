@@ -282,6 +282,21 @@ def test_cli_mutation_error_is_plain(tmp_path: Path) -> None:
     assert "Traceback" not in result.output
 
 
+def test_cli_mutation_build_mismatch_refused(tmp_path: Path) -> None:
+    maf = tmp_path / "m.maf"
+    rows = [
+        "Chromosome\tStart_Position\tReference_Allele\tTumor_Seq_Allele2\t"
+        "t_ref_count\tt_alt_count\tNCBI_Build"
+    ]
+    rows += [f"chr1\t{1000 + i}\tA\tC\t75\t25\tGRCh37" for i in range(150)]
+    maf.write_text("\n".join(rows) + "\n")
+    result = _cli(tmp_path, "--mutations", str(maf))
+    assert result.exit_code == 2
+    assert "Input problem" in result.stderr
+    assert "GRCh37" in result.stderr and "GRCh38" in result.stderr
+    assert not (tmp_path / "out" / "results.json").exists()
+
+
 def test_cli_mutation_sample_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
     vcf = tmp_path / "m.vcf"

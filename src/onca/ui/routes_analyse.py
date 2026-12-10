@@ -251,7 +251,7 @@ def _analyse_stored(
         profile = profile.model_copy(update={"sample_label": label})
     mutation_set = None
     if stored_mutations is not None:
-        mutation_set = read_mutations(stored_mutations, mutation_sample)
+        mutation_set = read_mutations(stored_mutations, mutation_sample, build=build)
         # Keep the mutation reader's notes with the analysis notes, as the CLI does.
         profile = profile.model_copy(
             update={"ingest_notes": [*profile.ingest_notes, *mutation_set.notes]}

@@ -6,6 +6,7 @@ import csv
 import gzip
 import hashlib
 import io
+import re
 from collections import Counter
 from pathlib import Path
 from typing import IO, Literal
@@ -13,6 +14,7 @@ from typing import IO, Literal
 from pydantic import BaseModel, ConfigDict
 
 from onca.errors import InputError
+from onca.genome import GenomeBuild, chromosome_length
 
 _AUTOSOMES = frozenset(str(i) for i in range(1, 23))
 _BASES = frozenset("ACGT")
@@ -32,6 +34,29 @@ _DROP_TEXT = {
     "no_alt": "no supporting reads (alt count 0)",
     "duplicate": "duplicate of an earlier row (same chromosome, position, ref and alt)",
 }
+
+
+# Spellings of the build seen in MAF NCBI_Build columns and VCF ##reference lines.
+_BUILD_WORDS: dict[str, GenomeBuild] = {
+    "37": GenomeBuild.GRCH37,
+    "grch37": GenomeBuild.GRCH37,
+    "hg19": GenomeBuild.GRCH37,
+    "b37": GenomeBuild.GRCH37,
+    "hs37d5": GenomeBuild.GRCH37,
+    "human_g1k_v37": GenomeBuild.GRCH37,
+    "38": GenomeBuild.GRCH38,
+    "grch38": GenomeBuild.GRCH38,
+    "hg38": GenomeBuild.GRCH38,
+    "hs38": GenomeBuild.GRCH38,
+    "hs38dh": GenomeBuild.GRCH38,
+    "assembly38": GenomeBuild.GRCH38,
+}
+# Matched as whole tokens inside a VCF ##reference value (a path or a name).
+_REFERENCE_TOKEN = re.compile(
+    r"(?<![a-z0-9])(grch37|hg19|b37|hs37d5|human_g1k_v37|grch38|hg38|hs38dh|hs38|assembly38)"
+    r"(?![a-z0-9])"
+)
+_CONTIG = re.compile(r"##contig=<ID=([^,>]+),.*?length=(\d+)")
 
 
 class SNV(BaseModel):
@@ -149,7 +174,13 @@ class _Collector:
         return tuple(out)
 
 
-def _read_maf(text: IO[str], sample: str | None) -> tuple[_Collector, str | None]:
+def _maf_builds(rows: list[dict[str, str]]) -> set[str]:
+    return {(r.get("NCBI_Build") or "").strip() for r in rows} - {"", "NA", "."}
+
+
+def _read_maf(
+    text: IO[str], sample: str | None
+) -> tuple[_Collector, str | None, set[GenomeBuild | str]]:
     reader = csv.DictReader(text, delimiter="\t")
     rows = [r for r in reader if r and not (r.get("Hugo_Symbol") or "").startswith("#")]
     fields = set(reader.fieldnames or [])
@@ -181,6 +212,7 @@ def _read_maf(text: IO[str], sample: str | None) -> tuple[_Collector, str | None
         rows = [r for r in rows if r["Tumor_Sample_Barcode"] == chosen]
     elif sample is not None:
         raise InputError(f"Sample {sample!r} not found: this file has no sample column.")
+    stated: set[GenomeBuild | str] = {_BUILD_WORDS.get(b.lower(), b) for b in _maf_builds(rows)}
     col = _Collector()
     for r in rows:
         col.add(
@@ -191,18 +223,38 @@ def _read_maf(text: IO[str], sample: str | None) -> tuple[_Collector, str | None
             _count(r["t_ref_count"]),
             _count(r["t_alt_count"]),
         )
-    return col, chosen
+    return col, chosen, stated
 
 
-def _read_vcf(text: IO[str], sample: str | None) -> tuple[_Collector, str | None]:
+def _contig_build(chrom: str, length: int) -> GenomeBuild | None:
+    for build in GenomeBuild:
+        try:
+            if chromosome_length(build, chrom) == length:
+                return build
+        except KeyError:
+            return None
+    return None
+
+
+def _read_vcf(
+    text: IO[str], sample: str | None
+) -> tuple[_Collector, str | None, set[GenomeBuild | str]]:
     samples: list[str] | None = None
     has_ad_header = False
     records: list[list[str]] = []
+    from_contigs: set[GenomeBuild] = set()
+    from_reference: set[GenomeBuild] = set()
     for line in text:
         line = line.rstrip("\r\n")
         if line.startswith("##"):
             if line.startswith("##FORMAT=<ID=AD,"):
                 has_ad_header = True
+            elif (m := _CONTIG.match(line)) is not None:
+                if (b := _contig_build(_strip_chr(m.group(1)), int(m.group(2)))) is not None:
+                    from_contigs.add(b)
+            elif line.startswith("##reference="):
+                for word in _REFERENCE_TOKEN.findall(line.lower()):
+                    from_reference.add(_BUILD_WORDS[word])
         elif line.startswith("#CHROM"):
             samples = line.split("\t")[9:]
         elif line.strip():
@@ -257,21 +309,57 @@ def _read_vcf(text: IO[str], sample: str | None) -> tuple[_Collector, str | None
             ref_n = ad[0] if len(ad) > 0 else None
             alt_n = ad[i + 1] if len(ad) > i + 1 else None
             col.add(r[0], r[1], r[3], alt, ref_n, alt_n)
-    return col, chosen
+    # Contig lengths are exact; the ##reference line is only a file name.
+    stated: set[GenomeBuild | str] = set(from_contigs or from_reference)
+    return col, chosen, stated
 
 
-def read_mutations(path: Path, sample: str | None = None) -> MutationSet:
-    """Read autosomal single-base SNVs with read counts from a MAF or VCF (optionally gzipped)."""
+def _check_build(stated: set[GenomeBuild | str], build: GenomeBuild) -> str | None:
+    """Refuse a mutation file on another build; return a note when it states none."""
+    if not stated:
+        return (
+            f"The mutation file does not state its genome build; Onca assumed {build.value}, "
+            "the build given for the segments."
+        )
+    if len(stated) > 1:
+        raise InputError(
+            "This mutation file states more than one genome build.",
+            [f"Builds found: {', '.join(sorted(str(s) for s in stated))}."],
+        )
+    (only,) = stated
+    if not isinstance(only, GenomeBuild):
+        raise InputError(
+            f"Onca did not recognise the genome build {only!r} in this mutation file.",
+            ["Supported builds: GRCh37 (hg19) and GRCh38 (hg38)."],
+        )
+    if only is not build:
+        raise InputError(
+            f"The mutation file is on {only.value} but the segments were given as {build.value}.",
+            [
+                "Mutation positions and segment positions must use the same genome build, "
+                "or mutations land in the wrong copy-number segments.",
+                "Use a mutation file on the same build as the segments, or lift one over to match.",
+            ],
+        )
+    return None
+
+
+def read_mutations(path: Path, sample: str | None = None, *, build: GenomeBuild) -> MutationSet:
+    """Read autosomal single-base SNVs with read counts from a MAF or VCF (optionally gzipped).
+
+    ``build`` is the segments' genome build: a file stating another build is refused.
+    """
     raw = path.read_bytes()
     with _open_text(path) as text:
         first_line = text.readline()
         text.seek(0)
         fmt = _detect_format(path, first_line)
-        col, chosen = _read_vcf(text, sample) if fmt == "vcf" else _read_maf(text, sample)
+        col, chosen, stated = _read_vcf(text, sample) if fmt == "vcf" else _read_maf(text, sample)
+    build_note = _check_build(stated, build)
     return MutationSet(
         snvs=tuple(col.snvs),
         source_format=fmt,
         sample=chosen,
         input_sha256=hashlib.sha256(raw).hexdigest(),
-        notes=col.notes(),
+        notes=(*col.notes(), *([build_note] if build_note else [])),
     )

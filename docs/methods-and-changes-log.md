@@ -1093,3 +1093,13 @@ No method, number, check, cut-off or validation data changed. Display and saving
 - Also: no badge on comparison refusals and their reason lines shown in the browser table; "Status" renamed "Status (presence)"; the report no longer repeats "Subclonal evidence" as heading and first line when there is no evidence; mutation-reader notes are saved with the analysis notes in the browser and CLI.
 - **Depth minimum raised to 10 by choice.** `min_nrpcc` in the shipped cut-offs was raised from S2's tuned 6 to 10 by Harry on 2026-12-10 as a deliberate, more cautious choice (S2 supported 6; evidence for nrpcc 6-10 is simulated read thinning only). Validation results and `validation_status.json` unchanged.
 - **CLI line only with mutations.** `onca analyse` prints the subclonal line only when a mutation file was given; report, browser and other surfaces unchanged.
+
+## 2026-12-10 — Mutation file must match the segments' genome build
+
+Gap found while preparing a demo: the mutation reader never checked the genome build, so GRCh38 SNVs (e.g. GDC MAFs) given with hg19 segments (e.g. TCGA ASCAT) would land in the wrong copy-number segments and give a wrong subclonal answer without warning. Now `read_mutations` takes the segments' build (required) and:
+
+- **MAF:** reads the `NCBI_Build` column (`GRCh37`/`37`/`hg19`, `GRCh38`/`38`/`hg38`). A different build, more than one build, or an unrecognised build is refused with a plain input error.
+- **VCF:** reads `##contig` lengths (exact: matched against the known chromosome lengths of each build); if there are none, looks for a build name in the `##reference` line (`GRCh37`, `hg19`, `b37`, `hs37d5`, `human_g1k_v37`, `GRCh38`, `hg38`, `hs38`, `hs38DH`, `assembly38`). A different build is refused.
+- **No build stated:** the analysis goes ahead with the note "The mutation file does not state its genome build; Onca assumed <build>, the build given for the segments." (saved with the analysis notes and shown in the report).
+
+Applies in both the CLI (`onca analyse --mutations`) and the browser upload. No method, number, check or cut-off changed. Checks: `pixi run lint` clean; `pixi run test` 2,512 passed, 1 skipped, 62 deselected; typecheck shows the 3 errors already on main (`type_panel_compute.py:121`, `figures/charts.py:1070, 1176`), none new.

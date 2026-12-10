@@ -250,7 +250,7 @@ def analyse(
     if mutations is not None:
         warn_about_location(mutations)
         try:
-            mutation_set = read_mutations(mutations, mutation_sample)
+            mutation_set = read_mutations(mutations, mutation_sample, build=profile.build)
         except InputError as exc:
             raise _input_problem(str(exc), exc.problems) from exc
         # Saved with the analysis notes, as the browser does; the report prints them.

@@ -163,3 +163,18 @@ def test_assay_options_follow_assays(ui_client: TestClient) -> None:
     html = ui_client.get("/analyse").text
     at = [html.index(f">{label}</option>") for label in ASSAYS.values()]
     assert html.index(">Not stated</option>") == min(at)
+
+
+def test_mutation_build_mismatch_gives_plain_message(ui_client: TestClient, tmp_path: Path) -> None:
+    lines = [
+        "Chromosome\tStart_Position\tReference_Allele\tTumor_Seq_Allele2\t"
+        "t_ref_count\tt_alt_count\tNCBI_Build"
+    ]
+    lines += [f"chr1\t{1000 + i}\tA\tC\t75\t25\tGRCh37" for i in range(150)]
+    maf = ("\n".join(lines) + "\n").encode()
+    job = finish(ui_client, post(ui_client, tmp_path, ("m.maf", maf)).json()["job"])
+    assert job.state == "failed"
+    assert job.error is not None
+    shown = " ".join([job.error, *job.problems])
+    assert "GRCh37" in shown and "GRCh38" in shown
+    assert not job.error.startswith("Something went wrong")

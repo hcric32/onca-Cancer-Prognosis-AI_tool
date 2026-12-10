@@ -174,7 +174,7 @@ def test_region_entry_names_genes_with_trace_rows() -> None:
         assert g.copy_number == row["copy_number"] and g.state == row["state"]
     assert entry.figures == [3]
     assert entry.evidence.startswith("peak copy number 8.00; named genes at 8.00 (cutoff ")
-    assert ", margin +" in entry.evidence
+    assert re.search(r", margin \+\d+\.\d\d copies\)$", entry.evidence)
     deep = _entry(view, _region_id(bundle, "region:deep_deletion-9"))
     assert deep.title == "Deep-deleted region"
     assert deep.evidence.startswith("lowest copy number 0.00")
@@ -286,3 +286,30 @@ def test_bundle_read_from_disk_gives_the_same_entries(tmp_path: Path) -> None:
     assert view == build_findings(bundle, results)
     entry = _entry(view, _region_id(bundle, "region:amplification-6"))
     assert entry.location == "chr6:43,000,000-44,000,000"
+
+
+def test_arm_with_genes_in_a_region_points_to_the_region_entry() -> None:
+    results, bundle = _arm_amp()
+    entry = _entry(build_findings(bundle, results), "arm:6p")
+    amplified = [
+        r["symbol"]
+        for r in bundle.tables["genes"]
+        if r["chromosome"] == "6" and r["state"] == "amplification"
+    ]
+    assert amplified
+    assert "panel genes at gain" not in entry.evidence
+    assert entry.evidence.endswith(
+        f"; {len(amplified)} panel genes amplified, named in the region entry"
+    )
+
+
+def test_arm_with_no_genes_at_its_call_has_no_gene_count() -> None:
+    results, bundle = _busy()
+    genes = [
+        {**r, "state": "neutral"} if r["chromosome"] == "18" else r for r in bundle.tables["genes"]
+    ]
+    bundle = bundle.model_copy(update={"tables": {**bundle.tables, "genes": genes}})
+    entry = _entry(build_findings(bundle, results), "arm:18p")
+    assert "panel genes" not in entry.evidence
+    assert entry.evidence.endswith(")")
+    assert not any(d.startswith("panel genes") for d in entry.detail)

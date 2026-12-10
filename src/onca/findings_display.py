@@ -68,6 +68,10 @@ _FIGURES_BY_ID: dict[str, list[int]] = {
     "evolution": [5, 6],
 }
 _FIGURES_BY_KIND: dict[str, list[int]] = {"arm": [2, 7], "region": [3], "gene": [3], "cin": [8]}
+_ARM_REGION_STATE = {
+    "gain": ("amplification", "amplified"),
+    "loss": ("deep_deletion", "deep-deleted"),
+}
 _REGION_TITLES = {"amplification": "Amplified region", "deep_deletion": "Deep-deleted region"}
 
 
@@ -326,7 +330,13 @@ def _arm_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry]:
     call = f.call or ""
     genes = _arm_genes(row, call, bundle)
     evidence = (compact_measured(f, bundle) or f.display) + _cutoff_text(f)
-    evidence += f"; {len(genes)} panel genes at {call}"
+    if genes:
+        evidence += f"; {len(genes)} panel genes at {call}"
+    # Genes past the arm's call (amplified on a gained arm, deep-deleted on a lost one) are
+    # named only in their region entry; the arm says how many and where to find them.
+    region_state, word = _ARM_REGION_STATE.get(call, ("", ""))
+    if region_state and (in_region := _arm_genes(row, region_state, bundle)):
+        evidence += f"; {len(in_region)} panel genes {word}, named in the region entry"
     extra = [f"panel genes at {call}: {', '.join(genes)}"] if genes else []
     entry = _entry(
         f,
@@ -390,7 +400,7 @@ def _named_level(
     levels = sorted({display("copy_number", x) for x in lows}, key=float)
     level = levels[0] if len(levels) == 1 else f"{levels[0]}-{levels[-1]}"
     cutoff = display("copy_number", min(cutoffs) if kind == "amplification" else max(cutoffs))
-    margin = margin_text(min(margins), "copies", signed=True).removesuffix(" copies")
+    margin = margin_text(min(margins), "copies", signed=True)
     return level, cutoff, margin, borderline
 
 

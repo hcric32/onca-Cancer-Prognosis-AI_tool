@@ -88,7 +88,8 @@ def gap_chart(gap: D.Gap, opts: Options) -> alt.Chart:
     chart: alt.Chart = (
         alt.Chart(_inline([{"message": gap.message}]))
         .mark_text(align="left", fontSize=_f(opts, "fig.font_size"), font=T.FONT)
-        .encode(text="message:N")
+        # Pinned to the left edge: unplaced text sits mid-width, off-screen in a narrow panel.
+        .encode(text="message:N", x=alt.value(0))
         .properties(width=_f(opts, "fig.width"), height=T.GAP_HEIGHT)
     )
     return chart

@@ -1103,3 +1103,15 @@ Gap found while preparing a demo: the mutation reader never checked the genome b
 - **No build stated:** the analysis goes ahead with the note "The mutation file does not state its genome build; Onca assumed <build>, the build given for the segments." (saved with the analysis notes and shown in the report).
 
 Applies in both the CLI (`onca analyse --mutations`) and the browser upload. No method, number, check or cut-off changed. Checks: `pixi run lint` clean; `pixi run test` 2,512 passed, 1 skipped, 62 deselected; typecheck shows the 3 errors already on main (`type_panel_compute.py:121`, `figures/charts.py:1070, 1176`), none new.
+
+## 2026-12-10 — Worked subclonal example (reproducible); two figure display fixes
+
+**Worked example.** `scripts/validation/subclonal_example.py` builds the inputs for one PCAWG tumour: it writes the tumour's SNVs from `pcawg_snvs.parquet` to a MAF stating `NCBI_Build GRCh37` (matching the hg19 PCAWG consensus segments), takes the purity from the cohort table and prints the `onca analyse` command. Demo tumour: `eb1792ee-6946-4e0d-bdd1-c924328dba5d` (PCAWG Liver-HCC, compared with TCGA LIHC, purity 0.813), chosen from the S2 secondary rows as a "yes" tumour with a clear TCGA type match, nrpcc ≥ 10 and clonal fraction 0.4–0.85; it was in that comparison, so it is a demonstration, not a fresh test. Result: subclonal evidence **yes**, approximate clonal fraction 0.78 (not validated), from 3,705 SNVs, nrpcc 17 (313 non-autosomal and 14 outside-segment SNVs dropped). **Reproducibility:** a second run and a run rebuilt from scratch with the script gave an identical subclonal block and an identical per-SNV CCF table (PyClone-VI runs with a fixed seed); across the whole results.json only two tool run-time fields differed. Pancreatic neuroendocrine tumours were skipped for the demo because they have no TCGA type to compare with.
+
+**Figure fixes (display only; no method or number changed).**
+- Figures that cannot be drawn (e.g. figure 5 and 6, "Evolution path not available: no doubling detected.") now place their message at the left edge. Before, the text sat at mid-width (600 px of 1,200), outside a narrower browser panel, so the figure looked as if it had not loaded.
+- Figure 5 evidence table: the Note column moved from x = 350 to 420 px, so the longest Status text ("ambiguous; not validated") no longer runs into the Note text. A test checks every column fits its longest possible text.
+
+**Why no evolution path for the liver example.** The evolution path times events against whole-genome doubling (before or after it). This tumour has no doubling (major allele ≥ 2 copies over 9% of the genome, threshold 50%), so there is no reference point and figures 5 and 6 say so; this is by design.
+
+Checks: `pixi run lint` clean; `pixi run check-files` clean; `pixi run test` 2,516 passed, 1 skipped, 62 deselected; typecheck shows the 3 errors already on main, none new.

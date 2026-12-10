@@ -336,3 +336,39 @@ def test_figure4_region_shading_names_region_and_validation(tmp_path: Path) -> N
 def test_arm_map_states_the_tile_text_rule(tmp_path: Path) -> None:
     spec = _spec(arm_map_chart(figure_input(tmp_path, focal_profile()), DEFAULT))
     assert ARM_TEXT_NOTE in spec["title"]["subtitle"]
+
+
+def test_gap_message_starts_at_left_edge() -> None:
+    # A figure that cannot be drawn shows its message; at the full figure width it must
+    # start at the left, or a browser panel narrower than the figure shows it blank.
+    import re
+
+    import vl_convert as vlc
+
+    from onca.figures.data import Gap
+
+    msg = "Evolution path not available: no doubling detected."
+    svg = vlc.vegalite_to_svg(C.gap_chart(Gap(msg), resolve_options({}, {})).to_dict())
+    found = re.search(r'<text[^>]*transform="translate\(([-\d.]+),[-\d.]+\)"[^>]*>' + msg, svg)
+    assert found is not None, "message text not found in the rendered figure"
+    assert float(found.group(1)) < 20
+
+
+def test_evolution_table_columns_fit_their_longest_text() -> None:
+    # Each column's longest possible text must end before the next column starts
+    # (estimated at 0.6 x font size per character), so Status never runs into Note.
+    from onca.evolution.display import AMBIGUOUS_NOT_VALIDATED, UNTESTED_BADGE, VS_DOUBLING
+    from onca.figures import theme as T
+
+    size = resolve_options({}, {})["fig.font_size"]
+    assert isinstance(size, (int, float))
+    per_char = 0.6 * float(size)
+    longest = (
+        len("22q loss"),
+        max(len(v) for v in VS_DOUBLING.values()),
+        max(len(AMBIGUOUS_NOT_VALIDATED), len(UNTESTED_BADGE), len("not validated")),
+    )
+    xs = T.EVOLUTION_COLUMN_X
+    for i, chars in enumerate(longest):
+        assert xs[i] + chars * per_char < xs[i + 1], f"column {i} overruns column {i + 1}"
+    assert xs[3] + T.EVOLUTION_NOTE_WIDTH * per_char <= T.EVOLUTION_TABLE_WIDTH

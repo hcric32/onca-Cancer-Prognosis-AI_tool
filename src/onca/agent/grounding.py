@@ -18,7 +18,7 @@ from onca.agent.summaries import RefStatus, Value
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
 
-RULESET_VERSION = "5"
+RULESET_VERSION = "6"
 SLOT = re.compile(r"\{([A-Za-z0-9_.:\-]+)\}")
 Section = Literal["summary", "genome_state", "reference_comparison", "caveats", "answer"]
 Kind = Literal["observation", "interpretation"]
@@ -87,6 +87,8 @@ NUMBER_WORDS = "number written in words"
 OUT_OF_SCOPE = "outside Onca's scope"
 EVOLUTIONARY = "evolutionary claim"
 DETACHED_LABEL = "timing label not next to its event"
+NO_LINK = "no link to a finding"
+LINK_VALUE_PREFIXES = ("typepanel:", "subclonal:", "evolution.")
 REMOVAL_REASONS = frozenset(
     {
         UNSUPPORTED_CHARACTER,
@@ -99,6 +101,7 @@ REMOVAL_REASONS = frozenset(
         OUT_OF_SCOPE,
         EVOLUTIONARY,
         DETACHED_LABEL,
+        NO_LINK,
     }
 )
 # A small set of typographic characters is mapped to ASCII; anything else outside printable
@@ -175,10 +178,20 @@ class GroundingContext:
     ref_status: Mapping[str, RefStatus] = field(default_factory=dict)
     labels: Literal["per_claim", "closing_line"] = "per_claim"
     evolution_words: bool = False
+    finding_ids: frozenset[str] = frozenset()
+    require_link: bool = False
 
     @property
     def citable(self) -> frozenset[str]:
-        return frozenset(self.values) | self.result_refs | self.glossary_ids
+        return frozenset(self.values) | self.result_refs | self.glossary_ids | self.finding_ids
+
+
+def linkable(citation: str, ctx: GroundingContext) -> bool:
+    """A citation that links a claim to a finding: a finding id, or a value id with a
+    typepanel/subclonal/evolution prefix."""
+    return citation in ctx.finding_ids or (
+        citation in ctx.values and citation.startswith(LINK_VALUE_PREFIXES)
+    )
 
 
 @cache
@@ -267,6 +280,8 @@ def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None
     for citation in claim.citations:
         if citation not in ctx.citable:
             return UNKNOWN_CITATION, citation
+    if ctx.require_link and not any(linkable(x, ctx) for x in claim.citations):
+        return NO_LINK, None
     if any(b in SLOT.sub(" ", t) for b in "{}"):
         return MALFORMED_SLOT, None
     if not _slot_boundaries_ok(t) or _stray_digits(t, ctx.gene_symbols):

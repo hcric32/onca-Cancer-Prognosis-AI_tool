@@ -5,6 +5,7 @@ import pytest
 
 from onca.agent.glossary import load_glossary
 from onca.agent.grounding import (
+    NO_LINK,
     POLICY,
     REMOVAL_REASONS,
     Claim,
@@ -248,7 +249,7 @@ def test_render_all_validated_not_flagged() -> None:
 def test_ruleset_version_bumped() -> None:
     from onca.agent.grounding import RULESET_VERSION
 
-    assert RULESET_VERSION == "5"
+    assert RULESET_VERSION == "6"
 
 
 @pytest.mark.parametrize(
@@ -759,7 +760,7 @@ def test_inline_label_is_not_repeated_at_claim_level() -> None:
 # --- Task 12: one label per claim, descriptive values, CIN signature names -----------------
 
 
-def _ctx(values: dict[str, tuple[Any, ...]]) -> GroundingContext:
+def _ctx(values: dict[str, tuple[Any, ...]], **kw: Any) -> GroundingContext:
     """A context from {id: (display, validated, descriptive[, exploratory])}, citing r1."""
     return GroundingContext(
         values={
@@ -776,6 +777,7 @@ def _ctx(values: dict[str, tuple[Any, ...]]) -> GroundingContext:
         result_refs=frozenset({"r1"}),
         glossary_ids=frozenset(),
         gene_symbols=frozenset(),
+        **kw,
     )
 
 
@@ -1033,3 +1035,42 @@ def test_departure_slot_must_follow_its_arm() -> None:
     assert check_claim(c("8q is {e1:evolution.tier.7p_gain}."), DIFFERS_CTX) == reason
     assert check_claim(c("The 3q gain is {evolution.prevalence.3q_gain}."), DIFFERS_CTX) is None
     assert check_claim(c("It is {evolution.prevalence.3q_gain}."), DIFFERS_CTX) == reason
+
+
+# --- Task 3: a report claim must link to a finding ------------------------------------------
+
+
+def test_finding_id_is_citable_when_given() -> None:
+    ctx = _ctx({"a": ("1.0", True, False)}, finding_ids=frozenset({"arm:6p"}))
+    assert check_claim(c("A is {a}.", ["a", "arm:6p"]), ctx) is None
+    assert check_claim(c("A is {a}.", ["a", "arm:7q"]), ctx) == "unknown citation"
+
+
+def test_claim_without_link_removed_when_required() -> None:
+    ctx = _ctx({"a": ("1.0", True, False)}, finding_ids=frozenset({"arm:6p"}), require_link=True)
+    assert check_claim(c("A is {a}.", ["a"]), ctx) == NO_LINK
+    assert check_claim(c("A is {a}.", ["a", "arm:6p"]), ctx) is None
+
+
+def test_typepanel_subclonal_evolution_values_count_as_links() -> None:
+    for vid in ("typepanel:x", "subclonal:y", "evolution.z"):
+        ctx = _ctx({vid: ("1.0", True, False)}, require_link=True)
+        assert check_claim(c("V is {" + vid + "}.", [vid]), ctx) is None
+
+
+def test_glossary_only_citation_is_not_a_link() -> None:
+    ctx = _ctx({"a": ("1.0", True, False)}, require_link=True)
+    ctx = GroundingContext(
+        values=ctx.values,
+        result_refs=ctx.result_refs,
+        glossary_ids=frozenset({"g1"}),
+        gene_symbols=ctx.gene_symbols,
+        require_link=True,
+    )
+    assert check_claim(c("A is {a}.", ["a", "g1"]), ctx) == NO_LINK
+
+
+def test_chat_context_unchanged_without_require_link() -> None:
+    ctx = _ctx({"a": ("1.0", True, False)})
+    assert check_claim(c("A is {a}.", ["a"]), ctx) is None
+    assert ctx.finding_ids == frozenset() and ctx.require_link is False

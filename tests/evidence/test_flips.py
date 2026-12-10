@@ -1,0 +1,129 @@
+import pytest
+
+from onca.evidence.build import run_analysis_with_evidence
+from onca.evidence.explain import compact_sensitivity
+from onca.evidence.flips import amplification_breakpoints, baseline_breakpoints, baseline_range
+from onca.tools.registry import default_tools
+from tests.helpers import make_profile
+from tests.test_cin_signatures import FakeBackend
+
+MB = 1_000_000
+
+
+def _bundle(prof, params=None):  # type: ignore[no-untyped-def]
+    return run_analysis_with_evidence(prof, default_tools(FakeBackend()), params=params)[1]
+
+
+def by_id(bundle, fid):  # type: ignore[no-untyped-def]
+    return next(f for f in bundle.findings if f.id == fid)
+
+
+def _shape_profile(ploidy: float = 1.90):  # type: ignore[no-untyped-def]
+    """Chr 6 carries segments of 4, 4, 6, 4, 5 copies; the rest sits at 2."""
+    cns = [4.0, 4.0, 6.0, 4.0, 5.0]
+    specs = [("6", 1 + i * 5 * MB, (i + 1) * 5 * MB, cn, cn - 1, 1.0) for i, cn in enumerate(cns)]
+    specs.append(("6", 25 * MB + 1, 170 * MB, 2.0, 1.0, 1.0))
+    for c in ("1", "2", "3"):
+        specs.append((c, 1, 200 * MB, 2.0, 1.0, 1.0))
+    return make_profile(specs, ploidy=ploidy)
+
+
+def test_baseline_range_half_to_even() -> None:
+    assert baseline_range(1.90).text() == "1.50–2.50"  # noqa: RUF001
+    assert baseline_range(1.90).low_inclusive and baseline_range(1.90).high_inclusive
+    r3 = baseline_range(2.59)
+    assert (r3.baseline, r3.low_inclusive, r3.high_inclusive) == (3, False, False)
+    assert baseline_range(3.5).baseline == 4
+
+
+def test_flip_point_baseline_boundary_sides() -> None:
+    above, below = baseline_breakpoints(1.90)
+    assert above[0] == pytest.approx(2.5001) and below[0] == pytest.approx(1.4999)
+    above, below = baseline_breakpoints(2.59)
+    assert above[0] == pytest.approx(3.5) and below[0] == pytest.approx(2.5)
+    assert above == sorted(above) and below == sorted(below, reverse=True)
+    assert all(1.0 <= p <= 8.0 for p in above + below)
+
+
+def test_amplification_breakpoint() -> None:
+    assert amplification_breakpoints([4.0, 6.0, 5.0], 2.0, 1.90) == pytest.approx(
+        [2.0001, 2.5001, 3.0001]
+    )
+    assert amplification_breakpoints([4.0, 4.0], 2.0, 1.90) == pytest.approx([2.0001])
+    assert amplification_breakpoints([3.0], 2.0, 1.90) == []  # already above the ploidy
+
+
+def test_region_flip_point_6p_shape() -> None:
+    bundle = _bundle(_shape_profile())
+    f = next(f for f in bundle.findings if f.id.startswith("region:amplification-6-"))
+    fp = f.flip_point
+    assert fp is not None
+    assert fp.above == pytest.approx(2.0001) and fp.above_call == "split into 2 regions"
+    assert fp.below is None
+
+
+def test_region_shrink_is_not_a_flip() -> None:
+    # 4, 6, 4: just above 2.0 the 4s drop out and the 6 stays one region (boundaries move only)
+    specs = [
+        ("6", 1, 5 * MB, 4.0, 3.0, 1.0),
+        ("6", 5 * MB + 1, 10 * MB, 6.0, 5.0, 1.0),
+        ("6", 10 * MB + 1, 15 * MB, 4.0, 3.0, 1.0),
+        ("6", 15 * MB + 1, 170 * MB, 2.0, 1.0, 1.0),
+        ("1", 1, 200 * MB, 2.0, 1.0, 1.0),
+    ]
+    bundle = _bundle(make_profile(specs, ploidy=1.90))
+    f = next(f for f in bundle.findings if f.id.startswith("region:amplification-6-"))
+    assert f.flip_point is not None
+    # the 6-copy core survives until ploidy 3.0, so the first flip is not at 2.0001
+    assert f.flip_point.above == pytest.approx(3.0001)
+    assert f.flip_point.above_call == ""
+
+
+def test_arm_call_not_informative_on_grid() -> None:
+    bundle = _bundle(_shape_profile(1.9001))
+    arm = next(f for f in bundle.findings if f.id.startswith("arm:") and f.call is not None)
+    assert arm.sensitivity.not_informative
+    assert any("2.0001" in p for p in arm.sensitivity.not_informative)
+    assert arm.sensitivity.not_informative_note == (
+        "baseline stays 2 copies for any ploidy from 1.50–2.50"  # noqa: RUF001
+    )
+    assert "ploidy test not informative" in compact_sensitivity(arm)
+
+
+def test_all_points_not_informative_status() -> None:
+    bundle = _bundle(
+        _shape_profile(),
+        # both altered_fraction nudges fall outside the allowed range: only ploidy points run
+        {"aneuploidy": {"arm.altered_fraction": 1.0, "arm.neutral_fraction": 0.97}},
+    )
+    score = by_id(bundle, "aneuploidy_score")
+    assert score.sensitivity.status == "not_informative"
+    assert compact_sensitivity(score).startswith("ploidy test not informative (baseline stays 2")
+
+
+def test_flip_none_in_range() -> None:
+    # 20 copies stays amplified until ploidy 10, beyond the 1.0-8.0 search range
+    specs = [
+        ("6", 1, 5 * MB, 20.0, 19.0, 1.0),
+        ("6", 5 * MB + 1, 170 * MB, 2.0, 1.0, 1.0),
+        ("1", 1, 200 * MB, 2.0, 1.0, 1.0),
+    ]
+    bundle = _bundle(make_profile(specs, ploidy=1.90))
+    f = next(f for f in bundle.findings if f.id.startswith("region:amplification-6-"))
+    assert f.flip_point is not None and f.flip_point.above is None and f.flip_point.below is None
+
+
+def test_flip_confirmed_by_rerun() -> None:
+    # A baseline boundary where the call does not actually change is skipped: a neutral gene
+    # off chr6 stays neutral at 2.5001 (baseline 3), so flip, if any, is further away or None.
+    bundle = _bundle(_shape_profile())
+    for f in bundle.findings:
+        if f.flip_point and f.flip_point.above is not None:
+            assert f.flip_point.above_call is not None
+            assert f.flip_point.above_call != f.call
+
+
+def test_fga_wgii_get_baseline_range() -> None:
+    bundle = _bundle(_shape_profile())
+    assert by_id(bundle, "fga").baseline_range.baseline == 2
+    assert by_id(bundle, "wgii").baseline_range.baseline == 2

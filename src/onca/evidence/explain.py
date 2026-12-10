@@ -133,9 +133,14 @@ def _sensitivity_text(f: Finding) -> str:
         text = f"holds across {len(s.tested)} checks"
     elif s.status == "changes":
         text = f"changes at: {', '.join(s.changed_at)}"
+    elif s.status == "not_informative":
+        return f"ploidy test not informative ({s.not_informative_note}){_not_applicable_text(f)}"
     else:
         return f"not checked: {s.note or 'no reason recorded'}{_not_applicable_text(f)}"
     text = f"{text} ({s.note})" if s.note else text
+    if s.not_informative:
+        points = ", ".join(s.not_informative)
+        text = f"{text}; ploidy test not informative at {points} ({s.not_informative_note})"
     return text + _not_applicable_text(f)
 
 
@@ -305,9 +310,19 @@ def compact_sensitivity(f: Finding) -> str:
     elif s.status == "changes":
         points = ", ".join(readable_point(p) for p in s.changed_at)
         text = f"changes under sensitivity at: {points}"
+    elif s.status == "not_informative":
+        return f"ploidy test not informative ({s.not_informative_note})"
     else:
         return f"sensitivity not checked: {s.note or 'no reason recorded'}"
-    return f"{text} ({s.note})" if s.note else text
+    text = f"{text} ({s.note})" if s.note else text
+    if s.not_informative:
+        lead = f"ploidy test not informative ({s.not_informative_note})"
+        others = [p for p in s.tested if p not in s.not_informative]
+        if s.status == "holds" and others:
+            return f"{lead}; holds at {', '.join(readable_point(p) for p in others)}"
+        if s.status == "holds":
+            return f"{lead}; {text}"
+    return text
 
 
 def _evidence_table(f: Finding) -> str:

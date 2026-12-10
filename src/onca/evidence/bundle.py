@@ -17,7 +17,7 @@ from pydantic import TypeAdapter, ValidationError
 from onca.atomic import write_directory
 from onca.evidence.model import COLUMNS, EvidenceBundle, Finding, Manifest, TableName
 
-ErrorKind = Literal["missing", "mismatch", "damaged"]
+ErrorKind = Literal["missing", "mismatch", "damaged", "outdated"]
 _REBUILD = "Run `onca evidence build` to rebuild it."
 _FINDINGS = TypeAdapter(list[Finding])
 
@@ -90,7 +90,12 @@ def read_bundle(evidence_dir: Path, results_path: Path) -> EvidenceBundle:
         )
     name = "manifest.json"
     try:
-        manifest = Manifest.model_validate_json((evidence_dir / name).read_text(encoding="utf-8"))
+        raw = json.loads((evidence_dir / name).read_text(encoding="utf-8"))
+        if not isinstance(raw, dict) or raw.get("schema_version") != "2":
+            raise EvidenceError(
+                "outdated", "This evidence was made by an older version of Onca. " + _REBUILD
+            )
+        manifest = Manifest.model_validate(raw)
         name = "findings.json"
         findings = _FINDINGS.validate_json((evidence_dir / name).read_text(encoding="utf-8"))
         name = results_path.name

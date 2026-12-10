@@ -25,6 +25,7 @@ _WHY = {
     "missing": "no evidence folder",
     "mismatch": "the evidence belongs to a different analysis",
     "damaged": "the evidence files are damaged",
+    "outdated": "the evidence was made by an older version of Onca",
 }
 
 

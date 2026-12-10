@@ -4,10 +4,12 @@ from pathlib import Path
 
 import pytest
 
+from onca.evidence import ensure
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
+from onca.evidence.ensure import NeedsInput, ensure_bundle
 from onca.evidence.model import COLUMNS
-from onca.results import write_results
+from onca.results import read_results, write_results
 from onca.tools.registry import default_tools
 from tests.helpers import busy_profile
 from tests.test_cin_signatures import FakeBackend
@@ -81,3 +83,50 @@ def test_failed_write_leaves_previous_bundle(tmp_path: Path, monkeypatch) -> Non
         write_bundle(bundle, tmp_path, rp)
     assert (ev / "manifest.json").read_text() == before
     assert not list(tmp_path.glob(".evidence.tmp-*"))
+
+
+def _make_v1(ev: Path) -> None:
+    manifest = json.loads((ev / "manifest.json").read_text(encoding="utf-8"))
+    manifest["schema_version"] = "1"
+    (ev / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def test_v1_bundle_is_outdated(tmp_path: Path) -> None:
+    ev, rp = _written(tmp_path)
+    _make_v1(ev)
+    with pytest.raises(EvidenceError) as e:
+        read_bundle(ev, rp)
+    assert e.value.kind == "outdated" and "older version of Onca" in str(e.value)
+
+
+def test_manifest_without_schema_version_is_outdated(tmp_path: Path) -> None:
+    ev, rp = _written(tmp_path)
+    manifest = json.loads((ev / "manifest.json").read_text(encoding="utf-8"))
+    del manifest["schema_version"]
+    (ev / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(EvidenceError) as e:
+        read_bundle(ev, rp)
+    assert e.value.kind == "outdated"
+
+
+def test_ensure_bundle_outdated_without_input(tmp_path: Path) -> None:
+    ev, rp = _written(tmp_path)
+    _make_v1(ev)
+    results = read_results(rp)
+    with pytest.raises(NeedsInput) as e:
+        ensure_bundle(rp, results, None)
+    assert "older version of Onca" in str(e.value)
+
+
+def test_ensure_bundle_rebuilds_outdated_with_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ev, rp = _written(tmp_path)
+    _make_v1(ev)
+    results = read_results(rp)
+    profile = busy_profile()
+    monkeypatch.setattr(ensure, "load_matching_profile", lambda *_: (profile, None))
+    monkeypatch.setattr(ensure, "default_tools", lambda: default_tools(FakeBackend()))
+    bundle = ensure_bundle(rp, results, tmp_path / "input.tsv")
+    assert bundle.manifest.schema_version == "2"
+    assert read_bundle(ev, rp).manifest.schema_version == "2"

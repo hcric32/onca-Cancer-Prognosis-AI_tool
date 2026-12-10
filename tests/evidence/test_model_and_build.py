@@ -54,7 +54,8 @@ def test_segments_table_full_precision_and_states() -> None:
     assert rows[0]["total_cn"] == 2.7 and rows[0]["state"] == "gain"
     assert rows[1]["state"] == "loss" and rows[1]["loh"] is True
     assert rows[2]["loh"] is None and rows[2]["major_cn"] is None
-    assert set(rows[0]) == set(COLUMNS["segments"])
+    # above_ploidy is a column from schema 2 that a later task fills
+    assert set(rows[0]) == set(COLUMNS["segments"]) - {"above_ploidy"}
 
 
 def test_every_tool_result_has_findings_with_status() -> None:

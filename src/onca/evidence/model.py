@@ -25,15 +25,46 @@ class Pointer(BaseModel):
     filter: str | None = None
 
 
+class BaselineRange(BaseModel):
+    """The ploidy range over which a finding's baseline copy number stays the same."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    baseline: int
+    low: float
+    high: float
+    low_inclusive: bool
+    high_inclusive: bool
+
+    def text(self) -> str:
+        return f"{self.low:.2f}–{self.high:.2f}"  # noqa: RUF001
+
+
+class FlipPoint(BaseModel):
+    """The nearest tested ploidies just above and below the cutoff where the call changes.
+    `above`/`below` are the tested ploidy (cutoff +/- 0.0001); `*_call` is the new call there
+    ("" = no longer called, "split into N regions" for regions)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    above: float | None = None
+    above_call: str | None = None
+    below: float | None = None
+    below_call: str | None = None
+
+
 class Sensitivity(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    status: Literal["holds", "changes", "not_checked"]
+    status: Literal["holds", "changes", "not_checked", "not_informative"]
     tested: list[str] = Field(default_factory=list)
     changed_at: list[str] = Field(default_factory=list)
     # Grid points this call cannot depend on (e.g. ploidy for WGD): never counted or run.
     not_applicable: list[str] = Field(default_factory=list)
     note: str | None = None
+    # Grid points that could not change this call (labels), and why.
+    not_informative: list[str] = Field(default_factory=list)
+    not_informative_note: str | None = None
 
 
 class Validation(BaseModel):
@@ -45,6 +76,11 @@ class Validation(BaseModel):
     # Failed known-biology checks on this finding's gene, arm or tool, each with the cancer
     # type it failed in (bracketed); never filtered by the analysed tumour's cancer type.
     failed_checks: list[str] = Field(default_factory=list)
+    method: Literal["validated", "not_validated", "not_applicable"] = "not_validated"
+    method_reason: str | None = None
+    biology_passed: int = 0
+    biology_total: int = 0
+    input: Literal["supplied", "computed"] = "computed"
 
 
 class Source(BaseModel):
@@ -83,6 +119,8 @@ class Finding(BaseModel):
     source: Source = Field(default_factory=lambda: Source(input_columns=[], citation=""))
     validation: Validation = Field(default_factory=lambda: Validation(validated=False))
     qc_warnings: list[str] = Field(default_factory=list)
+    baseline_range: BaselineRange | None = None
+    flip_point: FlipPoint | None = None
 
 
 class ToolEvidence(BaseModel):
@@ -106,7 +144,7 @@ class TableInfo(BaseModel):
 class Manifest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal["1"] = "1"
+    schema_version: Literal["2"] = "2"
     onca_version: str
     created_at: str
     results_sha256: str = ""
@@ -135,6 +173,8 @@ COLUMNS: dict[TableName, dict[str, str]] = {
         "baseline": "baseline copy number (rounded ploidy)",
         "state": "gain, loss or neutral against the baseline (segment rounded, as for FGA)",
         "loh": "true when minor copy number < 0.5 and total >= 0.5; empty without alleles",
+        "above_ploidy": "true when the segment is above the baseline (gain) at the analysed "
+        "ploidy; empty when not applicable",
     },
     "arms": {
         "arm": "chromosome arm (Taylor et al. 2018)",
@@ -164,6 +204,11 @@ COLUMNS: dict[TableName, dict[str, str]] = {
         "borderline": "true when |margin| <= gene.borderline",
         "region_id": "amplified or deep-deleted region containing the gene, when the gene is in "
         "that state",
+        "arm": "chromosome arm containing the gene",
+        "arm_call": "call of that arm: gain, loss, neutral or not_called",
+        "shown_in": "report sections that show this gene, separated by ;",
+        "state_share": "share of the gene's covered length at its lowest copy number (min_cn)",
+        "other_cn": "other copy numbers under the gene, separated by ;",
     },
     "regions": {
         "region_id": "stable region identifier <type>-<chromosome>-<start>",
@@ -175,6 +220,11 @@ COLUMNS: dict[TableName, dict[str, str]] = {
         "segment_ids": "segments merged into the region (across unmeasured gaps of up to "
         "region.max_gap bp), separated by ;",
         "genes": "panel genes overlapping the region's segments, separated by ;",
+        "arms": "chromosome arms the region lies on, separated by ;",
+        "arm_calls": "calls of those arms, separated by ;",
+        "base_cn": "length-weighted median total copy number of the region's segments",
+        "peaks": "segments in the region with copy number at least the median + 1.0, "
+        "separated by ;",
     },
     "sensitivity": {
         "finding_id": "finding re-tested",
@@ -216,9 +266,18 @@ def precision_label(kind: Kind) -> str:
 def make_finding(*, kind: Kind, value: object, **fields: Any) -> Finding:
     """A finding whose display, display_precision and precision_basis follow the precision
     table for `kind`; `fields` are the remaining Finding fields."""
+    shown = display(kind, value)
+    if (
+        kind == "fraction"
+        and shown == "0%"
+        and isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and value > 0
+    ):
+        shown = "<0.01%" if value < 0.0001 else "<1%"
     return Finding(
         value=cast(FindingValue, value),
-        display=display(kind, value),
+        display=shown,
         display_precision=precision_label(kind),
         precision_basis=basis(kind),
         **fields,

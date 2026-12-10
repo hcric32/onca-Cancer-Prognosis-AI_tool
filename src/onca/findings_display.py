@@ -922,10 +922,12 @@ def _conditions(
     estimate: float | None = None,
     flip: FlipPoint | None = None,
     supplied: bool = False,
+    call: str | None = None,
 ) -> str:
     """The sensitivity points a call changes at: the ploidy shifts in words, then the others as
-    readable points. With a flip point a shift is "just above ploidy 2.00" (the cutoff the
-    call changes at); without one it is the tested grid values."""
+    readable points. A shift on a side whose flip point gives this outcome (`call`; None = the
+    only outcome) is worded as the cutoff: "just above ploidy 2.00"; the other shifts keep the
+    tested grid values in a bracket."""
     shifts: list[tuple[float, float]] = []
     others: list[str] = []
     for label in changed_at:
@@ -936,39 +938,48 @@ def _conditions(
             others.append(label)
     shifts.sort(key=lambda s: abs(s[0]))
     owner = "your ploidy" if supplied else "Onca's ploidy estimate"
+    estimate_word = "your ploidy" if supplied else "Onca's estimate"
+    moves: list[str] = []
+    grid: list[tuple[float, float]] = []
+    for sign in (1, -1):
+        side = [x for x in shifts if x[0] * sign > 0]
+        if not side:
+            continue
+        point = call_there = None
+        if flip is not None:
+            point, call_there = (
+                (flip.above, flip.above_call) if sign > 0 else (flip.below, flip.below_call)
+            )
+        if point is not None and (call is None or call == (call_there or "")):
+            if sign > 0:
+                moves.append(f"just above ploidy {point - EPS_TEST:.2f}")
+            elif call_there == "amplification":  # tested exactly at the inclusive cutoff
+                moves.append(f"at ploidy {point:.2f} or below")
+            else:
+                moves.append(f"just below ploidy {point + EPS_TEST:.2f}")
+        else:
+            grid += side
     parts: list[str] = []
-    if shifts:
-        moves = []
-        old = []
+    if moves:
+        parts.append(f"if {owner} is {' or '.join(moves)}")
+    if grid:
+        grid.sort(key=lambda x: abs(x[0]))
+        words = []
         for word, sign in (("raised", 1), ("lowered", -1)):
-            point = None
-            if flip is not None:
-                point = flip.above if sign > 0 else flip.below
-            amounts = [f"{abs(d):.2f}" for d, _ in shifts if d * sign > 0]
-            if point is not None and amounts:
-                cutoff = point - EPS_TEST if sign > 0 else point + EPS_TEST
-                side = "above" if sign > 0 else "below"
-                moves.append(f"just {side} ploidy {cutoff:.2f}")
-            elif amounts:
-                old.append(f"{word} by {' or '.join(amounts)}")
-        if moves:
-            text = f"if {owner} is {' or '.join(moves)}"
-            if old:
-                text += f", or {owner} is {' or '.join(old)}"
-            parts.append(text)
-        elif old:
-            values = _join([f"{v:.4f}" for _, v in shifts])
-            shown = f"{estimate if estimate is not None else shifts[0][1] - shifts[0][0]:.4f}"
-            who = "your ploidy" if supplied else "Onca's estimate"
-            inner = f"tested at {values}; {who} {shown}"
-            if estimate is not None:
-                moved = next((v for _, v in shifts if round(v) != round(estimate)), None)
-                if moved is not None:
-                    inner += (
-                        f"; the baseline copy number changes from {round(estimate)} to "
-                        f"{round(moved)} at these values"
-                    )
-            parts.append(f"if ploidy is {' or '.join(old)} ({inner})")
+            amounts = [f"{abs(d):.2f}" for d, _ in grid if d * sign > 0]
+            if amounts:
+                words.append(f"{word} by {' or '.join(amounts)}")
+        values = _join([f"{v:.4f}" for _, v in grid])
+        shown = f"{estimate if estimate is not None else grid[0][1] - grid[0][0]:.4f}"
+        inner = f"tested at {values}; {estimate_word} {shown}"
+        if estimate is not None:
+            moved = next((v for _, v in grid if round(v) != round(estimate)), None)
+            if moved is not None:
+                inner += (
+                    f"; the baseline copy number changes from {round(estimate)} to "
+                    f"{round(moved)} at these values"
+                )
+        parts.append(f"if ploidy is {' or '.join(words)} ({inner})")
     if others:
         parts.append(f"at {', '.join(readable_point(o) for o in others)}")
     return " or ".join(parts)
@@ -1064,7 +1075,8 @@ def _region_line(
     text = f"{n} {noun} {_plural(n, 'region')} ({where}) "
     if outcomes:
         text += " or ".join(
-            f"{_region_outcome(call, spans, n)} {_conditions(labels, estimate, flip, supplied)}"
+            f"{_region_outcome(call, spans, n)} "
+            f"{_conditions(labels, estimate, flip, supplied, call)}"
             for call, spans, labels in outcomes
         )
     else:  # no row says what happens: name the change only
@@ -1094,7 +1106,7 @@ def _one_call_line(
     per outcome when the call changes differently at different points."""
     old = call_word(f.call or "")
     text = f"{name} ({old}) " + " or ".join(
-        f"{_becomes(call, 1)} {_conditions(labels, estimate, f.flip_point, supplied)}"
+        f"{_becomes(call, 1)} {_conditions(labels, estimate, f.flip_point, supplied, call)}"
         for call, _, labels in outcomes
     )
     return AssumptionLine(text=text, finding_ids=[f.id])
@@ -1206,7 +1218,7 @@ def _value_line(
     old = f.display or call_word(f.call or "")
     head = f"{f.title} {old}" if _num(old) is not None else f"{f.title} ({old})"
     clauses = [
-        f"{call_word(call)} {_conditions(labels, estimate, f.flip_point, supplied)}"
+        f"{call_word(call)} {_conditions(labels, estimate, f.flip_point, supplied, call)}"
         for call, _, labels in outcomes
     ]
     return f"{head} becomes {' or '.join(clauses)}"

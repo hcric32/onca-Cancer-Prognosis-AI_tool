@@ -197,3 +197,26 @@ def test_gene_gain_flips_to_amplification_at_exact_ploidy() -> None:
     assert f.flip_point.below is not None
     assert f.flip_point.below_call == "amplification"
     assert f.flip_point.below < 2.05
+    from onca import params as P
+
+    factor = P.value({}, "gene.amp_ploidy_factor")
+    assert f.flip_point.below == pytest.approx(4 / factor)
+
+
+def test_real_pipeline_gene_gain_line_wording() -> None:
+    from onca.annotation import gene_panel
+    from onca.findings_display import assumption_lines
+    from onca.genome import GenomeBuild
+
+    g = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "CCND1")
+    specs = [
+        ("11", 1, g.start - 1, 2.0, 1.0, 1.0),
+        ("11", g.start, g.end, 4.0, 3.0, 1.0),
+        ("11", g.end + 1, 135 * MB, 2.0, 1.0, 1.0),
+        ("1", 1, 200 * MB, 2.0, 1.0, 1.0),
+    ]
+    results, bundle = run_analysis_with_evidence(
+        make_profile(specs, ploidy=2.05), default_tools(FakeBackend())
+    )
+    line = next(x for x in assumption_lines(bundle, results) if "gene:CCND1" in x.finding_ids)
+    assert " or below" in line.text and "tested at" not in line.text

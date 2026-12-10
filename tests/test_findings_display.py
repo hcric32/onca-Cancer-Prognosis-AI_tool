@@ -930,7 +930,7 @@ def test_flip_point_wording() -> None:
 
 
 def test_assumption_line_says_your_ploidy() -> None:
-    from onca.evidence.model import FlipPoint, Validation
+    from onca.evidence.model import FlipPoint
 
     results, bundle = _two_amps()
     ids = _amp_ids(bundle)[:1]
@@ -945,7 +945,6 @@ def test_assumption_line_says_your_ploidy() -> None:
     bundle = _replace(bundle, ids[0], flip_point=FlipPoint(above=2.0001, above_call=""))
     line = assumption_lines(bundle, results)[0]
     assert "your ploidy" in line.text and "Onca's estimate" not in line.text
-    assert Validation is not None
 
 
 def test_not_informative_line_first_and_not_borderline() -> None:
@@ -991,3 +990,28 @@ def test_other_genes_entry_keeps_symbol_without_table_row() -> None:
     ev = [*f.evidence, Pointer(table="genes", key_column="symbol", keys=["ZZZNOROW"])]
     _, entry = _other_genes_entry(f.model_copy(update={"evidence": ev}), bundle)
     assert any("ZZZNOROW" in d for d in entry.detail)
+
+
+def test_flip_wording_applies_only_to_the_outcome_it_belongs_to() -> None:
+    from onca.evidence.model import FlipPoint
+    from onca.findings_display import _conditions
+
+    flip = FlipPoint(above=2.0001, above_call="gain")
+    up = ["ploidy +0.50 (2.5000)"]
+    assert (
+        _conditions(up, 2.0, flip, False, "gain")
+        == "if Onca's ploidy estimate is just above ploidy 2.00"
+    )
+    grid = _conditions(up, 2.0, flip, False, "amplification")
+    assert "just above" not in grid
+    assert "raised by 0.50 (tested at 2.5000; Onca's estimate 2.0000" in grid
+    mixed = _conditions(
+        [*up, "ploidy -0.50 (1.5000)"], 2.0, FlipPoint(above=2.0001, above_call="gain"), True, None
+    )
+    assert (
+        "just above ploidy 2.00 or if ploidy is lowered by 0.50 (tested at 1.5000; your ploidy"
+        in mixed
+    )
+    inclusive = FlipPoint(below=1.8, below_call="amplification")
+    text = _conditions(["ploidy -0.20 (1.8000)"], 2.0, inclusive, False, "amplification")
+    assert "at ploidy 1.80 or below" in text

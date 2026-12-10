@@ -858,19 +858,53 @@ def test_report_gene_coverage_fails_on_dropped_gene() -> None:
 
 def test_region_label_keeps_genes_when_cited_first() -> None:
     from onca.agent.report import RenderedClaim, claim_links
+    from onca.evidence.build import run_analysis_with_evidence
     from onca.findings_display import build_findings
+    from tests.test_cin_signatures import FakeBackend
+    from tests.test_findings_display import _with_pieces
 
-    results, bundle = _pair()
+    profile = _with_pieces({"6": [(43_000_000, 44_000_000, 8.0)]})
+    results, bundle = run_analysis_with_evidence(profile, default_tools(FakeBackend()))
     view = build_findings(bundle, results)
-    row = next((g for g in bundle.tables["genes"] if g.get("region_id")), None)
-    if row is None:
-        pytest.skip("no gene in a region in the synthetic bundle")
+    entries = {e.finding_id for g in view.groups for e in g.entries}
+    row = next(g for g in bundle.tables["genes"] if g.get("region_id"))
     rid = f"region:{row['region_id']}"
-    claim = RenderedClaim(text="x", citations=[rid, f"gene:{row['symbol']}"], closing=None)
-    if rid not in {e.finding_id for g in view.groups for e in g.entries}:
-        pytest.skip("region has no entry")
+    assert rid in entries
+    claim = RenderedClaim(
+        section="summary",
+        kind="observation",
+        text="x",
+        citations=[rid, f"gene:{row['symbol']}"],
+        not_validated=False,
+    )
     links = claim_links(claim, view, bundle)
     assert str(row["symbol"]) in links[0].label
+
+
+def test_render_fails_when_a_changed_gene_is_dropped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from onca.agent import report as report_mod
+
+    ra, _ = agent(tmp_path, GOOD)
+    results, bundle = _pair()
+    report = ra.generate(results, bundle)
+    report_document(report, results, bundle)  # a normal render passes
+    symbol = next(str(g["symbol"]) for g in bundle.tables["genes"] if g.get("shown_in"))
+    real = report_mod.build_findings
+
+    def dropping(b, r):  # type: ignore[no-untyped-def]
+        view = real(b, r)
+        for g in view.groups:
+            for e in g.entries:
+                e.evidence = e.evidence.replace(symbol, "")
+                e.detail = [d.replace(symbol, "") for d in e.detail]
+                e.peaks = e.peaks.replace(symbol, "") if e.peaks else e.peaks
+        return view
+
+    monkeypatch.setattr(report_mod, "build_findings", dropping)
+    with pytest.raises(ReportError, match=symbol):
+        report_document(report, results, bundle)
 
 
 def test_empty_status_has_no_dangling_separator() -> None:

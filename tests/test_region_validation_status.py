@@ -84,6 +84,7 @@ def test_sex_chromosome_region_not_validated(monkeypatch: pytest.MonkeyPatch) ->
             audit_ids=[],
             ruleset_version="x",
             generated_at="2026-01-01T00:00:00+00:00",
+            evidence_sha256="0" * 64,
         ),
         results,
         bundle,
@@ -128,6 +129,7 @@ def test_saved_region_finding_loads(tmp_path: Path) -> None:
         audit_ids=[],
         ruleset_version="x",
         generated_at="2026-01-01T00:00:00+00:00",
+        evidence_sha256="0" * 64,
     )
     md = render_markdown(report, loaded.results, loaded.bundle)
-    assert "## Evidence" in md and "## Methods" in md
+    assert "## Findings by genome location" in md and "## Methods" in md

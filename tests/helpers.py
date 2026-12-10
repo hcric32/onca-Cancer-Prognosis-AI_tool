@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import functools
+
 import pytest
 
 from onca import validation_status as vs
+from onca.evidence.model import EvidenceBundle
 from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.known_biology import CheckOutcome
 from onca.models import CopyNumberSegment, TumourProfile
@@ -154,3 +157,15 @@ def patch_validated(monkeypatch: pytest.MonkeyPatch, *keys: str) -> None:
     for key in keys:
         status[key] = status[key].model_copy(update={"validated": True})
     monkeypatch.setattr(vs, "load_validation_status", lambda: status)
+
+
+@functools.cache
+def any_bundle() -> EvidenceBundle:
+    """A real evidence bundle (busy profile, no sensitivity runs) for rendering tests whose
+    results come from elsewhere; built once per session. Do not mutate it."""
+    from onca.evidence.build import run_analysis_with_evidence
+    from onca.tools.registry import default_tools
+
+    _, bundle = run_analysis_with_evidence(busy_profile(), default_tools(), sensitivity=False)
+    assert bundle is not None
+    return bundle

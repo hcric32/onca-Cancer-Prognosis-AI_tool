@@ -28,7 +28,7 @@ from onca.qc import (
 )
 from onca.results import AnalysisResults, write_results
 from onca.tools.registry import default_tools
-from tests.helpers import busy_profile
+from tests.helpers import any_bundle, busy_profile
 from tests.test_cin_signatures import FakeBackend
 from tests.test_qc import many_hds, noisy_cut
 
@@ -48,6 +48,7 @@ def _report() -> Report:
         audit_ids=[],
         ruleset_version=RULESET_VERSION,
         generated_at="2026-01-01T00:00:00+00:00",
+        evidence_sha256="0" * 64,
     )
 
 
@@ -84,9 +85,9 @@ def test_table_and_not_run_line():
 
 def test_report_has_input_quality_section_after_summary():
     results, _ = _failing()
-    md = render_markdown(_report(), results)
+    md = render_markdown(_report(), results, any_bundle())
     headings = [line for line in md.splitlines() if line.startswith("## ")]
-    assert headings[:2] == ["## Summary", "## Input quality"]
+    assert headings[0] == "## Summary" and "## Input quality" in headings
     section = md.split("## Input quality\n")[1].split("\n## ")[0]
     assert verdict_line(results.qc) in section
     assert check_table_markdown(results.qc)[0] in section
@@ -103,7 +104,7 @@ def test_report_caveats_carry_verdict_and_check_sentences():
 
 
 def test_report_for_pre_qc_results():
-    md = render_markdown(_report(), _old())
+    md = render_markdown(_report(), _old(), any_bundle())
     assert "## Input quality" in md and QUALITY_NOT_RUN_TEXT in md
 
 

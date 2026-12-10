@@ -20,7 +20,7 @@ from onca.type_panel_display import (
     panel_source,
     panel_unavailable,
 )
-from tests.helpers import busy_profile
+from tests.helpers import any_bundle, busy_profile
 from tests.test_type_panel_compute import _compute, _run
 
 
@@ -243,6 +243,7 @@ def _report() -> Report:
         audit_ids=[],
         ruleset_version="1",
         generated_at="2026-12-09T00:00:00+00:00",
+        evidence_sha256="0" * 64,
     )
 
 
@@ -256,12 +257,13 @@ def test_report_omits_old_reference_lines_when_panel_present(results):
 
 
 def test_report_shows_panel_section(results):
-    md = render_markdown(_report(), results)
+    md = render_markdown(_report(), results, any_bundle())
     assert f"### {panel_heading(results.type_panel)}" in md
-    assert md.index("## Genome state") < md.index("### How this tumour compares with TCGA")
-    # Placed with the reference-cohort comparison it overlaps (report review 2026-12-10).
-    assert md.index("## Comparison with the reference") < md.index("### How this tumour compares")
-    assert md.index("### How this tumour compares") < md.index("## Caveats")
+    # Its own section, titled with the type (traceable report, spec 5.1).
+    heading = f"## Comparison with TCGA {results.type_panel.cancer_type}"
+    assert md.index("## Evolution path") < md.index(heading)
+    assert md.index(heading) < md.index("### How this tumour compares")
+    assert md.index("### How this tumour compares") < md.index("## Input quality")
 
 
 def test_departures_line_says_why_when_not_doubled():

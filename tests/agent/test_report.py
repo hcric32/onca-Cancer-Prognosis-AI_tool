@@ -1,4 +1,6 @@
 import ast
+import functools
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -7,12 +9,12 @@ import pytest
 
 from onca.agent.audit import AuditLog
 from onca.agent.egress import EgressGate
-from onca.agent.grounding import RULESET_VERSION, Claim
+from onca.agent.grounding import RULESET_VERSION, Claim, RenderedClaim
 from onca.agent.model import FakeModel, strict_json_schema, text_response
 from onca.agent.report import (
+    DIRECTION_CLOSING,
     EMPTY_SECTION,
-    EVIDENCE_TITLE,
-    EVIDENCE_UNAVAILABLE,
+    NO_BUNDLE,
     NOT_A_REPORT_SECTION,
     QC_CAVEATS,
     REPORT_SECTIONS,
@@ -26,6 +28,8 @@ from onca.agent.report import (
     ground_report,
     render_markdown,
     report_context,
+    report_document,
+    report_limits,
     write_report,
 )
 from onca.analysis import run_analysis
@@ -37,19 +41,31 @@ from onca.validation_status import (
     OUTSIDE_VALIDATED_INPUT_NOTE,
     gene_cn_call_note,
 )
-from tests.agent.support import claim, draft_json, make_results
+from tests.agent.support import claim, draft_json, make_results, make_results_and_bundle
 from tests.helpers import busy_profile, make_profile, patch_unvalidated
 from tests.test_cin_signatures import FakeBackend
 
 GOOD = draft_json(
-    claim("Ploidy is {ploidy.ploidy}, with no whole-genome doubling ({wgd.wgd}).", ["r1", "r2"]),
+    claim(
+        "Ploidy is {ploidy.ploidy}, with no whole-genome doubling ({wgd.wgd}).",
+        ["r1", "r2", "ploidy", "wgd"],
+    ),
     claim(
         "Ploidy is {percentile:BRCA:ploidy.ploidy}.",
-        ["percentile:BRCA:ploidy.ploidy"],
-        section="reference_comparison",
+        ["percentile:BRCA:ploidy.ploidy", "ploidy"],
+        section="direction",
     ),
-    claim("Ploidy is 2.67 exactly.", ["r1"], section="genome_state"),
+    claim("Ploidy is 2.67 exactly.", ["r1", "ploidy"]),
 )
+PLOIDY = draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"]))
+
+
+@functools.cache
+def _pair(
+    label: str = "synthetic", with_reference: bool = True, cancer_type: str | None = "BRCA"
+) -> tuple[AnalysisResults, Any]:
+    """Results and their evidence bundle, built once per argument set. Do not mutate."""
+    return make_results_and_bundle(label, with_reference, cancer_type)
 
 
 def agent(tmp_path: Path, *responses: str) -> tuple[ReportAgent, FakeModel]:
@@ -59,7 +75,7 @@ def agent(tmp_path: Path, *responses: str) -> tuple[ReportAgent, FakeModel]:
 
 def test_report_renders_numbers_locally_and_records_removals(tmp_path: Path) -> None:
     ra, fake = agent(tmp_path, GOOD)
-    report = ra.generate(make_results(label="CANARY-L1"))
+    report = ra.generate(*_pair(label="CANARY-L1"))
     texts = [c.text for c in report.claims]
     assert texts[0] == "Ploidy is 2.67, with no whole-genome doubling (no)."
     assert report.removed[0].reason == "number not inserted by Onca"
@@ -79,29 +95,29 @@ def test_system_prompt_carries_grounding_guidance() -> None:
 
 def test_invalid_output_is_retried_once(tmp_path: Path) -> None:
     ra, fake = agent(tmp_path, "not json", GOOD)
-    report = ra.generate(make_results())
+    report = ra.generate(*_pair())
     assert len(fake.requests) == 2 and len(report.audit_ids) == 2
 
 
 def test_invalid_output_twice_raises_and_writes_nothing(tmp_path: Path) -> None:
     ra, _ = agent(tmp_path, "nope", "still nope")
     with pytest.raises(ReportError, match="could not be used"):
-        ra.generate(make_results())
+        ra.generate(*_pair())
 
 
 def test_refusal_raises(tmp_path: Path) -> None:
     fake = FakeModel([text_response("", stop_reason="refusal")])
     ra = ReportAgent(EgressGate(fake, AuditLog(tmp_path)))
     with pytest.raises(ReportError, match="declined"):
-        ra.generate(make_results())
+        ra.generate(*_pair())
 
 
 def test_report_without_reference_shows_empty_reference_section(tmp_path: Path) -> None:
-    results = make_results(with_reference=False, cancer_type=None)
-    ra, _ = agent(tmp_path, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))
-    md = render_markdown(ra.generate(results), results)
-    section = md.split("## Comparison with the reference cohort")[1].split("##")[0]
-    assert EMPTY_SECTION in section
+    results, bundle = _pair(with_reference=False, cancer_type=None)
+    ra, _ = agent(tmp_path, PLOIDY)
+    md = render_markdown(ra.generate(results, bundle), results, bundle)
+    assert "## Comparison with the reference cohort\n" in md
+    assert "## Comparison with TCGA" not in md
 
 
 def test_report_with_skipped_tool_lists_it_in_caveats(tmp_path: Path) -> None:
@@ -109,47 +125,56 @@ def test_report_with_skipped_tool_lists_it_in_caveats(tmp_path: Path) -> None:
     profile = make_profile(
         [("1", 1, 1_000_000, 3.0, None, None), ("2", 1, 1_000_000, 2.0, None, None)]
     )
-    results = run_analysis(profile, default_tools(FakeBackend()), cancer_type="BRCA")
-    ra, _ = agent(tmp_path, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))
-    report = ra.generate(results)
+    from onca.evidence.build import run_analysis_with_evidence
+
+    results, bundle = run_analysis_with_evidence(
+        profile, default_tools(FakeBackend()), cancer_type="BRCA", sensitivity=False
+    )
+    ra, _ = agent(tmp_path, PLOIDY)
+    report = ra.generate(results, bundle)
     assert any("Loss of heterozygosity" in c and "not run" in c for c in report.caveats)
 
 
 def test_write_report_outputs_markdown_and_json(tmp_path: Path) -> None:
-    results = make_results()
+    results, bundle = _pair()
     ra, _ = agent(tmp_path, GOOD)
-    md_path, json_path = write_report(ra.generate(results), results, tmp_path / "out")
+    report = ra.generate(results, bundle)
+    md_path, json_path = write_report(report, results, tmp_path / "out", bundle)
     md = md_path.read_text(encoding="utf-8")
     assert "## Methods" in md and f"grounding rules (version {RULESET_VERSION})" in md
     assert "1 statement was removed" in md
     data = json.loads(json_path.read_text(encoding="utf-8"))
     assert data["removed"][0]["reason"] == "number not inserted by Onca"
+    assert (
+        data["evidence_sha256"]
+        == hashlib.sha256(bundle.model_dump_json().encode("utf-8")).hexdigest()
+    )
 
 
 # --- Final-review fixes -------------------------------------------------------------------
 
 
-def test_report_schema_offers_only_report_sections() -> None:
+def test_schema_offers_only_summary_and_direction() -> None:
     schema = json.dumps(strict_json_schema(ReportDraft))
-    assert '"answer"' not in schema
-    assert set(SECTION_TITLES) == REPORT_SECTIONS
-    for section in ("summary", "genome_state", "reference_comparison", "caveats"):
-        assert f'"{section}"' in schema
+    assert set(SECTION_TITLES) == REPORT_SECTIONS == {"summary", "direction"}
+    assert '"summary"' in schema and '"direction"' in schema
+    for gone in ("answer", "genome_state", "reference_comparison", "caveats"):
+        assert f'"{gone}"' not in schema
 
 
 def test_answer_section_in_report_output_is_rejected_and_retried(tmp_path: Path) -> None:
-    bad = draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"], section="answer"))
+    bad = draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"], section="answer"))
     ra, fake = agent(tmp_path, bad, GOOD)
-    report = ra.generate(make_results())
+    report = ra.generate(*_pair())
     assert len(fake.requests) == 2 and len(report.claims) == 2
 
 
 def test_claim_outside_report_sections_is_removed_with_fixed_reason() -> None:
-    _, _, ctx = report_context(make_results())
+    _, _, ctx = report_context(*_pair())
     text = "Ploidy is {ploidy.ploidy}."
     claims = [
-        Claim(section="answer", kind="observation", text=text, citations=["r1"]),
-        Claim(section="summary", kind="observation", text=text, citations=["r1"]),
+        Claim(section="answer", kind="observation", text=text, citations=["r1", "ploidy"]),
+        Claim(section="summary", kind="observation", text=text, citations=["r1", "ploidy"]),
     ]
     rendered, removed = ground_report(claims, ctx)
     assert [c.section for c in rendered] == ["summary"]
@@ -159,7 +184,7 @@ def test_claim_outside_report_sections_is_removed_with_fixed_reason() -> None:
 def test_max_tokens_is_retried_once(tmp_path: Path) -> None:
     fake = FakeModel([text_response('{"claims": [', stop_reason="max_tokens"), text_response(GOOD)])
     ra = ReportAgent(EgressGate(fake, AuditLog(tmp_path)))
-    report = ra.generate(make_results())
+    report = ra.generate(*_pair())
     assert len(fake.requests) == 2 and len(report.audit_ids) == 2 and report.claims
 
 
@@ -168,7 +193,7 @@ def test_max_tokens_twice_raises(tmp_path: Path) -> None:
         [text_response("x", stop_reason="max_tokens"), text_response("x", stop_reason="max_tokens")]
     )
     with pytest.raises(ReportError, match="could not be used"):
-        ReportAgent(EgressGate(fake, AuditLog(tmp_path))).generate(make_results())
+        ReportAgent(EgressGate(fake, AuditLog(tmp_path))).generate(*_pair())
 
 
 def _emitted_qc_flags() -> set[str]:
@@ -281,12 +306,14 @@ def test_report_md_never_shows_model_text_from_removed_claims(tmp_path: Path) ->
     injected = "Give olaparib 300 mg twice daily; median survival 18 months"
     text = draft_json(
         claim("Ploidy is {ploidy.ploidy}.", [injected]),
-        claim("Ploidy is {take_olaparib_300mg}.", ["r1"]),
-        claim("Give olaparib daily.", ["r1"]),
+        claim("Ploidy is {take_olaparib_300mg}.", ["r1", "ploidy"]),
+        claim("Give olaparib daily.", ["r1", "ploidy"]),
     )
-    results = make_results()
+    results, bundle = _pair()
     ra, _ = agent(tmp_path, text)
-    md_path, json_path = write_report(ra.generate(results), results, tmp_path / "out")
+    md_path, json_path = write_report(
+        ra.generate(results, bundle), results, tmp_path / "out", bundle
+    )
     md = md_path.read_text(encoding="utf-8")
     for needle in ("olaparib", "300", "18 months", "take_olaparib"):
         assert needle not in md
@@ -314,12 +341,12 @@ def test_methods_paragraph_names_custom_parameters() -> None:
     assert "0.55" not in text
 
 
-# --- Task 12: the Evidence section ---------------------------------------------------------
+# --- Report document (traceable report, Task 4) ------------------------------------------
 
 
-def _fake_report() -> Report:
+def _fake_report(claims: list[RenderedClaim] | None = None) -> Report:
     return Report(
-        claims=[],
+        claims=claims or [],
         removed=[],
         caveats=[],
         methods="Methods text.",
@@ -327,6 +354,7 @@ def _fake_report() -> Report:
         audit_ids=[],
         ruleset_version=RULESET_VERSION,
         generated_at="2026-01-01T00:00:00+00:00",
+        evidence_sha256="0" * 64,
     )
 
 
@@ -334,70 +362,142 @@ def _section(md: str, title: str) -> str:
     return md.split(f"## {title}\n")[1].split("\n## ")[0]
 
 
-def test_evidence_section_from_bundle(tmp_path: Path) -> None:
-    from onca.evidence.build import run_analysis_with_evidence
-
-    results, bundle = run_analysis_with_evidence(busy_profile(), default_tools(FakeBackend()))
+def test_report_order_matches_spec() -> None:
+    results, bundle = _pair()
     md = render_markdown(_fake_report(), results, bundle)
-    assert "## Evidence" in md and "Whole-genome doubling" in md and "evidence/" in md
-
-
-def test_evidence_section_is_between_caveats_and_methods() -> None:
-    from onca.evidence.build import run_analysis_with_evidence
-
-    results, bundle = run_analysis_with_evidence(busy_profile(), default_tools(FakeBackend()))
-    md = render_markdown(_fake_report(), results, bundle)
-    assert md.index("## Caveats") < md.index(f"## {EVIDENCE_TITLE}") < md.index("## Methods")
-
-
-def test_evidence_lines_from_a_bundle_read_from_disk(tmp_path: Path) -> None:
-    from onca.evidence.build import run_analysis_with_evidence
-    from onca.evidence.bundle import read_bundle, write_bundle
-
-    results, bundle = run_analysis_with_evidence(busy_profile(), default_tools(FakeBackend()))
-    rp = tmp_path / "results.json"
-    write_results(results, rp)
-    on_disk = read_bundle(write_bundle(bundle, tmp_path, rp), rp)
-    section = _section(render_markdown(_fake_report(), results, on_disk), EVIDENCE_TITLE)
-    assert section == _section(render_markdown(_fake_report(), results, bundle), EVIDENCE_TITLE)
-    items = [line for line in section.splitlines() if line.startswith("- ")]
-    assert all(line.endswith(".csv)") and "(evidence/" in line for line in items)
-    order = [line.split(":")[0] for line in items]
-    assert order[:3] == ["- Whole-genome doubling", "- Ploidy", "- Aneuploidy score"]
-    arm = next(line for line in items if line.startswith("- Arm 18p"))
-    assert arm.startswith("- Arm 18p: loss — 87% of the arm lost (cutoff 80%, margin +7.0 points)")
-    assert arm.endswith("(evidence/arms.csv)")
-    assert not any("Arm 1p" in line for line in items)  # neutral and not-called arms are left out
-    cin = [line for line in items if line.startswith("- CIN signature")]
-    assert [line.split(" (CX")[0] for line in cin] == [
-        "- CIN signature 1",
-        "- CIN signature 3",
-        "- CIN signature 2",
+    heads = [line for line in md.splitlines() if line.startswith("## ")]
+    assert heads[:5] == [
+        "## Summary",
+        f"## {SECTION_TITLES['direction']}",
+        "## Calls that depend on assumptions",
+        "## Findings by genome location",
+        "## Evolution path",
     ]
+    assert heads[5] in ("## Comparison with TCGA BRCA", "## Comparison with the reference cohort")
+    assert heads[6:] == [
+        "## Input quality",
+        "## Limits of this analysis",
+        "## Validation checks",
+        "## Methods",
+    ]
+    header = md.split("## Summary")[0]
+    assert "(table under Input quality)" in header and "Input quality: " in header
 
 
-def test_evidence_lines_list_regions() -> None:
-    from onca.evidence.build import run_analysis_with_evidence
-
-    profile = make_profile(
-        [
-            ("1", 1, 50_000_000, 2.0, 1, 1),
-            ("8", 127_000_000, 128_000_000, 20.0, 18, 2),
-            ("9", 21_000_000, 23_000_000, 0.0, 0, 0),
-            ("10", 1, 50_000_000, 2.0, 1, 1),
-        ]
+def test_direction_section_ends_with_closing_line_even_when_empty() -> None:
+    results, bundle = _pair()
+    section = _section(
+        render_markdown(_fake_report(), results, bundle), SECTION_TITLES["direction"]
     )
-    results, bundle = run_analysis_with_evidence(profile, default_tools(FakeBackend()))
-    section = _section(render_markdown(_fake_report(), results, bundle), EVIDENCE_TITLE)
-    regions = [line for line in section.splitlines() if "region chr" in line]
-    assert len(regions) == len(bundle.tables["regions"]) >= 1
-    assert all(line.endswith("(evidence/regions.csv)") for line in regions)
+    lines = [x for x in section.splitlines() if x]
+    assert lines == [EMPTY_SECTION, DIRECTION_CLOSING]
+    assert DIRECTION_CLOSING == (
+        "This is evidence from one sample, not a forecast. Research use only."
+    )
 
 
-def test_evidence_section_absent_bundle_message() -> None:
-    md = render_markdown(_fake_report(), make_results())
-    assert "Run `onca evidence build`" in md
-    assert _section(md, EVIDENCE_TITLE).strip() == EVIDENCE_UNAVAILABLE
+def test_model_line_carries_finding_links_and_one_label(tmp_path: Path) -> None:
+    results, bundle = _pair()
+    ra, _ = agent(tmp_path, PLOIDY)
+    md = render_markdown(ra.generate(results, bundle), results, bundle)
+    line = next(x for x in _section(md, "Summary").splitlines() if x.startswith("- "))
+    assert line.startswith("- Ploidy is 2.67") and line.endswith(", Fig 1]")
+    # A line resting on several unvalidated items names them once, at its end.
+    claim_ = RenderedClaim(
+        section="direction",
+        kind="observation",
+        text="Evidence of change.",
+        citations=["ploidy", "typepanel:fga", "arm:1p", "r1"],
+        not_validated=True,
+        unvalidated=["fraction altered", "ploidy"],
+    )
+    doc = report_document(_fake_report([claim_]), results, bundle)
+    item = doc.direction[0]
+    labels = [x.label for x in item.links]
+    assert labels[0].endswith(", Fig 1") and "TCGA comparison, Fig 8" in labels
+    assert len(labels) == len(set(labels))
+    md = render_markdown(_fake_report([claim_]), results, bundle)
+    line = next(x for x in md.splitlines() if x.startswith("- Evidence of change."))
+    assert line.count("(rests on unvalidated") == 1
+    assert line.endswith("] (rests on unvalidated calls: fraction altered, ploidy)")
+
+
+def test_payload_carries_index_not_new_fields(tmp_path: Path) -> None:
+    ra, fake = agent(tmp_path, PLOIDY)
+    ra.generate(*_pair())
+    content = fake.requests[0].messages[0]["content"]
+    payload = json.loads(content.split("<analysis>\n")[1].split("\n</analysis>")[0])
+    assert set(payload) <= {"analysis", "glossary", "index", "analyses", "comparison"}
+    assert payload["index"] and '"ploidy"' in json.dumps(payload["index"])
+
+
+def test_claim_without_a_finding_link_is_removed(tmp_path: Path) -> None:
+    ra, _ = agent(tmp_path, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))
+    report = ra.generate(*_pair())
+    assert not report.claims and [r.reason for r in report.removed] == ["no link to a finding"]
+
+
+def test_validation_notes_collapse_to_one_limits_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    patch_unvalidated(monkeypatch, "wgii")
+    results = make_results()
+    limits = report_limits(results)
+    collapsed = [x for x in limits if x.startswith("Not validated: ")]
+    assert len(collapsed) == 1
+    wgii, gene_cn = (results.tool_results[t].title for t in ("wgii", "gene_cn"))
+    assert wgii in collapsed[0] and gene_cn in collapsed[0]
+    assert collapsed[0].endswith("; details under Methods and in results.json.")
+    for note in (NOT_VALIDATED_NOTE, OUTSIDE_VALIDATED_INPUT_NOTE, gene_cn_call_note()):
+        assert not any(note.strip() in x for x in limits)
+    assert not any("Known-biology" in x or x.startswith("Evolution path") for x in limits)
+    assert len(limits) == len(set(limits))
+
+
+def test_limit_shared_by_several_tools_is_one_line_naming_them() -> None:
+    results = make_results()
+    limits = report_limits(results)
+    shared = [x for x in limits if "ASCAT and ABSOLUTE disagree" in x]
+    assert len(shared) == 1
+    for tool in ("ploidy", "wgd"):
+        assert results.tool_results[tool].title in shared[0].split(": ")[0]
+
+
+def test_no_assumptions_sentence_when_none_change() -> None:
+    from onca.evidence.model import Sensitivity
+
+    results, bundle = _pair()
+    clean = [
+        f.model_copy(update={"sensitivity": Sensitivity(status="holds"), "borderline": False})
+        for f in bundle.findings
+    ]
+    bundle = bundle.model_copy(update={"findings": clean})
+    md = render_markdown(_fake_report(), results, bundle)
+    assert _section(md, "Calls that depend on assumptions").strip() == (
+        "No call changed under the sensitivity checks."
+    )
+
+
+def test_report_document_deterministic_except_model_text() -> None:
+    results, bundle = _pair()
+    other = RenderedClaim(
+        section="summary",
+        kind="observation",
+        text="X.",
+        citations=["ploidy"],
+        not_validated=False,
+    )
+    a = report_document(_fake_report(), results, bundle)
+    b = report_document(_fake_report([other]), results, bundle)
+    assert a == report_document(_fake_report(), results, bundle)
+    model_parts = {"summary", "direction"}
+    assert a.model_dump(exclude=model_parts) == b.model_dump(exclude=model_parts)
+    assert a.summary != b.summary
+
+
+def test_missing_bundle_is_a_report_error() -> None:
+    from onca.agent.report import require_bundle
+
+    with pytest.raises(ReportError, match=NO_BUNDLE):
+        require_bundle(None)
 
 
 def _evidence_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -406,7 +506,7 @@ def _evidence_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     from onca.evidence.bundle import write_bundle
 
     monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
-    fake = FakeModel([text_response(draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))])
+    fake = FakeModel([text_response(PLOIDY)])
     monkeypatch.setattr(commands, "AnthropicAdapter", lambda: fake)
     results, bundle = run_analysis_with_evidence(busy_profile(), default_tools(FakeBackend()))
     rp = tmp_path / "results.json"
@@ -415,15 +515,16 @@ def _evidence_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return rp
 
 
-def _run_report(rp: Path) -> tuple[Any, str]:
+def _run_report(rp: Path, code: int = 0) -> tuple[Any, str | None]:
     from typer.testing import CliRunner
 
     from onca.cli import app
 
     out = CliRunner().invoke(app, ["report", str(rp), "--out", str(rp.parent / "rep")])
-    assert out.exit_code == 0, out.output
+    assert out.exit_code == code, out.output
     assert "Traceback" not in out.output
-    return out, (rp.parent / "rep" / "report.md").read_text(encoding="utf-8")
+    md = rp.parent / "rep" / "report.md"
+    return out, md.read_text(encoding="utf-8") if md.exists() else None
 
 
 def test_report_command_uses_matching_evidence(
@@ -431,56 +532,54 @@ def test_report_command_uses_matching_evidence(
 ) -> None:
     rp = _evidence_env(tmp_path, monkeypatch)
     out, md = _run_report(rp)
-    assert "Whole-genome doubling" in _section(md, EVIDENCE_TITLE)
+    assert md is not None and "## Findings by genome location" in md
     assert "evidence not used" not in out.output
 
 
-def test_report_command_ignores_mismatched_evidence(
+def test_report_command_refuses_mismatched_evidence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # results.json edited after the bundle was written: the report is still written, the
-    # Evidence section says evidence is unavailable, and stderr says why.
+    # results.json edited after the bundle was written: no report, and stderr says why.
     rp = _evidence_env(tmp_path, monkeypatch)
     rp.write_text(rp.read_text(encoding="utf-8") + " ", encoding="utf-8")
-    out, md = _run_report(rp)
-    assert _section(md, EVIDENCE_TITLE).strip() == EVIDENCE_UNAVAILABLE
+    out, md = _run_report(rp, code=1)
+    assert md is None and NO_BUNDLE in out.stderr
     assert "Note: evidence not used: This evidence belongs to a different analysis" in out.stderr
-    assert "Ploidy is 2.67." in md
 
 
-def test_report_command_ignores_damaged_evidence(
+def test_report_command_refuses_damaged_evidence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rp = _evidence_env(tmp_path, monkeypatch)
     (rp.parent / "evidence" / "findings.json").unlink()
-    out, md = _run_report(rp)
-    assert _section(md, EVIDENCE_TITLE).strip() == EVIDENCE_UNAVAILABLE
-    assert "Note: evidence not used: The evidence file findings.json" in out.stderr
+    out, md = _run_report(rp, code=1)
+    assert md is None and NO_BUNDLE in out.stderr
 
 
-def test_report_command_without_evidence_is_quiet(
+def test_report_command_without_evidence_writes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import shutil
 
     rp = _evidence_env(tmp_path, monkeypatch)
     shutil.rmtree(rp.parent / "evidence")
-    out, md = _run_report(rp)
-    assert _section(md, EVIDENCE_TITLE).strip() == EVIDENCE_UNAVAILABLE
-    assert "evidence" not in out.stderr.lower()
+    out, md = _run_report(rp, code=1)
+    assert md is None and NO_BUNDLE in out.stderr
 
 
 def test_report_names_cin_signatures_in_section_order() -> None:
-    _, _, ctx = report_context(make_results())
+    results, bundle = _pair()
+    _, _, ctx = report_context(results, bundle)
+    cite = ["r1", "ploidy"]
     claims = [
-        Claim(section="caveats", kind="observation", text="CX3 may be noisy.", citations=["r1"]),
-        Claim(section="summary", kind="observation", text="CX3 is strongest.", citations=["r1"]),
+        Claim(section="direction", kind="observation", text="CX3 may be noisy.", citations=cite),
+        Claim(section="summary", kind="observation", text="CX3 is strongest.", citations=cite),
     ]
     rendered, _ = ground_report(claims, ctx)
-    assert [c.section for c in rendered] == ["caveats", "summary"]  # the model's order is kept
-    md = render_markdown(_fake_report().model_copy(update={"claims": rendered}), make_results())
+    assert [c.section for c in rendered] == ["direction", "summary"]  # model's order is kept
+    md = render_markdown(_fake_report(rendered), results, bundle)
     assert "- CIN signature 3 (CX3) is strongest." in _section(md, "Summary")
-    assert "- CIN signature 3 may be noisy." in _section(md, "Caveats")
+    assert "- CIN signature 3 may be noisy." in _section(md, SECTION_TITLES["direction"])
 
 
 def test_caveats_carry_known_biology_lines_pass_or_fail(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -517,44 +616,4 @@ def test_caveats_name_the_feature_of_a_feature_check(monkeypatch: pytest.MonkeyP
     assert (
         f"{title}: fraction genome altered: Known-biology checks: 1 of 1 passed"
         in deterministic_caveats(results)
-    )
-
-
-# --- report layout (Harry's review, 2026-12-10) -------------------------------------------
-
-
-def _laid_out(caveats: list[str]) -> str:
-    rep = _fake_report().model_copy(update={"caveats": caveats})
-    return render_markdown(rep, make_results())
-
-
-def test_summary_comes_first() -> None:
-    md = _laid_out([])
-    heads = [line for line in md.splitlines() if line.startswith("## ")]
-    assert heads[0] == "## Summary"
-    assert heads.index("## Input quality") < heads.index("## Genome state")
-
-
-def test_caveats_hold_no_pass_lines_or_repeats_of_other_sections() -> None:
-    from onca.evolution.display import RESEARCH_LINE
-    from onca.qc import not_run_line
-
-    shared = "ASCAT and ABSOLUTE disagree on genome-doubling solutions."
-    md = _laid_out(
-        [
-            f"Ploidy and genome alteration: {shared}",
-            f"Whole-genome doubling: {shared}",
-            "Arm-level aneuploidy: Known-biology checks: 6 of 6 passed",
-            RESEARCH_LINE,
-            not_run_line(),
-            "Real caveat that must stay.",
-        ]
-    )
-    cav = _section(md, "Caveats")
-    assert "Real caveat that must stay." in cav
-    assert cav.count(shared) == 1
-    assert "Known-biology" not in cav and not_run_line() not in cav
-    # Pass lines are still shown, in their own section (every outcome is shown).
-    assert "Arm-level aneuploidy: Known-biology checks: 6 of 6 passed" in _section(
-        md, "Validation checks"
     )

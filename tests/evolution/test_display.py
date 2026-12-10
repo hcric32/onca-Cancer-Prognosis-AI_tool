@@ -33,6 +33,7 @@ from onca.results import AnalysisResults
 from onca.tools.registry import default_tools
 from tests.evolution.helpers import patch_luad_path
 from tests.evolution.test_reading import doubled_with_17p_loss, undoubled
+from tests.helpers import any_bundle
 
 OLD_RESULTS = Path(__file__).parents[1] / "data" / "results_pre_qc.json"
 
@@ -47,6 +48,7 @@ def _report() -> Report:
         audit_ids=[],
         ruleset_version=RULESET_VERSION,
         generated_at="2026-01-01T00:00:00+00:00",
+        evidence_sha256="0" * 64,
     )
 
 
@@ -109,11 +111,22 @@ def test_evolution_lines():
     # only validated events that count are tallied: 9p LOH (after) here
     assert evolution_line(placed()) == (
         "Evolution path: placed on the TCGA LUAD path "
-        "(0 before-doubling, 1 after-doubling events counted)"
+        "(1 validated event counted; 4 timed events shown below)"
     )
+    r = placed(status="no_doubling", message="no doubling detected.")
+    assert evolution_line(r) == "Evolution path: no doubling detected."
+
+
+def test_unavailable_message_not_prefixed_twice():
     msg = "Evolution path not available: no doubling detected."
     r = placed(status="no_doubling", message=msg)
-    assert evolution_line(r) == f"Evolution path: {msg}"
+    assert evolution_line(r) == msg
+    assert "Evolution path: Evolution path" not in " ".join(evolution_markdown(r))
+
+
+def test_placed_line_names_count_basis():
+    r = placed(events=[_ev("17p_loss", "loss", "before", False)] * 3)
+    assert evolution_line(r).endswith("(0 validated events counted; 3 timed events shown below)")
 
 
 def test_table_rows_badges_and_note():
@@ -148,10 +161,10 @@ def test_report_section_follows_genome_state(monkeypatch: pytest.MonkeyPatch):
     patch_luad_path(monkeypatch)
     results = _results(doubled_with_17p_loss())
     assert results.evolution is not None and results.evolution.status == "placed"
-    md = render_markdown(_report(), results)
-    order = ["## Summary", "## Input quality", "## Genome state", "## Evolution path"]
+    md = render_markdown(_report(), results, any_bundle())
+    order = ["## Summary", "## Findings by genome location", "## Evolution path"]
+    order += ["## Comparison with TCGA", "## Input quality"]
     assert [md.index(h) for h in order] == sorted(md.index(h) for h in order)
-    assert md.index("## Evolution path") < md.index("## Comparison with the reference cohort")
     section = md.split("## Evolution path\n")[1].split("\n## ")[0]
     assert evolution_line(results.evolution) in section
     assert "17p loss" in section and "| Event |" in section
@@ -161,10 +174,10 @@ def test_report_section_follows_genome_state(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_report_for_undoubled_and_pre_stage():
-    md = render_markdown(_report(), _results(undoubled()))
+    md = render_markdown(_report(), _results(undoubled()), any_bundle())
     section = md.split("## Evolution path\n")[1].split("\n## ")[0]
     assert "no doubling detected" in section and "| Event |" not in section
-    assert NOT_RUN_TEXT in render_markdown(_report(), _old())
+    assert NOT_RUN_TEXT in render_markdown(_report(), _old(), any_bundle())
 
 
 def test_caveats_carry_the_evolution_sentences(monkeypatch: pytest.MonkeyPatch):
@@ -263,7 +276,7 @@ def test_next_events_wording_is_prevalence_not_prediction():
         "(exploratory):"
     ) in md
     assert "- 9p LOH: 42% of 17 doubled TCGA LUAD tumours (exploratory)" in md
-    assert "counted)" in evolution_line(placed())
+    assert "shown below)" in evolution_line(placed())
 
 
 def test_gain_timing_caveat_sits_under_the_table_only():
@@ -287,3 +300,21 @@ def test_gain_timing_caveat_sits_under_the_table_only():
     assert gain_timing_note(placed()) is None
     assert GAIN_TIMING_CAVEAT not in "\n".join(evolution_markdown(placed()))
     assert gain_timing_note(None) is None
+
+
+def test_departure_list_heading_when_counts_validated_only():
+    from onca.evolution.display import (
+        DEPARTURES_LIST_HEADING,
+        departure_rows,
+        differs_markdown,
+        differs_summary,
+    )
+    from tests.evolution.test_display_departures import _reading
+
+    r = _reading()
+    assert departure_rows(r) and "(validated events only)" in (differs_summary(r) or "")
+    md = differs_markdown(r)
+    assert DEPARTURES_LIST_HEADING in md and "Timing unlike its type:" not in md
+    assert DEPARTURES_LIST_HEADING == (
+        "Timing unlike its type (including events not yet validated):"
+    )

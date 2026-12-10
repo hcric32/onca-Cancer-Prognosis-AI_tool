@@ -12,6 +12,7 @@ from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.report import Report, ReportClaim, ReportDraft, ground_report, report_context
 from onca.agent.summaries import build_summary
 from onca.annotation import gene_panel
+from onca.evidence.model import EvidenceBundle
 from onca.genome import GenomeBuild
 from onca.results import AnalysisResults
 
@@ -35,7 +36,12 @@ def _final_draft(report: Report, entries: Sequence[AuditEntry]) -> ReportDraft |
         return None
 
 
-def reground(report: Report, results: AnalysisResults, entries: Sequence[AuditEntry]) -> bool:
+def reground(
+    report: Report,
+    results: AnalysisResults,
+    entries: Sequence[AuditEntry],
+    bundle: EvidenceBundle,
+) -> bool:
     """Re-run the grounding checks on the stored draft (the last ok response of the report's
     own requests) and confirm the rendered claims are exactly the ones that were rendered and
     every one of them passes check_claim.
@@ -47,7 +53,7 @@ def reground(report: Report, results: AnalysisResults, entries: Sequence[AuditEn
     draft = _final_draft(report, entries)
     if draft is None:
         return False
-    _, _, ctx = report_context(results)
+    _, _, ctx = report_context(results, bundle)
     claims = [Claim.model_validate(c.model_dump()) for c in draft.claims]
     rendered, _removed = ground_report(claims, ctx)
     passing = [c for c in claims if check_claim(c, ctx) is None]

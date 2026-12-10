@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from onca.agent.audit import AuditLog, default_audit_dir
 from onca.agent.egress import EgressGate
-from onca.agent.report import ReportAgent, ReportError, write_report
+from onca.agent.report import ReportAgent, ReportError, require_bundle, write_report
 from onca.agent.sessions import _Snapshot
 from onca.evidence.bundle import EvidenceError, read_bundle
 from onca.evidence.model import EvidenceBundle
@@ -72,16 +72,16 @@ def _write(settings: UiSettings, entry: AnalysisEntry, job: Job) -> object:
     gate = EgressGate(chat.make_adapter(), AuditLog(default_audit_dir()), confirm=None)
     gate.protect(str(entry.path), str(entry.path.resolve()), entry.path.name)
     snap = _Snapshot(gate)
+    # The bundle is local: only its finding index is sent, and the report's findings are
+    # built from it.
+    bundle = require_bundle(_load_evidence(entry))
     try:
-        report = ReportAgent(gate).generate(results)
+        report = ReportAgent(gate).generate(results, bundle)
     except OSError as exc:
         raise ReportError(f"Report not written: {snap.audit_failure(exc)}") from exc
-    # Read only after every model request: the bundle is local and only renders the
-    # report's Evidence section.
-    evidence = _load_evidence(entry)
     stamp, folder = _new_folder(settings, entry.name)
     try:
-        write_report(report, results, folder, evidence)
+        write_report(report, results, folder, bundle)
     except OSError as exc:
         raise ReportError(
             f"Report not written ({exc}). The model call was made and is in the audit log."

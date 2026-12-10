@@ -14,7 +14,13 @@ from onca.genome import GenomeBuild
 from onca.ingest.formats import load_profile
 from onca.results import write_results
 from onca.tools.registry import default_tools
-from tests.agent.support import answer_json, claim, draft_json, make_results
+from tests.agent.support import (
+    answer_json,
+    claim,
+    draft_json,
+    make_results,
+    make_results_and_bundle,
+)
 from tests.test_cin_signatures import FakeBackend
 
 runner = CliRunner()
@@ -32,14 +38,25 @@ def use_fake(monkeypatch: pytest.MonkeyPatch, *responses: str) -> FakeModel:
     return fake
 
 
+def write_with_bundle(results_path: Path, label: str = "synthetic") -> None:
+    """results.json with its evidence bundle beside it (the report needs the bundle)."""
+    from onca.evidence.bundle import write_bundle
+
+    results, bundle = make_results_and_bundle(label=label)
+    write_results(results, results_path)
+    write_bundle(bundle, results_path.parent, results_path)
+
+
 def audit(env: Path) -> AuditLog:
     return AuditLog(env / "data" / "audit")
 
 
 def test_report_command_writes_report(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     results_path = env / "results.json"
-    write_results(make_results(), results_path)
-    use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))
+    write_with_bundle(
+        results_path,
+    )
+    use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"])))
     out = runner.invoke(app, ["report", str(results_path), "--out", str(env / "rep")])
     assert out.exit_code == 0, out.output
     assert "Ploidy is 2.67." in (env / "rep" / "report.md").read_text(encoding="utf-8")
@@ -49,7 +66,9 @@ def test_report_command_writes_report(env: Path, monkeypatch: pytest.MonkeyPatch
 
 def test_report_command_reports_model_failure(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     results_path = env / "results.json"
-    write_results(make_results(), results_path)
+    write_with_bundle(
+        results_path,
+    )
     use_fake(monkeypatch, "bad", "bad")
     out = runner.invoke(app, ["report", str(results_path)])
     assert out.exit_code == 1 and "Report not written" in out.output
@@ -58,8 +77,10 @@ def test_report_command_reports_model_failure(env: Path, monkeypatch: pytest.Mon
 
 def test_report_protects_results_path(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     results_path = env / "results.json"
-    write_results(make_results(), results_path)
-    use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))
+    write_with_bundle(
+        results_path,
+    )
+    use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"])))
     seen: list[tuple[str, ...]] = []
     original = EgressGate.protect
 
@@ -78,7 +99,9 @@ def test_report_no_credentials_says_nothing_sent(
     env: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     results_path = env / "results.json"
-    write_results(make_results(), results_path)
+    write_with_bundle(
+        results_path,
+    )
 
     class NoCreds:
         def complete(self, request: Any) -> Any:
@@ -93,8 +116,10 @@ def test_report_audit_failure_after_send_does_not_claim_nothing_sent(
     env: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     results_path = env / "results.json"
-    write_results(make_results(), results_path)
-    use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))
+    write_with_bundle(
+        results_path,
+    )
+    use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"])))
     original = AuditLog.record
     calls = {"n": 0}
 
@@ -115,8 +140,10 @@ def test_report_audit_failure_before_send_says_nothing_sent(
     env: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     results_path = env / "results.json"
-    write_results(make_results(), results_path)
-    fake = use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))
+    write_with_bundle(
+        results_path,
+    )
+    fake = use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"])))
 
     def broken(self: AuditLog, *args: Any, **kwargs: Any) -> Any:
         raise OSError("read-only")
@@ -198,8 +225,10 @@ def test_report_retry_audit_failure_says_earlier_requests_were_sent(
     env: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     results_path = env / "results.json"
-    write_results(make_results(), results_path)
-    use_fake(monkeypatch, "bad", draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))
+    write_with_bundle(
+        results_path,
+    )
+    use_fake(monkeypatch, "bad", draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"])))
     flaky_record(monkeypatch, fail_on=3)  # sent, ok, then the retry's "sent" write fails
     out = runner.invoke(app, ["report", str(results_path)])
     assert out.exit_code == 1
@@ -269,8 +298,10 @@ def test_chat_missing_input_file_is_a_clean_error(env: Path) -> None:
 
 def test_report_write_failure_is_a_clean_error(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     results_path = env / "results.json"
-    write_results(make_results(), results_path)
-    use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))
+    write_with_bundle(
+        results_path,
+    )
+    use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"])))
 
     def boom(*_a: Any, **_k: Any) -> Any:
         raise OSError("read-only file system")
@@ -344,8 +375,8 @@ def test_label_colliding_with_onca_text_gives_a_remedy(
     env: Path, monkeypatch: pytest.MonkeyPatch, label: str, command: str
 ) -> None:
     results_path = env / "results.json"
-    write_results(make_results(label=label), results_path)
-    fake = use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))
+    write_with_bundle(results_path, label=label)
+    fake = use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"])))
     out = runner.invoke(app, [command, str(results_path)], input="Ploidy?\nexit\n")
     assert out.exit_code == 1
     assert "onca analyse" in out.output and "Nothing was sent" in out.output
@@ -355,8 +386,10 @@ def test_label_colliding_with_onca_text_gives_a_remedy(
 
 def test_report_preview_decline_sends_nothing(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     results_path = env / "results.json"
-    write_results(make_results(), results_path)
-    fake = use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"])))
+    write_with_bundle(
+        results_path,
+    )
+    fake = use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"])))
     out = runner.invoke(app, ["report", str(results_path), "--preview"], input="n\n")
     assert out.exit_code == 1
     assert "declined" in out.output

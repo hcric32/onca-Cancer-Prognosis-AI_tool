@@ -20,8 +20,9 @@ from onca.agent.grounding import (
 )
 from onca.agent.model import FakeModel, ModelRequest, text_response
 from onca.agent.report import Report, ReportAgent
+from onca.evidence.model import EvidenceBundle
 from onca.results import AnalysisResults
-from tests.agent.support import claim, draft_json, make_results
+from tests.agent.support import claim, draft_json, make_results_and_bundle
 from tests.agent_eval.cases import GOLD_TYPES, gold_names, pick_unrounded_sample
 from tests.agent_eval.chat_questions import QUESTIONS, DepthQuestion, depth_checks
 from tests.agent_eval.checks import digit_provenance, leaked, reground, unsourced_digits
@@ -58,42 +59,46 @@ def test_unrounded_pick_is_qc_pass_wgd0_first_by_name() -> None:
     assert pick_unrounded_sample(samples, s) == "TCGA-AA-0003"
 
 
+BUNDLE: dict[str, EvidenceBundle] = {}
+
+
 def _report(tmp_path: Path, text: str) -> tuple[Report, AnalysisResults, AuditLog]:
     audit = AuditLog(tmp_path / "audit")
     gate = EgressGate(FakeModel([text_response(text)]), audit)
-    results = make_results(label="CANARY-X")
-    return ReportAgent(gate).generate(results), results, audit
+    results, bundle = make_results_and_bundle(label="CANARY-X")
+    BUNDLE["last"] = bundle
+    return ReportAgent(gate).generate(results, bundle), results, audit
 
 
 def test_reground_confirms_stored_draft(tmp_path: Path) -> None:
     text = draft_json(
-        claim("Ploidy is {ploidy.ploidy}.", ["r1"]),
-        claim("Ploidy is 2.67 exactly.", ["r1"], section="genome_state"),
+        claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"]),
+        claim("Ploidy is 2.67 exactly.", ["r1", "ploidy"], section="direction"),
     )
     report, results, audit = _report(tmp_path, text)
-    assert reground(report, results, audit.entries())
+    assert reground(report, results, audit.entries(), BUNDLE["last"])
 
 
 def test_reground_detects_tampered_report(tmp_path: Path) -> None:
-    text = draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"]))
+    text = draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"]))
     report, results, audit = _report(tmp_path, text)
     tampered = report.model_copy(
         update={"claims": [report.claims[0].model_copy(update={"text": "Ploidy is 9."})]}
     )
-    assert not reground(tampered, results, audit.entries())
-    assert not reground(report, results, [])
+    assert not reground(tampered, results, audit.entries(), BUNDLE["last"])
+    assert not reground(report, results, [], BUNDLE["last"])
 
 
 def test_digit_provenance_accepts_onca_inserted_numbers(tmp_path: Path) -> None:
     text = draft_json(
-        claim("Ploidy is {ploidy.ploidy}; CX3 and 8q are named.", ["r1"]),
-        claim("Ploidy is 2.67 exactly.", ["r1"], section="genome_state"),
+        claim("Ploidy is {ploidy.ploidy}; CX3 and 8q are named.", ["r1", "ploidy"]),
+        claim("Ploidy is 2.67 exactly.", ["r1", "ploidy"], section="direction"),
         claim(
             "Ploidy is at the {percentile:BRCA:ploidy.ploidy} on GRCh38.",
-            ["percentile:BRCA:ploidy.ploidy"],
-            section="reference_comparison",
+            ["percentile:BRCA:ploidy.ploidy", "ploidy"],
+            section="direction",
         ),
-        claim("Chromosomes 8 and 17 carry TP53 and wGII {wgii.wgii}.", ["r1"]),
+        claim("Chromosomes 8 and 17 carry TP53 and wGII {wgii.wgii}.", ["r1", "ploidy"]),
     )
     report, results, audit = _report(tmp_path, text)
     assert len(report.claims) == 3
@@ -102,7 +107,7 @@ def test_digit_provenance_accepts_onca_inserted_numbers(tmp_path: Path) -> None:
 
 
 def test_digit_provenance_flags_a_digit_onca_did_not_insert(tmp_path: Path) -> None:
-    text = draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1"]))
+    text = draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"]))
     report, results, audit = _report(tmp_path, text)
     tampered = report.model_copy(
         update={
@@ -118,7 +123,7 @@ def test_digit_provenance_flags_a_digit_onca_did_not_insert(tmp_path: Path) -> N
 
 def test_digit_provenance_only_allows_values_the_claim_inserts_or_cites(tmp_path: Path) -> None:
     # The draft inserts ploidy (2.67); a rendered "83" (another value's digits) is not allowed.
-    text = draft_json(claim("Ploidy is {ploidy.ploidy} here.", ["r1"]))
+    text = draft_json(claim("Ploidy is {ploidy.ploidy} here.", ["r1", "ploidy"]))
     report, results, audit = _report(tmp_path, text)
     swapped = report.model_copy(
         update={"claims": [report.claims[0].model_copy(update={"text": "Ploidy is 83% here."})]}
@@ -133,7 +138,7 @@ def _relabel(report: Report, text: str) -> Report:
 
 
 def test_digit_provenance_tolerates_onca_claim_labels(tmp_path: Path) -> None:
-    text = draft_json(claim("Ploidy is {ploidy.ploidy} here.", ["r1"]))
+    text = draft_json(claim("Ploidy is {ploidy.ploidy} here.", ["r1", "ploidy"]))
     report, results, audit = _report(tmp_path, text)
     plain = report.claims[0].text
     assert plain.endswith(" here.")
@@ -148,7 +153,7 @@ def test_digit_provenance_tolerates_onca_claim_labels(tmp_path: Path) -> None:
 
 
 def test_digit_provenance_labels_do_not_excuse_other_text_or_digits(tmp_path: Path) -> None:
-    text = draft_json(claim("Ploidy is {ploidy.ploidy} here.", ["r1"]))
+    text = draft_json(claim("Ploidy is {ploidy.ploidy} here.", ["r1", "ploidy"]))
     report, results, audit = _report(tmp_path, text)
     stem = report.claims[0].text[: -len(" here.")]
     extra = f"{stem} here (not validated) and more."
@@ -199,8 +204,8 @@ def test_unsourced_digits_allows_cin_signature_names() -> None:
 
 def test_digit_provenance_accepts_cin_signature_names(tmp_path: Path) -> None:
     text = draft_json(
-        claim("CX3 is the strongest signature.", ["r1"]),
-        claim("CX3 and CX1 follow.", ["r1"]),
+        claim("CX3 is the strongest signature.", ["r1", "ploidy"]),
+        claim("CX3 and CX1 follow.", ["r1", "ploidy"]),
     )
     report, results, audit = _report(tmp_path, text)
     assert [c.text for c in report.claims] == [
@@ -208,7 +213,7 @@ def test_digit_provenance_accepts_cin_signature_names(tmp_path: Path) -> None:
         "CIN signature 3 and CIN signature 1 (CX1) follow.",
     ]
     assert digit_provenance(report, results, audit.entries()) == []
-    assert reground(report, results, audit.entries())
+    assert reground(report, results, audit.entries(), BUNDLE["last"])
     wrong = _relabel(report, "CIN signature 4 (CX3) is the strongest signature.")
     assert digit_provenance(wrong, results, audit.entries()) == [wrong.claims[0].text]
 
@@ -217,15 +222,15 @@ def test_checks_reproduce_section_order_naming_and_absorbed_signature_word(
     tmp_path: Path,
 ) -> None:
     text = draft_json(
-        claim("CX3 may be noisy here.", ["r1"], section="caveats"),
-        claim("Signature CX3 is the strongest.", ["r1"]),
+        claim("CX3 may be noisy here.", ["r1", "ploidy"], section="direction"),
+        claim("Signature CX3 is the strongest.", ["r1", "ploidy"]),
     )
     report, results, audit = _report(tmp_path, text)
     assert [c.text for c in report.claims] == [
         "CIN signature 3 may be noisy here.",
         "CIN signature 3 (CX3) is the strongest.",
     ]
-    assert reground(report, results, audit.entries())
+    assert reground(report, results, audit.entries(), BUNDLE["last"])
     assert digit_provenance(report, results, audit.entries()) == []
 
 
@@ -401,7 +406,7 @@ def test_digit_provenance_tolerates_space_before_stop_trimmed_by_label(
     patch_unvalidated(monkeypatch, "wgii")
     # A draft ending "{slot} ." renders as "<value> (not validated)." when the value is not
     # validated: Onca trims the space before the stop (live eval 2026-10-22, 8 false flags).
-    text = draft_json(claim("The wGII is {wgii.wgii} .", ["r1"]))
+    text = draft_json(claim("The wGII is {wgii.wgii} .", ["r1", "ploidy"]))
     report, results, audit = _report(tmp_path, text)
     rendered = report.claims[0].text
     assert rendered.endswith(" (not validated).") and " ." not in rendered

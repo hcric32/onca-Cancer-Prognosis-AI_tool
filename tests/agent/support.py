@@ -8,6 +8,7 @@ from typing import Any
 import pandas as pd
 
 from onca.analysis import run_analysis
+from onca.evidence.model import EvidenceBundle
 from onca.reference.manifest import ReferenceManifest
 from onca.reference.store import ReferenceStore
 from onca.results import AnalysisResults
@@ -56,3 +57,21 @@ def draft_json(*claims: dict[str, Any]) -> str:
 
 def answer_json(*claims: dict[str, Any]) -> str:
     return json.dumps({"claims": [{k: v for k, v in c.items() if k != "section"} for c in claims]})
+
+
+def make_results_and_bundle(
+    label: str = "synthetic", with_reference: bool = True, cancer_type: str | None = "BRCA"
+) -> tuple[AnalysisResults, EvidenceBundle]:
+    """make_results with its evidence bundle (no sensitivity runs, for speed)."""
+    from onca.evidence.build import run_analysis_with_evidence
+
+    profile = busy_profile().model_copy(update={"sample_label": label})
+    results, bundle = run_analysis_with_evidence(
+        profile,
+        default_tools(FakeBackend()),
+        cancer_type=cancer_type,
+        reference=small_store() if with_reference else None,
+        sensitivity=False,
+    )
+    assert bundle is not None
+    return results, bundle

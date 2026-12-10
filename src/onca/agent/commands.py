@@ -15,7 +15,7 @@ from onca.agent.chat import ChatSession, TurnResult
 from onca.agent.compare_chat import CompareError, is_comparison, load_chat_comparison
 from onca.agent.egress import EgressBlocked, EgressGate
 from onca.agent.model import AnthropicAdapter, ModelError, ModelRequest
-from onca.agent.report import ReportAgent, ReportError, write_report
+from onca.agent.report import ReportAgent, ReportError, require_bundle, write_report
 from onca.agent.sessions import (
     SessionError,
     _Snapshot,
@@ -83,8 +83,11 @@ def report_command(
     gate = make_gate(preview)
     gate.protect(str(results_path), str(results_path.resolve()), results_path.name)
     snap = _Snapshot(gate)
+    # The bundle is local data: only its finding index is sent (as the chat sends it), and
+    # report.md's findings are built from it.
+    evidence = _load_evidence(results_path)
     try:
-        report = ReportAgent(gate).generate(results)
+        report = ReportAgent(gate).generate(results, require_bundle(evidence))
     except (ModelError, ReportError, EgressBlocked) as exc:
         typer.echo(f"Report not written: {exc}", err=True)
         raise typer.Exit(code=1) from exc
@@ -92,11 +95,8 @@ def report_command(
         typer.echo(f"Report not written: {snap.audit_failure(exc)}", err=True)
         raise typer.Exit(code=1) from exc
     target = out or results_path.parent
-    # The bundle is read only now, after every model request: it is local data and is used
-    # only to render the report's Evidence section.
-    evidence = _load_evidence(results_path)
     try:
-        md, js = write_report(report, results, target, evidence)
+        md, js = write_report(report, results, target, require_bundle(evidence))
     except OSError as exc:
         typer.echo(
             f"Report not written to {target}: {exc}. The model call was made and is in the "

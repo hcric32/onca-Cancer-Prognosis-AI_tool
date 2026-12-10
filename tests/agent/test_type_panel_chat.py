@@ -12,7 +12,7 @@ from onca.evidence.build import run_analysis_with_evidence
 from onca.results import AnalysisResults, ReferenceComparison
 from onca.tools.registry import default_tools
 from onca.type_panel_display import NOT_AVAILABLE_OLD, panel_heading, panel_rows
-from tests.helpers import busy_profile
+from tests.helpers import any_bundle, busy_profile
 from tests.test_cin_signatures import FakeBackend
 
 LABEL = "CANARY-PANEL-SAMPLE"
@@ -30,7 +30,7 @@ def results() -> AnalysisResults:
 
 
 def _claim(text: str) -> Claim:
-    return Claim(section="summary", kind="observation", text=text, citations=["r1"])
+    return Claim(section="summary", kind="observation", text=text, citations=["r1", "ploidy"])
 
 
 def test_panel_values_are_slots_without_sample_label(results: AnalysisResults) -> None:
@@ -77,14 +77,14 @@ def test_old_reference_values_skipped_for_panel_measures(results: AnalysisResult
 
 
 def test_unslotted_percentile_is_dropped(results: AnalysisResults) -> None:
-    _, _, ctx = report_context(results)
+    _, _, ctx = report_context(results, any_bundle())
     got = check_claim(_claim("This tumour sits at the 57th percentile of its type."), ctx)
     assert got == MODEL_NUMBER
     assert check_claim(_claim("Its range is 54-60 among TCGA tumours."), ctx) == MODEL_NUMBER
 
 
 def test_prognosis_wording_still_blocked(results: AnalysisResults) -> None:
-    _, _, ctx = report_context(results)
+    _, _, ctx = report_context(results, any_bundle())
     tp = results.type_panel
     assert tp is not None
     slot = "{typepanel:" + tp.rows[0].measure + "}"

@@ -39,6 +39,7 @@ EXPLORATORY = "exploratory"
 UNTESTED_BADGE = "untested allele state"
 AMBIGUOUS_NOT_VALIDATED = "ambiguous; not validated"
 SECTION_TITLE = "Evolution path"
+DEPARTURES_LIST_HEADING = "Timing unlike its type (including events not yet validated):"
 VS_DOUBLING = {
     "before": "before doubling",
     "after": "after doubling",
@@ -61,12 +62,15 @@ def evolution_line(r: EvolutionReading | None) -> str:
     if r is None:
         return f"Evolution path: {NOT_RUN_TEXT}"
     if r.status != "placed":
+        # The message may already name the section ("Evolution path not available: ...").
+        if r.message.startswith(SECTION_TITLE):
+            return r.message
         return f"Evolution path: {r.message}"
-    n_before = sum(1 for e in r.events if e.counts and e.label == "before")
-    n_after = sum(1 for e in r.events if e.counts and e.label == "after")
+    n_counted = sum(1 for e in r.events if e.counts and e.label in ("before", "after"))
     return (
         f"Evolution path: placed on the TCGA {r.cancer_type} path "
-        f"({n_before} before-doubling, {n_after} after-doubling events counted)"
+        f"({_plural(n_counted, 'validated event')} counted; "
+        f"{_plural(len(r.events), 'timed event')} shown below)"
     )
 
 
@@ -339,7 +343,9 @@ def differs_markdown(r: EvolutionReading) -> list[str]:
         return [DIFFERS_UNAVAILABLE, ""]
     lines = [f"### {heading}", "", f"{differs_source(r)}", "", f"{differs_summary(r)}", ""]
     if rows := departure_rows(r):
-        lines += ["Timing unlike its type:", ""]
+        # The summary counts validated events only; the list also shows unvalidated ones.
+        validated_only = differs_summary(r) is not None
+        lines += [DEPARTURES_LIST_HEADING if validated_only else "Timing unlike its type:", ""]
         lines += [
             f"- {x['event']}: {x['this_tumour']} in this tumour ({x['badge']}); "
             f"its type: {x['type_text']}"

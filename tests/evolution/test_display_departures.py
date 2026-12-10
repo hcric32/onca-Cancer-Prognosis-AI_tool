@@ -10,6 +10,7 @@ from onca.evolution.departures import (
     UncommonEvent,
 )
 from onca.evolution.display import (
+    DEPARTURES_LIST_HEADING,
     DIFFERS_UNAVAILABLE,
     departure_rows,
     differs_cli_line,
@@ -197,7 +198,7 @@ def test_markdown_order_heading_before_table():
     md = evolution_markdown(r)
     i = md.index(f"### {differs_heading(r)}")
     assert i < next(j for j, x in enumerate(md) if x.startswith("| Event"))
-    assert "Timing unlike its type:" in md and "Uncommon in its type:" in md
+    assert DEPARTURES_LIST_HEADING in md and "Uncommon in its type:" in md
 
 
 def test_old_reading_loads_and_says_unavailable():

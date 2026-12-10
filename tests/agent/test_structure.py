@@ -166,21 +166,25 @@ def test_only_report_and_commands_import_the_evidence_layer() -> None:
     assert "src/onca/agent/report.py" in importers  # the scan finds the real import
 
 
-def test_report_agent_never_references_the_evidence_layer() -> None:
+def test_report_agent_uses_the_bundle_only_for_the_finding_index() -> None:
+    # Traceable report (spec 5.4): the model gets the finding index, as the chat does
+    # (build_index); the bundle is otherwise used only for grounding (report_context) and
+    # its hash. ReportAgent never reads the bundle's findings or tables itself.
     tree = ast.parse((AGENT / "report.py").read_text("utf-8"))
-    evidence_names = set(_evidence_imports(tree)) | {"EvidenceBundle", "evidence", "bundle"}
     agent = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "ReportAgent")
-    used = {n.id for n in ast.walk(agent) if isinstance(n, ast.Name)}
-    used |= {n.attr for n in ast.walk(agent) if isinstance(n, ast.Attribute)}
-    used |= {a.arg for n in ast.walk(agent) if isinstance(n, ast.arguments) for a in _params(n)}
-    assert not used & evidence_names
-    # Only the local renderers take the bundle.
-    takers = {
-        n.name
-        for n in ast.walk(tree)
-        if isinstance(n, ast.FunctionDef) and any(a.arg == "evidence" for a in _params(n.args))
+    allowed = {"build_index", "report_context", "evidence_sha256"}
+    uses = [n for n in ast.walk(agent) if isinstance(n, ast.Name) and n.id == "bundle"]
+    passed = {
+        id(a)
+        for n in ast.walk(agent)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in allowed
+        for a in n.args
     }
-    assert takers <= {"render_markdown", "write_report", "_evidence_lines"}
+    assert uses and all(id(u) in passed for u in uses)
+    assert not any(
+        isinstance(n, ast.Attribute) and n.attr in ("findings", "tables") for n in ast.walk(agent)
+    )
+    assert "evidence" not in {n.id for n in ast.walk(agent) if isinstance(n, ast.Name)}
 
 
 def _params(args: ast.arguments) -> list[ast.arg]:

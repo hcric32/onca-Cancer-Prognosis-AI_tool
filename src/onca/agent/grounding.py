@@ -20,7 +20,10 @@ from onca.genome import GenomeBuild
 
 RULESET_VERSION = "6"
 SLOT = re.compile(r"\{([A-Za-z0-9_.:\-]+)\}")
-Section = Literal["summary", "genome_state", "reference_comparison", "caveats", "answer"]
+# "genome_state", "reference_comparison" and "caveats" stay so older report.json files load.
+Section = Literal[
+    "summary", "direction", "genome_state", "reference_comparison", "caveats", "answer"
+]
 Kind = Literal["observation", "interpretation"]
 
 _CHR = r"(?:[1-9]|1[0-9]|2[0-2]|X)"

@@ -16,9 +16,11 @@ from tests.agent.support import claim, draft_json
 from tests.ui.test_chat import LABEL, NAME, make_analysis, poll, use_fake
 
 DRAFT = draft_json(
-    claim("Ploidy is {ploidy.ploidy}.", ["r1"]),
+    claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"]),
     claim(
-        "CCND1 copy number is {gene_cn.genes.CCND1.copy_number}.", ["r1"], section="genome_state"
+        "CCND1 copy number is {gene_cn.genes.CCND1.copy_number}.",
+        ["r1", "ploidy"],
+        section="direction",
     ),
 )
 

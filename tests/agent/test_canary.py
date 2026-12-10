@@ -51,6 +51,22 @@ def canary_case() -> tuple:  # type: ignore[type-arg]
     return profile, results
 
 
+def canary_bundle() -> EvidenceBundle:
+    """The evidence bundle of the canary profile: report requests carry its finding index."""
+    from onca.evidence.build import run_analysis_with_evidence
+
+    profile, _ = canary_case()
+    _, bundle = run_analysis_with_evidence(
+        profile,
+        default_tools(FakeBackend()),
+        cancer_type="BRCA",
+        reference=small_store(),
+        sensitivity=False,
+    )
+    assert bundle is not None
+    return bundle
+
+
 def with_skipped_reason(results: AnalysisResults) -> AnalysisResults:
     loh = results.tool_results["loh"].model_copy(
         update={"status": ToolStatus.SKIPPED, "reason": SKIP_CANARY, "data": {}, "summary": None}
@@ -66,8 +82,10 @@ def assert_no_canary(fake: FakeModel, *extra: str) -> None:
 
 def test_report_requests_carry_no_canary(tmp_path: Path) -> None:
     _, results = canary_case()
-    fake = FakeModel([text_response(draft_json(claim("Ploidy {ploidy.ploidy}.", ["r1"])))])
-    ReportAgent(EgressGate(fake, AuditLog(tmp_path))).generate(results)
+    fake = FakeModel(
+        [text_response(draft_json(claim("Ploidy {ploidy.ploidy}.", ["r1", "ploidy"])))]
+    )
+    ReportAgent(EgressGate(fake, AuditLog(tmp_path))).generate(results, canary_bundle())
     assert len(fake.requests) == 1
     assert_no_canary(fake)
 
@@ -75,8 +93,10 @@ def test_report_requests_carry_no_canary(tmp_path: Path) -> None:
 def test_skipped_reason_canary_never_reaches_report_request(tmp_path: Path) -> None:
     _, results = canary_case()
     results = with_skipped_reason(results)
-    fake = FakeModel([text_response(draft_json(claim("Ploidy {ploidy.ploidy}.", ["r1"])))])
-    ReportAgent(EgressGate(fake, AuditLog(tmp_path))).generate(results)
+    fake = FakeModel(
+        [text_response(draft_json(claim("Ploidy {ploidy.ploidy}.", ["r1", "ploidy"])))]
+    )
+    ReportAgent(EgressGate(fake, AuditLog(tmp_path))).generate(results, canary_bundle())
     assert len(fake.requests) == 1
     assert_no_canary(fake, "CANARY-SKIP", "CANARY-SKIPPATH", "/srv/")
 

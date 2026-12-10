@@ -18,6 +18,7 @@ from onca.agent.report import (
     Report,
     ReportAgent,
     ReportError,
+    evidence_sha256,
     render_html,
     report_document,
     require_bundle,
@@ -133,9 +134,11 @@ def _rendered(request: Request, *, entry_name: str, folder: Path) -> str | None:
         bundle = require_bundle(_load_evidence(entry))
     except (OSError, ValueError, ReportError):
         return None
+    if evidence_sha256(bundle) != report.evidence_sha256:
+        return None  # the analysis was re-run after this report: its model text is out of date
     doc = report_document(report, results, bundle)
     return render_html(
-        doc, figure_href=lambda n: f"/analysis/{entry.name}/charts#fig{n}", fragment=True
+        doc, figure_href=lambda n: f"/analysis/{entry.name}#figures-fig{n}", fragment=True
     )
 
 

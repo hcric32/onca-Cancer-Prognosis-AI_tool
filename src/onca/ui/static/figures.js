@@ -13,6 +13,11 @@
   var fields = document.getElementById("style-fields");
   var inputs = [];
   var current = "fig1";
+  var linked = /^#figures-(fig\d+)$/.exec(window.location.hash);
+  if (linked) {
+    current = linked[1]; // report links open this figure's tab
+    root.scrollIntoView();
+  }
   var specs = {};
   var serial = 0;
   var timer = null;

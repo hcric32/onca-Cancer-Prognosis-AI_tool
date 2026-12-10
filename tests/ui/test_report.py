@@ -118,10 +118,27 @@ def test_browser_shows_rendered_report_and_old_reports_as_text(
     page = ui_client.get(redirect)
     assert page.status_code == 200
     assert '<div class="onca-report">' in page.text and "<details>" in page.text
-    assert f'href="/analysis/{NAME}/charts#fig' in page.text
+    assert f'href="/analysis/{NAME}#figures-fig' in page.text
+    assert "/charts#fig" not in page.text
     assert '<pre class="report">' not in page.text
     assert f"{redirect}/report.md" in page.text  # the download button stays
     # a report folder written before report.html existed shows report.md as text
     (tmp_path / "ui" / "reports" / NAME / redirect.rsplit("/", 1)[1] / "report.html").unlink()
     old = ui_client.get(redirect)
     assert '<pre class="report">' in old.text and "onca-report" not in old.text
+
+
+def test_browser_page_falls_back_to_text_when_analysis_changed(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_analysis(tmp_path)
+    use_fake(monkeypatch, [text_response(DRAFT)])
+    redirect = str(write(ui_client)["redirect"])
+    folder = tmp_path / "ui" / "reports" / NAME / redirect.rsplit("/", 1)[1]
+    import json
+
+    data = json.loads((folder / "report.json").read_text(encoding="utf-8"))
+    data["evidence_sha256"] = "0" * 64  # as if the analysis were re-run after the report
+    (folder / "report.json").write_text(json.dumps(data), encoding="utf-8")
+    page = ui_client.get(redirect)
+    assert '<pre class="report">' in page.text and "onca-report" not in page.text

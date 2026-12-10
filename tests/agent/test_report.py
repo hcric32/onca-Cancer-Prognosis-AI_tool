@@ -635,7 +635,7 @@ def test_html_folds_detail_and_shows_fragile_line(tmp_path: Path) -> None:
 
     doc = _html_doc(tmp_path)
     e = doc.findings.groups[0].entries[0]
-    e.detail = ["rule: x"]
+    e.detail = ["rule: x", "Genes: CCND1 6.0"]
     e.fragile = "depends on assumptions: changes at ploidy"
     e.arm_scale = "arm scale line"
     e.genes = [
@@ -655,6 +655,7 @@ def test_html_folds_detail_and_shows_fragile_line(tmp_path: Path) -> None:
     for col in ("Gene", "Position", "Segments", "Copy number", "State"):
         assert f"<th>{col}</th>" in folded
     assert "<td>CCND1</td>" in folded and "seg1" in folded
+    assert "Genes: CCND1" not in html  # the table replaces the line (markdown keeps it)
     before = html.split("<details>")[0]
     assert "⚠ depends on assumptions" in before and "arm scale line" in before
     assert html.startswith("<!DOCTYPE html>")

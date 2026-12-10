@@ -83,6 +83,18 @@ def _changed(
     return None if now == f.call else (now or "")
 
 
+def _sides(f: Finding, points: tuple[list[float], list[float]]) -> tuple[list[float], list[float]]:
+    """Baseline-only calls are monotonic in ploidy: a rising baseline cannot turn a loss into
+    anything else and a falling one cannot undo a gain, so those directions are not searched."""
+    up, down = points
+    if _uses_baseline(f) and f.call != "amplification":
+        if f.call == "loss":
+            up = []
+        elif f.call == "gain":
+            down = []
+    return up, down
+
+
 def add_flip_points(
     bundle: EvidenceBundle,
     profile: TumourProfile,
@@ -98,7 +110,6 @@ def add_flip_points(
     seg_cn = {str(r["segment_id"]): float(r["total_cn"]) for r in bundle.tables["segments"]}
     regions = {str(r["region_id"]): r for r in bundle.tables["regions"]}
     genes = {str(r["symbol"]): r for r in bundle.tables["genes"]}
-    by_tool = {t.name: t for t in tools}
     cache: dict[tuple[str, float], tuple[dict[str, str | None], list[dict[str, Any]]] | None] = {}
 
     def rerun(
@@ -134,31 +145,61 @@ def add_flip_points(
             return baseline_breakpoints(base_ploidy)
         return [], []
 
-    def search(f: Finding, tool: Tool, points: list[float]) -> tuple[float | None, str | None]:
-        for p in points:
-            run = rerun(tool, p)
-            if run is None:
+    def resolve(
+        tool: Tool, wanted: dict[str, list[float]], targets: dict[str, Finding], base_regions: Any
+    ) -> dict[str, tuple[float, str]]:
+        """Walk the union of the findings' candidates nearest first, one re-run per point, and
+        stop once every finding has changed or run out of candidates."""
+        pending = {fid: list(points) for fid, points in wanted.items() if points}
+        found: dict[str, tuple[float, str]] = {}
+        order = sorted(
+            {p for pts in pending.values() for p in pts}, key=lambda p: abs(p - base_ploidy)
+        )
+        for p in order:
+            if not pending:
+                break
+            hit = [fid for fid, pts in pending.items() if p in pts]
+            if not hit:
                 continue
-            calls, new_regions = run
-            base_region = regions.get(f.id[len(REGION_PREFIX) :])
-            new_call = _changed(f, calls, base_region, new_regions)
-            if new_call is not None:
-                return p, new_call
-        return None, None
+            run = rerun(tool, p)
+            for fid in hit:
+                if run is not None:
+                    calls, new_regions = run
+                    f = targets[fid]
+                    base_region = base_regions.get(f.id[len(REGION_PREFIX) :])
+                    new_call = _changed(f, calls, base_region, new_regions)
+                    if new_call is not None:
+                        found[fid] = (p, new_call)
+                        del pending[fid]
+                        continue
+                pending[fid].remove(p)
+                if not pending[fid]:
+                    del pending[fid]
+        return found
 
-    out: list[Finding] = []
-    for f in bundle.findings:
-        tool = by_tool.get(f.tool)
-        if tool is not None and f.status == "ok" and f.call is not None and depends_on(f, "ploidy"):
-            up, down = candidates(f)
-            above, above_call = search(f, tool, up)
-            below, below_call = search(f, tool, down)
-            f = f.model_copy(
-                update={
-                    "flip_point": FlipPoint(
-                        above=above, above_call=above_call, below=below, below_call=below_call
-                    )
-                }
+    flips: dict[str, FlipPoint] = {}
+    for tool in tools:
+        targets = {
+            f.id: f
+            for f in bundle.findings
+            if f.tool == tool.name
+            and f.status == "ok"
+            and f.call is not None
+            and depends_on(f, "ploidy")
+        }
+        sides = {fid: _sides(f, candidates(f)) for fid, f in targets.items()}
+        up = resolve(tool, {fid: s[0] for fid, s in sides.items()}, targets, regions)
+        down = resolve(tool, {fid: s[1] for fid, s in sides.items()}, targets, regions)
+        for fid, (u, d) in sides.items():
+            if not u and not d:
+                continue  # nothing was searched: no flip point, not an empty one
+            above, above_call = up.get(fid, (None, None))
+            below, below_call = down.get(fid, (None, None))
+            flips[fid] = FlipPoint(
+                above=above, above_call=above_call, below=below, below_call=below_call
             )
-        out.append(f)
+    out = [
+        f.model_copy(update={"flip_point": flips[f.id]}) if f.id in flips else f
+        for f in bundle.findings
+    ]
     return bundle.model_copy(update={"findings": out})

@@ -101,7 +101,7 @@ def test_all_points_not_informative_status() -> None:
     assert compact_sensitivity(score).startswith("ploidy test not informative (baseline stays 2")
 
 
-def test_flip_none_in_range() -> None:
+def test_no_candidate_in_range_gives_no_flip_point() -> None:
     # 20 copies stays amplified until ploidy 10, beyond the 1.0-8.0 search range
     specs = [
         ("6", 1, 5 * MB, 20.0, 19.0, 1.0),
@@ -110,7 +110,7 @@ def test_flip_none_in_range() -> None:
     ]
     bundle = _bundle(make_profile(specs, ploidy=1.90))
     f = next(f for f in bundle.findings if f.id.startswith("region:amplification-6-"))
-    assert f.flip_point is not None and f.flip_point.above is None and f.flip_point.below is None
+    assert f.flip_point is None  # no candidate in 1.0-8.0: nothing searched, so no claim
 
 
 def test_flip_confirmed_by_rerun() -> None:
@@ -127,3 +127,54 @@ def test_fga_wgii_get_baseline_range() -> None:
     bundle = _bundle(_shape_profile())
     assert by_id(bundle, "fga").baseline_range.baseline == 2
     assert by_id(bundle, "wgii").baseline_range.baseline == 2
+
+
+def test_changed_call_is_not_marked_not_informative() -> None:
+    # CCND1 at 4 copies, ploidy 2.05: gain. At ploidy 1.95 (baseline still 2) 4 >= 2 x 1.95,
+    # so the call becomes amplification: that point must stay informative and status "changes".
+    from onca.annotation import gene_panel
+    from onca.genome import GenomeBuild
+
+    g = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "CCND1")
+    specs = [
+        ("11", 1, g.start - 1, 2.0, 1.0, 1.0),
+        ("11", g.start, g.end, 4.0, 3.0, 1.0),
+        ("11", g.end + 1, 135 * MB, 2.0, 1.0, 1.0),
+        ("1", 1, 200 * MB, 2.0, 1.0, 1.0),
+    ]
+    f = by_id(_bundle(make_profile(specs, ploidy=2.05)), "gene:CCND1")
+    assert f.call == "gain"
+    assert f.sensitivity.status == "changes"
+    assert any("1.9500" in p for p in f.sensitivity.changed_at)
+    assert not any("1.9500" in p for p in f.sensitivity.not_informative)
+    assert any("2.1500" in p for p in f.sensitivity.not_informative)
+
+
+def test_unsearched_ploidy_dependent_findings_have_no_flip_point() -> None:
+    bundle = _bundle(
+        make_profile(
+            [("X", 1, 150 * MB, 2.0, 1.0, 1.0), ("1", 1, 200 * MB, 2.0, 1.0, 1.0)], ploidy=1.9
+        )
+    )
+    xs = [f for f in bundle.findings if f.call == "not_assessed"]
+    assert xs and all(f.flip_point is None for f in xs)
+
+
+def test_direction_skips_and_few_reruns(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import onca.evidence.flips as fl
+
+    n = {"c": 0}
+    orig = fl.execute_tool_with_evidence
+
+    def wrap(*a, **k):  # type: ignore[no-untyped-def]
+        n["c"] += 1
+        return orig(*a, **k)
+
+    monkeypatch.setattr(fl, "execute_tool_with_evidence", wrap)
+    bundle = _bundle(_shape_profile())
+    for f in bundle.findings:
+        if f.flip_point and f.call == "loss":
+            assert f.flip_point.above is None
+        if f.flip_point and f.call == "gain" and f.id.startswith(("arm:", "gene:")):
+            assert f.flip_point.below is None or f.flip_point.below_call is not None
+    assert n["c"] <= 14

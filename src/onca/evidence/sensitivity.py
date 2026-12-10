@@ -279,9 +279,9 @@ def add_sensitivity(
                     shown = display("ploidy", p.value)
                     moved[fid].setdefault(new_baseline, []).append(shown)
                     row_note = f"baseline becomes {new_baseline} copies at ploidy {shown}"
-                if new_baseline is not None and new_baseline == base_baseline and _uses_baseline(f):
-                    uninformative[fid].append(p.label)  # round(ploidy) is unchanged: cannot flip
                 same = now == f.call
+                if same and new_baseline == base_baseline and _uses_baseline(f):
+                    uninformative[fid].append(p.label)  # baseline unchanged and the call held
                 tested[fid].append(p.label)
                 if not same:
                     changed[fid].append(p.label)

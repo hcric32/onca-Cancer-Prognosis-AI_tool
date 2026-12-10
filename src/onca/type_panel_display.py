@@ -102,6 +102,20 @@ def departures_line(r: TypePanel) -> str:
     return f"Departures from the type's path: {r.departures} (validated events only; no percentile)"
 
 
+def departures_value(r: TypePanel) -> str:
+    """The departures count as a value for the model's slot: no brackets, because the model
+    often wraps a slot in its own ("0, counting validated events only"). The panel line keeps
+    its bracketed basis (departures_line)."""
+    if r.departures is None:
+        if r.doubled is False:
+            return (
+                "not available: no doubling detected, and departures are measured against the "
+                "doubled path"
+            )
+        return "not available"
+    return f"{r.departures}, counting validated events only"
+
+
 def panel_unavailable(results: AnalysisResults) -> str | None:
     """Why there is no panel, or None when one is saved. A type the packaged panel knows, with
     nothing saved, means the analysis predates the feature."""

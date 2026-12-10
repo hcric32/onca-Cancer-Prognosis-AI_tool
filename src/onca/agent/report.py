@@ -77,6 +77,8 @@ CHECKS_TITLE = "Validation checks"
 METHODS_TITLE = "Methods"
 PANEL_TITLE_NO_TYPE = "Comparison with the reference cohort"
 QUALITY_POINTER = " (table under Input quality)"
+# Link targets that are report sections, not finding entries (the HTML gives them these ids).
+SECTION_ANCHORS = frozenset({"typepanel", "evolution"})
 NO_BUNDLE = "No evidence bundle for this analysis."
 QUIET_PREFIX = "No arm, region or named gene called on: "
 NOT_VALIDATED_LIMIT = "Not validated: {tools}; details under Methods and in results.json."
@@ -466,50 +468,88 @@ class ReportAgent:
         )
 
 
-def _entry_label(e: FindingEntry) -> str:
-    return f"{e.title}, Fig {e.figures[0]}" if e.figures else e.title
+def _with_figure(title: str, figures: Sequence[int]) -> str:
+    return f"{title}, Fig {figures[0]}" if figures else title
 
 
 def claim_links(
-    claim: RenderedClaim, view: FindingsView, results: AnalysisResults
+    claim: RenderedClaim, view: FindingsView, bundle: EvidenceBundle
 ) -> list[RenderedLink]:
-    """Links for one model line, in citation order, one per distinct label: a cited finding
-    entry (its title and first figure), or the report part a typepanel, subclonal or
-    evolution value belongs to. Citations that link to nothing (r refs, glossary) add none."""
-    del results  # the labels come from the findings view and fixed text only
+    """Links for one model line, in citation order, one per linked finding: a cited finding
+    entry (its title and first figure); a gene, linked to the region entry that holds it
+    ("IRF4, DEK (chr6 amplified region), Fig 3"); the report part a typepanel, subclonal or
+    evolution value belongs to; or a finding the entries do not show, by its bundle title.
+    Citations that link to nothing (r refs, glossary, unknown ids) add none; no raw id is
+    ever shown."""
     entries = {e.finding_id: e for g in view.groups for e in g.entries}
-    links: list[RenderedLink] = []
+    titles = {f.id: f.title for f in bundle.findings}
+    region_of = {
+        str(g["symbol"]): f"region:{g['region_id']}"
+        for g in bundle.tables.get("genes", [])
+        if g.get("region_id")
+    }
+    order: list[str] = []
+    labels: dict[str, str] = {}
+    genes: dict[str, list[str]] = {}  # region link -> the cited genes it stands for
     for c in claim.citations:
-        link: RenderedLink | None = None
+        symbol = c.removeprefix("gene:") if c.startswith("gene:") else None
+        target, label = c, None
         if c in entries:
-            link = RenderedLink(finding_id=c, label=_entry_label(entries[c]))
-        else:
-            for prefix, (link_id, name, fig) in VALUE_LINKS.items():
-                if c.startswith(prefix):
-                    link = RenderedLink(finding_id=link_id, label=f"{name}, Fig {fig}")
-                    break
-            else:
-                if figs := figures_for(c):
-                    # A finding the entries do not show (a neutral arm, a weaker CIN
-                    # signature): named by its id, with its first figure.
-                    link = RenderedLink(finding_id=c, label=f"{c}, Fig {figs[0]}")
-        if link is not None and all(x.label != link.label for x in links):
-            links.append(link)
+            label = _with_figure(entries[c].title, entries[c].figures)
+        elif symbol is not None and region_of.get(symbol) in entries:
+            target = region_of[symbol]
+            label = _with_figure(entries[target].title, entries[target].figures)
+        elif prefix := next((p for p in VALUE_LINKS if c.startswith(p)), None):
+            target, name, fig = VALUE_LINKS[prefix]
+            label = f"{name}, Fig {fig}"
+        elif c in titles:
+            label = _with_figure(titles[c], figures_for(c))
+        if label is None:
+            continue
+        if target not in labels:
+            order.append(target)
+            labels[target] = label
+            if target != c and symbol is not None:
+                genes[target] = [symbol]
+        elif target in genes and symbol is not None and symbol not in genes[target]:
+            genes[target].append(symbol)
+    links = []
+    for target in order:
+        label = labels[target]
+        if target in genes:
+            title, _, fig = label.partition(", Fig ")
+            label = f"{', '.join(genes[target])} ({title})" + (f", Fig {fig}" if fig else "")
+        links.append(RenderedLink(finding_id=target, label=label))
     return links
 
 
+def closing_label(unvalidated: Sequence[str]) -> str | None:
+    """ "(rests on unvalidated calls: Gene-level copy number: amplified, IRF2; ...)": each tool
+    named once, with what of it the line rests on."""
+    if not unvalidated:
+        return None
+    parts: dict[str, list[str]] = {}
+    for name in unvalidated:
+        tool, _, what = name.partition(": ")
+        items = parts.setdefault(tool, [])
+        if what and what not in items:
+            items.append(what)
+    if all(not items for items in parts.values()):
+        return f"(rests on unvalidated calls: {', '.join(parts)})"
+    text = "; ".join(
+        f"{tool}: {', '.join(items)}" if items else tool for tool, items in parts.items()
+    )
+    return f"(rests on unvalidated calls: {text})"
+
+
 def _items(
-    report: Report, section: str, view: FindingsView, results: AnalysisResults
+    report: Report, section: str, view: FindingsView, bundle: EvidenceBundle
 ) -> list[ReportItem]:
     return [
         ReportItem(
             text=c.text,
-            links=claim_links(c, view, results),
-            closing=(
-                f"(rests on unvalidated calls: {', '.join(c.unvalidated)})"
-                if c.unvalidated
-                else None
-            ),
+            links=claim_links(c, view, bundle),
+            closing=closing_label(c.unvalidated),
         )
         for c in report.claims
         if c.section == section
@@ -521,6 +561,14 @@ def _panel_title(results: AnalysisResults) -> str:
     if r is not None and r.cancer_type:
         return f"Comparison with TCGA {r.cancer_type}"
     return PANEL_TITLE_NO_TYPE
+
+
+def _with_pointer(verdict: str) -> str:
+    """The verdict line with the table pointer inside its sentence:
+    "Input quality: passes (table under Input quality)."."""
+    if verdict.endswith("."):
+        return verdict[:-1] + QUALITY_POINTER + "."
+    return verdict + QUALITY_POINTER
 
 
 def report_document(
@@ -540,10 +588,10 @@ def report_document(
         header=[
             f"Cancer type: {results.cancer_type or 'not given'} · Genome build: "
             f"{results.build} · Onca {results.onca_version} · Research use only",
-            verdict_line(results.qc) + QUALITY_POINTER,
+            _with_pointer(verdict_line(results.qc)),
         ],
-        summary=_items(report, "summary", view, results),
-        direction=_items(report, "direction", view, results),
+        summary=_items(report, "summary", view, bundle),
+        direction=_items(report, "direction", view, bundle),
         assumptions=assumption_lines(bundle, results),
         findings=view,
         evolution=evolution_markdown(results.evolution)[2:],  # without its heading
@@ -653,8 +701,15 @@ def render_html(
     """The report as HTML, in the markdown's order. With figure_href, each "Figure N (name)"
     is a link. fragment=True gives just the report <div> (for the browser page, which has
     its own styles). Model text is autoescaped; no raw HTML is ever emitted from it."""
+    entries = [e for g in doc.findings.groups for e in g.entries]
+    # Assumption lines link to the entries they name (regions by location: titles repeat).
+    anchors = {
+        e.finding_id: e.location if e.finding_id.startswith("region:") else e.title for e in entries
+    }
     return _HTML.get_template("report_template.html").render(
         doc=doc,
+        anchors=anchors,
+        linkable=set(anchors) | SECTION_ANCHORS,
         figure_href=figure_href,
         figure_text=figure_text,
         fragment=fragment,

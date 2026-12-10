@@ -87,6 +87,42 @@ def _replace(bundle: EvidenceBundle, finding_id: str, **update: object) -> Evide
     return bundle.model_copy(update={"findings": findings})
 
 
+def _overlapping(bundle: EvidenceBundle, chromosome: str, start: int, end: int) -> list[str]:
+    """Segment IDs on `chromosome` overlapping [start, end] (the gene trace's rule)."""
+    return [
+        str(s["segment_id"])
+        for s in bundle.tables["segments"]
+        if str(s["chromosome"]) == chromosome and int(s["start"]) <= end and start <= int(s["end"])
+    ]
+
+
+def _row(finding_id: str, label: str, call: str | None, note: str = "") -> dict[str, object]:
+    """A sensitivity row for one grid label ("ploidy +0.10 (2.0001)" or "<key> <value>")."""
+    if label.startswith("ploidy "):
+        parameter, value = "ploidy", float(label.split("(")[1].rstrip(")"))
+    else:
+        parameter, text = label.split(" ")
+        value = float(text.rstrip("%")) / 100 if text.endswith("%") else float(text)
+    return {
+        "finding_id": finding_id,
+        "parameter": parameter,
+        "tested_value": value,
+        "call": call,
+        "holds": "false",
+        "note": note,
+    }
+
+
+def _lost_row(finding_id: str, label: str) -> dict[str, object]:
+    return _row(finding_id, label, None, f"region not found at {label}")
+
+
+def _with_rows(bundle: EvidenceBundle, rows: list[dict[str, object]]) -> EvidenceBundle:
+    """The bundle with `rows` placed before its own sensitivity rows (they are found first)."""
+    tables = {**bundle.tables, "sensitivity": [*rows, *bundle.tables.get("sensitivity", [])]}
+    return bundle.model_copy(update={"tables": tables})
+
+
 def test_genome_wide_group_comes_first_in_fixed_order() -> None:
     results, bundle = _busy()
     view = build_findings(bundle, results)
@@ -129,10 +165,11 @@ def test_subclonal_entry_closes_the_genome_group() -> None:
     with_ev = results.model_copy(update={"subclonal": ev, "mutations_given": True})
     entry = build_findings(bundle, with_ev).groups[0].entries[-1]
     assert entry.finding_id == "subclonal" and entry.title == "Subclonal evidence"
-    assert entry.figures == [9] and entry.status == "validated"
+    assert entry.figures == [9]
+    # Presence validated (S2), clonal fraction not: both named, no "rough estimate" wording.
+    assert entry.status == "presence validated; clonal fraction not validated"
     assert entry.evidence == (
-        "Evidence of a subclonal population: yes; approximate clonal fraction 0.62 "
-        "(a rough estimate, accuracy unchecked)"
+        "Evidence of a subclonal population: yes; approximate clonal fraction 0.62 (not validated)"
     )
 
 
@@ -145,7 +182,7 @@ def test_chromosome_groups_hold_arm_then_region_entries() -> None:
     assert six.title == "Chromosome 6"
     assert [e.finding_id for e in six.entries] == ["arm:6p", _region_id(bundle, "region:")]
     assert six.entries[0].title == "6p gain" and six.entries[0].location == "6p (arm)"
-    assert six.entries[1].title == "Amplified region"
+    assert six.entries[1].title == "chr6 amplified region"
     assert six.entries[1].location == "chr6:1-58,500,000"
 
 
@@ -171,15 +208,17 @@ def test_region_entry_names_genes_with_trace_rows() -> None:
     assert [g.symbol for g in entry.genes] == list(region["genes"]) and entry.genes
     rows = {r["symbol"]: r for r in bundle.tables["genes"]}
     for g in entry.genes:
-        assert g.segment_ids == list(region["segment_ids"])
+        assert g.segment_ids == _overlapping(bundle, g.chromosome, g.start, g.end)
         row = rows[g.symbol]
         assert (g.chromosome, g.start, g.end) == (row["chromosome"], row["start"], row["end"])
         assert g.copy_number == row["copy_number"] and g.state == row["state"]
     assert entry.figures == [3]
-    assert entry.evidence.startswith("peak copy number 8.00; named genes at 8.00 (cutoff ")
+    assert entry.evidence.startswith(
+        "peak copy number 8.00; named genes' lowest copy number 8.00 (cutoff "
+    )
     assert re.search(r", margin \+\d+\.\d\d copies\); genes ", entry.evidence)
     deep = _entry(view, _region_id(bundle, "region:deep_deletion-9"))
-    assert deep.title == "Deep-deleted region"
+    assert deep.title == "chr9 deep-deleted region"
     assert deep.evidence.startswith("lowest copy number 0.00")
 
 
@@ -347,6 +386,7 @@ def test_regions_with_same_change_merge_into_one_line() -> None:
     ids = _amp_ids(bundle)
     assert len(ids) == 2
     bundle = _replace(bundle, "ploidy", value=1.9001)
+    bundle = _with_rows(bundle, [_lost_row(i, label) for i in ids for label in PLOIDY_UP])
     lines = assumption_lines(_fragile_bundle(bundle, ids, PLOIDY_UP), results)
     assert len(lines) == 1
     assert lines[0].finding_ids == ids
@@ -376,12 +416,14 @@ def test_genes_in_listed_region_are_folded_not_listed() -> None:
     bundle = _fragile_bundle(bundle, [rid], PLOIDY_UP)
     gene_ids = [f"gene:{s}" for s in symbols]
     bundle = _fragile_bundle(bundle, gene_ids, PLOIDY_UP)
-    lines = assumption_lines(bundle, results)
+    rows = [_lost_row(rid, label) for label in PLOIDY_UP]
+    rows += [_row(g, label, "gain") for g in gene_ids for label in PLOIDY_UP]
+    lines = assumption_lines(_with_rows(bundle, rows), results)
     assert len(lines) == 1
     assert lines[0].finding_ids[0] == rid
     assert set(gene_ids) <= set(lines[0].finding_ids)
     assert not any(all(i.startswith("gene:") for i in x.finding_ids) for x in lines)
-    assert f"including the {len(symbols)} amplified genes on 6p" in lines[0].text
+    assert f"; the {len(symbols)} amplified genes on 6p become gains there" in lines[0].text
 
 
 def _clean(bundle: EvidenceBundle) -> EvidenceBundle:
@@ -401,7 +443,8 @@ def test_other_finding_change_line() -> None:
     bundle = _replace(bundle, "aneuploidy_score", sensitivity=sens)
     lines = assumption_lines(bundle, results)
     line = next(x for x in lines if x.finding_ids == ["aneuploidy_score"])
-    assert line.text == "Aneuploidy score: changes at arm.altered_fraction 75%"
+    # The bundle's own rows hold at this point, so there is no new value to name.
+    assert line.text == "Aneuploidy score: changes at arm altered-fraction cutoff 75%"
 
 
 def test_borderline_line_comes_last_with_margin() -> None:
@@ -473,7 +516,7 @@ def test_many_arm_changes_merge_into_one_line_with_baseline_clause() -> None:
     assert lines[0].text.startswith(f"{len(arms)} arm calls (")
     assert (
         "change if ploidy is lowered by 0.10 or 0.20 (tested at 2.4928 and 2.3928; "
-        "Onca's estimate 2.5928); the baseline copy number changes from 3 to 2 there"
+        "Onca's estimate 2.5928; the baseline copy number changes from 3 to 2 at these values)"
     ) in lines[0].text
 
 
@@ -491,10 +534,10 @@ def test_region_entry_names_its_genes_and_traces_them() -> None:
     assert symbols
     assert entry.evidence.endswith("genes " + ", ".join(symbols))
     assert entry.detail[0].startswith(f"Genes: {symbols[0]} chr6:")
-    assert "copies (seg" in entry.detail[0]
+    assert re.search(r"copies, cutoff \d+\.\d\d, amplified \(seg", entry.detail[0])
 
 
-def test_subclonal_entry_has_one_status_word() -> None:
+def test_subclonal_status_names_presence_and_fraction() -> None:
     results, bundle = _busy()
     ev = SubclonalEvidence(
         answer="yes",
@@ -514,4 +557,219 @@ def test_subclonal_entry_has_one_status_word() -> None:
     )
     with_ev = results.model_copy(update={"subclonal": ev, "mutations_given": True})
     entry = build_findings(bundle, with_ev).groups[0].entries[-1]
-    assert entry.status == "validated" and "validated" not in entry.evidence
+    assert entry.status == "presence validated; clonal fraction not validated"
+    assert "rough estimate" not in entry.evidence and "unchecked" not in entry.evidence
+    both = ev.model_copy(update={"clonal_fraction_validated": True})
+    entry = build_findings(bundle, results.model_copy(update={"subclonal": both})).groups[0]
+    last = entry.entries[-1]
+    assert last.status == "validated" and "validated" not in last.evidence
+
+
+# ---- final-review fixes ------------------------------------------------------------------
+
+SPLIT_SPANS = "chr6:43,000,000-43,400,000; chr6:43,600,000-44,000,000"
+
+
+def test_split_region_and_lost_region_are_worded_apart() -> None:
+    """A region that only splits is never reported as "no longer called" (liver 6p)."""
+    results, bundle = _two_amps()
+    lost, split = _amp_ids(bundle)  # chr4, then chr6
+    bundle = _replace(bundle, "ploidy", value=1.9001)
+    rid = split.removeprefix("region:")
+    region = next(r for r in bundle.tables["regions"] if r["region_id"] == rid)
+    gene_ids = [f"gene:{s}" for s in region["genes"]]
+    assert gene_ids
+    note = f"split into 2 regions: {SPLIT_SPANS}; genes lost: {', '.join(region['genes'])}"
+    rows = [_lost_row(lost, label) for label in PLOIDY_UP]
+    rows += [_row(split, label, "split into 2 regions", note) for label in PLOIDY_UP]
+    rows += [_row(g, label, "gain") for g in gene_ids for label in PLOIDY_UP]
+    bundle = _fragile_bundle(_with_rows(bundle, rows), [lost, split, *gene_ids], PLOIDY_UP)
+    lines = assumption_lines(bundle, results)
+    cond = (
+        "if ploidy is raised by 0.10 or 0.20 (tested at 2.0001 and 2.1001; Onca's estimate 1.9001)"
+    )
+    assert [x.finding_ids[0] for x in lines] == [lost, split]
+    assert lines[0].text == f"1 amplification region (chr4) is no longer called {cond}"
+    n = len(gene_ids)
+    genes = (
+        "the 1 amplified gene on 6p becomes a gain"
+        if n == 1
+        else f"the {n} amplified genes on 6p become gains"
+    )
+    assert lines[1].text == (
+        f"1 amplification region (chr6) splits into 2 smaller regions ({SPLIT_SPANS}) {cond}; "
+        f"{genes} there"
+    )
+    assert set(gene_ids) <= set(lines[1].finding_ids)
+    assert "no longer called" not in lines[1].text
+    view = build_findings(bundle, results)
+    points = "ploidy +0.10 (2.0001), ploidy +0.20 (2.1001)"
+    assert _entry(view, lost).fragile == f"depends on assumptions: no longer called at {points}"
+    assert _entry(view, split).fragile == (
+        f"depends on assumptions: splits into 2 smaller regions at {points}"
+    )
+
+
+@cache
+def _stepped_amp() -> tuple[AnalysisResults, EvidenceBundle]:
+    """All of 6p amplified in three segments at different copy numbers: one region."""
+    third = ARM_6P_END // 3
+    profile = _with_pieces(
+        {"6": [(1, third, 8.0), (third + 1, 2 * third, 9.0), (2 * third + 1, ARM_6P_END, 8.0)]}
+    )
+    return run_analysis_with_evidence(profile, default_tools(FakeBackend()))
+
+
+def test_gene_trace_lists_only_the_segments_under_the_gene() -> None:
+    results, bundle = _stepped_amp()
+    rid = _region_id(bundle, "region:amplification-6")
+    region = next(r for r in bundle.tables["regions"] if f"region:{r['region_id']}" == rid)
+    assert len(region["segment_ids"]) == 3
+    entry = _entry(build_findings(bundle, results), rid)
+    assert entry.genes
+    for g in entry.genes:
+        assert g.segment_ids == _overlapping(bundle, g.chromosome, g.start, g.end)
+        assert len(g.segment_ids) < 3
+    trace = entry.detail[0]
+    first = entry.genes[0]
+    assert f"{first.symbol} chr6:" in trace and f"({', '.join(first.segment_ids)})" in trace
+
+
+def test_gene_trace_shows_lowest_and_mean_cutoff_and_call() -> None:
+    results, bundle = _focal_amp()
+    rid = _region_id(bundle, "region:amplification-6")
+    region = next(r for r in bundle.tables["regions"] if f"region:{r['region_id']}" == rid)
+    symbol = region["genes"][0]
+    genes = [
+        {**r, "copy_number": 8.43219, "min_cn": 8.0, "partial": True}
+        if r["symbol"] == symbol
+        else r
+        for r in bundle.tables["genes"]
+    ]
+    bundle = bundle.model_copy(update={"tables": {**bundle.tables, "genes": genes}})
+    entry = _entry(build_findings(bundle, results), rid)
+    g = next(x for x in entry.genes if x.symbol == symbol)
+    assert g.copy_text() == "lowest 8.00 / mean 8.43"
+    assert g.call_text() == "amplified, segments differ"
+    cutoff = next(f.threshold for f in bundle.findings if f.id == f"gene:{symbol}")
+    assert g.cutoff_text() == f"{cutoff:.2f}"
+    assert g.position_text() == (f"chr6:{g.start:,}-{g.end:,}")
+    assert (
+        f"{symbol} {g.position_text()} lowest 8.00 / mean 8.43 copies, cutoff " in (entry.detail[0])
+    )
+    assert "8.43219" not in entry.detail[0]
+
+
+def test_region_names_only_genes_at_its_call() -> None:
+    results, bundle = _focal_amp()
+    rid = _region_id(bundle, "region:amplification-6")
+    region = next(r for r in bundle.tables["regions"] if f"region:{r['region_id']}" == rid)
+    symbols = list(region["genes"])
+    assert symbols
+    other = symbols[0]
+    # The gene reaches out of the region on its left: only part of it is in the region.
+    genes = [
+        {**r, "state": "gain", "start": int(region["start"]) - 5_000} if r["symbol"] == other else r
+        for r in bundle.tables["genes"]
+    ]
+    bundle = bundle.model_copy(update={"tables": {**bundle.tables, "genes": genes}})
+    entry = _entry(build_findings(bundle, results), rid)
+    named = [s for s in symbols if s != other]
+    if named:
+        assert "; genes " + ", ".join(named) in entry.evidence
+    else:
+        assert "; no panel gene amplified" in entry.evidence
+    assert entry.evidence.endswith(f"; also overlaps: {other} (gain, partly covered by the region)")
+    assert f"genes {other}" not in entry.evidence
+
+
+def test_arm_counts_are_pluralised() -> None:
+    results, bundle = _busy()
+    arm = next(r for r in bundle.tables["arms"] if r["arm"] == "18p")
+    on_arm = [
+        r["symbol"]
+        for r in bundle.tables["genes"]
+        if r["chromosome"] == "18" and arm["start"] <= (r["start"] + r["end"]) / 2 <= arm["end"]
+    ]
+    assert len(on_arm) >= 2
+    keep, deep = on_arm[0], on_arm[1]
+    genes = [
+        {**r, "state": "loss" if r["symbol"] == keep else "deep_deletion"}
+        if r["symbol"] in (keep, deep)
+        else ({**r, "state": "neutral"} if r["chromosome"] == "18" else r)
+        for r in bundle.tables["genes"]
+    ]
+    bundle = bundle.model_copy(update={"tables": {**bundle.tables, "genes": genes}})
+    entry = _entry(build_findings(bundle, results), "arm:18p")
+    assert entry.evidence.endswith(
+        "; 1 panel gene at loss; 1 panel gene deep-deleted, named in the region entry"
+    )
+
+
+def test_arm_change_names_old_and_new_call() -> None:
+    results, bundle = _busy()
+    bundle = _clean(bundle)
+    point = ["arm.altered_fraction 75%"]
+    bundle = _replace(bundle, "arm:17p", call="not_called", status="ok")
+    bundle = _fragile_bundle(bundle, ["arm:17p"], point)
+    bundle = _with_rows(bundle, [_row("arm:17p", point[0], "loss")])
+    line = next(x for x in assumption_lines(bundle, results) if x.finding_ids == ["arm:17p"])
+    assert line.text == "17p (not called) becomes a loss at arm altered-fraction cutoff 75%"
+
+
+def test_score_change_names_old_and_new_value() -> None:
+    results, bundle = _busy()
+    bundle = _clean(bundle)
+    point = ["arm.altered_fraction 75%"]
+    bundle = _replace(bundle, "aneuploidy_score", call="9", value=9, display="9")
+    bundle = _fragile_bundle(bundle, ["aneuploidy_score"], point)
+    bundle = _with_rows(bundle, [_row("aneuploidy_score", point[0], "10")])
+    line = next(
+        x for x in assumption_lines(bundle, results) if x.finding_ids[0] == "aneuploidy_score"
+    )
+    assert line.text == "Aneuploidy score 9 becomes 10 at arm altered-fraction cutoff 75%"
+
+
+def test_arm_calls_with_one_outcome_merge_with_baseline_on_the_ploidy_part() -> None:
+    results, bundle = _busy()
+    bundle = _replace(_clean(bundle), "ploidy", value=2.5928)
+    cond = [*PLOIDY_DOWN, "arm.altered_fraction 85%"]
+    arms = ["arm:1p", "arm:2p", "arm:3q"]
+    for a in arms:
+        bundle = _replace(bundle, a, call="loss", status="ok")
+    bundle = _fragile_bundle(bundle, arms, cond)
+    rows = [_row(a, label, "neutral") for a in arms[:2] for label in cond]
+    rows += [_row(arms[2], label, "neutral") for label in PLOIDY_DOWN]
+    rows += [_row(arms[2], cond[2], "not_called")]
+    lines = [
+        x for x in assumption_lines(_with_rows(bundle, rows), results) if x.finding_ids[0] in arms
+    ]
+    assert [x.finding_ids for x in lines] == [arms[:2], arms[2:]]
+    ploidy = (
+        "if ploidy is lowered by 0.10 or 0.20 (tested at 2.4928 and 2.3928; Onca's estimate "
+        "2.5928; the baseline copy number changes from 3 to 2 at these values)"
+    )
+    assert lines[0].text == (
+        f"2 arm calls change {ploidy} or at arm altered-fraction cutoff 85%: "
+        "1p, 2p (loss) become neutral"
+    )
+    assert lines[1].text == (
+        f"3q (loss) becomes neutral {ploidy} or is no longer called at arm altered-fraction "
+        "cutoff 85%"
+    )
+
+
+def test_gene_calls_are_counted_by_old_and_new_call() -> None:
+    results, bundle = _busy()
+    bundle = _replace(_clean(bundle), "ploidy", value=2.5928)
+    genes = [f.id for f in bundle.findings if f.id.startswith("gene:")][:3]
+    for g in genes:
+        bundle = _replace(bundle, g, call="loss", status="ok")
+    bundle = _fragile_bundle(bundle, genes, PLOIDY_DOWN)
+    rows = [_row(g, label, "neutral") for g in genes[:2] for label in PLOIDY_DOWN]
+    rows += [_row(genes[2], label, "deep_deletion") for label in PLOIDY_DOWN]
+    line = next(
+        x for x in assumption_lines(_with_rows(bundle, rows), results) if x.finding_ids == genes
+    )
+    assert line.text.startswith("3 panel gene calls change if ploidy is lowered by 0.10 or 0.20")
+    assert line.text.endswith(": 2 losses become neutral; 1 loss becomes deep-deleted")

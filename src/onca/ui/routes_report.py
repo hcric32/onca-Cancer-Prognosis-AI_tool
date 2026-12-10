@@ -56,8 +56,8 @@ def list_reports(settings: UiSettings, name: str) -> list[str]:
 
 
 def _load_evidence(entry: AnalysisEntry) -> EvidenceBundle | None:
-    """The analysis's evidence bundle, or None when missing, stale or damaged (the report's
-    Evidence section then says it is unavailable)."""
+    """The analysis's evidence bundle, or None when missing, stale or damaged (the report page
+    then shows the saved report.md as text)."""
     try:
         return read_bundle(entry.path.parent / "evidence", entry.path)
     except EvidenceError:

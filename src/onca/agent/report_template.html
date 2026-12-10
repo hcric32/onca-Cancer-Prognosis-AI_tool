@@ -9,7 +9,7 @@
 {% endfor -%}
 {%- endmacro -%}
 {%- macro item(x) -%}
-<li>{{ x.text }}{% if x.links %} [{{ x.links | map(attribute="label") | join("; ") }}]{% endif %}{% if x.closing %} {{ x.closing }}{% endif %}</li>
+<li>{{ x.text }}{% if x.links %} [{% for l in x.links %}{{ "; " if not loop.first }}{% if l.finding_id in linkable %}<a href="#{{ l.finding_id }}">{{ l.label }}</a>{% else %}{{ l.label }}{% endif %}{% endfor %}]{% endif %}{% if x.closing %} {{ x.closing }}{% endif %}</li>
 {%- endmacro -%}
 {%- macro figs(e) -%}
 {%- for n in e.figures %}{{ ", " if not loop.first }}{% set href = figure_href(n) if figure_href else None %}{% if href %}<a href="{{ href }}">{{ figure_text(n) }}</a>{% else %}{{ figure_text(n) }}{% endif %}{% endfor -%}
@@ -33,7 +33,7 @@ table.rt{border-collapse:collapse;font-size:.9rem}table.rt th,table.rt td{border
 {% if doc.direction %}<ul>{% for x in doc.direction %}{{ item(x) }}{% endfor %}</ul>{% else %}<p>{{ empty }}</p>{% endif %}
 <p>{{ direction_closing }}</p>
 <h2>{{ titles.assumptions }}</h2>
-{% if doc.assumptions %}<ul>{% for a in doc.assumptions %}<li>{{ a.text }}</li>{% endfor %}</ul>{% else %}<p>{{ no_assumptions }}</p>{% endif %}
+{% if doc.assumptions %}<ul>{% for a in doc.assumptions %}{% set ids = a.finding_ids | select("in", anchors) | list %}<li>{{ a.text }}{% if ids %} [{% for i in ids %}{{ ", " if not loop.first }}<a href="#{{ i }}">{{ anchors[i] }}</a>{% endfor %}]{% endif %}</li>{% endfor %}</ul>{% else %}<p>{{ no_assumptions }}</p>{% endif %}
 <h2>{{ titles.findings }}</h2>
 {% for g in doc.findings.groups %}<h3>{{ g.title }}</h3>
 {% for e in g.entries %}<div class="entry" id="{{ e.finding_id }}">
@@ -42,15 +42,15 @@ table.rt{border-collapse:collapse;font-size:.9rem}table.rt th,table.rt td{border
 {% if e.fragile %}<div class="warn">⚠ {{ e.fragile }} (see {{ titles.assumptions }})</div>
 {% endif %}{% set ns = namespace(shown=[]) %}{% for d in e.detail if not (e.genes and d.startswith("Genes: ")) %}{% set ns.shown = ns.shown + [d] %}{% endfor %}{% set shown = ns.shown %}{% if shown or e.genes %}<details><summary>Detail</summary>
 {% if shown %}<p>{{ shown | join("; ") }}</p>
-{% endif %}{% if e.genes %}<table class="rt"><thead><tr><th>Gene</th><th>Position</th><th>Segments</th><th>Copy number</th><th>State</th></tr></thead>
-<tbody>{% for x in e.genes %}<tr><td>{{ x.symbol }}</td><td>{{ x.chromosome }}:{{ x.start }}-{{ x.end }}</td><td>{{ x.segment_ids | join(", ") }}</td><td>{{ x.copy_number }}</td><td>{{ x.state }}</td></tr>{% endfor %}</tbody></table>
+{% endif %}{% if e.genes %}<table class="rt"><thead><tr><th>Gene</th><th>Position</th><th>Segments</th><th>Copy number</th><th>Cutoff</th><th>Call</th></tr></thead>
+<tbody>{% for x in e.genes %}<tr><td>{{ x.symbol }}</td><td>{{ x.position_text() }}</td><td>{{ x.segment_ids | join(", ") }}</td><td>{{ x.copy_text() }}</td><td>{{ x.cutoff_text() }}</td><td>{{ x.call_text() }}</td></tr>{% endfor %}</tbody></table>
 {% endif %}</details>
 {% endif %}</div>
 {% endfor %}{% endfor %}
 {% if doc.findings.quiet_chromosomes %}<p>{{ quiet_prefix }}{{ doc.findings.quiet_chromosomes | join(", ") }}</p>{% endif %}
-<h2>{{ titles.evolution }}</h2>
+<h2 id="evolution">{{ titles.evolution }}</h2>
 {{ blocks(evolution) }}
-<h2>{{ doc.panel_title }}</h2>
+<h2 id="typepanel">{{ doc.panel_title }}</h2>
 {{ blocks(panel) }}
 <h2>{{ titles.quality }}</h2>
 {{ blocks(quality) }}

@@ -1,11 +1,14 @@
 """Render the report from an existing analysis with no model call (structural check).
 
-    python scripts/render_report_offline.py <analysis_dir> <out_dir>
+    python scripts/render_report_offline.py <analysis_dir> <out_dir> [--report-json <path>]
 
 Reads <analysis_dir>/results.json, <analysis_dir>/evidence and <analysis_dir>/report/report.json.
 Keeps only the old report's `summary` claims, re-grounds them against the current context and
 drops the rest, then writes <out_dir>/report.md and report.html. A dev tool: it checks
 structure, not the model.
+
+With --report-json, that file is read as a current report.json (already grounded, with its
+links) and rendered as it is, keeping every model line; it must match this evidence bundle.
 """
 
 from __future__ import annotations
@@ -26,6 +29,21 @@ from onca.agent.report import (
 )
 from onca.evidence.bundle import read_bundle
 from onca.results import read_results
+
+
+def render_current(analysis_dir: Path, out_dir: Path, report_json: Path) -> None:
+    """Render a current report.json (model lines kept) against the analysis's bundle."""
+    results_path = analysis_dir / "results.json"
+    results = read_results(results_path)
+    bundle = read_bundle(analysis_dir / "evidence", results_path)
+    report = Report.model_validate_json(report_json.read_text(encoding="utf-8"))
+    if report.evidence_sha256 != evidence_sha256(bundle):
+        sys.exit(f"{report_json} was written from different evidence; not rendered")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    doc = report_document(report, results, bundle)
+    (out_dir / "report.md").write_text(render_markdown(report, results, bundle), encoding="utf-8")
+    (out_dir / "report.html").write_text(render_html(doc), encoding="utf-8")
+    print(f"{analysis_dir.name}: rendered {len(report.claims)} model lines from {report_json}")
 
 
 def main(analysis_dir: Path, out_dir: Path) -> None:
@@ -65,6 +83,10 @@ def main(analysis_dir: Path, out_dir: Path) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        sys.exit("usage: render_report_offline.py <analysis_dir> <out_dir>")
-    main(Path(sys.argv[1]), Path(sys.argv[2]))
+    args = sys.argv[1:]
+    if len(args) == 4 and args[2] == "--report-json":
+        render_current(Path(args[0]), Path(args[1]), Path(args[3]))
+    elif len(args) == 2:
+        main(Path(args[0]), Path(args[1]))
+    else:
+        sys.exit("usage: render_report_offline.py <analysis_dir> <out_dir> [--report-json <path>]")

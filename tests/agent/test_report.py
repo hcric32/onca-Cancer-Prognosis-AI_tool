@@ -2,6 +2,7 @@ import ast
 import functools
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -384,6 +385,8 @@ def test_report_order_matches_spec() -> None:
     ]
     header = md.split("## Summary")[0]
     assert "(table under Input quality)" in header and "Input quality: " in header
+    # The pointer sits inside the verdict's sentence: "passes (table under Input quality)."
+    assert ". (table under" not in header and "(table under Input quality)." in header
 
 
 def test_direction_section_ends_with_closing_line_even_when_empty() -> None:
@@ -652,9 +655,10 @@ def test_html_folds_detail_and_shows_fragile_line(tmp_path: Path) -> None:
     html = render_html(doc)
     folded = html.split("<details>")[1].split("</details>")[0]
     assert "<summary>Detail</summary>" in folded and "rule: x" in folded
-    for col in ("Gene", "Position", "Segments", "Copy number", "State"):
+    for col in ("Gene", "Position", "Segments", "Copy number", "Cutoff", "Call"):
         assert f"<th>{col}</th>" in folded
     assert "<td>CCND1</td>" in folded and "seg1" in folded
+    assert "<td>chr11:1-2</td>" in folded and "<td>mean 6.00</td>" in folded
     assert "Genes: CCND1" not in html  # the table replaces the line (markdown keeps it)
     before = html.split("<details>")[0]
     assert "⚠ depends on assumptions" in before and "arm scale line" in before
@@ -669,7 +673,150 @@ def test_html_escapes_model_text(tmp_path: Path) -> None:
 
 def test_html_figure_links_only_with_href(tmp_path: Path) -> None:
     doc = _html_doc(tmp_path)
-    assert "<a href" not in render_html(doc)
+    # Model lines link to entries in the page ("#..."); figures link only with figure_href.
+    assert not re.search(r'<a href="[^#]', render_html(doc))
     linked = render_html(doc, figure_href=lambda n: f"/c#fig{n}")
     assert '<a href="/c#fig1">Figure 1 (genome-wide copy number)</a>' in linked
     assert "<style>" not in render_html(doc, fragment=True)
+
+
+# --- final-review fixes ---------------------------------------------------------------------
+
+
+@functools.cache
+def _amp_pair() -> tuple[AnalysisResults, Any]:
+    """Two amplified regions on chromosome 6, each holding panel genes."""
+    from onca.evidence.build import run_analysis_with_evidence
+    from tests.test_findings_display import _with_pieces
+
+    profile = _with_pieces({"6": [(20_000_000, 21_000_000, 8.0), (43_000_000, 44_000_000, 8.0)]})
+    return run_analysis_with_evidence(profile, default_tools(FakeBackend()), sensitivity=False)
+
+
+def _rendered(citations: list[str], unvalidated: list[str] | None = None) -> RenderedClaim:
+    return RenderedClaim(
+        section="summary",
+        kind="observation",
+        text="A line.",
+        citations=citations,
+        not_validated=bool(unvalidated),
+        unvalidated=unvalidated or [],
+    )
+
+
+def test_gene_citations_link_to_their_region_entry_by_name() -> None:
+    from onca.agent.report import claim_links
+    from onca.findings_display import build_findings
+
+    results, bundle = _amp_pair()
+    view = build_findings(bundle, results)
+    regions = [r for r in bundle.tables["regions"] if r["type"] == "amplification"]
+    assert len(regions) == 2 and all(r["genes"] for r in regions)
+    first, second = regions
+    a, b = first["genes"][0], second["genes"][0]
+    citations = [f"gene:{a}", f"gene:{b}", "r1", "g:ploidy"]
+    if len(first["genes"]) > 1:
+        citations.insert(1, f"gene:{first['genes'][1]}")
+    links = claim_links(_rendered(citations), view, bundle)
+    assert [x.finding_id for x in links] == [
+        f"region:{first['region_id']}",
+        f"region:{second['region_id']}",
+    ]
+    names = ", ".join(first["genes"][:2]) if len(first["genes"]) > 1 else a
+    assert links[0].label == f"{names} (chr6 amplified region), Fig 3"
+    assert links[1].label == f"{b} (chr6 amplified region), Fig 3"
+    # A region cited after one of its genes adds no second link.
+    again = claim_links(_rendered([f"gene:{a}", f"region:{first['region_id']}"]), view, bundle)
+    assert len(again) == 1
+
+
+def test_link_labels_never_show_raw_ids() -> None:
+    from onca.agent.report import claim_links
+    from onca.findings_display import build_findings
+
+    results, bundle = _amp_pair()
+    view = build_findings(bundle, results)
+    neutral = next(
+        f for f in bundle.findings if f.id.startswith("arm:") and f.call not in ("gain", "loss")
+    )
+    unregioned = next(r["symbol"] for r in bundle.tables["genes"] if not r.get("region_id"))
+    links = claim_links(
+        _rendered([neutral.id, f"gene:{unregioned}", "cin:CX9", "nonsense:id"]), view, bundle
+    )
+    labels = [x.label for x in links]
+    title = next(f.title for f in bundle.findings if f.id == f"gene:{unregioned}")
+    assert labels[:2] == [f"{neutral.title}, Fig 2", f"{title}, Fig 3"]
+    assert not any(
+        ":" in x.split(",")[0] and x.startswith(("gene:", "arm:", "cin:")) for x in labels
+    )
+    assert all("nonsense" not in x for x in labels)
+
+
+def test_closing_label_names_each_tool_once() -> None:
+    from onca.agent.report import closing_label
+
+    assert closing_label(
+        [
+            "Gene-level copy number: amplified",
+            "Gene-level copy number: IRF2",
+            "Gene-level copy number: deep deleted",
+            "Gene-level copy number",
+            "Amplification regions among TCGA LIHC",
+        ]
+    ) == (
+        "(rests on unvalidated calls: Gene-level copy number: amplified, IRF2, deep deleted; "
+        "Amplification regions among TCGA LIHC)"
+    )
+    assert closing_label(["fraction altered", "ploidy"]) == (
+        "(rests on unvalidated calls: fraction altered, ploidy)"
+    )
+    assert closing_label([]) is None
+
+
+def test_html_model_and_assumption_lines_link_to_entries() -> None:
+    from onca.evidence.model import Sensitivity
+
+    results, bundle = _pair()
+    arm = next(f for f in bundle.findings if f.id.startswith("arm:") and f.call in ("gain", "loss"))
+    changed = Sensitivity(
+        status="changes",
+        tested=["arm.altered_fraction 75%"],
+        changed_at=["arm.altered_fraction 75%"],
+    )
+    findings = [
+        f.model_copy(update={"sensitivity": changed}) if f.id == arm.id else f
+        for f in bundle.findings
+    ]
+    bundle = bundle.model_copy(update={"findings": findings})
+    doc = report_document(
+        _fake_report([_rendered(["ploidy", "typepanel:fga", arm.id])]), results, bundle
+    )
+    html = render_html(doc)
+    summary = html.split("<h2>Summary</h2>")[1].split("<h2>")[0]
+    assert '<a href="#ploidy">Ploidy, Fig 1</a>' in summary
+    assert f'<a href="#{arm.id}">' in summary and '<a href="#typepanel">' in summary
+    assert 'id="typepanel"' in html
+    assumptions = html.split("Calls that depend on assumptions</h2>")[1].split("<h2>")[0]
+    assert f'<a href="#{arm.id}">' in assumptions
+    assert f'id="{arm.id}"' in html
+
+
+def test_departures_value_has_no_brackets() -> None:
+    from onca.agent.pseudonyms import Pseudonyms
+    from onca.agent.summaries import build_summary
+    from onca.type_panel_display import departures_line, departures_value
+
+    results = make_results()
+    tp = results.type_panel
+    if tp is None:
+        pytest.skip("no type panel in the synthetic results")
+    for departures, doubled in ((0, True), (None, False), (None, None)):
+        r = tp.model_copy(update={"departures": departures, "doubled": doubled})
+        value = departures_value(r)
+        assert "(" not in value and ")" not in value
+        assert departures_line(r).startswith("Departures from the type's path: ")
+    r = tp.model_copy(update={"departures": 0})
+    assert departures_value(r) == "0, counting validated events only"
+    assert departures_line(r).endswith("0 (validated events only; no percentile)")
+    _, values = build_summary(results.model_copy(update={"type_panel": r}), Pseudonyms())
+    assert values["typepanel:departures"].display == "0, counting validated events only"

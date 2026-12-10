@@ -48,7 +48,7 @@ from onca.subclonal_display import (
 from onca.tools.base import ToolResult, ToolStatus
 from onca.type_panel_display import (
     PANEL_QC_NOTE,
-    departures_line,
+    departures_value,
     doubling_line,
     old_reference_comparisons,
     panel_heading,
@@ -320,14 +320,20 @@ def _panel_values(
             tools=(row.measure.split(".", 1)[0].replace("regions", "gene_cn"),),
         )
     wgd = results.tool_results.get("wgd")
-    for key, line, prefix, result_id in (
-        ("doubled", doubling_line(r), "Doubled: ", wgd.result_id if wgd else ""),
-        ("departures", departures_line(r), "Departures from the type's path: ", ""),
+    for key, shown, prefix, result_id in (
+        (
+            "doubled",
+            doubling_line(r).removeprefix("Doubled: "),
+            "Doubled: ",
+            wgd.result_id if wgd else "",
+        ),
+        # Bracket-free: the model wraps a slot in brackets of its own.
+        ("departures", departures_value(r), "Departures from the type's path: ", ""),
     ):
         vid = f"{id_prefix}typepanel:{key}"
         values[vid] = Value(
             id=vid,
-            display=line.removeprefix(prefix),
+            display=shown,
             validated=False,
             result_id=result_id,
             exploratory=exploratory,

@@ -23,7 +23,7 @@ from onca.evidence.explain import (
     readable_point,
     validation_word,
 )
-from onca.evidence.model import EvidenceBundle, Finding, Pointer
+from onca.evidence.model import EvidenceBundle, Finding, Pointer, param_text
 from onca.genome import CHROMOSOMES
 from onca.precision import display
 from onca.results import AnalysisResults
@@ -73,7 +73,19 @@ _ARM_REGION_STATE = {
     "gain": ("amplification", "amplified"),
     "loss": ("deep_deletion", "deep-deleted"),
 }
-_REGION_TITLES = {"amplification": "Amplified region", "deep_deletion": "Deep-deleted region"}
+_REGION_TITLES = {"amplification": "amplified region", "deep_deletion": "deep-deleted region"}
+_REGION_GENE_WORDS = {"amplification": "amplified", "deep_deletion": "deep-deleted"}
+# A call as a reader says it: "amplified" for amplification, "deep-deleted" for deep_deletion.
+_CALL_WORDS = {"amplification": "amplified", "deep_deletion": "deep-deleted"}
+
+
+def call_word(call: str) -> str:
+    """ "amplified", "deep-deleted", "not called", "gain" ... for a stored call."""
+    return _CALL_WORDS.get(call, call.replace("_", " "))
+
+
+def _plural(n: int, one: str, many: str | None = None) -> str:
+    return one if n == 1 else (many or f"{one}s")
 
 
 def figure_text(n: int) -> str:
@@ -103,13 +115,37 @@ def top_cin(findings: Sequence[Finding]) -> list[Finding]:
 
 
 class GeneTrace(BaseModel):
+    """One named gene as the region's trace table shows it: position, the segments under it,
+    its lowest and mean copy number, the cutoff its call was made against, and the call."""
+
     symbol: str
     chromosome: str
     start: int
     end: int
-    copy_number: float
+    copy_number: float  # length-weighted mean over the gene
     state: str
     segment_ids: list[str]
+    min_cn: float | None = None  # lowest overlapping copy number
+    cutoff: float | None = None  # the gene finding's threshold
+    partial: bool = False  # the segments under the gene differ in state
+
+    def position_text(self) -> str:
+        start, end = display("coordinate", self.start), display("coordinate", self.end)
+        return f"chr{self.chromosome}:{start}-{end}"
+
+    def copy_text(self) -> str:
+        """ "lowest 0.00 / mean 0.10", or one value when both show the same."""
+        mean = display("copy_number", self.copy_number)
+        if self.min_cn is None:
+            return f"mean {mean}"
+        low = display("copy_number", self.min_cn)
+        return mean if low == mean else f"lowest {low} / mean {mean}"
+
+    def cutoff_text(self) -> str:
+        return "-" if self.cutoff is None else display("copy_number", self.cutoff)
+
+    def call_text(self) -> str:
+        return call_word(self.state) + (", segments differ" if self.partial else "")
 
 
 class FindingEntry(BaseModel):
@@ -176,10 +212,23 @@ def _cutoff_text(f: Finding) -> str:
     return f" (cutoff {cutoff}, margin {margin}{borderline})"
 
 
-def _fragile(f: Finding) -> str | None:
+def _fragile(f: Finding, bundle: EvidenceBundle | None = None) -> str | None:
+    """The entry's ⚠ text. A region says what happens to it (no longer called, or splits)."""
     s = f.sensitivity
     if s.status != "changes" or not s.changed_at:
         return None
+    outcomes = (
+        changed_outcomes(f, sensitivity_rows(bundle).get(f.id, []))
+        if bundle is not None and f.id.startswith("region:")
+        else []
+    )
+    if outcomes:
+        parts = [
+            f"{_region_outcome(call, spans, 1, short=True)} at "
+            + ", ".join(readable_point(p) for p in labels)
+            for call, spans, labels in outcomes
+        ]
+        return "depends on assumptions: " + "; ".join(parts)
     points = ", ".join(readable_point(p) for p in s.changed_at)
     return f"depends on assumptions: changes at {points}"
 
@@ -213,6 +262,7 @@ def _entry(
     detail: list[str],
     arm_scale: str | None = None,
     genes: list[GeneTrace] | None = None,
+    bundle: EvidenceBundle | None = None,
 ) -> FindingEntry:
     if f.status != "ok":
         # A refusal: the reason is the evidence; no figure, no assumption marker, no rows.
@@ -233,7 +283,7 @@ def _entry(
         figures=figures_for(f.id),
         evidence=evidence,
         status=validation_word(f),
-        fragile=_fragile(f),
+        fragile=_fragile(f, bundle),
         arm_scale=arm_scale,
         detail=detail,
         genes=genes or [],
@@ -255,6 +305,7 @@ def _genome_entry(f: Finding, bundle: EvidenceBundle) -> FindingEntry:
         location=GENOME_LOCATION,
         evidence=text + _cutoff_text(f),
         detail=_detail(f),
+        bundle=bundle,
     )
 
 
@@ -275,20 +326,22 @@ def _subclonal_entry(results: AnalysisResults) -> FindingEntry | None:
             genes=[],
         )
     evidence = f"{sd.ANSWER_PREFIX}{sd.ANSWER_WORDS[ev.answer]}"
+    status = sd.badge(ev)
     if (cf := sd.clonal_fraction_text(ev)) is not None:
-        # The fraction has its own status; named only when it differs from the entry's status
-        # (as a phrase, not an inline "(not validated)" tag).
+        # The fraction has its own status (S2 validated presence only): when it differs from
+        # the presence status, the fraction carries it and the status names both.
         own = sd.clonal_fraction_badge(ev)
         evidence += f"; approximate clonal fraction {cf}"
-        # One status word per entry: the fraction's caveat is worded, not a second label.
-        evidence += " (a rough estimate, accuracy unchecked)" if own != sd.badge(ev) else ""
+        if own != status:
+            evidence += f" ({own})"
+            status = f"presence {status}; clonal fraction {own}"
     return FindingEntry(
         finding_id=SUBCLONAL_ID,
         title=sd.SECTION_HEADING,
         location=GENOME_LOCATION,
         figures=figures_for(SUBCLONAL_ID),
         evidence=evidence,
-        status=sd.badge(ev),
+        status=status,
         detail=[
             sd.heading(ev),
             *sd.clonal_fraction_notes(ev),
@@ -333,12 +386,13 @@ def _arm_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry]:
     genes = _arm_genes(row, call, bundle)
     evidence = (compact_measured(f, bundle) or f.display) + _cutoff_text(f)
     if genes:
-        evidence += f"; {len(genes)} panel genes at {call}"
+        evidence += f"; {len(genes)} {_plural(len(genes), 'panel gene')} at {call}"
     # Genes past the arm's call (amplified on a gained arm, deep-deleted on a lost one) are
     # named only in their region entry; the arm says how many and where to find them.
     region_state, word = _ARM_REGION_STATE.get(call, ("", ""))
     if region_state and (in_region := _arm_genes(row, region_state, bundle)):
-        evidence += f"; {len(in_region)} panel genes {word}, named in the region entry"
+        n = len(in_region)
+        evidence += f"; {n} {_plural(n, 'panel gene')} {word}, named in the region entry"
     extra = [f"panel genes at {call}: {', '.join(genes)}"] if genes else []
     entry = _entry(
         f,
@@ -346,6 +400,7 @@ def _arm_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry]:
         location=f"{arm_name} (arm)",
         evidence=evidence,
         detail=_detail(f, extra),
+        bundle=bundle,
     )
     return chromosome, entry
 
@@ -353,23 +408,39 @@ def _arm_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry]:
 # ---- regions -----------------------------------------------------------------------------
 
 
+def _segments_under(chromosome: str, start: int, end: int, bundle: EvidenceBundle) -> list[str]:
+    """The segments on `chromosome` that overlap [start, end], in table order."""
+    return [
+        str(s["segment_id"])
+        for s in bundle.tables.get("segments", [])
+        if str(s["chromosome"]) == chromosome
+        and _int(s["start"]) <= end
+        and start <= _int(s["end"])
+    ]
+
+
 def _gene_traces(region: dict[str, Any], bundle: EvidenceBundle) -> list[GeneTrace]:
     rows = {str(g["symbol"]): g for g in bundle.tables.get("genes", [])}
-    segment_ids = _names(region.get("segment_ids"))
+    by_id = {f.id: f for f in bundle.findings}
     traces = []
     for symbol in _names(region.get("genes")):
         g = rows.get(symbol)
         if g is None or (cn := _num(g.get("copy_number"))) is None:
             continue
+        chromosome, start, end = str(g["chromosome"]), _int(g["start"]), _int(g["end"])
+        finding = by_id.get(f"gene:{symbol}")
         traces.append(
             GeneTrace(
                 symbol=symbol,
-                chromosome=str(g["chromosome"]),
-                start=_int(g["start"]),
-                end=_int(g["end"]),
+                chromosome=chromosome,
+                start=start,
+                end=end,
                 copy_number=cn,
                 state=str(g["state"]),
-                segment_ids=segment_ids,
+                segment_ids=_segments_under(chromosome, start, end, bundle),
+                min_cn=_num(g.get("min_cn")),
+                cutoff=finding.threshold if finding is not None else None,
+                partial=str(g.get("partial")).lower() == "true",
             )
         )
     return traces
@@ -377,8 +448,8 @@ def _gene_traces(region: dict[str, Any], bundle: EvidenceBundle) -> list[GeneTra
 
 def _gene_trace_text(genes: list[GeneTrace]) -> str:
     return "Genes: " + "; ".join(
-        f"{g.symbol} chr{g.chromosome}:{display('coordinate', g.start)}-"
-        f"{display('coordinate', g.end)} {g.copy_number:.2f} copies ({', '.join(g.segment_ids)})"
+        f"{g.symbol} {g.position_text()} {g.copy_text()} copies, cutoff {g.cutoff_text()}, "
+        f"{g.call_text()} ({', '.join(g.segment_ids)})"
         for g in genes
     )
 
@@ -444,14 +515,19 @@ def _arm_scale(
 def _region_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry]:
     region = finding_row(f, bundle, "regions")
     kind = f.call or (str(region["type"]) if region else "")
-    title = _REGION_TITLES.get(kind, "Region")
     if region is None:
         rest = f.id.removeprefix("region:")
         chromosome = rest.rsplit("-", 2)[1] if rest.count("-") >= 2 else rest
         return chromosome, _entry(
-            f, title=title, location=f"chr{chromosome}", evidence=f.display, detail=_detail(f)
+            f,
+            title=region_title(kind, chromosome),
+            location=f"chr{chromosome}",
+            evidence=f.display,
+            detail=_detail(f),
+            bundle=bundle,
         )
     chromosome = str(region["chromosome"])
+    title = region_title(kind, chromosome)
     location = (
         f"chr{chromosome}:{display('coordinate', _int(region['start']))}-"
         f"{display('coordinate', _int(region['end']))}"
@@ -464,14 +540,27 @@ def _region_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry
         copies, cutoff, margin, borderline = level
         smallest = "margin" if "-" not in copies else "smallest margin"
         evidence += (
-            f"; named genes at {copies} (cutoff {cutoff}, {smallest} {margin}"
+            f"; named genes' lowest copy number {copies} (cutoff {cutoff}, {smallest} {margin}"
             f"{', borderline' if borderline else ''})"
         )
-    elif not genes:
-        evidence += "; no panel genes"
     genes = sorted(genes, key=lambda g: (g.start, g.end))
-    if genes:
-        evidence += "; genes " + ", ".join(g.symbol for g in genes)
+    # Only genes at the region's own call are named; others it overlaps are listed apart.
+    named = [g for g in genes if g.state == kind]
+    others = [g for g in genes if g.state != kind]
+    if not genes:
+        evidence += "; no panel genes"
+    elif named:
+        evidence += "; genes " + ", ".join(g.symbol for g in named)
+    else:
+        evidence += f"; no panel gene {_REGION_GENE_WORDS.get(kind, call_word(kind))}"
+    if others:
+        lo, hi = _int(region["start"]), _int(region["end"])
+        evidence += "; also overlaps: " + ", ".join(
+            f"{g.symbol} ({call_word(g.state)}"
+            + (", partly covered by the region" if g.start < lo or g.end > hi else "")
+            + ")"
+            for g in others
+        )
     arm_scale = _arm_scale(region, level, bundle) if kind == "amplification" else None
     entry = _entry(
         f,
@@ -481,8 +570,15 @@ def _region_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry
         detail=([_gene_trace_text(genes)] if genes else []) + _detail(f),
         arm_scale=arm_scale,
         genes=genes,
+        bundle=bundle,
     )
     return chromosome, entry
+
+
+def region_title(kind: str, chromosome: str) -> str:
+    """ "chr6 amplified region": the location is in the title, so link labels tell regions
+    apart."""
+    return f"chr{chromosome} {_REGION_TITLES.get(kind, 'region')}"
 
 
 # ---- the view ----------------------------------------------------------------------------
@@ -521,11 +617,99 @@ def build_findings(bundle: EvidenceBundle, results: AnalysisResults) -> Findings
 TIMES = "×"  # noqa: RUF001
 NO_ASSUMPTIONS = "No call changed under the sensitivity checks."
 _PLOIDY_LABEL = re.compile(r"ploidy ([+-]\d+\.\d+) \((\d+\.\d+)\)")
+_SPLIT_CALL = re.compile(r"split into (\d+) regions")
+# What a call becomes, as the complement of "becomes"/"become": (one, many).
+_BECOMES = {
+    "gain": ("a gain", "gains"),
+    "loss": ("a loss", "losses"),
+    "amplification": ("amplified", "amplified"),
+    "deep_deletion": ("deep-deleted", "deep-deleted"),
+}
+# A counted call as a noun: (one, many), e.g. "336 neutral calls", "1 loss".
+_CALL_NOUNS = {
+    "gain": ("gain", "gains"),
+    "loss": ("loss", "losses"),
+    "neutral": ("neutral call", "neutral calls"),
+    "not_called": ("uncalled gene", "uncalled genes"),
+    "amplification": ("amplified gene", "amplified genes"),
+    "deep_deletion": ("deep-deleted gene", "deep-deleted genes"),
+}
 
 
 class AssumptionLine(BaseModel):
     text: str
     finding_ids: list[str]
+
+
+# Outcome of one finding at the points it changes at: (new call, split spans, labels).
+Outcome = tuple[str, str, list[str]]
+
+
+def sensitivity_rows(bundle: EvidenceBundle) -> dict[str, list[dict[str, Any]]]:
+    """The bundle's sensitivity rows by finding id."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for row in bundle.tables.get("sensitivity", []):
+        out.setdefault(str(row["finding_id"]), []).append(row)
+    return out
+
+
+def _row_at(row: dict[str, Any], label: str) -> bool:
+    """Whether a sensitivity row was tested at the grid point `label`."""
+    value = _num(row.get("tested_value"))
+    if value is None:
+        return False
+    parameter = str(row.get("parameter"))
+    if parameter == "ploidy":
+        m = _PLOIDY_LABEL.fullmatch(label)
+        return m is not None and f"{value:.4f}" == m.group(2)
+    try:
+        return label == f"{parameter} {param_text(parameter, value)}"
+    except KeyError:
+        return False
+
+
+def changed_outcomes(f: Finding, rows: Sequence[dict[str, Any]]) -> list[Outcome]:
+    """What `f` becomes at each point it changes at, merged by outcome in first-seen order;
+    [] when a point has no row or its row shows no new call (old bundles, edited tests)."""
+    found: dict[tuple[str, str], list[str]] = {}
+    for label in f.sensitivity.changed_at:
+        row = next((r for r in rows if _row_at(r, label)), None)
+        call = "" if row is None or row.get("call") in (None, "") else str(row["call"])
+        if row is None or call == (f.call or "") or str(row.get("holds")).lower() == "true":
+            return []
+        spans = ""
+        if _SPLIT_CALL.fullmatch(call):
+            note = str(row.get("note") or "")
+            spans = note.partition(": ")[2].split("; genes ")[0]
+        found.setdefault((call, spans), []).append(label)
+    return [(call, spans, labels) for (call, spans), labels in found.items()]
+
+
+def _becomes(call: str, n: int) -> str:
+    """ "becomes a loss", "become neutral", "is no longer called" ..."""
+    if call in ("", "not_called"):
+        return f"{_plural(n, 'is', 'are')} no longer called"
+    one, many = _BECOMES.get(call, (call_word(call), call_word(call)))
+    return f"{_plural(n, 'becomes', 'become')} {one if n == 1 else many}"
+
+
+def _becomes_any(calls: Sequence[str], n: int) -> str:
+    if len(calls) == 1:
+        return _becomes(calls[0], n)
+    words = [_BECOMES.get(c, (call_word(c), call_word(c)))[0 if n == 1 else 1] for c in calls]
+    return f"{_plural(n, 'becomes', 'become')} {_join(words, 'or')}"
+
+
+def _region_outcome(call: str, spans: str, n: int, *, short: bool = False) -> str:
+    """ "is no longer called", "splits into 2 smaller regions (chr6:...)"; short drops the verb
+    of a lost region and the spans, for the entry's ⚠ line."""
+    m = _SPLIT_CALL.fullmatch(call)
+    if m is not None:
+        where = f" ({spans})" if spans and not short else ""
+        return f"{_plural(n, 'splits', 'split')} into {m.group(1)} smaller regions{where}"
+    if call == "":
+        return "no longer called" if short else f"{_plural(n, 'is', 'are')} no longer called"
+    return _becomes(call, n)
 
 
 def _join(items: Sequence[str], last: str = "and") -> str:
@@ -535,7 +719,8 @@ def _join(items: Sequence[str], last: str = "and") -> str:
 
 
 def _conditions(changed_at: Sequence[str], estimate: float | None = None) -> str:
-    """The sensitivity points a call changes at: the ploidy shifts in words, others as they are."""
+    """The sensitivity points a call changes at: the ploidy shifts in words (with the baseline
+    change they bring, inside their own brackets), then the others as readable points."""
     shifts: list[tuple[float, float]] = []
     others: list[str] = []
     for label in changed_at:
@@ -554,19 +739,18 @@ def _conditions(changed_at: Sequence[str], estimate: float | None = None) -> str
                 moves.append(f"{word} by {' or '.join(amounts)}")
         values = _join([f"{v:.4f}" for _, v in shifts])
         shown = f"{estimate if estimate is not None else shifts[0][1] - shifts[0][0]:.4f}"
-        parts.append(
-            f"if ploidy is {' or '.join(moves)} (tested at {values}; Onca's estimate {shown})"
-        )
+        inner = f"tested at {values}; Onca's estimate {shown}"
+        if estimate is not None:
+            moved = next((v for _, v in shifts if round(v) != round(estimate)), None)
+            if moved is not None:
+                inner += (
+                    f"; the baseline copy number changes from {round(estimate)} to "
+                    f"{round(moved)} at these values"
+                )
+        parts.append(f"if ploidy is {' or '.join(moves)} ({inner})")
     if others:
-        parts.append(f"at {', '.join(others)}")
-    text = " or ".join(parts)
-    if shifts and estimate is not None:
-        moved = next((v for _, v in shifts if round(v) != round(estimate)), None)
-        if moved is not None:
-            text += (
-                f"; the baseline copy number changes from {round(estimate)} to {round(moved)} there"
-            )
-    return text
+        parts.append(f"at {', '.join(readable_point(o) for o in others)}")
+    return " or ".join(parts)
 
 
 def _ploidy_estimate(bundle: EvidenceBundle) -> float | None:
@@ -599,38 +783,65 @@ def _listed(f: Finding) -> bool:
     return f.status == "ok" and (bool(f.sensitivity.changed_at) or f.borderline is True)
 
 
+def _new_calls(outcomes: Sequence[Outcome]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(call for call, _, _ in outcomes))
+
+
+def _folded_genes_text(
+    genes: Sequence[tuple[GeneTrace, Finding]],
+    rows: dict[str, list[dict[str, Any]]],
+    bundle: EvidenceBundle,
+) -> str:
+    """ "the 21 amplified genes on 6p become gains": the region's genes that change with it,
+    by arm, old call and new call."""
+    counts: dict[tuple[str, str, tuple[str, ...]], int] = {}
+    for g, f in genes:
+        arm = _arm_of(g.chromosome, (g.start + g.end) / 2, bundle)
+        new = _new_calls(changed_outcomes(f, rows.get(f.id, [])))
+        key = (arm, f.call or g.state, new)
+        counts[key] = counts.get(key, 0) + 1
+    parts = []
+    for (arm, old, new), k in counts.items():
+        what = f"the {k} {call_word(old)} {_plural(k, 'gene')} on {arm}"
+        verb = _becomes_any(new, k) if new else _plural(k, "changes", "change")
+        parts.append(f"{what} {verb}")
+    return _join(parts)
+
+
 def _region_line(
     kind: str,
     group: list[tuple[Finding, str, list[GeneTrace]]],
+    outcomes: list[Outcome],
     bundle: EvidenceBundle,
     folded: dict[str, Finding],
+    rows: dict[str, list[dict[str, Any]]],
 ) -> AssumptionLine:
-    noun, gene_word = (
-        ("amplification", "amplified")
-        if kind == "amplification"
-        else ("deep-deletion", "deep-deleted")
-    )
+    noun = "amplification" if kind == "amplification" else "deep-deletion"
     counts: dict[str, int] = {}
     for _, chromosome, _ in group:
         counts[chromosome] = counts.get(chromosome, 0) + 1
     where = ", ".join(f"chr{c}" if n == 1 else f"chr{c} {TIMES}{n}" for c, n in counts.items())
     n = len(group)
     ids = [f.id for f, _, _ in group]
-    on_arm: dict[str, int] = {}
-    for _, _, genes in group:
-        for g in genes:
-            if f"gene:{g.symbol}" in folded and f"gene:{g.symbol}" not in ids:
-                ids.append(f"gene:{g.symbol}")
-                arm = _arm_of(g.chromosome, (g.start + g.end) / 2, bundle)
-                on_arm[arm] = on_arm.get(arm, 0) + 1
-    text = f"{n} {noun} region{'s' if n != 1 else ''} ({where})"
-    if on_arm:
-        text += ", including " + _join(
-            [f"the {k} {gene_word} genes on {arm}" for arm, k in on_arm.items()]
+    genes: list[tuple[GeneTrace, Finding]] = []
+    for _, _, traces in group:
+        for g in traces:
+            gid = f"gene:{g.symbol}"
+            if gid in folded and gid not in ids:
+                ids.append(gid)
+                genes.append((g, folded[gid]))
+    estimate = _ploidy_estimate(bundle)
+    text = f"{n} {noun} {_plural(n, 'region')} ({where}) "
+    if outcomes:
+        text += " or ".join(
+            f"{_region_outcome(call, spans, n)} {_conditions(labels, estimate)}"
+            for call, spans, labels in outcomes
         )
-    verb = "is" if n == 1 else "are"
-    cond = _conditions(group[0][0].sensitivity.changed_at, _ploidy_estimate(bundle))
-    text += f" {verb} no longer called {cond}"
+    else:  # no row says what happens: name the change only
+        cond = _conditions(group[0][0].sensitivity.changed_at, estimate)
+        text += f"{_plural(n, 'changes', 'change')} {cond}"
+    if genes:
+        text += f"; {_folded_genes_text(genes, rows, bundle)} there"
     return AssumptionLine(text=text, finding_ids=ids)
 
 
@@ -642,67 +853,157 @@ def _arm_key(name: str) -> tuple[int, str]:
     return (chrom, m.group(2))
 
 
-def _group_line(
+def _one_call_line(
+    f: Finding, name: str, outcomes: list[Outcome], estimate: float | None
+) -> AssumptionLine:
+    """ "17p (not called) becomes a loss at arm altered-fraction cutoff 75%", with one clause
+    per outcome when the call changes differently at different points."""
+    old = call_word(f.call or "")
+    text = f"{name} ({old}) " + " or ".join(
+        f"{_becomes(call, 1)} {_conditions(labels, estimate)}" for call, _, labels in outcomes
+    )
+    return AssumptionLine(text=text, finding_ids=[f.id])
+
+
+def _arm_lines(
     fs: list[Finding],
     cond: tuple[str, ...],
-    prefix: str,
-    one: str,
-    many: str,
-    named: bool,
+    rows: dict[str, list[dict[str, Any]]],
+    estimate: float | None,
+) -> list[AssumptionLine]:
+    """Arm calls that change at the same points: one line naming each arm's old and new call;
+    an arm that changes differently at different points gets its own line."""
+    simple: list[tuple[Finding, str]] = []
+    mixed: list[tuple[Finding, list[Outcome]]] = []
+    unknown: list[Finding] = []
+    for f in fs:
+        outcomes = changed_outcomes(f, rows.get(f.id, []))
+        if not outcomes:
+            unknown.append(f)
+        elif len(outcomes) == 1:
+            simple.append((f, outcomes[0][0]))
+        else:
+            mixed.append((f, outcomes))
+    lines: list[AssumptionLine] = []
+    if len(simple) == 1:
+        f, call = simple[0]
+        lines.append(
+            _one_call_line(f, f.id.removeprefix("arm:"), [(call, "", list(cond))], estimate)
+        )
+    elif simple:
+        by_change: dict[tuple[str, str], list[str]] = {}
+        for f, call in simple:
+            by_change.setdefault((f.call or "", call), []).append(f.id.removeprefix("arm:"))
+        clauses = []
+        for (old, new), names in by_change.items():
+            names.sort(key=_arm_key)
+            clauses.append(f"{', '.join(names)} ({call_word(old)}) {_becomes(new, len(names))}")
+        n = len(simple)
+        text = f"{n} arm calls change {_conditions(cond, estimate)}: {'; '.join(clauses)}"
+        lines.append(AssumptionLine(text=text, finding_ids=[f.id for f, _ in simple]))
+    for f, outcomes in mixed:
+        lines.append(_one_call_line(f, f.id.removeprefix("arm:"), outcomes, estimate))
+    if unknown:
+        names = sorted((f.id.removeprefix("arm:") for f in unknown), key=_arm_key)
+        n = len(unknown)
+        text = (
+            f"{n} {_plural(n, 'arm call')} ({', '.join(names)}) "
+            f"{_plural(n, 'changes', 'change')} {_conditions(cond, estimate)}"
+        )
+        lines.append(AssumptionLine(text=text, finding_ids=[f.id for f in unknown]))
+    return lines
+
+
+def _gene_line(
+    fs: list[Finding],
+    cond: tuple[str, ...],
+    rows: dict[str, list[dict[str, Any]]],
     estimate: float | None,
 ) -> AssumptionLine:
-    """One line for every arm (or panel gene) call that changes at the same sensitivity points."""
+    """Panel gene calls that change at the same points: counted by old and new call; genes
+    that are amplified or deep-deleted now are named."""
     n = len(fs)
-    names = [f.id.removeprefix(prefix) for f in fs]
-    if prefix == "arm:":
-        names.sort(key=_arm_key)
-        listed = f" ({', '.join(names)})"
-    else:
-        hot = [
-            f.id.removeprefix(prefix)
-            for f in fs
-            if f.call and ("amplif" in f.call or "deep" in f.call)
-        ]
-        listed = f" ({', '.join(hot)})" if named and hot else ""
-    verb = "changes" if n == 1 else "change"
-    text = f"{n} {one if n == 1 else many}{listed} {verb} {_conditions(cond, estimate)}"
+    hot = [
+        f.id.removeprefix("gene:")
+        for f in fs
+        if f.call and ("amplif" in f.call or "deep" in f.call)
+    ]
+    listed = f" ({', '.join(hot)})" if hot else ""
+    counts: dict[tuple[str, tuple[str, ...]], int] = {}
+    for f in fs:
+        key = (f.call or "", _new_calls(changed_outcomes(f, rows.get(f.id, []))))
+        counts[key] = counts.get(key, 0) + 1
+    text = (
+        f"{n} {_plural(n, 'panel gene call')}{listed} {_plural(n, 'changes', 'change')} "
+        f"{_conditions(cond, estimate)}"
+    )
+    clauses = []
+    for (old, new), k in counts.items():
+        if not new:
+            continue
+        one, many = _CALL_NOUNS.get(old, (f"{call_word(old)} call", f"{call_word(old)} calls"))
+        clauses.append(f"{k} {one if k == 1 else many} {_becomes_any(new, k)}")
+    if clauses:
+        text += ": " + "; ".join(clauses)
     return AssumptionLine(text=text, finding_ids=[f.id for f in fs])
 
 
+def _value_line(f: Finding, rows: dict[str, list[dict[str, Any]]], estimate: float | None) -> str:
+    """ "Aneuploidy score 9 becomes 10 at ..."; a non-number call is bracketed:
+    "Whole-genome doubling (no) becomes yes at ..."."""
+    outcomes = changed_outcomes(f, rows.get(f.id, []))
+    if not outcomes:
+        return f"{f.title}: changes {_conditions(f.sensitivity.changed_at, estimate)}"
+    old = f.display or call_word(f.call or "")
+    head = f"{f.title} {old}" if _num(old) is not None else f"{f.title} ({old})"
+    clauses = [f"{call_word(call)} {_conditions(labels, estimate)}" for call, _, labels in outcomes]
+    return f"{head} becomes {' or '.join(clauses)}"
+
+
 def assumption_lines(bundle: EvidenceBundle, results: AnalysisResults) -> list[AssumptionLine]:
-    """Calls that change under a sensitivity check or sit close to a cutoff: region lines
-    (regions with the same change merge; gene findings inside them are folded in), then other
+    """Calls that change under a sensitivity check or sit close to a cutoff, worded from the
+    sensitivity rows (what each call becomes): region lines (regions with the same outcome at
+    the same points merge; gene findings inside them are folded in), then arm, gene and other
     changed findings, then borderline calls. Empty when nothing depends on an assumption."""
+    rows = sensitivity_rows(bundle)
     listed = [f for f in bundle.findings if _listed(f)]
     regions = [f for f in listed if f.id.startswith("region:") and f.sensitivity.changed_at]
     facts = {f.id: _region_facts(f, bundle) for f in regions}
     in_region = {f"gene:{g.symbol}" for f in regions for g in facts[f.id][2]}
     folded = {f.id: f for f in listed if f.id in in_region}
     lines: list[AssumptionLine] = []
-    groups: dict[tuple[str, tuple[str, ...]], list[tuple[Finding, str, list[GeneTrace]]]] = {}
+    groups: dict[tuple[object, ...], list[tuple[Finding, str, list[GeneTrace]]]] = {}
+    outcome_of: dict[tuple[object, ...], list[Outcome]] = {}
     for f in regions:
         kind, chromosome, genes = facts[f.id]
-        groups.setdefault((kind, tuple(f.sensitivity.changed_at)), []).append(
-            (f, chromosome, genes)
+        outcomes = changed_outcomes(f, rows.get(f.id, []))
+        key: tuple[object, ...] = (
+            kind,
+            tuple(f.sensitivity.changed_at),
+            tuple((c, s, tuple(ls)) for c, s, ls in outcomes),
         )
-    lines += [_region_line(kind, g, bundle, folded) for (kind, _), g in groups.items()]
+        groups.setdefault(key, []).append((f, chromosome, genes))
+        outcome_of[key] = outcomes
+    lines += [
+        _region_line(str(key[0]), g, outcome_of[key], bundle, folded, rows)
+        for key, g in groups.items()
+    ]
     claimed = {f.id for f in regions} | set(folded)
     estimate = _ploidy_estimate(bundle)
     changed = [f for f in listed if f.id not in claimed and f.sensitivity.changed_at]
-    for prefix, one, many, named in (
-        ("arm:", "arm call", "arm calls", False),
-        ("gene:", "panel gene call", "panel gene calls", True),
-    ):
+    for prefix in ("arm:", "gene:"):
         by_cond: dict[tuple[str, ...], list[Finding]] = {}
         for f in changed:
             if f.id.startswith(prefix):
                 by_cond.setdefault(tuple(f.sensitivity.changed_at), []).append(f)
         for cond, fs in by_cond.items():
-            lines.append(_group_line(fs, cond, prefix, one, many, named, estimate))
+            if prefix == "arm:":
+                lines += _arm_lines(fs, cond, rows, estimate)
+            else:
+                lines.append(_gene_line(fs, cond, rows, estimate))
     for f in changed:
         if not f.id.startswith(("arm:", "gene:")):
-            cond = _conditions(f.sensitivity.changed_at, estimate)
-            lines.append(AssumptionLine(text=f"{f.title}: changes {cond}", finding_ids=[f.id]))
+            lines.append(AssumptionLine(text=_value_line(f, rows, estimate), finding_ids=[f.id]))
     for f in listed:
         if f.id not in claimed and not f.sensitivity.changed_at:
             margin = (

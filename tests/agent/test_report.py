@@ -545,8 +545,8 @@ def test_report_command_refuses_mismatched_evidence(
     rp = _evidence_env(tmp_path, monkeypatch)
     rp.write_text(rp.read_text(encoding="utf-8") + " ", encoding="utf-8")
     out, md = _run_report(rp, code=1)
-    assert md is None and NO_BUNDLE in out.stderr
-    assert "Note: evidence not used: This evidence belongs to a different analysis" in out.stderr
+    assert md is None and "--input" in out.stderr
+    assert "the evidence belongs to a different analysis" in out.stderr
 
 
 def test_report_command_refuses_damaged_evidence(
@@ -555,7 +555,7 @@ def test_report_command_refuses_damaged_evidence(
     rp = _evidence_env(tmp_path, monkeypatch)
     (rp.parent / "evidence" / "findings.json").unlink()
     out, md = _run_report(rp, code=1)
-    assert md is None and NO_BUNDLE in out.stderr
+    assert md is None and "--input" in out.stderr
 
 
 def test_report_command_without_evidence_writes_nothing(
@@ -566,7 +566,7 @@ def test_report_command_without_evidence_writes_nothing(
     rp = _evidence_env(tmp_path, monkeypatch)
     shutil.rmtree(rp.parent / "evidence")
     out, md = _run_report(rp, code=1)
-    assert md is None and NO_BUNDLE in out.stderr
+    assert md is None and "--input" in out.stderr
 
 
 def test_report_names_cin_signatures_in_section_order() -> None:

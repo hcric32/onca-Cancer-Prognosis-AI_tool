@@ -26,6 +26,7 @@ from onca.agent.report import (
 )
 from onca.agent.sessions import _Snapshot
 from onca.evidence.bundle import EvidenceError, read_bundle
+from onca.evidence.ensure import NeedsInput, ensure_bundle
 from onca.evidence.model import EvidenceBundle
 from onca.results import read_results
 from onca.ui import chat
@@ -82,8 +83,13 @@ def _write(settings: UiSettings, entry: AnalysisEntry, job: Job) -> object:
     gate.protect(str(entry.path), str(entry.path.resolve()), entry.path.name)
     snap = _Snapshot(gate)
     # The bundle is local: only its finding index is sent, and the report's findings are
-    # built from it.
-    bundle = require_bundle(_load_evidence(entry))
+    # built from it. It is found or rebuilt from the stored input before any model call.
+    try:
+        bundle = ensure_bundle(entry.path, results, chat.stored_input(settings, entry.name))
+    except NeedsInput as exc:
+        raise ReportError(exc.page_message) from exc
+    except (EvidenceError, OSError) as exc:
+        raise ReportError(f"Report not written: {exc}") from exc
     try:
         report = ReportAgent(gate).generate(results, bundle)
     except OSError as exc:

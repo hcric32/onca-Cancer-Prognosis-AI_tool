@@ -219,11 +219,11 @@ def test_chat_session_never_loads_the_evidence_bundle() -> None:
     )
     # chat_command reads the bundle itself (read_bundle) but never via the report helper.
     assert "_load_evidence" not in _names(chat_command)
-    # Sanity: the scan does see the report command's loader.
+    # Sanity: the report command gets its bundle from ensure_bundle (rebuild or refuse).
     report_command = next(
         n for n in commands.body if isinstance(n, ast.FunctionDef) and n.name == "report_command"
     )
-    assert "_load_evidence" in _names(report_command)
+    assert "ensure_bundle" in _names(report_command)
 
 
 # --- Figures stay out of model requests (M1c sub-project 2) ------------------------------

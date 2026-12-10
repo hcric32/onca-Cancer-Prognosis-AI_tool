@@ -15,7 +15,7 @@ from onca.agent.chat import ChatSession, TurnResult
 from onca.agent.compare_chat import CompareError, is_comparison, load_chat_comparison
 from onca.agent.egress import EgressBlocked, EgressGate
 from onca.agent.model import AnthropicAdapter, ModelError, ModelRequest
-from onca.agent.report import ReportAgent, ReportError, require_bundle, write_report
+from onca.agent.report import ReportAgent, ReportError, write_report
 from onca.agent.sessions import (
     SessionError,
     _Snapshot,
@@ -23,8 +23,8 @@ from onca.agent.sessions import (
     single_session,
 )
 from onca.agent.sessions import load_matching_profile as load_matching_profile
-from onca.evidence.bundle import EvidenceError, read_bundle
-from onca.evidence.model import EvidenceBundle
+from onca.evidence.bundle import EvidenceError
+from onca.evidence.ensure import ensure_bundle
 from onca.results import AnalysisResults, read_results
 
 egress_app = typer.Typer(help="What Onca has sent to the language model.")
@@ -58,17 +58,6 @@ def _load_results(path: Path) -> AnalysisResults:
         raise typer.Exit(code=1) from exc
 
 
-def _load_evidence(results_path: Path) -> EvidenceBundle | None:
-    """The evidence bundle next to results.json, or None. A stale or damaged bundle is not
-    used, with a note saying why; a missing one is left to the report's Evidence section."""
-    try:
-        return read_bundle(results_path.parent / "evidence", results_path)
-    except EvidenceError as exc:
-        if exc.kind != "missing":
-            typer.echo(f"Note: evidence not used: {exc}", err=True)
-        return None
-
-
 def report_command(
     results_path: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
     out: Annotated[
@@ -77,17 +66,37 @@ def report_command(
     preview: Annotated[
         bool, typer.Option(help="Show each request and confirm before sending")
     ] = False,
+    input_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--input",
+            exists=True,
+            dir_okay=False,
+            readable=True,
+            help="The segments file results.json was made from (rebuilds missing or stale "
+            "evidence)",
+        ),
+    ] = None,
 ) -> None:
-    """Write a grounded report (report.md, report.json) for an analysis."""
+    """Write a grounded report (report.md, report.json, report.html) for an analysis."""
     results = _load_results(results_path)
+    # The report needs the evidence bundle, so it is found or rebuilt before anything is sent:
+    # without one the command stops here, with no model call, no audit entry and no files.
+    try:
+        evidence = ensure_bundle(results_path, results, input_file)
+    except EvidenceError as exc:
+        typer.echo(f"Report not written: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    except OSError as exc:
+        typer.echo(f"Report not written: evidence could not be written ({exc}).", err=True)
+        raise typer.Exit(code=1) from exc
     gate = make_gate(preview)
     gate.protect(str(results_path), str(results_path.resolve()), results_path.name)
     snap = _Snapshot(gate)
     # The bundle is local data: only its finding index is sent (as the chat sends it), and
-    # report.md's findings are built from it.
-    evidence = _load_evidence(results_path)
+    # the report's findings are built from it.
     try:
-        report = ReportAgent(gate).generate(results, require_bundle(evidence))
+        report = ReportAgent(gate).generate(results, evidence)
     except (ModelError, ReportError, EgressBlocked) as exc:
         typer.echo(f"Report not written: {exc}", err=True)
         raise typer.Exit(code=1) from exc
@@ -96,7 +105,7 @@ def report_command(
         raise typer.Exit(code=1) from exc
     target = out or results_path.parent
     try:
-        md, js, html = write_report(report, results, target, require_bundle(evidence))
+        md, js, html = write_report(report, results, target, evidence)
     except OSError as exc:
         typer.echo(
             f"Report not written to {target}: {exc}. The model call was made and is in the "

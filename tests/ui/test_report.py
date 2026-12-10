@@ -142,3 +142,36 @@ def test_browser_page_falls_back_to_text_when_analysis_changed(
     (folder / "report.json").write_text(json.dumps(data), encoding="utf-8")
     page = ui_client.get(redirect)
     assert '<pre class="report">' in page.text and "onca-report" not in page.text
+
+
+def test_browser_report_rebuilds_from_stored_input(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shutil
+
+    results_path, _ = make_analysis(tmp_path)
+    shutil.rmtree(results_path.parent / "evidence")
+    fake = use_fake(monkeypatch, [text_response(DRAFT)])
+    body = write(ui_client)
+    assert len(fake.requests) == 1
+    assert (results_path.parent / "evidence" / "manifest.json").is_file()
+    assert str(body["redirect"]).startswith(f"/analysis/{NAME}/report/")
+
+
+def test_browser_report_without_stored_input_fails_with_page_message(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shutil
+
+    results_path, _ = make_analysis(tmp_path, store_input=False)
+    shutil.rmtree(results_path.parent / "evidence")
+    fake = use_fake(monkeypatch, [text_response(DRAFT)])
+    r = ui_client.post(f"/analysis/{NAME}/report")
+    assert r.status_code == 200, r.text
+    body = poll(ui_client, r.json()["job"], {"done", "failed"})
+    assert body["state"] == "failed"
+    assert "attach the segments file on the analysis page" in str(body["error"]).lower()
+    assert "--input" not in str(body["error"])
+    assert fake.requests == []
+    assert not (tmp_path / "ui" / "reports").exists()
+    assert AuditLog(default_audit_dir()).entries() == []

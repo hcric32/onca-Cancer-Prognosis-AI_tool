@@ -422,3 +422,42 @@ def test_matching_input_keeps_the_results_label_when_renamed(env: Path) -> None:
     profile, reason = commands.load_matching_profile(renamed, results)
     assert reason is None and profile is not None
     assert profile.sample_label == "MY-TUMOUR-1"
+
+
+def test_report_with_stale_bundle_and_no_input_exits_without_model_call(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results_path = env / "results.json"
+    write_with_bundle(results_path)
+    write_results(make_results(label="changed"), results_path)  # the bundle is now stale
+    fake = use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"])))
+    out = runner.invoke(app, ["report", str(results_path), "--out", str(env / "rep")])
+    assert out.exit_code == 1
+    assert "--input" in out.stderr
+    assert fake.requests == []
+    assert audit(env).entries() == []
+    assert not (env / "rep").exists() and not (env / "report.md").exists()
+
+
+def test_report_rebuilds_bundle_from_input(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    results_path, seg = matching_input(env)  # results.json with no evidence folder
+    fake = use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"])))
+    monkeypatch.setattr("onca.evidence.ensure.default_tools", lambda: default_tools(FakeBackend()))
+    out = runner.invoke(
+        app, ["report", str(results_path), "--input", str(seg), "--out", str(env / "rep")]
+    )
+    assert out.exit_code == 0, out.output
+    assert (env / "evidence" / "manifest.json").is_file()
+    assert (env / "rep" / "report.md").is_file() and len(fake.requests) == 1
+
+
+def test_input_that_does_not_match_is_refused(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    results_path, _ = matching_input(env)
+    other = env / "other.tsv"
+    other.write_text("chromosome\tstart\tend\tlog2\tcn\n1\t1\t1000000\t-0.5\t1\n")
+    fake = use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"])))
+    out = runner.invoke(app, ["report", str(results_path), "--input", str(other)])
+    assert out.exit_code == 1
+    assert "does not match" in out.stderr
+    assert fake.requests == [] and not (env / "evidence").exists()
+    assert not (env / "report.md").exists()

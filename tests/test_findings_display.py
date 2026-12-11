@@ -1193,3 +1193,58 @@ def test_arm_gene_levels_cap_the_names_at_8() -> None:
         " (10 at 1.00: A0, A1, A2, A3, A4, A5, A6, A7 and 2 more; 13 at 2.00)"
     )
     assert _gene_levels(rows[:3], "loss") == ", 1.00 copies"
+
+
+# ---- Claude Science fix wave: borderline arms carry the label wherever named -------------
+
+
+def _arm_row(bundle: EvidenceBundle, arm: str, **update: object) -> EvidenceBundle:
+    arms = [{**r, **update} if r["arm"] == arm else r for r in bundle.tables["arms"]]
+    return bundle.model_copy(update={"tables": {**bundle.tables, "arms": arms}})
+
+
+def test_borderline_arm_labelled_on_the_other_genes_line() -> None:
+    # Liver 17p: arms.csv borderline=true, not called (76% lost, between cutoffs).
+    results, bundle = _focal_amp()
+    bundle = _with_other_genes(bundle, ["TP53"])
+    bundle = _arm_row(bundle, "17p", call="not_called", lost_fraction="0.7574", borderline="true")
+    entry = _entry(build_findings(bundle, results), "genes_other:17")
+    assert "17p (arm not called: 76% lost, between cutoffs, borderline): TP53" in entry.evidence
+    # Demo 1q: borderline, called neutral.
+    neutral = _with_other_genes(_focal_amp()[1], ["TP53"], arm_call="neutral")
+    neutral = _arm_row(neutral, "17p", call="neutral", lost_fraction="0.06", borderline="true")
+    entry = _entry(build_findings(neutral, results), "genes_other:17")
+    assert "17p (arm called neutral: 6% lost, borderline): TP53" in entry.evidence
+    called = _with_other_genes(_focal_amp()[1], ["TP53"], state="gain", arm_call="loss")
+    called = _arm_row(called, "17p", call="loss", borderline="true")
+    entry = _entry(build_findings(called, results), "genes_other:17")
+    assert "17p (called loss, borderline): TP53" in entry.evidence
+    plain = _arm_row(bundle, "17p", borderline="false")
+    assert "borderline" not in _entry(build_findings(plain, results), "genes_other:17").evidence
+
+
+def test_borderline_arm_labelled_in_its_assumption_line() -> None:
+    results, bundle = _busy()
+    bundle = _clean(bundle)
+    point = ["arm.altered_fraction 75%"]
+    bundle = _replace(bundle, "arm:17p", call="not_called", status="ok", borderline=True)
+    bundle = _fragile_bundle(bundle, ["arm:17p"], point)
+    bundle = _with_rows(bundle, [_row("arm:17p", point[0], "loss")])
+    line = next(x for x in assumption_lines(bundle, results) if x.finding_ids == ["arm:17p"])
+    assert line.text == (
+        "17p (not called, borderline) becomes a loss at arm altered-fraction cutoff 75%"
+    )
+
+
+def test_region_on_borderline_opposite_arm_says_borderline() -> None:
+    # Demo: the chr11 amplified regions sit on 11q, called loss and borderline.
+    results, bundle = _focal_amp()
+    rid = _region_id(bundle, "region:amplification")
+    regions = [
+        {**r, "arm_calls": "loss"} if r["region_id"] == rid.removeprefix("region:") else r
+        for r in bundle.tables["regions"]
+    ]
+    bundle = bundle.model_copy(update={"tables": {**bundle.tables, "regions": regions}})
+    bundle = _arm_row(bundle, "6p", borderline="true")
+    entry = _entry(build_findings(bundle, results), rid)
+    assert "on 6p, which is called loss (borderline)" in entry.evidence

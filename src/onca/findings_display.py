@@ -620,7 +620,7 @@ def _region_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry
     peak = "peak" if kind == "amplification" else "lowest"
     evidence = f"{peak} copy number {f.display}"
     evidence += _copy_level(region, bundle)
-    evidence += _opposite_arm(kind, region)
+    evidence += _opposite_arm(kind, region, bundle)
     if level is not None:
         copies, cutoff, margin, borderline = level
         smallest = "margin" if "-" not in copies else "smallest margin"
@@ -710,13 +710,15 @@ def _copy_level(region: dict[str, Any], bundle: EvidenceBundle) -> str:
     return text
 
 
-def _opposite_arm(kind: str, region: dict[str, Any]) -> str:
-    """ "; on 6q, which is called loss" when the region's arm is not called the same way."""
+def _opposite_arm(kind: str, region: dict[str, Any], bundle: EvidenceBundle) -> str:
+    """ "; on 6q, which is called loss" when the region's arm is not called the same way, with
+    " (borderline)" when the arm is borderline."""
     same = {"amplification": "gain", "deep_deletion": "loss"}.get(kind)
     if same is None:
         return ""
     parts = [
         f"on {arm}, which is called {call_word(call)}"
+        + (" (borderline)" if _arm_borderline(arm, bundle) else "")
         for arm, call in zip(
             _names(region.get("arms")), _names(region.get("arm_calls")), strict=False
         )
@@ -781,19 +783,26 @@ def _gene_words(g: dict[str, Any]) -> str:
     return f"{g['symbol']} {state}{level}"
 
 
+def _arm_borderline(arm: str, bundle: EvidenceBundle) -> bool:
+    """Whether arms.csv marks the arm borderline (within arm.borderline of its cutoff)."""
+    row = next((a for a in bundle.tables.get("arms", []) if str(a["arm"]) == arm), None)
+    return row is not None and str(row.get("borderline")).lower() == "true"
+
+
 def _arm_phrase(arm: str, call: str, state: str, bundle: EvidenceBundle) -> str:
     if not arm:
         return "outside arms"
+    borderline = ", borderline" if _arm_borderline(arm, bundle) else ""
     if call in ("gain", "loss"):
-        return f"{arm} (called {call})"
+        return f"{arm} (called {call}{borderline})"
     row = next((a for a in bundle.tables.get("arms", []) if str(a["arm"]) == arm), None)
     column = "gained_fraction" if state in ("gain", "amplification") else "lost_fraction"
     word = "gained" if column == "gained_fraction" else "lost"
     share = _num(row.get(column)) if row else None
     detail = f": {display('fraction', share)} {word}" if share is not None else ""
     if call == "neutral":
-        return f"{arm} (arm called neutral{detail})"
-    return f"{arm} (arm not called{detail}, between cutoffs)"
+        return f"{arm} (arm called neutral{detail}{borderline})"
+    return f"{arm} (arm not called{detail}, between cutoffs{borderline})"
 
 
 def _other_genes_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry]:
@@ -1196,7 +1205,7 @@ def _one_call_line(
 ) -> AssumptionLine:
     """ "17p (not called) becomes a loss at arm altered-fraction cutoff 75%", with one clause
     per outcome when the call changes differently at different points."""
-    old = call_word(f.call or "")
+    old = call_word(f.call or "") + (", borderline" if f.borderline else "")
     text = f"{name} ({old}) " + " or ".join(
         f"{_becomes(call, 1)} {_conditions(labels, estimate, f.flip_point, supplied, call)}"
         for call, _, labels in outcomes

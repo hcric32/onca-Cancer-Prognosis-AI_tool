@@ -130,6 +130,13 @@ class GeneTrace(BaseModel):
     min_cn: float | None = None  # lowest overlapping copy number
     cutoff: float | None = None  # the gene finding's threshold
     partial: bool = False  # the segments under the gene differ in state
+    state_share: float | None = None  # share of the gene at its state's lowest level
+    other_cn: str = ""  # the copy number(s) of the rest, as written by the placement step
+
+    def share_text(self) -> str | None:
+        """ "90% of the gene at 0.00; the rest at 1.00" for a partial gene with its share."""
+        low = self.min_cn if self.min_cn is not None else self.copy_number
+        return _partial_share(self.state_share, low, self.other_cn)
 
     def position_text(self) -> str:
         start, end = display("coordinate", self.start), display("coordinate", self.end)
@@ -147,7 +154,10 @@ class GeneTrace(BaseModel):
         return "-" if self.cutoff is None else display("copy_number", self.cutoff)
 
     def call_text(self) -> str:
-        return call_word(self.state) + (", segments differ" if self.partial else "")
+        if not self.partial:
+            return call_word(self.state)
+        share = self.share_text()
+        return call_word(self.state) + ", segments differ" + (f" ({share})" if share else "")
 
 
 class FindingEntry(BaseModel):
@@ -458,9 +468,17 @@ def _gene_traces(region: dict[str, Any], bundle: EvidenceBundle) -> list[GeneTra
                 min_cn=_num(g.get("min_cn")),
                 cutoff=finding.threshold if finding is not None else None,
                 partial=str(g.get("partial")).lower() == "true",
+                state_share=_num(g.get("state_share")),
+                other_cn=str(g.get("other_cn") or ""),
             )
         )
     return traces
+
+
+def _named_gene(g: GeneTrace) -> str:
+    """The symbol, with its share when only part of the gene is at the region's call."""
+    share = g.share_text() if g.partial else None
+    return f"{g.symbol} (partial: {share})" if share else g.symbol
 
 
 def _gene_trace_text(genes: list[GeneTrace]) -> str:
@@ -569,7 +587,7 @@ def _region_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry
     if not genes:
         evidence += "; no panel genes"
     elif named:
-        evidence += "; genes " + ", ".join(g.symbol for g in named)
+        evidence += "; genes " + ", ".join(_named_gene(g) for g in named)
     else:
         evidence += f"; no panel gene {_REGION_GENE_WORDS.get(kind, call_word(kind))}"
     if others:
@@ -682,6 +700,14 @@ def _peaks_text(region: dict[str, Any], bundle: EvidenceBundle) -> str | None:
 # ---- other changed genes -----------------------------------------------------------------
 
 MAX_NAMED_GENES = 8
+
+
+def _partial_share(share: float | None, low: float | None, other_cn: str) -> str | None:
+    """ "90% of the gene at 0.00; the rest at 1.00", or None when the share is not known."""
+    if share is None or share >= 1 or not other_cn or low is None:
+        return None
+    rest = " and ".join(f"{float(x):.2f}" for x in _names(other_cn))
+    return f"{display('fraction', share)} of the gene at {low:.2f}; the rest at {rest}"
 
 
 def _gene_words(g: dict[str, Any]) -> str:
@@ -1296,9 +1322,20 @@ def _assumption_lines(bundle: EvidenceBundle, results: AnalysisResults) -> list[
     return lines
 
 
+def _ploidy_not_informative(f: Finding, rows: list[dict[str, Any]]) -> bool:
+    """Whether every ploidy point the finding was tested at was uninformative, whatever its other
+    (cutoff) tests did. `sensitivity.not_informative` holds only ploidy points."""
+    s = f.sensitivity
+    if s.status == "not_informative":
+        return True
+    ploidy = [r for r in rows if r.get("parameter") == "ploidy" and r.get("holds") != "not_checked"]
+    return bool(s.not_informative) and len(s.not_informative) == len(ploidy)
+
+
 def not_informative_line(bundle: EvidenceBundle) -> AssumptionLine | None:
     """One line for every finding whose call no ploidy in 1.0-8.0 changes (spec 5)."""
-    fs = [f for f in bundle.findings if f.sensitivity.status == "not_informative"]
+    rows = sensitivity_rows(bundle)
+    fs = [f for f in bundle.findings if _ploidy_not_informative(f, rows.get(f.id, []))]
     if not fs:
         return None
     ranges = [f.baseline_range for f in fs if f.baseline_range is not None]

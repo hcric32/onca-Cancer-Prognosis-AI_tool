@@ -13,6 +13,7 @@ from onca.findings_display import (
     NO_ASSUMPTIONS,
     FindingEntry,
     FindingsView,
+    _assumption_lines,
     assumption_lines,
     build_findings,
     figure_text,
@@ -397,7 +398,7 @@ def test_regions_with_same_change_merge_into_one_line() -> None:
     assert len(ids) == 2
     bundle = _replace(bundle, "ploidy", value=1.9001)
     bundle = _with_rows(bundle, [_lost_row(i, label) for i in ids for label in PLOIDY_UP])
-    lines = assumption_lines(_fragile_bundle(bundle, ids, PLOIDY_UP), results)
+    lines = _assumption_lines(_fragile_bundle(bundle, ids, PLOIDY_UP), results)
     assert len(lines) == 1
     assert lines[0].finding_ids == ids
     assert lines[0].text.startswith("2 amplification regions (chr4, chr6)")
@@ -412,7 +413,7 @@ def test_regions_with_different_changes_stay_separate() -> None:
     a, b = _amp_ids(bundle)
     bundle = _fragile_bundle(bundle, [a], PLOIDY_UP[:1])
     bundle = _fragile_bundle(bundle, [b], PLOIDY_UP)
-    lines = assumption_lines(bundle, results)
+    lines = _assumption_lines(bundle, results)
     assert [x.finding_ids for x in lines] == [[a], [b]]
     assert lines[0].text.startswith("1 amplification region (")
 
@@ -428,7 +429,7 @@ def test_genes_in_listed_region_are_folded_not_listed() -> None:
     bundle = _fragile_bundle(bundle, gene_ids, PLOIDY_UP)
     rows = [_lost_row(rid, label) for label in PLOIDY_UP]
     rows += [_row(g, label, "gain") for g in gene_ids for label in PLOIDY_UP]
-    lines = assumption_lines(_with_rows(bundle, rows), results)
+    lines = _assumption_lines(_with_rows(bundle, rows), results)
     assert len(lines) == 1
     assert lines[0].finding_ids[0] == rid
     assert set(gene_ids) <= set(lines[0].finding_ids)
@@ -451,7 +452,7 @@ def test_other_finding_change_line() -> None:
     changed = ["arm.altered_fraction 75%"]
     sens = Sensitivity(status="changes", tested=changed, changed_at=changed)
     bundle = _replace(bundle, "aneuploidy_score", sensitivity=sens)
-    lines = assumption_lines(bundle, results)
+    lines = _assumption_lines(bundle, results)
     line = next(x for x in lines if x.finding_ids == ["aneuploidy_score"])
     # The bundle's own rows hold at this point, so there is no new value to name.
     assert line.text == "Aneuploidy score: changes at arm altered-fraction cutoff 75%"
@@ -464,7 +465,7 @@ def test_borderline_line_comes_last_with_margin() -> None:
     sens = Sensitivity(status="changes", tested=changed, changed_at=changed)
     bundle = _replace(bundle, "aneuploidy_score", sensitivity=sens)
     bundle = _replace(bundle, "wgii", borderline=True, margin=0.012, margin_units="fraction")
-    lines = assumption_lines(bundle, results)
+    lines = _assumption_lines(bundle, results)
     assert [x.finding_ids for x in lines] == [["aneuploidy_score"], ["wgii"]]
     title = next(f.title for f in bundle.findings if f.id == "wgii")
     assert lines[1].text == f"Borderline: {title} (margin +1.2 points)"
@@ -505,7 +506,7 @@ def test_ploidy_estimate_comes_from_the_ploidy_finding() -> None:
     results, bundle = _two_amps()
     ids = _amp_ids(bundle)
     bundle = _replace(bundle, "ploidy", value=1.98764)
-    lines = assumption_lines(_fragile_bundle(bundle, ids, PLOIDY_UP), results)
+    lines = _assumption_lines(_fragile_bundle(bundle, ids, PLOIDY_UP), results)
     assert "Onca's estimate 1.9876)" in lines[0].text
 
 
@@ -521,7 +522,7 @@ def test_many_arm_changes_merge_into_one_line_with_baseline_clause() -> None:
     arms = [f.id for f in bundle.findings if f.id.startswith("arm:")]
     assert len(arms) >= 5
     bundle = _fragile_bundle(bundle, arms, PLOIDY_DOWN)
-    lines = assumption_lines(bundle, results)
+    lines = _assumption_lines(bundle, results)
     assert len(lines) == 1 and lines[0].finding_ids == arms
     assert lines[0].text.startswith(f"{len(arms)} arm calls (")
     assert (
@@ -533,7 +534,7 @@ def test_many_arm_changes_merge_into_one_line_with_baseline_clause() -> None:
 def test_no_baseline_clause_when_rounding_holds() -> None:
     results, bundle = _two_amps()
     bundle = _replace(bundle, "ploidy", value=1.9001)
-    lines = assumption_lines(_fragile_bundle(bundle, _amp_ids(bundle), PLOIDY_UP), results)
+    lines = _assumption_lines(_fragile_bundle(bundle, _amp_ids(bundle), PLOIDY_UP), results)
     assert "baseline" not in lines[0].text
 
 
@@ -594,7 +595,7 @@ def test_split_region_and_lost_region_are_worded_apart() -> None:
     rows += [_row(split, label, "split into 2 regions", note) for label in PLOIDY_UP]
     rows += [_row(g, label, "gain") for g in gene_ids for label in PLOIDY_UP]
     bundle = _fragile_bundle(_with_rows(bundle, rows), [lost, split, *gene_ids], PLOIDY_UP)
-    lines = assumption_lines(bundle, results)
+    lines = _assumption_lines(bundle, results)
     cond = (
         "if ploidy is raised by 0.10 or 0.20 (tested at 2.0001 and 2.1001; Onca's estimate 1.9001)"
     )
@@ -894,6 +895,35 @@ def test_other_genes_partial_wording() -> None:
     )
 
 
+def test_region_partial_gene_shows_its_share_in_visible_line_and_detail() -> None:
+    results, bundle = _focal_amp()
+    rid = _region_id(bundle, "region:amplification-6")
+    region = next(r for r in bundle.tables["regions"] if f"region:{r['region_id']}" == rid)
+    partial, *rest = region["genes"]
+    genes = [
+        {
+            **r,
+            "partial": True,
+            "state_share": "0.8997",
+            "other_cn": "1.00",
+            "min_cn": 8.0,
+            "copy_number": 7.3,
+        }
+        if r["symbol"] == partial
+        else r
+        for r in bundle.tables["genes"]
+    ]
+    bundle = bundle.model_copy(update={"tables": {**bundle.tables, "genes": genes}})
+    entry = _entry(build_findings(bundle, results), rid)
+    assert f"{partial} (partial: 90% of the gene at 8.00; the rest at 1.00)" in entry.evidence
+    assert "90%" in entry.detail[0] and "1.00" in entry.detail[0]
+    for symbol in rest:  # non-partial genes are named plainly
+        assert f"{symbol} (partial" not in entry.evidence
+        assert f"{symbol} (partial" not in entry.detail[0]
+    if rest:
+        assert rest[0] in entry.evidence
+
+
 def test_other_genes_cap_8() -> None:
     results, bundle = _focal_amp()
     genes = [f"G{i}" for i in range(12)]
@@ -925,7 +955,7 @@ def test_flip_point_wording() -> None:
     bundle = _with_rows(bundle, [_lost_row(i, label) for i in ids for label in PLOIDY_UP])
     bundle = _fragile_bundle(bundle, ids, PLOIDY_UP)
     bundle = _replace(bundle, ids[0], flip_point=FlipPoint(above=2.0001, above_call=""))
-    text = assumption_lines(bundle, results)[0].text
+    text = _assumption_lines(bundle, results)[0].text
     assert "just above ploidy 2.00" in text and "tested at" not in text
 
 
@@ -940,10 +970,10 @@ def test_assumption_line_says_your_ploidy() -> None:
     bundle = _replace(
         bundle, "ploidy", validation=pl.validation.model_copy(update={"input": "supplied"})
     )
-    line = assumption_lines(bundle, results)[0]
+    line = _assumption_lines(bundle, results)[0]
     assert "your ploidy" in line.text and "Onca's estimate" not in line.text
     bundle = _replace(bundle, ids[0], flip_point=FlipPoint(above=2.0001, above_call=""))
-    line = assumption_lines(bundle, results)[0]
+    line = _assumption_lines(bundle, results)[0]
     assert "your ploidy" in line.text and "Onca's estimate" not in line.text
 
 
@@ -966,8 +996,49 @@ def test_not_informative_line_first_and_not_borderline() -> None:
     assert lines[0].text.startswith("Ploidy tests are not informative for arm calls")
     assert "from 1.50–2.50" in lines[0].text  # noqa: RUF001
     assert "just above 2.50 or just below 1.50" in lines[0].text
-    assert lines[0].finding_ids == [arm.id]
+    assert arm.id in lines[0].finding_ids
     assert not any(arm.id in x.finding_ids for x in lines[1:])
+
+
+def _arm_with_cutoff_test(
+    bundle: EvidenceBundle, informative_ploidy: int
+) -> tuple[EvidenceBundle, str]:
+    """An arm finding tested at 3 ploidy points and an arm cutoff point (real liver shape): its
+    status is "holds" (the cutoff test counts as informative); `informative_ploidy` of the
+    ploidy points are informative (their baseline moved)."""
+    from onca.evidence.model import BaselineRange
+
+    rng = BaselineRange(baseline=2, low=1.5, high=2.5, low_inclusive=True, high_inclusive=True)
+    arm = next(f for f in bundle.findings if f.id.startswith("arm:"))
+    labels = ["ploidy +0.10 (2.0001)", "ploidy +0.20 (2.1001)", "ploidy -0.10 (1.9001)"]
+    cutoff = "arm_cutoff 75%"
+    rows = [_row(arm.id, label, "gain") | {"holds": "true"} for label in labels]
+    rows.append(_row(arm.id, cutoff, "gain") | {"holds": "true"})
+    sens = Sensitivity(
+        status="holds",
+        tested=[*labels, cutoff],
+        not_informative=labels[: 3 - informative_ploidy],
+    )
+    own = [r for r in bundle.tables["sensitivity"] if r["finding_id"] != arm.id]
+    bundle = bundle.model_copy(update={"tables": {**bundle.tables, "sensitivity": own}})
+    bundle = _with_rows(bundle, rows)
+    return _replace(bundle, arm.id, sensitivity=sens, baseline_range=rng), arm.id
+
+
+def test_not_informative_line_when_ploidy_points_all_uninformative_beside_cutoff_test() -> None:
+    results, bundle = _two_amps()
+    bundle, arm_id = _arm_with_cutoff_test(bundle, informative_ploidy=0)
+    assert next(f for f in bundle.findings if f.id == arm_id).sensitivity.status == "holds"
+    line = assumption_lines(bundle, results)[0]
+    assert line.text.startswith("Ploidy tests are not informative for arm calls")
+    assert "from 1.50–2.50" in line.text  # noqa: RUF001
+    assert arm_id in line.finding_ids
+
+
+def test_no_not_informative_line_when_some_ploidy_points_informative() -> None:
+    results, bundle = _two_amps()
+    bundle, arm_id = _arm_with_cutoff_test(bundle, informative_ploidy=1)
+    assert not any(arm_id in x.finding_ids for x in assumption_lines(bundle, results))
 
 
 def test_copy_level_below_ploidy_wording() -> None:

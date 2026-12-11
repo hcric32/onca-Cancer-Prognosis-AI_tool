@@ -448,8 +448,9 @@ def test_validation_notes_collapse_to_one_limits_line(monkeypatch: pytest.Monkey
     limits = report_limits(results)
     collapsed = [x for x in limits if x.startswith("Not validated: ")]
     assert len(collapsed) == 1
-    wgii, gene_cn = (results.tool_results[t].title for t in ("wgii", "gene_cn"))
-    assert wgii in collapsed[0] and gene_cn in collapsed[0]
+    wgii = results.tool_results["wgii"].title
+    # gene_cn is named by its unvalidated call types, not as a whole tool
+    assert wgii in collapsed[0] and "region calls" in collapsed[0]
     assert collapsed[0].endswith("; details under Methods and in results.json.")
     for note in (NOT_VALIDATED_NOTE, OUTSIDE_VALIDATED_INPUT_NOTE, gene_cn_call_note()):
         assert not any(note.strip() in x for x in limits)
@@ -723,8 +724,8 @@ def test_gene_citations_link_to_their_region_entry_by_name() -> None:
         f"region:{second['region_id']}",
     ]
     names = ", ".join(first["genes"][:2]) if len(first["genes"]) > 1 else a
-    assert links[0].label == f"{names} (chr6 amplified region), Fig 3"
-    assert links[1].label == f"{b} (chr6 amplified region), Fig 3"
+    assert links[0].label == f"{names} (chr6 (6p) amplified region), Fig 3"
+    assert links[1].label == f"{b} (chr6 (6p) amplified region), Fig 3"
     # A region cited after one of its genes adds no second link.
     again = claim_links(_rendered([f"gene:{a}", f"region:{first['region_id']}"]), view, bundle)
     assert len(again) == 1
@@ -808,8 +809,7 @@ def test_departures_value_has_no_brackets() -> None:
 
     results = make_results()
     tp = results.type_panel
-    if tp is None:
-        pytest.skip("no type panel in the synthetic results")
+    assert tp is not None, "the synthetic results have no type panel"
     for departures, doubled in ((0, True), (None, False), (None, None)):
         r = tp.model_copy(update={"departures": departures, "doubled": doubled})
         value = departures_value(r)
@@ -820,3 +820,183 @@ def test_departures_value_has_no_brackets() -> None:
     assert departures_line(r).endswith("0 (validated events only; no percentile)")
     _, values = build_summary(results.model_copy(update={"type_panel": r}), Pseudonyms())
     assert values["typepanel:departures"].display == "0, counting validated events only"
+
+
+def test_whole_number_limit_and_held_fixed_caveat() -> None:
+    from onca.agent.report import HELD_FIXED_LIMIT, WHOLE_NUMBER_LIMIT
+    from onca.evidence.model import FlipPoint
+
+    results, bundle = _pair()
+    segs = [dict(s, total_cn=float(round(s["total_cn"]))) for s in bundle.tables["segments"]]
+    whole = bundle.model_copy(update={"tables": {**bundle.tables, "segments": segs}})
+    assert WHOLE_NUMBER_LIMIT in report_limits(results, whole)
+    segs[0] = dict(segs[0], total_cn=2.5)
+    frac = bundle.model_copy(update={"tables": {**bundle.tables, "segments": segs}})
+    assert WHOLE_NUMBER_LIMIT not in report_limits(results, frac)
+    flipped = [
+        f.model_copy(update={"flip_point": FlipPoint(above=2.0001, above_call="")})
+        for f in whole.findings
+    ]
+    limits = report_limits(results, whole.model_copy(update={"findings": flipped}))
+    assert limits.count(HELD_FIXED_LIMIT) == 1
+    assert HELD_FIXED_LIMIT not in report_limits(results, whole)
+
+
+def test_report_gene_coverage_fails_on_dropped_gene() -> None:
+    from onca.agent.report import check_report_genes
+    from onca.findings_display import FindingsView
+
+    _results, bundle = _pair()
+    genes = [dict(g) for g in bundle.tables["genes"]]
+    genes[0] = dict(genes[0], symbol="TP53", shown_in="region:x")
+    b = bundle.model_copy(update={"tables": {**bundle.tables, "genes": genes}})
+    from types import SimpleNamespace
+
+    empty = SimpleNamespace(findings=FindingsView(groups=[], quiet_chromosomes=[]))
+    with pytest.raises(ReportError, match="TP53"):
+        check_report_genes(empty, b)  # type: ignore[arg-type]
+
+
+def test_region_label_keeps_genes_when_cited_first() -> None:
+    from onca.agent.report import RenderedClaim, claim_links
+    from onca.evidence.build import run_analysis_with_evidence
+    from onca.findings_display import build_findings
+    from tests.test_cin_signatures import FakeBackend
+    from tests.test_findings_display import _with_pieces
+
+    profile = _with_pieces({"6": [(43_000_000, 44_000_000, 8.0)]})
+    results, bundle = run_analysis_with_evidence(profile, default_tools(FakeBackend()))
+    view = build_findings(bundle, results)
+    entries = {e.finding_id for g in view.groups for e in g.entries}
+    row = next(g for g in bundle.tables["genes"] if g.get("region_id"))
+    rid = f"region:{row['region_id']}"
+    assert rid in entries
+    claim = RenderedClaim(
+        section="summary",
+        kind="observation",
+        text="x",
+        citations=[rid, f"gene:{row['symbol']}"],
+        not_validated=False,
+    )
+    links = claim_links(claim, view, bundle)
+    assert str(row["symbol"]) in links[0].label
+
+
+def test_render_fails_when_a_changed_gene_is_dropped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from onca.agent import report as report_mod
+
+    ra, _ = agent(tmp_path, GOOD)
+    results, bundle = _pair()
+    report = ra.generate(results, bundle)
+    report_document(report, results, bundle)  # a normal render passes
+    symbol = next(str(g["symbol"]) for g in bundle.tables["genes"] if g.get("shown_in"))
+    real = report_mod.build_findings
+
+    def dropping(b, r):  # type: ignore[no-untyped-def]
+        view = real(b, r)
+        for g in view.groups:
+            for e in g.entries:
+                e.evidence = e.evidence.replace(symbol, "")
+                e.detail = [d.replace(symbol, "") for d in e.detail]
+                e.peaks = e.peaks.replace(symbol, "") if e.peaks else e.peaks
+        return view
+
+    monkeypatch.setattr(report_mod, "build_findings", dropping)
+    with pytest.raises(ReportError, match=symbol):
+        report_document(report, results, bundle)
+
+
+def test_empty_status_has_no_dangling_separator() -> None:
+    from onca.agent.report import _entry_markdown
+    from onca.findings_display import FindingEntry
+
+    e = FindingEntry(
+        finding_id="a",
+        title="T",
+        location="chr1",
+        figures=[],
+        evidence="ev",
+        status="",
+        detail=[],
+        genes=[],
+    )
+    assert _entry_markdown(e)[1] == "  ev"
+
+
+def test_report_gene_coverage_fails_on_gene_named_in_two_entries() -> None:
+    from types import SimpleNamespace
+
+    from onca.agent.report import check_report_genes
+    from onca.findings_display import FindingEntry, FindingGroup, FindingsView
+
+    _results, bundle = _pair()
+    genes = [dict(g) for g in bundle.tables["genes"]]
+    genes[0] = dict(genes[0], symbol="GAB2", shown_in="genes_other:11")
+    b = bundle.model_copy(update={"tables": {**bundle.tables, "genes": [genes[0]]}})
+
+    def entry(fid: str, evidence: str) -> FindingEntry:
+        return FindingEntry(
+            finding_id=fid, title=fid, location="chr11", figures=[], evidence=evidence,
+            status="", detail=[], genes=[],
+        )  # fmt: skip
+
+    once = FindingsView(
+        groups=[FindingGroup(key="11", title="11", entries=[entry("genes_other:11", "GAB2 gain")])],
+        quiet_chromosomes=[],
+    )
+    check_report_genes(SimpleNamespace(findings=once), b)  # type: ignore[arg-type]
+    twice = FindingsView(
+        groups=[
+            FindingGroup(
+                key="11",
+                title="11",
+                entries=[
+                    entry("region:amplification-11-1", "also overlaps: GAB2 (gain)"),
+                    entry("genes_other:11", "GAB2 gain"),
+                ],
+            )
+        ],
+        quiet_chromosomes=[],
+    )
+    with pytest.raises(ReportError, match="more than one entry: GAB2"):
+        check_report_genes(SimpleNamespace(findings=twice), b)  # type: ignore[arg-type]
+
+
+# ---- Claude Science fix wave: Limits and Validation checks follow the per-state status ----
+
+
+def test_limits_name_the_unvalidated_gene_call_types_not_the_whole_tool() -> None:
+    from onca.validation_status import GENE_CALL_KEYS, feature_method_validated
+
+    results, bundle = _pair()
+    line = next(x for x in report_limits(results, bundle) if x.startswith("Not validated: "))
+    gene_cn = results.tool_results["gene_cn"].title
+    assert gene_cn not in line
+    # the same status the findings' method reads (registry today: amplification validated)
+    assert feature_method_validated(GENE_CALL_KEYS["amplification"])
+    assert not feature_method_validated(GENE_CALL_KEYS["gain"])
+    assert "gene deep-deletion, gain and loss calls, region calls" in line
+    assert "amplification" not in line
+    # every gene finding the line calls validated has a validated method, and vice versa
+    for f in bundle.findings:
+        if f.id.startswith("gene:") and f.call in ("amplification", "gain", "loss"):
+            named = f.call in ("gain", "loss")
+            assert (f.validation.method == "not_validated") == named, f.id
+
+
+def test_validation_checks_say_they_are_on_the_method_not_this_sample() -> None:
+    from onca.agent.report import CHECKS_NOTE, CHECKS_TITLE
+
+    results, bundle = _pair()
+    doc = report_document(_fake_report(), results, bundle)
+    md = render_markdown(_fake_report(), results, bundle)
+    assert f"## {CHECKS_TITLE}\n\n{CHECKS_NOTE}\n\n- " in md
+    assert CHECKS_NOTE == (
+        "Checks on each method in reference cohorts, not on this sample's findings; a "
+        "finding's status counts only the checks that concern it."
+    )
+    from markupsafe import escape
+
+    assert str(escape(CHECKS_NOTE)) in render_html(doc)

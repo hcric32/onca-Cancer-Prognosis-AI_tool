@@ -25,6 +25,12 @@ def test_index_without_evidence_says_why_in_fixed_text() -> None:
     assert ix.findings == []
 
 
+def test_index_outdated_evidence_has_its_own_reason() -> None:
+    ix = build_index(None, unavailable="outdated")
+    assert ix.evidence_reason == "The evidence was made by an older version of Onca."
+    assert ix.evidence_reason != EVIDENCE_REASONS["missing"]
+
+
 def test_index_is_closed_and_has_no_paths(tmp_path: Path) -> None:
     results = analysed(tmp_path, "CANARY-IDX2")
     dumped = build_index(read_bundle(results.parent / "evidence", results)).model_dump_json()

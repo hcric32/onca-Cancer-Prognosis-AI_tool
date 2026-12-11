@@ -38,8 +38,9 @@ table.rt{border-collapse:collapse;font-size:.9rem}table.rt th,table.rt td{border
 {% for g in doc.findings.groups %}<h3>{{ g.title }}</h3>
 {% for e in g.entries %}<div class="entry" id="{{ e.finding_id }}">
 <div><strong>{{ e.title }}</strong> · {{ e.location }}{% if e.figures %} · {{ figs(e) }}{% endif %}</div>
-<div>{{ e.evidence }} · {{ e.status }}{% if e.arm_scale %} · {{ e.arm_scale }}{% endif %}</div>
-{% if e.fragile %}<div class="warn">⚠ {{ e.fragile }} (see {{ titles.assumptions }})</div>
+<div>{{ e.evidence }}{% if e.status %} · {{ e.status }}{% endif %}{% if e.arm_scale %} · {{ e.arm_scale }}{% endif %}</div>
+{% if e.peaks %}<div>{{ e.peaks }}</div>
+{% endif %}{% if e.fragile %}<div class="warn">⚠ {{ e.fragile }} (see {{ titles.assumptions }})</div>
 {% endif %}{% set ns = namespace(shown=[]) %}{% for d in e.detail if not (e.genes and d.startswith("Genes: ")) %}{% set ns.shown = ns.shown + [d] %}{% endfor %}{% set shown = ns.shown %}{% if shown or e.genes %}<details><summary>Detail</summary>
 {% if shown %}<p>{{ shown | join("; ") }}</p>
 {% endif %}{% if e.genes %}<table class="rt"><thead><tr><th>Gene</th><th>Position</th><th>Segments</th><th>Copy number</th><th>Cutoff</th><th>Call</th></tr></thead>
@@ -57,6 +58,7 @@ table.rt{border-collapse:collapse;font-size:.9rem}table.rt th,table.rt td{border
 <h2>{{ titles.limits }}</h2>
 {% if doc.limits %}<ul>{% for t in doc.limits %}<li>{{ t }}</li>{% endfor %}</ul>{% else %}<p>{{ empty }}</p>{% endif %}
 {% if doc.checks %}<h2>{{ titles.checks }}</h2>
+<p>{{ checks_note }}</p>
 <ul>{% for t in doc.checks %}<li>{{ t }}</li>{% endfor %}</ul>
 {% endif %}{% if doc.removed_note %}<p><em>{{ doc.removed_note }}</em></p>{% endif %}
 <h2>{{ titles.methods }}</h2>

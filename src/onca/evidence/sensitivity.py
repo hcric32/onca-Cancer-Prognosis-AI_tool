@@ -206,6 +206,9 @@ def add_sensitivity(
     tools: Sequence[Tool],
     params: Mapping[str, Mapping[str, Param]],
 ) -> EvidenceBundle:
+    # Imported here: flips imports this module's helpers.
+    from onca.evidence.flips import add_flip_points, baseline_range
+
     try:
         base_ploidy, base_baseline = ploidy_and_baseline(profile)
     except InsufficientDataError:
@@ -229,6 +232,7 @@ def add_sensitivity(
         applicable: dict[str, int] = dict.fromkeys(base, 0)
         reasons: dict[str, list[str]] = {fid: [] for fid in base}
         moved: dict[str, dict[int, list[str]]] = {fid: {} for fid in base}
+        uninformative: dict[str, list[str]] = {fid: [] for fid in base}
         base_regions = {
             str(r["region_id"]): r for r in bundle.tables["regions"] if tool.name == "gene_cn"
         }
@@ -276,6 +280,8 @@ def add_sensitivity(
                     moved[fid].setdefault(new_baseline, []).append(shown)
                     row_note = f"baseline becomes {new_baseline} copies at ploidy {shown}"
                 same = now == f.call
+                if same and new_baseline == base_baseline and _uses_baseline(f):
+                    uninformative[fid].append(p.label)  # baseline unchanged and the call held
                 tested[fid].append(p.label)
                 if not same:
                     changed[fid].append(p.label)
@@ -289,12 +295,20 @@ def add_sensitivity(
                     else None
                 )
                 notes = [n for n in (_baseline_note(moved[fid]), not_run) if n]
+                skipped_points = uninformative[fid]
+                status = "changes" if changed[fid] else "holds"
+                if len(skipped_points) == len(tested[fid]):
+                    status = "not_informative"
                 updated[fid] = Sensitivity(
-                    status="changes" if changed[fid] else "holds",
+                    status=status,  # type: ignore[arg-type]
                     tested=tested[fid],
                     changed_at=changed[fid],
                     not_applicable=not_applicable[fid],
                     note="; ".join(notes) or None,
+                    not_informative=skipped_points,
+                    not_informative_note=(
+                        baseline_range(base_ploidy).stays_text() if skipped_points else None
+                    ),
                 )
             else:
                 updated[fid] = Sensitivity(
@@ -305,6 +319,7 @@ def add_sensitivity(
     purity = _Point("purity", None, "purity", profile, {})
     rows.append(_row("*", purity, None, "not_checked", PURITY_NOTE))
 
+    brange = baseline_range(base_ploidy)
     findings: list[Finding] = []
     for f in bundle.findings:
         if f.id in updated and f.status == "ok" and f.call is not None:
@@ -313,6 +328,8 @@ def add_sensitivity(
             f = f.model_copy(
                 update={"sensitivity": Sensitivity(status="not_checked", note=CONTINUOUS_NOTE)}
             )
+        if f.status == "ok" and (_uses_baseline(f) or f.id in ("fga", "wgii")):
+            f = f.model_copy(update={"baseline_range": brange})
         findings.append(f)
     tables = {**bundle.tables, "sensitivity": rows}
     manifest_tables = dict(bundle.manifest.tables)
@@ -322,4 +339,7 @@ def add_sensitivity(
     manifest = bundle.manifest.model_copy(
         update={"tables": manifest_tables, "sensitivity_grid": grid}
     )
-    return bundle.model_copy(update={"findings": findings, "tables": tables, "manifest": manifest})
+    bundle = bundle.model_copy(
+        update={"findings": findings, "tables": tables, "manifest": manifest}
+    )
+    return add_flip_points(bundle, profile, tools, params)

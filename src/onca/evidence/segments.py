@@ -12,9 +12,9 @@ def segment_id(i: int) -> str:
     return f"seg{i:05d}"
 
 
-def segments_table(profile: TumourProfile, baseline: int) -> list[dict[str, Any]]:
+def segments_table(profile: TumourProfile, baseline: int, ploidy: float) -> list[dict[str, Any]]:
     """One row per input segment; `state` compares the rounded copy number with `baseline`,
-    as fraction genome altered does."""
+    as fraction genome altered does; `above_ploidy` is total copy number minus `ploidy`."""
     # Imported here: onca.tools.genome_state imports segment_id from this module.
     from onca.tools.loh import ZERO_CN
 
@@ -36,6 +36,7 @@ def segments_table(profile: TumourProfile, baseline: int) -> list[dict[str, Any]
                 "baseline": baseline,
                 "state": state,
                 "loh": loh,
+                "above_ploidy": f"{s.total_cn - ploidy:.2f}",
             }
         )
     return rows

@@ -315,6 +315,8 @@ def test_subset_rerun_lists_only_rerun_chromosomes(tmp_path: Path) -> None:
             assert fid in chr11, fid
         elif fid.startswith("region:"):
             assert fid.split("-")[1] == "11", fid
+        elif fid.startswith("genes_other:"):
+            assert fid == "genes_other:11", fid
         else:  # a genome-wide value, computed on the subset
             assert fid in {
                 "ploidy",
@@ -325,6 +327,7 @@ def test_subset_rerun_lists_only_rerun_chromosomes(tmp_path: Path) -> None:
                 "loh_fraction",
                 "homdel_fraction",
                 "purity",
+                "genes_unchanged",  # panel-wide count, over the genes the subset covers
             }, fid
     assert "arm:1p" not in json.dumps(diff)
     assert {"finding": "gene:CCND1", "before": "amplification", "after": "gain"} in diff[

@@ -49,7 +49,7 @@ def test_segments_table_full_precision_and_states() -> None:
             ("2", 1, 1000, 2.0, None, None),
         ]
     )
-    rows = segments_table(prof, baseline=2)
+    rows = segments_table(prof, baseline=2, ploidy=2.0)
     assert [r["segment_id"] for r in rows] == [segment_id(0), segment_id(1), segment_id(2)]
     assert rows[0]["total_cn"] == 2.7 and rows[0]["state"] == "gain"
     assert rows[1]["state"] == "loss" and rows[1]["loh"] is True

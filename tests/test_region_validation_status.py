@@ -89,7 +89,7 @@ def test_sex_chromosome_region_not_validated(monkeypatch: pytest.MonkeyPatch) ->
         results,
         bundle,
     )
-    assert "no check covers sex-chromosome regions" in md
+    assert "not validated method (not validated on chrX/Y)" in md
 
 
 def test_custom_params_region_not_validated(monkeypatch: pytest.MonkeyPatch) -> None:

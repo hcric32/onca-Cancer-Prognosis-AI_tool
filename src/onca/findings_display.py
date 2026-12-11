@@ -728,14 +728,26 @@ def _opposite_arm(kind: str, region: dict[str, Any], bundle: EvidenceBundle) -> 
     same = {"amplification": "gain", "deep_deletion": "loss"}.get(kind)
     if same is None:
         return ""
-    parts = [
-        f"on {arm}, which is called {call_word(call)}"
-        + (" (borderline)" if _arm_borderline(arm, bundle) else "")
-        for arm, call in zip(
-            _names(region.get("arms")), _names(region.get("arm_calls")), strict=False
-        )
-        if call and call != same
-    ]
+    parts = []
+    for arm, call in zip(_names(region.get("arms")), _names(region.get("arm_calls")), strict=False):
+        if not call or call == same:
+            continue
+        if call == "not_called":
+            row = _arm_row_of(arm, bundle)
+            covered = _low_coverage(row)
+            column = "gained_fraction" if same == "gain" else "lost_fraction"
+            share = _num(row.get(column)) if row else None
+            if covered is not None:
+                why = f" (only {display('fraction', covered)} covered)"
+            elif share is not None:
+                word = "gained" if same == "gain" else "lost"
+                why = f" ({display('fraction', share)} {word}, between cutoffs)"
+            else:
+                why = ""
+            text = f"on {arm}, which is not called{why}"
+        else:
+            text = f"on {arm}, which is called {call_word(call)}"
+        parts.append(text + (" (borderline)" if _arm_borderline(arm, bundle) else ""))
     return "".join(f"; {p}" for p in parts)
 
 
@@ -777,7 +789,18 @@ def _partial_share(
     if share is None or share >= 1 or not other_cn or low is None:
         return None
     rest = " and ".join(f"{float(x):.2f}" for x in _names(other_cn))
-    return f"{display('fraction', share)} of the gene at {low:.2f}{sep}the rest at {rest}"
+    return f"{_share_text(share)} of the gene at {low:.2f}{sep}the rest at {rest}"
+
+
+def _share_text(share: float) -> str:
+    """A partial gene's share as a whole percent, but never "0%" or "100%" for a share that is
+    neither (spec 5.2): "<0.01%", "<1%", ">99%" or ">99.99%"."""
+    shown = display("fraction", share)
+    if shown == "0%" and share > 0:
+        return "<0.01%" if share < 0.0001 else "<1%"
+    if shown == "100%" and share < 1:
+        return ">99.99%" if share > 0.9999 else ">99%"
+    return shown
 
 
 def _row_low(g: dict[str, Any]) -> float | None:
@@ -811,14 +834,29 @@ def _arm_phrase(arm: str, call: str, state: str, bundle: EvidenceBundle) -> str:
     borderline = ", borderline" if _arm_borderline(arm, bundle) else ""
     if call in ("gain", "loss"):
         return f"{arm} (called {call}{borderline})"
-    row = next((a for a in bundle.tables.get("arms", []) if str(a["arm"]) == arm), None)
+    row = _arm_row_of(arm, bundle)
     column = "gained_fraction" if state in ("gain", "amplification") else "lost_fraction"
     word = "gained" if column == "gained_fraction" else "lost"
     share = _num(row.get(column)) if row else None
     detail = f": {display('fraction', share)} {word}" if share is not None else ""
     if call == "neutral":
         return f"{arm} (arm called neutral{detail}{borderline})"
+    covered = _low_coverage(row)
+    if covered is not None:
+        return f"{arm} (arm not called: only {display('fraction', covered)} covered{borderline})"
     return f"{arm} (arm not called{detail}, between cutoffs{borderline})"
+
+
+def _arm_row_of(arm: str, bundle: EvidenceBundle) -> dict[str, Any] | None:
+    return next((a for a in bundle.tables.get("arms", []) if str(a["arm"]) == arm), None)
+
+
+def _low_coverage(row: dict[str, Any] | None) -> float | None:
+    """The covered share of an arm left uncalled for low coverage (the tool gives such an arm no
+    margin), else None."""
+    if row is None or "margin" not in row or _num(row["margin"]) is not None:
+        return None
+    return _num(row.get("covered_fraction"))
 
 
 def _other_genes_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry]:

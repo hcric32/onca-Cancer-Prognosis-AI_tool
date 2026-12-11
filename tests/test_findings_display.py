@@ -854,6 +854,92 @@ def test_region_on_opposite_arm_says_so() -> None:
     assert "on 6p, which is called loss" in entry.evidence
 
 
+def _region_on_arm(arm_call: str, **arm_update: object) -> str:
+    """The evidence text of the amplified region when its arm 6p is called `call`, with the
+    arm's arms.csv row updated by `arm_update`."""
+    results, bundle = _focal_amp()
+    rid = _region_id(bundle, "region:amplification")
+    regions = [
+        {**r, "arm_calls": arm_call} if r["region_id"] == rid.removeprefix("region:") else r
+        for r in bundle.tables["regions"]
+    ]
+    bundle = bundle.model_copy(update={"tables": {**bundle.tables, "regions": regions}})
+    if arm_update:
+        bundle = _arm_row(bundle, "6p", **arm_update)
+    return _entry(build_findings(bundle, results), rid).evidence
+
+
+def test_region_on_arm_wording_follows_each_arm_call() -> None:
+    assert "on 6p, which is called loss" in _region_on_arm("loss")
+    assert "on 6p, which is called neutral" in _region_on_arm("neutral")
+    assert "which is called gain" not in _region_on_arm("gain")  # same direction: unsaid
+    between = _region_on_arm(
+        "not_called", call="not_called", gained_fraction="0.5", margin="-0.2", covered_fraction="1"
+    )
+    assert "on 6p, which is not called (50% gained, between cutoffs)" in between
+    assert "called not called" not in between
+    sparse = _region_on_arm(
+        "not_called", call="not_called", margin="", covered_fraction="0.4", gained_fraction="0.1"
+    )
+    assert "on 6p, which is not called (only 40% covered)" in sparse
+    assert "between cutoffs" not in sparse
+
+
+def test_region_outside_any_arm_names_no_arm() -> None:
+    results, bundle = _focal_amp()
+    rid = _region_id(bundle, "region:amplification")
+    regions = [
+        {**r, "arms": "", "arm_calls": ""} if r["region_id"] == rid.removeprefix("region:") else r
+        for r in bundle.tables["regions"]
+    ]
+    bundle = bundle.model_copy(update={"tables": {**bundle.tables, "regions": regions}})
+    assert "which is" not in _entry(build_findings(bundle, results), rid).evidence
+
+
+def test_other_genes_low_coverage_arm_is_not_called_between_cutoffs() -> None:
+    results, bundle = _focal_amp()
+    bundle = _with_other_genes(bundle, ["TP53"])
+    bundle = _arm_row(
+        bundle, "17p", call="not_called", margin="", covered_fraction="0.3", lost_fraction="0.2"
+    )
+    evidence = _entry(build_findings(bundle, results), "genes_other:17").evidence
+    assert "17p (arm not called: only 30% covered): TP53" in evidence
+    assert "between cutoffs" not in evidence
+
+
+def test_partial_share_never_rounds_to_0_or_100() -> None:
+    results, bundle = _focal_amp()
+    tiny = _with_other_genes(
+        bundle,
+        ["IRF2"],
+        state="deep_deletion",
+        state_share="0.00003",
+        other_cn="2.00",
+        min_cn="0.0",
+    )
+    evidence = _entry(build_findings(tiny, results), "genes_other:17").evidence
+    assert "IRF2 deep-deleted (partial: <0.01% of the gene at 0.00; the rest at 2.00)" in evidence
+    near = _with_other_genes(
+        bundle,
+        ["IRF2"],
+        state="deep_deletion",
+        state_share="0.99998",
+        other_cn="2.00",
+        min_cn="0.0",
+    )
+    evidence = _entry(build_findings(near, results), "genes_other:17").evidence
+    assert "partial: >99.99% of the gene at 0.00" in evidence
+    small = _with_other_genes(
+        bundle,
+        ["IRF2"],
+        state="deep_deletion",
+        state_share="0.003",
+        other_cn="2.00",
+        min_cn="0.0",
+    )
+    assert "partial: <1% of" in _entry(build_findings(small, results), "genes_other:17").evidence
+
+
 def test_region_peaks_line() -> None:
     results, bundle = _focal_amp()
     rid = _region_id(bundle, "region:amplification")
@@ -1000,6 +1086,36 @@ def test_not_informative_line_first_and_not_borderline() -> None:
     assert "just above 2.50 or just below 1.50" in lines[0].text
     assert arm.id in lines[0].finding_ids
     assert not any(arm.id in x.finding_ids for x in lines[1:])
+
+
+def test_not_informative_line_is_inclusive_at_the_real_liver_gene_flip() -> None:
+    """Real liver shape: the arms flip at 2.5001 and 1.4999, but 3-copy gene gains become
+    amplified at ploidy 1.50 exactly (a grid value), so the nearest point below is "at 1.50 or
+    below", not "just below 1.50"."""
+    from onca.evidence.model import BaselineRange, FlipPoint
+
+    results, bundle = _two_amps()
+    rng = BaselineRange(baseline=2, low=1.5, high=2.5, low_inclusive=True, high_inclusive=True)
+    sens = Sensitivity(status="not_informative", tested=["x"], not_informative=["x"])
+    arm = next(f for f in bundle.findings if f.id.startswith("arm:"))
+    gene = next(f for f in bundle.findings if f.id.startswith("gene:"))
+    bundle = _replace(
+        bundle,
+        arm.id,
+        sensitivity=sens,
+        baseline_range=rng,
+        flip_point=FlipPoint(above=2.5001, above_call="gain", below=1.4999, below_call="loss"),
+    )
+    bundle = _replace(
+        bundle,
+        gene.id,
+        sensitivity=sens,
+        baseline_range=rng,
+        flip_point=FlipPoint(below=1.5, below_call="amplification"),
+    )
+    text = assumption_lines(bundle, results)[0].text
+    assert "just above 2.50 or at 1.50 or below" in text
+    assert "just below 1.50" not in text
 
 
 def _arm_with_cutoff_test(

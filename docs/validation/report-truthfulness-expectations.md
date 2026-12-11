@@ -49,3 +49,23 @@ Changes from spec 6.2:
 ## Demo — TCGA-3C-AAAU
 
 These are written after its bundle is rebuilt, as spec 6.2 says, and before its report is re-rendered.
+
+Checked against the rebuilt schema-2 bundle (`~/onca-data/analyses/TCGA-3C-AAAU-demo/evidence`):
+
+- Ploidy is 2.5928 and purity is 0.77. Both are `input: supplied`. Ploidy rounds to 3, so the baseline range is
+  2.50–3.50.
+- No finding is marked not_informative. Sensitivity counts are 574 changes, 103 holds and 28 not checked.
+  649 findings have a flip point. Arm 1p, for example, flips to gain below 2.50 and to loss at 3.50.
+- `homdel_fraction` is exactly 0.
+- Region `amplification-11-69232797` (CCND1, FGF19, FGF4, FGF3, FOLR1) sits on 11q, base 6.00, with peak
+  seg00065 at 8.00. Region `amplification-12-68577777` (MDM2, FRS2) sits on 12q, flat at 19.00, with no peaks.
+- The build coverage check passed on rebuild. A failure would have stopped the build.
+
+| # | Expectation | Result |
+|---|---|---|
+| D1 | Ploidy and purity show "supplied by you" | |
+| D2 | The ploidy-not-informative line is absent | |
+| D3 | Ploidy tests are informative: flip-point wording appears (e.g. arm 1p with 2.50 / 3.50) | |
+| D4 | The CCND1 region is placed on 11q and shows peak seg00065 (8.00) on a 6.00 base | |
+| D5 | The homozygous-deletion share shows "0%" (a true zero), not "<0.01%" | |
+| D6 | No changed gene is missing: both coverage checks pass | |

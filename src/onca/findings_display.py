@@ -156,8 +156,9 @@ class GeneTrace(BaseModel):
     def call_text(self) -> str:
         if not self.partial:
             return call_word(self.state)
-        share = self.share_text()
-        return call_word(self.state) + ", segments differ" + (f" ({share})" if share else "")
+        low = self.min_cn if self.min_cn is not None else self.copy_number
+        share = _partial_share(self.state_share, low, self.other_cn, sep=", ")
+        return call_word(self.state) + ", segments differ" + (f": {share}" if share else "")
 
 
 class FindingEntry(BaseModel):
@@ -376,8 +377,19 @@ def _genome_group(bundle: EvidenceBundle, results: AnalysisResults) -> FindingGr
     return FindingGroup(key=GENOME_KEY, title=GENOME_TITLE, entries=entries)
 
 
+def _unchanged_name(symbol: str, row: dict[str, Any] | None) -> str:
+    """The symbol, with its share when the gene is partial (its segments differ in state)."""
+    if row is None or str(row.get("partial")).lower() != "true":
+        return symbol
+    share = _row_share(row)
+    return f"{symbol} (partial: {share})" if share else symbol
+
+
 def _unchanged_entry(f: Finding, bundle: EvidenceBundle) -> FindingEntry:
-    names = [k for p in f.evidence if p.table == "genes" for k in p.keys]
+    rows = {str(g["symbol"]): g for g in bundle.tables.get("genes", [])}
+    names = [
+        _unchanged_name(k, rows.get(k)) for p in f.evidence if p.table == "genes" for k in p.keys
+    ]
     detail = [f"genes: {', '.join(names)}"] if names else []
     return FindingEntry(
         finding_id=f.id,
@@ -757,29 +769,33 @@ def _peaks_text(region: dict[str, Any], bundle: EvidenceBundle) -> str | None:
 MAX_NAMED_GENES = 8
 
 
-def _partial_share(share: float | None, low: float | None, other_cn: str) -> str | None:
-    """ "90% of the gene at 0.00; the rest at 1.00", or None when the share is not known."""
+def _partial_share(
+    share: float | None, low: float | None, other_cn: str, sep: str = "; "
+) -> str | None:
+    """ "90% of the gene at 0.00; the rest at 1.00" (the one wording of a partial gene's share),
+    or None when the share is not known. `sep` joins the two halves."""
     if share is None or share >= 1 or not other_cn or low is None:
         return None
     rest = " and ".join(f"{float(x):.2f}" for x in _names(other_cn))
-    return f"{display('fraction', share)} of the gene at {low:.2f}; the rest at {rest}"
+    return f"{display('fraction', share)} of the gene at {low:.2f}{sep}the rest at {rest}"
+
+
+def _row_low(g: dict[str, Any]) -> float | None:
+    """A gene row's lowest overlapping copy number, else its mean."""
+    cn = _num(g.get("min_cn"))
+    return cn if cn is not None else _num(g.get("copy_number"))
+
+
+def _row_share(g: dict[str, Any]) -> str | None:
+    return _partial_share(_num(g.get("state_share")), _row_low(g), str(g.get("other_cn") or ""))
 
 
 def _gene_words(g: dict[str, Any]) -> str:
-    cn = _num(g.get("min_cn"))
-    if cn is None:
-        cn = _num(g.get("copy_number"))
-    level = "" if cn is None else f" {cn:.2f}"
-    share = _num(g.get("state_share"))
+    cn = _row_low(g)
     state = call_word(str(g["state"]))
-    if share is not None and share < 1 and g.get("other_cn"):
-        rest = " and ".join(f"{float(x):.2f}" for x in _names(g.get("other_cn")))
-        return (
-            f"{g['symbol']} {state} (partial: {display('fraction', share)} of the gene at its "
-            f"lowest level, {cn:.2f}; the rest at {rest})"
-            if cn is not None
-            else f"{g['symbol']} {state}"
-        )
+    if (share := _row_share(g)) is not None:
+        return f"{g['symbol']} {state} (partial: {share})"
+    level = "" if cn is None else f" {cn:.2f}"
     return f"{g['symbol']} {state}{level}"
 
 

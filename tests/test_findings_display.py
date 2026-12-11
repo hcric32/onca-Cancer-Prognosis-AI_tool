@@ -893,8 +893,7 @@ def test_other_genes_partial_wording() -> None:
     )
     entry = _entry(build_findings(bundle, results), "genes_other:17")
     assert (
-        "IRF2 deep-deleted (partial: 90% of the gene at its lowest level, 0.00; "
-        "the rest at 1.00)" in entry.evidence
+        "IRF2 deep-deleted (partial: 90% of the gene at 0.00; the rest at 1.00)" in entry.evidence
     )
 
 
@@ -1248,3 +1247,41 @@ def test_region_on_borderline_opposite_arm_says_borderline() -> None:
     bundle = _arm_row(bundle, "6p", borderline="true")
     entry = _entry(build_findings(bundle, results), rid)
     assert "on 6p, which is called loss (borderline)" in entry.evidence
+
+
+# ---- Claude Science fix wave: partial genes show their share in every list ---------------
+
+
+@cache
+def _partial_neutral() -> tuple[AnalysisResults, EvidenceBundle]:
+    """Liver MYO5A shape: about 77% of the gene at 2 copies (the baseline), the rest at 3, so
+    the gene is neutral but partial (its segments differ in state)."""
+    from onca.annotation import gene_panel
+
+    g = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "MYO5A")
+    cut = g.start + round(0.77 * (g.end - g.start + 1))
+    return run_analysis_with_evidence(
+        _with_pieces({"15": [(cut, g.end + 200_000, 3.0)]}), default_tools(FakeBackend())
+    )
+
+
+def test_unchanged_list_shows_a_partial_gene_with_its_share() -> None:
+    results, bundle = _partial_neutral()
+    row = next(g for g in bundle.tables["genes"] if g["symbol"] == "MYO5A")
+    assert row["state"] == "neutral" and str(row["partial"]).lower() == "true"
+    entry = _entry(build_findings(bundle, results), "genes_unchanged")
+    genes = next(d for d in entry.detail if d.startswith("genes: "))
+    assert "MYO5A (partial: 77% of the gene at 2.00; the rest at 3.00)" in genes
+
+
+def test_region_trace_has_no_nested_brackets() -> None:
+    from onca.findings_display import GeneTrace
+
+    g = GeneTrace(
+        symbol="GAB2", chromosome="11", start=1, end=10, copy_number=5.26, state="gain",
+        segment_ids=["seg00071"], min_cn=2.0, partial=True, state_share=0.7409,
+        other_cn="10.00;15.00",
+    )  # fmt: skip
+    assert g.call_text() == (
+        "gain, segments differ: 74% of the gene at 2.00, the rest at 10.00 and 15.00"
+    )

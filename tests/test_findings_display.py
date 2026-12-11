@@ -1103,3 +1103,45 @@ def test_flip_wording_follows_whether_the_flip_value_itself_changed() -> None:
     # the call kind no longer decides: a gain flip at an exact value is inclusive too
     gain = FlipPoint(below=2.5, below_call="gain")
     assert "at ploidy 2.50 or below" in _conditions(down, 2.5928, gain, True, "gain")
+
+
+# ---- Claude Science fix wave: each changed gene in exactly one entry ---------------------
+
+
+@cache
+def _gab2_partial() -> tuple[AnalysisResults, EvidenceBundle]:
+    """Demo GAB2 shape: the 3' part of GAB2 sits in an 8-copy amplified segment, the rest at 2,
+    so the gene is a (partial) gain, not amplified, and its home is the other-genes line."""
+    from onca.annotation import gene_panel
+
+    g = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "GAB2")
+    mid = (g.start + g.end) // 2
+    return run_analysis_with_evidence(
+        _with_pieces({"11": [(mid, g.end + 50_000, 8.0)]}), default_tools(FakeBackend())
+    )
+
+
+def test_region_entry_does_not_name_a_gene_shown_elsewhere() -> None:
+    results, bundle = _gab2_partial()
+    row = next(g for g in bundle.tables["genes"] if g["symbol"] == "GAB2")
+    assert row["state"] == "gain" and not row.get("region_id")
+    assert row["shown_in"] == "genes_other:11"
+    region = next(
+        r for r in bundle.tables["regions"] if "GAB2" in r["genes"] and r["chromosome"] == "11"
+    )
+    view = build_findings(bundle, results)
+    entry = _entry(view, f"region:{region['region_id']}")
+    assert "GAB2" not in entry.evidence and not any("GAB2" in d for d in entry.detail)
+    assert not any(g.symbol == "GAB2" for g in entry.genes)
+    assert "also overlaps 1 changed gene named in another entry" in entry.evidence
+    assert "GAB2" in _entry(view, "genes_other:11").evidence
+    # each changed gene is named in exactly one entry
+    for g in bundle.tables["genes"]:
+        if g.get("shown_in"):
+            pattern = rf"(?<![A-Za-z0-9_-]){re.escape(str(g['symbol']))}(?![A-Za-z0-9_-])"
+            hits = [
+                e.finding_id
+                for e in _entries(view)
+                if re.search(pattern, " ".join([e.evidence, e.peaks or "", *e.detail]))
+            ]
+            assert hits == [g["shown_in"]], (g["symbol"], hits)

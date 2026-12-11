@@ -922,3 +922,42 @@ def test_empty_status_has_no_dangling_separator() -> None:
         genes=[],
     )
     assert _entry_markdown(e)[1] == "  ev"
+
+
+def test_report_gene_coverage_fails_on_gene_named_in_two_entries() -> None:
+    from types import SimpleNamespace
+
+    from onca.agent.report import check_report_genes
+    from onca.findings_display import FindingEntry, FindingGroup, FindingsView
+
+    _results, bundle = _pair()
+    genes = [dict(g) for g in bundle.tables["genes"]]
+    genes[0] = dict(genes[0], symbol="GAB2", shown_in="genes_other:11")
+    b = bundle.model_copy(update={"tables": {**bundle.tables, "genes": [genes[0]]}})
+
+    def entry(fid: str, evidence: str) -> FindingEntry:
+        return FindingEntry(
+            finding_id=fid, title=fid, location="chr11", figures=[], evidence=evidence,
+            status="", detail=[], genes=[],
+        )  # fmt: skip
+
+    once = FindingsView(
+        groups=[FindingGroup(key="11", title="11", entries=[entry("genes_other:11", "GAB2 gain")])],
+        quiet_chromosomes=[],
+    )
+    check_report_genes(SimpleNamespace(findings=once), b)  # type: ignore[arg-type]
+    twice = FindingsView(
+        groups=[
+            FindingGroup(
+                key="11",
+                title="11",
+                entries=[
+                    entry("region:amplification-11-1", "also overlaps: GAB2 (gain)"),
+                    entry("genes_other:11", "GAB2 gain"),
+                ],
+            )
+        ],
+        quiet_chromosomes=[],
+    )
+    with pytest.raises(ReportError, match="more than one entry: GAB2"):
+        check_report_genes(SimpleNamespace(findings=twice), b)  # type: ignore[arg-type]

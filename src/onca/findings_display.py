@@ -567,7 +567,15 @@ def _region_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry
         f"chr{chromosome}:{display('coordinate', _int(region['start']))}-"
         f"{display('coordinate', _int(region['end']))}"
     )
-    genes = _gene_traces(region, bundle)
+    # A changed gene is named in one entry only, the one its shown_in names: a gene the region
+    # overlaps but whose home is elsewhere (a gain partly inside an amplified region) is
+    # counted here, not named.
+    shown_in = {
+        str(g["symbol"]): str(g.get("shown_in") or "") for g in bundle.tables.get("genes", [])
+    }
+    traces = _gene_traces(region, bundle)
+    genes = [g for g in traces if not (homes := _names(shown_in.get(g.symbol))) or f.id in homes]
+    elsewhere = len(traces) - len(genes)
     level = _named_level(kind, genes, bundle)
     peak = "peak" if kind == "amplification" else "lowest"
     evidence = f"{peak} copy number {f.display}"
@@ -584,7 +592,7 @@ def _region_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry
     # Only genes at the region's own call are named; others it overlaps are listed apart.
     named = [g for g in genes if g.state == kind]
     others = [g for g in genes if g.state != kind]
-    if not genes:
+    if not genes and not elsewhere:
         evidence += "; no panel genes"
     elif named:
         evidence += "; genes " + ", ".join(_named_gene(g) for g in named)
@@ -597,6 +605,11 @@ def _region_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry
             + (", partly covered by the region" if g.start < lo or g.end > hi else "")
             + ")"
             for g in others
+        )
+    if elsewhere:
+        evidence += (
+            f"; also overlaps {elsewhere} changed {_plural(elsewhere, 'gene')} named in "
+            f"another entry"
         )
     arm_scale = _arm_scale(region, level, bundle) if kind == "amplification" else None
     entry = _entry(

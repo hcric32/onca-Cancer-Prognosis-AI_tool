@@ -635,23 +635,30 @@ def report_document(
 
 
 def check_report_genes(doc: ReportDocument, bundle: EvidenceBundle) -> None:
-    """Every changed gene (non-empty shown_in) must appear as a whole word in some entry's
-    evidence, peaks or detail text; a render-side drop fails here by name."""
-    text = " ".join(
-        part
+    """Every changed gene (non-empty shown_in) must appear as a whole word in exactly one
+    entry's evidence, peaks or detail text: a render-side drop, or a gene named in two
+    entries, fails here by name."""
+    texts = [
+        " ".join((e.evidence, e.peaks or "", *e.detail))
         for g in doc.findings.groups
         for e in g.entries
-        for part in (e.evidence, e.peaks or "", *e.detail)
-    )
-    missing = [
-        sym
-        for row in bundle.tables.get("genes", [])
-        if row.get("shown_in")
-        and (sym := str(row["symbol"]))
-        and not re.search(rf"(?<![A-Za-z0-9_-]){re.escape(sym)}(?![A-Za-z0-9_-])", text)
     ]
+    missing: list[str] = []
+    repeated: list[str] = []
+    for row in bundle.tables.get("genes", []):
+        if not row.get("shown_in"):
+            continue
+        sym = str(row["symbol"])
+        word = re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(sym)}(?![A-Za-z0-9_-])")
+        hits = sum(1 for t in texts if word.search(t))
+        if hits == 0:
+            missing.append(sym)
+        elif hits > 1:
+            repeated.append(sym)
     if missing:
         raise ReportError(f"Changed genes missing from the report: {', '.join(missing)}")
+    if repeated:
+        raise ReportError(f"Changed genes shown in more than one entry: {', '.join(repeated)}")
 
 
 def _entry_markdown(e: FindingEntry) -> list[str]:

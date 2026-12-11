@@ -1158,3 +1158,47 @@ No method, number, cut-off or check changed; `round(ploidy)` for the baseline is
 - The paid report eval has not been run, so the structure checks are unexercised on live output. `tests/agent_eval/test_checks.py` lacks failing cases for every_claim_linked, direction_at_most_4 and closing_present, and an empty summary passes vacuously; fix both before the eval is run.
 - Ploidy-fragility method question for Harry: the liver calls flip only through the +0.00007 offset in the tested ploidy; a copy number of 4 is exactly 2 × 2 on the amplification cutoff; the borderline window (0.1 copies) is narrower than the 0.2-copy ploidy step.
 - report.md is roughly twice as long as before (the Detail lines; the HTML folds them). Harry can ask for the markdown to fold or trim them.
+
+## 2026-12-11 — Report truthfulness (evidence bundle schema 2; display only)
+
+Follow-up to Claude Science's 2026-12-10 read of the traceable liver report: the report was accurate about what it
+showed but left things out or hid them. Spec `docs/superpowers/specs/2026-12-11-onca-report-truthfulness-design.md`,
+plan `docs/superpowers/plans/2026-12-11-onca-report-truthfulness.md`. No call, cutoff or validation result changed.
+New facts live in the evidence bundle; the report only renders them.
+
+- **Evidence bundle schema 2.** A schema-1 bundle counts as outdated and is rebuilt from its input, or refused.
+  Additions:
+  - segments: `above_ploidy`;
+  - genes: `arm`, `arm_call`, `shown_in`, `state_share`, `other_cn`;
+  - regions: `arms`, `arm_calls`, `base_cn`, `peaks`.
+- **Three-part status** on each finding. *Method* is validated, not validated or not applicable, with a reason.
+  *Biology checks* gives N of M passed and names any that failed. *Input* is supplied or computed. Supplied purity
+  and supplied ploidy show "supplied by you". The old `validated` flag is unchanged.
+- **Flip points.** For each finding, the nearest ploidy above and below that changes its call. They are found from
+  the rule's breakpoints (baseline x.5 edges, amplification at min_cn/factor) and confirmed by re-running the tool
+  with the segments held fixed. The search range is 1.0–8.0. Each finding also gets a baseline range: round(ploidy),
+  half to even, which gives 1.50–2.50 at baseline 2. A ploidy test is *not informative* when the baseline stays the
+  same and the call holds. The report shows one line for findings whose ploidy tests are all not informative. The
+  limits section says ploidy tests move the ploidy with the segments held fixed; they do not re-fit the profile.
+- **Placement.**
+  - Genes sit on their arm. Each changed gene is shown in exactly one place: its region, else its arm, else a
+    per-chromosome "other changed genes" line (8 names visible; the rest in Detail).
+  - Regions carry their arms and arm calls (e.g. "chr6 (6q) amplified region … on 6q, which is called loss"), a
+    base copy level, and peaks at least 1 copy above the base.
+  - Partial genes show their share.
+- **Coverage checks.** A changed panel gene missing from the bundle fails the build. One missing from the report
+  fails the render.
+
+**Validation.**
+- Hard tests, hand-computed. Full suite on `fa4fed9`: 2666 passed, 1 skipped; lint clean.
+- Real-data expectations were written and committed before any re-render
+  (`docs/validation/report-truthfulness-expectations.md`): 9 for liver eb1792ee, and 6 for the demo, written after
+  its rebuild and before its render. Both bundles were rebuilt at schema 2. The stored report.json files no longer
+  matched the evidence, so both reports were rendered in summary-only mode, with the model's summary lines dropped.
+- First render: 13 of 15 passed. L5 (IRF2's partial share missing inside its region entry) and L8 (the
+  not-informative line never appeared, because arm cutoff tests counted against it) failed. Both were fixed in
+  `00355a8`. On the second render, all 15 pass.
+
+**Still open.**
+- Claude Science read of both re-rendered reports. Then one fix wave and a final whole-branch review.
+- A paid re-run would restore the model's summary lines against the schema-2 evidence.

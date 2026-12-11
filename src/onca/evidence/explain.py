@@ -324,7 +324,12 @@ def compact_sensitivity(f: Finding) -> str:
         return f"sensitivity not checked: {s.note or 'no reason recorded'}"
     text = f"{text} ({s.note})" if s.note else text
     if s.not_informative:
-        lead = f"ploidy test not informative ({_not_informative_note(f)})"
+        ploidy = [p for p in s.tested if p.startswith("ploidy ")]
+        where = ""
+        if any(p not in s.not_informative for p in ploidy):
+            # only some ploidy points could not change the call: name them
+            where = f" at {', '.join(s.not_informative)}"
+        lead = f"ploidy test not informative{where} ({_not_informative_note(f)})"
         others = [p for p in s.tested if p not in s.not_informative]
         if s.status == "holds" and others:
             return f"{lead}; holds at {', '.join(readable_point(p) for p in others)}"

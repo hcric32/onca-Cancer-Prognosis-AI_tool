@@ -287,3 +287,25 @@ def test_real_pipeline_not_informative_nearest_flip_inclusive() -> None:
     assert line.text.endswith(
         "The nearest ploidy that changes these calls is at 3.50 or above or at 2.50 or below."
     )
+
+
+def test_real_pipeline_partly_uninformative_ploidy_names_the_points() -> None:
+    # Demo 6q / 20p / 21q shape: at ploidy 2.59 the -0.20/-0.10 points move the baseline to 2
+    # (informative), the +0.10/+0.20 points keep it at 3 (not informative).
+    arm = by_id(_bundle(_odd_profile(2.59)), "arm:2p")
+    assert arm.call == "gain" and arm.sensitivity.status == "holds"
+    text = compact_sensitivity(arm)
+    assert text.startswith(
+        "ploidy test not informative at ploidy +0.10 (2.6900), ploidy +0.20 (2.7900) "
+        "(baseline stays 3 copies for any ploidy above 2.50 and below 3.50); holds at "
+        "ploidy -0.20 (2.3900), ploidy -0.10 (2.4900)"
+    )
+
+
+def test_real_pipeline_all_ploidy_points_uninformative_keeps_blanket_wording() -> None:
+    arm = by_id(_bundle(_odd_profile(3.0)), "arm:2p")
+    text = compact_sensitivity(arm)
+    assert text.startswith(
+        "ploidy test not informative (baseline stays 3 copies for any ploidy above 2.50 and "
+        "below 3.50); holds at arm altered-fraction cutoff"
+    )

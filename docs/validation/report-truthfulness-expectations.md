@@ -90,3 +90,9 @@ Checked against the rebuilt schema-2 bundle (`~/onca-data/analyses/TCGA-3C-AAAU-
 | others | Unchanged: the fix touches only these two renderings |
 
 All 15 expectations pass.
+
+### Final render (after the Claude Science fix wave `bff7a43..739459b` and the final-review fixes `76f5d11`)
+
+All 15 expectations re-checked against the re-rendered reports: all pass. Two wording changes the fixes intended:
+- D3 now reads "at ploidy 2.50 or below", because the call changes at 2.50 itself.
+- The demo's odd baseline range no longer reads as inclusive.

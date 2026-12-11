@@ -264,3 +264,26 @@ def test_real_pipeline_even_baseline_keeps_inclusive_wording() -> None:
     assert arm.sensitivity.not_informative_note == (
         "baseline stays 2 copies for any ploidy from 1.50–2.50"  # noqa: RUF001
     )
+
+
+def test_real_pipeline_inclusive_flip_reads_at_or_below() -> None:
+    # Ploidy 2.59: the baseline is already 2 at ploidy 2.50 itself (half to even), so the arm
+    # calls change at 2.50 or below, not "just below 2.50".
+    from onca.findings_display import assumption_lines
+
+    results, bundle = run_analysis_with_evidence(_odd_profile(2.59), default_tools(FakeBackend()))
+    arm = by_id(bundle, "arm:1p")
+    assert arm.flip_point is not None and arm.flip_point.below == pytest.approx(2.5)
+    line = next(x for x in assumption_lines(bundle, results) if "arm:1p" in x.finding_ids)
+    assert "at ploidy 2.50 or below" in line.text
+    assert "just below ploidy 2.50" not in line.text
+
+
+def test_real_pipeline_not_informative_nearest_flip_inclusive() -> None:
+    from onca.findings_display import not_informative_line
+
+    line = not_informative_line(_bundle(_odd_profile(3.0)))
+    assert line is not None
+    assert line.text.endswith(
+        "The nearest ploidy that changes these calls is at 3.50 or above or at 2.50 or below."
+    )

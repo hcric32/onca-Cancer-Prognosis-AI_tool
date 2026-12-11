@@ -977,12 +977,7 @@ def _conditions(
                 (flip.above, flip.above_call) if sign > 0 else (flip.below, flip.below_call)
             )
         if point is not None and (call is None or call == (call_there or "")):
-            if sign > 0:
-                moves.append(f"just above ploidy {point - EPS_TEST:.2f}")
-            elif call_there == "amplification":  # tested exactly at the inclusive cutoff
-                moves.append(f"at ploidy {point:.2f} or below")
-            else:
-                moves.append(f"just below ploidy {point + EPS_TEST:.2f}")
+            moves.append(flip_words(point, sign, "ploidy "))
         else:
             grid += side
     parts: list[str] = []
@@ -1009,6 +1004,24 @@ def _conditions(
     if others:
         parts.append(f"at {', '.join(readable_point(o) for o in others)}")
     return " or ".join(parts)
+
+
+def _on_grid(x: float) -> bool:
+    """Whether `x` is a two-decimal value (2.50), not one tested just past it (2.5001)."""
+    return abs(x - round(x, 2)) < EPS_TEST / 10
+
+
+def flip_words(point: float, sign: int, prefix: str = "") -> str:
+    """How a flip point reads, from whether the flip value is itself a point where the call has
+    changed: "at ploidy 2.50 or below" when it is (the call is already different at 2.50), "just
+    below ploidy 1.50" when it was tested just past the cutoff (1.4999). `sign` is +1 for a flip
+    above the estimate, -1 below; `prefix` is "ploidy " or ""."""
+    side = "above" if sign > 0 else "below"
+    edge = point - sign * EPS_TEST
+    if not _on_grid(point) and _on_grid(edge):
+        return f"just {side} {prefix}{edge:.2f}"
+    shown = f"{point:.2f}" if _on_grid(point) else f"{point:.4f}".rstrip("0")
+    return f"at {prefix}{shown} or {side}"
 
 
 def _ploidy_supplied(bundle: EvidenceBundle) -> bool:
@@ -1346,9 +1359,9 @@ def not_informative_line(bundle: EvidenceBundle) -> AssumptionLine | None:
     below = [f.flip_point.below for f in fs if f.flip_point and f.flip_point.below is not None]
     near = []
     if above:
-        near.append(f"just above {min(above) - EPS_TEST:.2f}")
+        near.append(flip_words(min(above), 1))
     if below:
-        near.append(f"just below {max(below) + EPS_TEST:.2f}")
+        near.append(flip_words(max(below), -1))
     nearest = " or ".join(near) if near else "none between 1.0 and 8.0"
     text = (
         "Ploidy tests are not informative for arm calls, the aneuploidy score and gene "

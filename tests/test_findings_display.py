@@ -1086,3 +1086,20 @@ def test_flip_wording_applies_only_to_the_outcome_it_belongs_to() -> None:
     inclusive = FlipPoint(below=1.8, below_call="amplification")
     text = _conditions(["ploidy -0.20 (1.8000)"], 2.0, inclusive, False, "amplification")
     assert "at ploidy 1.80 or below" in text
+
+
+def test_flip_wording_follows_whether_the_flip_value_itself_changed() -> None:
+    from onca.evidence.model import FlipPoint
+    from onca.findings_display import _conditions
+
+    down = ["ploidy -0.10 (2.4928)"]
+    up = ["ploidy +0.10 (2.6928)"]
+    # inclusive (demo, ploidy 2.59): the call has already changed at 2.50 and at 3.50
+    assert "at ploidy 2.50 or below" in _conditions(down, 2.5928, FlipPoint(below=2.5), True)
+    assert "at ploidy 3.50 or above" in _conditions(up, 2.5928, FlipPoint(above=3.5), True)
+    # exclusive (liver, ploidy 1.90): tested just past the cutoff
+    assert "just above ploidy 2.50" in _conditions(up, 1.9, FlipPoint(above=2.5001), False)
+    assert "just below ploidy 1.50" in _conditions(down, 1.9, FlipPoint(below=1.4999), False)
+    # the call kind no longer decides: a gain flip at an exact value is inclusive too
+    gain = FlipPoint(below=2.5, below_call="gain")
+    assert "at ploidy 2.50 or below" in _conditions(down, 2.5928, gain, True, "gain")

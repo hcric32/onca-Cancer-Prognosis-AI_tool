@@ -1199,6 +1199,38 @@ New facts live in the evidence bundle; the report only renders them.
   not-informative line never appeared, because arm cutoff tests counted against it) failed. Both were fixed in
   `00355a8`. On the second render, all 15 pass.
 
-**Still open.**
-- Claude Science read of both re-rendered reports. Then one fix wave and a final whole-branch review.
+**Claude Science read and fixes.** Claude Science read both re-rendered reports with their evidence and raised
+12 points. Each was checked against the files. Eight were confirmed and fixed (`bff7a43..739459b`):
+- the odd-baseline range now reads as exclusive;
+- "at 2.50 or below" where the call changes at 2.50;
+- partial not-informative points are named;
+- no gene is shown twice, and the render check now fails on a duplicate;
+- arm entries show gene copy levels (13q: RB1 and four others at 1.00);
+- borderline labels on arms with no gain/loss call;
+- partial shares in the no-change list;
+- the "Not validated" limits follow the per-state method, and the validation list is labelled as checks on the method.
+
+The final whole-branch review found three Important wording issues, fixed in `76f5d11`:
+- a low-coverage arm no longer reads "between cutoffs";
+- "which is called not called" is gone;
+- partial shares follow the small-share rule.
+
+All 15 expectations still pass. The full suite passed on `bf3dfbe`: 2694 passed, 1 skipped; lint clean. Merged to
+main and pushed (`a7a9555`).
+
+**Still open (for Harry).**
+- The subclonal finding is not in the evidence bundle: `onca evidence build` takes no mutations file, so `snvs.csv`
+  is empty. This predates this work.
+- No fragility flag sits beside the amplification entries or the TCGA amplification percentile; the liver's 4-copy
+  amplifications vanish at ploidy 2.0001.
+- The evolution section's "0 departures" is true by construction (0 validated events). "Lacks 1q/8q gain" is not
+  cross-referenced to the demo's ploidy fragility.
+- Figure labels still use the old status word (a supplied ploidy reads "validated" in the Figure 1 header).
+- Tiny segments (29–526 bp) are compared against the smoother SNP6 reference. CX9 and CX5 tie at the displayed
+  precision.
+- Parked minor wording issues:
+  - a double bracket on a borderline not-called arm under a region;
+  - a covered fraction of 0.496 shows "only 50% covered";
+  - shares from 0.0001 to 0.01 show "<1%";
+  - shares and the "inclusive or below" wording share keying.
 - A paid re-run would restore the model's summary lines against the schema-2 evidence.

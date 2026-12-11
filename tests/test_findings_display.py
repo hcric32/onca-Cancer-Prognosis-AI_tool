@@ -242,7 +242,8 @@ def test_arm_entry_counts_gained_or_lost_genes() -> None:
     assert lost
     assert entry.title == "18p loss" and entry.figures == [2, 7]
     assert re.match(r"\d+% of the arm lost \(cutoff 80%, margin \+", entry.evidence)
-    assert entry.evidence.endswith(f"; {len(lost)} panel genes at loss")
+    levels = r"(, \d+\.\d\d copies| \(.*\))"
+    assert re.search(rf"; {len(lost)} panel genes at loss{levels}$", entry.evidence)
     assert f"panel genes at loss: {', '.join(lost)}" in entry.detail
     assert entry.genes == []
 
@@ -712,8 +713,10 @@ def test_arm_counts_are_pluralised() -> None:
     ]
     bundle = bundle.model_copy(update={"tables": {**bundle.tables, "genes": genes}})
     entry = _entry(build_findings(bundle, results), "arm:18p")
-    assert entry.evidence.endswith(
-        "; 1 panel gene at loss; 1 panel gene deep-deleted, named in the region entry"
+    assert re.search(
+        r"; 1 panel gene at loss, \d+\.\d\d copies; 1 panel gene deep-deleted, named in the "
+        r"region entry$",
+        entry.evidence,
     )
 
 
@@ -1145,3 +1148,48 @@ def test_region_entry_does_not_name_a_gene_shown_elsewhere() -> None:
                 if re.search(pattern, " ".join([e.evidence, e.peaks or "", *e.detail]))
             ]
             assert hits == [g["shown_in"]], (g["symbol"], hits)
+
+
+# ---- Claude Science fix wave: arm entries show their genes' copy levels ------------------
+
+
+@cache
+def _stepped_arms() -> tuple[AnalysisResults, EvidenceBundle]:
+    """Demo 21q shape: 21q gained at 3 copies with BACH1 higher, at 3.6; 20q gained at one
+    level (3 copies)."""
+    from onca.annotation import gene_panel
+
+    g = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "BACH1")
+    end21 = chromosome_length(GenomeBuild.GRCH38, "21")
+    end20 = chromosome_length(GenomeBuild.GRCH38, "20")
+    pieces = {
+        "21": [(15_000_000, g.start - 1, 3.0), (g.start, g.end, 3.6), (g.end + 1, end21, 3.0)],
+        "20": [(30_000_000, end20, 3.0)],
+    }
+    return run_analysis_with_evidence(_with_pieces(pieces), default_tools(FakeBackend()))
+
+
+def test_arm_entry_with_two_gene_levels_names_the_smaller_group() -> None:
+    results, bundle = _stepped_arms()
+    entry = _entry(build_findings(bundle, results), "arm:21q")
+    n = sum(1 for g in bundle.tables["genes"] if g["arm"] == "21q" and g["state"] == "gain")
+    assert n > 2
+    assert f"; {n} panel genes at gain (1 at 3.60: BACH1; {n - 1} at 3.00)" in entry.evidence
+
+
+def test_arm_entry_with_one_gene_level_adds_it() -> None:
+    results, bundle = _stepped_arms()
+    entry = _entry(build_findings(bundle, results), "arm:20q")
+    n = sum(1 for g in bundle.tables["genes"] if g["arm"] == "20q" and g["state"] == "gain")
+    assert f"; {n} panel genes at gain, 3.00 copies" in entry.evidence
+
+
+def test_arm_gene_levels_cap_the_names_at_8() -> None:
+    from onca.findings_display import _gene_levels
+
+    rows = [{"symbol": f"A{i}", "copy_number": 1.0} for i in range(10)]
+    rows += [{"symbol": f"B{i}", "copy_number": 2.0} for i in range(13)]
+    assert _gene_levels(rows, "loss") == (
+        " (10 at 1.00: A0, A1, A2, A3, A4, A5, A6, A7 and 2 more; 13 at 2.00)"
+    )
+    assert _gene_levels(rows[:3], "loss") == ", 1.00 copies"

@@ -394,15 +394,53 @@ def _unchanged_entry(f: Finding, bundle: EvidenceBundle) -> FindingEntry:
 # ---- arms --------------------------------------------------------------------------------
 
 
-def _arm_genes(arm: dict[str, Any] | None, state: str, bundle: EvidenceBundle) -> list[str]:
-    """Panel genes at `state` whose midpoint lies inside the arm's span."""
+def _arm_gene_rows(
+    arm: dict[str, Any] | None, state: str, bundle: EvidenceBundle
+) -> list[dict[str, Any]]:
+    """Rows of the panel genes at `state` whose midpoint lies inside the arm's span."""
     if arm is None:
         return []
     return [
-        str(g["symbol"])
+        g
         for g in bundle.tables.get("genes", [])
         if g["state"] == state and gene_arm(g, [arm]) == str(arm["arm"])
     ]
+
+
+def _arm_genes(arm: dict[str, Any] | None, state: str, bundle: EvidenceBundle) -> list[str]:
+    """Panel genes at `state` whose midpoint lies inside the arm's span."""
+    return [str(g["symbol"]) for g in _arm_gene_rows(arm, state, bundle)]
+
+
+def _gene_levels(rows: Sequence[dict[str, Any]], call: str) -> str:
+    """The copy levels of an arm's genes at its call, from each gene's mean copy number (what a
+    gain or loss call is made on): ", 2.00 copies" at one level; at several, every level but the
+    commonest names its genes, furthest from the baseline first, at most 8 names:
+    " (5 at 1.00: RB1, CYSLTR2, SETDB2, RNASEH2B, INTS6; 13 at 2.00)"."""
+    levels: dict[str, list[str]] = {}
+    for g in rows:
+        cn = _num(g.get("copy_number"))
+        if cn is not None:
+            levels.setdefault(f"{cn:.2f}", []).append(str(g["symbol"]))
+    if not levels:
+        return ""
+    if len(levels) == 1:
+        return f", {next(iter(levels))} copies"
+    order = sorted(levels, key=float, reverse=call == "gain")
+    common = max(order, key=lambda lv: len(levels[lv]))
+    room = MAX_NAMED_GENES
+    parts = []
+    for level in order:
+        names = levels[level]
+        part = f"{len(names)} at {level}"
+        if level != common:
+            shown = names[:room]
+            room -= len(shown)
+            if shown:
+                more = len(names) - len(shown)
+                part += f": {', '.join(shown)}" + (f" and {more} more" if more else "")
+        parts.append(part)
+    return f" ({'; '.join(parts)})"
 
 
 def _arm_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry]:
@@ -410,10 +448,12 @@ def _arm_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry]:
     row = finding_row(f, bundle, "arms")
     chromosome = str(row["chromosome"]) if row else arm_name[:-1]
     call = f.call or ""
-    genes = _arm_genes(row, call, bundle)
+    gene_rows = _arm_gene_rows(row, call, bundle)
+    genes = [str(g["symbol"]) for g in gene_rows]
     evidence = (compact_measured(f, bundle) or f.display) + _cutoff_text(f)
     if genes:
         evidence += f"; {len(genes)} {_plural(len(genes), 'panel gene')} at {call}"
+        evidence += _gene_levels(gene_rows, call)
     # Genes past the arm's call (amplified on a gained arm, deep-deleted on a lost one) are
     # named only in their region entry; the arm says how many and where to find them.
     region_state, word = _ARM_REGION_STATE.get(call, ("", ""))

@@ -448,8 +448,9 @@ def test_validation_notes_collapse_to_one_limits_line(monkeypatch: pytest.Monkey
     limits = report_limits(results)
     collapsed = [x for x in limits if x.startswith("Not validated: ")]
     assert len(collapsed) == 1
-    wgii, gene_cn = (results.tool_results[t].title for t in ("wgii", "gene_cn"))
-    assert wgii in collapsed[0] and gene_cn in collapsed[0]
+    wgii = results.tool_results["wgii"].title
+    # gene_cn is named by its unvalidated call types, not as a whole tool
+    assert wgii in collapsed[0] and "region calls" in collapsed[0]
     assert collapsed[0].endswith("; details under Methods and in results.json.")
     for note in (NOT_VALIDATED_NOTE, OUTSIDE_VALIDATED_INPUT_NOTE, gene_cn_call_note()):
         assert not any(note.strip() in x for x in limits)
@@ -961,3 +962,41 @@ def test_report_gene_coverage_fails_on_gene_named_in_two_entries() -> None:
     )
     with pytest.raises(ReportError, match="more than one entry: GAB2"):
         check_report_genes(SimpleNamespace(findings=twice), b)  # type: ignore[arg-type]
+
+
+# ---- Claude Science fix wave: Limits and Validation checks follow the per-state status ----
+
+
+def test_limits_name_the_unvalidated_gene_call_types_not_the_whole_tool() -> None:
+    from onca.validation_status import GENE_CALL_KEYS, feature_method_validated
+
+    results, bundle = _pair()
+    line = next(x for x in report_limits(results, bundle) if x.startswith("Not validated: "))
+    gene_cn = results.tool_results["gene_cn"].title
+    assert gene_cn not in line
+    # the same status the findings' method reads (registry today: amplification validated)
+    assert feature_method_validated(GENE_CALL_KEYS["amplification"])
+    assert not feature_method_validated(GENE_CALL_KEYS["gain"])
+    assert "gene deep-deletion, gain and loss calls, region calls" in line
+    assert "amplification" not in line
+    # every gene finding the line calls validated has a validated method, and vice versa
+    for f in bundle.findings:
+        if f.id.startswith("gene:") and f.call in ("amplification", "gain", "loss"):
+            named = f.call in ("gain", "loss")
+            assert (f.validation.method == "not_validated") == named, f.id
+
+
+def test_validation_checks_say_they_are_on_the_method_not_this_sample() -> None:
+    from onca.agent.report import CHECKS_NOTE, CHECKS_TITLE
+
+    results, bundle = _pair()
+    doc = report_document(_fake_report(), results, bundle)
+    md = render_markdown(_fake_report(), results, bundle)
+    assert f"## {CHECKS_TITLE}\n\n{CHECKS_NOTE}\n\n- " in md
+    assert CHECKS_NOTE == (
+        "Checks on each method in reference cohorts, not on this sample's findings; a "
+        "finding's status counts only the checks that concern it."
+    )
+    from markupsafe import escape
+
+    assert str(escape(CHECKS_NOTE)) in render_html(doc)

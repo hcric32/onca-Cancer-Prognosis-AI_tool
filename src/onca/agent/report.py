@@ -75,6 +75,12 @@ FINDINGS_TITLE = "Findings by genome location"
 QUALITY_TITLE = "Input quality"
 LIMITS_TITLE = "Limits of this analysis"
 CHECKS_TITLE = "Validation checks"
+# The known-biology checks are run on each method across reference cohorts; a finding's own
+# status counts the ones that concern it (its gene, arm or call), so say what the list is.
+CHECKS_NOTE = (
+    "Checks on each method in reference cohorts, not on this sample's findings; a finding's "
+    "status counts only the checks that concern it."
+)
 METHODS_TITLE = "Methods"
 PANEL_TITLE_NO_TYPE = "Comparison with the reference cohort"
 QUALITY_POINTER = " (table under Input quality)"
@@ -332,8 +338,9 @@ def report_limits(results: AnalysisResults, bundle: EvidenceBundle | None = None
         if source in ("known_biology", "quality", "evolution", "research"):
             continue
         if source == "validation":
-            if tool not in unvalidated:
-                unvalidated.append(tool)
+            for name in _unvalidated_names(results, tool):
+                if name not in unvalidated:
+                    unvalidated.append(name)
             continue
         body = text.removeprefix(f"{tool}: ") if tool and source != "not_run" else text
         tools = shared.setdefault((source, body), [])
@@ -352,6 +359,24 @@ def report_limits(results: AnalysisResults, bundle: EvidenceBundle | None = None
         if any(f.flip_point is not None for f in bundle.findings):
             limits.append(HELD_FIXED_LIMIT)
     return limits
+
+
+def _unvalidated_names(results: AnalysisResults, title: str) -> list[str]:
+    """What a Limits line names for a tool with a validation caveat: the tool's title, or for
+    gene_cn labelled by call type on standard settings and validated input, only its call types
+    whose method is not validated (the per-state status each finding carries)."""
+    from onca.analysis import CUSTOM_PARAMS_FLAG  # local: onca.analysis imports the tools
+
+    r = next((x for x in results.tool_results.values() if x.title == title), None)
+    if (
+        r is not None
+        and r.tool_name == "gene_cn"
+        and validation_status.BY_CALL_FLAG in r.qc_flags
+        and INPUT_OUTSIDE_VALIDATION not in r.qc_flags
+        and CUSTOM_PARAMS_FLAG not in r.qc_flags
+    ):
+        return validation_status.gene_cn_unvalidated_calls()
+    return [title]
 
 
 def _cn(value: object) -> float | None:
@@ -708,7 +733,7 @@ def document_markdown(doc: ReportDocument) -> str:
     lines += [f"- {t}" for t in doc.limits] if doc.limits else [EMPTY_SECTION]
     lines.append("")
     if doc.checks:
-        lines += [f"## {CHECKS_TITLE}", "", *(f"- {t}" for t in doc.checks), ""]
+        lines += [f"## {CHECKS_TITLE}", "", CHECKS_NOTE, "", *(f"- {t}" for t in doc.checks), ""]
     if doc.removed_note:
         lines += [f"_{doc.removed_note}_", ""]
     lines += [f"## {METHODS_TITLE}", "", doc.methods, "", "---", "", doc.footer, ""]
@@ -781,6 +806,7 @@ def render_html(
             "methods": METHODS_TITLE,
         },
         empty=EMPTY_SECTION,
+        checks_note=CHECKS_NOTE,
         no_assumptions=NO_ASSUMPTIONS,
         direction_closing=DIRECTION_CLOSING,
         quiet_prefix=QUIET_PREFIX,

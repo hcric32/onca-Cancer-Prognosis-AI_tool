@@ -58,6 +58,7 @@ table.rt{border-collapse:collapse;font-size:.9rem}table.rt th,table.rt td{border
 <h2>{{ titles.limits }}</h2>
 {% if doc.limits %}<ul>{% for t in doc.limits %}<li>{{ t }}</li>{% endfor %}</ul>{% else %}<p>{{ empty }}</p>{% endif %}
 {% if doc.checks %}<h2>{{ titles.checks }}</h2>
+<p>{{ checks_note }}</p>
 <ul>{% for t in doc.checks %}<li>{{ t }}</li>{% endfor %}</ul>
 {% endif %}{% if doc.removed_note %}<p><em>{{ doc.removed_note }}</em></p>{% endif %}
 <h2>{{ titles.methods }}</h2>

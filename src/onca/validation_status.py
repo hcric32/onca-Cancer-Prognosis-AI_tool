@@ -427,6 +427,29 @@ def _join(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+# Call types as a Limits line names them (gain/loss is two calls to a reader).
+_LIMIT_CALL_NAMES = {
+    "gene_cn.amplification": ["amplification"],
+    "gene_cn.deep_deletion": ["deep-deletion"],
+    "gene_cn.gain_loss": ["gain", "loss"],
+}
+
+
+def gene_cn_unvalidated_calls() -> list[str]:
+    """The gene_cn call types whose method is not validated, read from the same keys and helper
+    that set each gene and region finding's ``validation.method``: e.g. ["gene deep-deletion,
+    gain and loss calls", "region calls"]; [] when every call type is validated."""
+    open_keys = [k for k in _LIMIT_CALL_NAMES if not feature_method_validated(k)]
+    genes = [n for k in open_keys for n in _LIMIT_CALL_NAMES[k]]
+    regions = [n for k, n in _REGION_KEY_NAMES.items() if not feature_method_validated(k)]
+    parts = [f"gene {_join(genes)} calls"] if genes else []
+    if len(regions) == len(_REGION_KEY_NAMES):
+        parts.append("region calls")
+    elif regions:
+        parts.append(f"{_join(regions)} region calls")
+    return parts
+
+
 def gene_cn_call_note() -> str:
     """The gene_cn summary's note on which call types are validated, built from the call keys'
     statuses; a validated key's reason is its evidence's lead clause (up to the first "; ")."""

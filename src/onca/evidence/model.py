@@ -39,6 +39,19 @@ class BaselineRange(BaseModel):
     def text(self) -> str:
         return f"{self.low:.2f}–{self.high:.2f}"  # noqa: RUF001
 
+    def phrase(self) -> str:
+        """ "from 1.50-2.50" (en dash) when both ends give this baseline (even, half to even);
+        "above 2.50 and below 3.50" when neither does (odd)."""
+        if self.low_inclusive and self.high_inclusive:
+            return f"from {self.text()}"
+        low = f"from {self.low:.2f}" if self.low_inclusive else f"above {self.low:.2f}"
+        high = f"up to {self.high:.2f}" if self.high_inclusive else f"below {self.high:.2f}"
+        return f"{low} and {high}"
+
+    def stays_text(self) -> str:
+        """ "baseline stays 3 copies for any ploidy above 2.50 and below 3.50"."""
+        return f"baseline stays {self.baseline} copies for any ploidy {self.phrase()}"
+
 
 class FlipPoint(BaseModel):
     """The nearest tested ploidies just above and below the cutoff where the call changes.

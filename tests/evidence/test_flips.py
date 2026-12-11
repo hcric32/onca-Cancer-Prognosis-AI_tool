@@ -220,3 +220,47 @@ def test_real_pipeline_gene_gain_line_wording() -> None:
     )
     line = next(x for x in assumption_lines(bundle, results) if "gene:CCND1" in x.finding_ids)
     assert " or below" in line.text and "tested at" not in line.text
+
+
+# ---- Claude Science fix wave: odd baselines (demo shape: ploidy 2.59, baseline 3) -------------
+
+
+def _odd_profile(ploidy: float):  # type: ignore[no-untyped-def]
+    """Every autosome at 3 copies, except chr1 at 2 (a loss) and chr2 at 4 (a gain), at an odd
+    baseline (3)."""
+    from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
+
+    cn = {"1": 2.0, "2": 4.0}
+    specs = []
+    for c in AUTOSOMES:
+        total = cn.get(c, 3.0)
+        specs.append((c, 1, chromosome_length(GenomeBuild.GRCH38, c), total, total - 1, 1.0))
+    return make_profile(specs, ploidy=ploidy)
+
+
+def test_baseline_range_phrase_even_inclusive_odd_exclusive() -> None:
+    assert baseline_range(1.90).phrase() == "from 1.50–2.50"  # noqa: RUF001
+    assert baseline_range(2.59).phrase() == "above 2.50 and below 3.50"
+    assert baseline_range(1.90).text() == "1.50–2.50"  # noqa: RUF001
+
+
+def test_real_pipeline_odd_baseline_excludes_both_ends() -> None:
+    from onca.findings_display import not_informative_line
+
+    bundle = _bundle(_odd_profile(3.0))
+    arm = by_id(bundle, "arm:1p")
+    assert arm.sensitivity.not_informative_note == (
+        "baseline stays 3 copies for any ploidy above 2.50 and below 3.50"
+    )
+    line = not_informative_line(bundle)
+    assert line is not None
+    assert "baseline stays 3 copies for any ploidy above 2.50 and below 3.50" in line.text
+    assert "from 2.50" not in line.text
+
+
+def test_real_pipeline_even_baseline_keeps_inclusive_wording() -> None:
+    bundle = _bundle(_shape_profile(1.9001))
+    arm = next(f for f in bundle.findings if f.id.startswith("arm:") and f.call is not None)
+    assert arm.sensitivity.not_informative_note == (
+        "baseline stays 2 copies for any ploidy from 1.50–2.50"  # noqa: RUF001
+    )

@@ -127,6 +127,14 @@ def _not_applicable_text(f: Finding) -> str:
     return f"; does not depend on {', '.join(names)}" if names else ""
 
 
+def _not_informative_note(f: Finding) -> str | None:
+    """Why the ploidy points could not change the call, from the finding's baseline range (so a
+    bundle saved before the odd-baseline wording reads correctly), else the stored note."""
+    if f.baseline_range is not None and f.sensitivity.not_informative:
+        return f.baseline_range.stays_text()
+    return f.sensitivity.not_informative_note
+
+
 def _sensitivity_text(f: Finding) -> str:
     s = f.sensitivity
     if s.status == "holds":
@@ -134,13 +142,13 @@ def _sensitivity_text(f: Finding) -> str:
     elif s.status == "changes":
         text = f"changes at: {', '.join(s.changed_at)}"
     elif s.status == "not_informative":
-        return f"ploidy test not informative ({s.not_informative_note}){_not_applicable_text(f)}"
+        return f"ploidy test not informative ({_not_informative_note(f)}){_not_applicable_text(f)}"
     else:
         return f"not checked: {s.note or 'no reason recorded'}{_not_applicable_text(f)}"
     text = f"{text} ({s.note})" if s.note else text
     if s.not_informative:
         points = ", ".join(s.not_informative)
-        text = f"{text}; ploidy test not informative at {points} ({s.not_informative_note})"
+        text = f"{text}; ploidy test not informative at {points} ({_not_informative_note(f)})"
     return text + _not_applicable_text(f)
 
 
@@ -311,12 +319,12 @@ def compact_sensitivity(f: Finding) -> str:
         points = ", ".join(readable_point(p) for p in s.changed_at)
         text = f"changes under sensitivity at: {points}"
     elif s.status == "not_informative":
-        return f"ploidy test not informative ({s.not_informative_note})"
+        return f"ploidy test not informative ({_not_informative_note(f)})"
     else:
         return f"sensitivity not checked: {s.note or 'no reason recorded'}"
     text = f"{text} ({s.note})" if s.note else text
     if s.not_informative:
-        lead = f"ploidy test not informative ({s.not_informative_note})"
+        lead = f"ploidy test not informative ({_not_informative_note(f)})"
         others = [p for p in s.tested if p not in s.not_informative]
         if s.status == "holds" and others:
             return f"{lead}; holds at {', '.join(readable_point(p) for p in others)}"

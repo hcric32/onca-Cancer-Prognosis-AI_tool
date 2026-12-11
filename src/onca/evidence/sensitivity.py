@@ -307,10 +307,7 @@ def add_sensitivity(
                     note="; ".join(notes) or None,
                     not_informative=skipped_points,
                     not_informative_note=(
-                        f"baseline stays {base_baseline} copies for any ploidy from "
-                        f"{baseline_range(base_ploidy).text()}"
-                        if skipped_points
-                        else None
+                        baseline_range(base_ploidy).stays_text() if skipped_points else None
                     ),
                 )
             else:

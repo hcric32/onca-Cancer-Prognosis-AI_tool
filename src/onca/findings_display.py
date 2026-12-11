@@ -1341,7 +1341,7 @@ def not_informative_line(bundle: EvidenceBundle) -> AssumptionLine | None:
     ranges = [f.baseline_range for f in fs if f.baseline_range is not None]
     first = ranges[0] if ranges else None
     base = f"{first.baseline}" if first else "the same"
-    span = first.text() if first else "1.00\u20138.00"
+    span = first.phrase() if first else "from 1.00\u20138.00"
     above = [f.flip_point.above for f in fs if f.flip_point and f.flip_point.above is not None]
     below = [f.flip_point.below for f in fs if f.flip_point and f.flip_point.below is not None]
     near = []
@@ -1352,7 +1352,7 @@ def not_informative_line(bundle: EvidenceBundle) -> AssumptionLine | None:
     nearest = " or ".join(near) if near else "none between 1.0 and 8.0"
     text = (
         "Ploidy tests are not informative for arm calls, the aneuploidy score and gene "
-        f"gain/loss here: the baseline stays {base} copies for any ploidy from {span} "
+        f"gain/loss here: the baseline stays {base} copies for any ploidy {span} "
         "(FGA and wGII are measured against the same baseline). "
         f"The nearest ploidy that changes these calls is {nearest}."
     )

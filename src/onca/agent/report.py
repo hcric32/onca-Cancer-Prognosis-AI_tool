@@ -629,6 +629,8 @@ def report_document(
     quality = [verdict_line(results.qc)]
     if results.qc is not None:
         quality += ["", *check_table_markdown(results.qc), "", not_run_line()]
+    if results.ingest_notes:  # what was dropped or changed while reading the input files
+        quality += ["", *(f"- Note: {note}" for note in results.ingest_notes)]
     removed_note = None
     if report.removed:
         n = len(report.removed)

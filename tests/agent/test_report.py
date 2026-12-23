@@ -1000,3 +1000,17 @@ def test_validation_checks_say_they_are_on_the_method_not_this_sample() -> None:
     from markupsafe import escape
 
     assert str(escape(CHECKS_NOTE)) in render_html(doc)
+
+
+def test_ingest_notes_shown_under_input_quality() -> None:
+    # What Onca dropped or changed while reading the files must reach the report's reader.
+    results, bundle = _pair()
+    notes = ["Dropped 5 mutations: FILTER was not PASS.", "2 segments <b>x</b>."]
+    noted = results.model_copy(update={"ingest_notes": notes})
+    section = _section(render_markdown(_fake_report(), noted, bundle), "Input quality")
+    assert f"\n- Note: {notes[0]}\n- Note: {notes[1]}\n" in section
+    html = render_html(report_document(_fake_report(), noted, bundle))
+    assert f"<li>Note: {notes[0]}</li>" in html and "<b>x</b>" not in html
+    assert "Note: " not in _section(
+        render_markdown(_fake_report(), results, bundle), "Input quality"
+    )

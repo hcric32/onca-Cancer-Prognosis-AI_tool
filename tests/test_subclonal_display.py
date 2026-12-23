@@ -273,3 +273,39 @@ def test_no_clone_count_in_browser_block() -> None:
     for e in (_ev("yes"), _ev("no"), _ev("not_enough_data", reasons=[ev.REASON_COLLAPSE])):
         block = sd.analysis_block(_results(e, True))
         assert COUNT.search(repr(block)) is None
+
+
+LOW_OVERLAP = (
+    "Fewer than half of the SNVs fall inside the copy-number segments; check that both files "
+    "are from the same tumour and genome build."
+)
+
+
+def test_low_overlap_is_said_beside_the_answer() -> None:
+    # EVO-8: the flag was set but no surface showed it with the answer.
+    from onca.findings_display import _subclonal_entry
+
+    for e in (
+        _ev("yes", qc_flags=["low_snv_overlap"]),
+        _ev("not_enough_data", reasons=[ev.REASON_COLLAPSE], qc_flags=["low_snv_overlap"]),
+    ):
+        r = _results(e, True)
+        assert LOW_OVERLAP in sd.subclonal_lines(r)
+        assert f"- {LOW_OVERLAP}\n" in sd.subclonal_markdown(r)
+        assert sd.analysis_block(r)["cautions"] == [LOW_OVERLAP]
+        entry = _subclonal_entry(r)
+        assert entry is not None and LOW_OVERLAP in entry.evidence
+    plain = _results(_ev("yes"), True)
+    assert LOW_OVERLAP not in sd.subclonal_lines(plain)
+    assert sd.analysis_block(plain)["cautions"] == []
+
+
+def test_refused_answer_has_no_validation_status() -> None:
+    # EVO-9: "not enough data" is not a validated finding; the browser shows no badge either.
+    from onca.findings_display import _subclonal_entry
+
+    refused = _ev("not_enough_data", reasons=[ev.REASON_COLLAPSE], validated=True)
+    entry = _subclonal_entry(_results(refused, True))
+    assert entry is not None and entry.status == ""
+    answered = _subclonal_entry(_results(_ev("yes", validated=True), True))
+    assert answered is not None and answered.status.startswith("presence validated")

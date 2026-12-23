@@ -36,6 +36,11 @@ CLONAL_FRACTION_NOTE = (
     "on average."
 )
 CREDIT_LINE = "Checked on simulations from Dentro et al. 2021 (CC BY 4.0)."
+# Shown with the answer when under half of the SNVs lie inside a segment (LOW_OVERLAP_FRACTION).
+LOW_OVERLAP = (
+    "Fewer than half of the SNVs fall inside the copy-number segments; check that both files "
+    "are from the same tumour and genome build."
+)
 HISTOGRAM_CAPTION = (
     "Cancer-cell fraction of each SNV (display only, not a validated output). Line at 0.9: clonal."
 )
@@ -65,6 +70,11 @@ _STATE_LINES = {
 def heading(ev: SubclonalEvidence) -> str:
     depth = "-" if ev.nrpcc is None else f"{ev.nrpcc:.0f}"
     return HEADING_FORMAT.format(n=ev.n_snvs, depth=depth)
+
+
+def cautions(ev: SubclonalEvidence) -> list[str]:
+    """What the reader must know beside the answer, whatever it is."""
+    return [LOW_OVERLAP] if "low_snv_overlap" in ev.qc_flags else []
 
 
 def badge(ev: SubclonalEvidence) -> str:
@@ -119,11 +129,11 @@ def subclonal_lines(results: AnalysisResults) -> list[str]:
     ev = results.subclonal
     assert ev is not None
     if ev.answer == "not_enough_data":
-        return [REFUSAL_HEADING, *ev.reasons]
+        return [REFUSAL_HEADING, *ev.reasons, *cautions(ev)]
     lines = [heading(ev), f"{ANSWER_PREFIX}{ANSWER_WORDS[ev.answer]}"]
     if (cf := clonal_fraction_line(ev)) is not None:
         lines += [cf, *clonal_fraction_notes(ev)]
-    return [*lines, FOOTER]
+    return [*lines, *cautions(ev), FOOTER]
 
 
 def cli_line(results: AnalysisResults) -> str:
@@ -154,7 +164,7 @@ def subclonal_markdown(results: AnalysisResults) -> str:
         return "\n".join([f"### {lines[0]}", ""])
     out = [f"### {lines[0]}", ""]
     if ev.answer == "not_enough_data":
-        out += [f"- {r}" for r in ev.reasons]
+        out += [f"- {r}" for r in lines[1:]]
     else:
         out += [f"- {x}" for x in lines[1:-1]] + [f"- {STATUS_LABEL}: {badge(ev)}", "", lines[-1]]
     return "\n".join([*out, ""])
@@ -175,6 +185,7 @@ def analysis_block(results: AnalysisResults) -> dict[str, object]:
         "clonal_fraction": clonal_fraction_line(ev) or "",
         "clonal_fraction_notes": clonal_fraction_notes(ev),
         "reasons": list(ev.reasons),
+        "cautions": cautions(ev),
         "footer": FOOTER if ev.answer != "not_enough_data" else "",
         "has_figure": bool(ev.snv_ccfs),
     }

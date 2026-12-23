@@ -58,6 +58,7 @@ CONTINUOUS_IDS = frozenset({"ploidy", "fga", "purity", "wgii", "loh_fraction", "
 CONTINUOUS_NOTE = "continuous measure; sensitivity applies to calls"
 PURITY_NOTE = "not applicable: no M1 call depends on purity"
 RANGE_NOTE = "outside the allowed range"
+UNMOVED_NOTE = "the borderline margin leaves the cutoff unchanged, so nothing was varied"
 RERUN_FAILED_NOTE = "re-run did not complete"
 REGION_PREFIX = "region:"
 NON_POSITIVE_NOTE = "derived ploidy is not positive"
@@ -98,7 +99,7 @@ def _grid(
         for sign in (-1, 1):
             v = round(used + sign * border, 10)
             candidate = {**overrides, key: v}
-            note: str | None = None
+            note = UNMOVED_NOTE if v == round(used, 10) else None
             try:
                 P.resolve_user_params(candidate)
             except P.ParamError:
@@ -314,7 +315,11 @@ def add_sensitivity(
                 updated[fid] = Sensitivity(
                     status="not_checked",
                     not_applicable=not_applicable[fid],
-                    note="no grid point could be re-run" if applicable[fid] else NO_POINT_NOTE,
+                    note=(
+                        f"no grid point could be re-run ({'; '.join(reasons[fid])})"
+                        if applicable[fid]
+                        else NO_POINT_NOTE
+                    ),
                 )
     purity = _Point("purity", None, "purity", profile, {})
     rows.append(_row("*", purity, None, "not_checked", PURITY_NOTE))

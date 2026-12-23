@@ -265,3 +265,18 @@ def test_ploidy_point_that_moves_the_baseline_says_so() -> None:
     assert rows and all(r["note"].startswith("baseline becomes 2 copies") for r in rows)
     wgd = next(f for f in b.findings if f.id == "wgd")
     assert not (wgd.sensitivity.note or "").count("baseline")
+
+
+def test_zero_borderline_margin_is_not_a_test() -> None:
+    # A margin of 0 leaves the cutoff where it was, so re-running it proves nothing.
+    params = {"wgd": {"wgd.borderline": 0.0}, "gene_cn": {"gene.borderline": 0.0}}
+    b = _bundle(wgd_profile(0.7), params)
+    f = next(f for f in b.findings if f.id == "wgd")
+    assert f.sensitivity.status == "not_checked" and f.sensitivity.tested == []
+    assert "margin" in (f.sensitivity.note or "")
+    rows = [r for r in b.tables["sensitivity"] if r["finding_id"] == "wgd"]
+    assert len(rows) == 2
+    assert all(r["holds"] == "not_checked" and "margin" in r["note"] for r in rows)
+    genes = [f for f in b.findings if f.tool == "gene_cn" and f.sensitivity.tested]
+    assert genes  # the ploidy points still run, and only those
+    assert all(t.startswith("ploidy") for f in genes for t in f.sensitivity.tested)

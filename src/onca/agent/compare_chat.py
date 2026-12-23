@@ -24,6 +24,7 @@ from onca.agent.chat import (
     CHAT_MODEL,
     CHAT_SYSTEM,
     DEFAULT_TOKEN_BUDGET,
+    PLOIDY_HELD,
     ChatSession,
     ChatToolError,
     LookupArgs,
@@ -34,6 +35,7 @@ from onca.agent.chat import (
     derive_profile,
     drawing_card,
     evidence_tool_spec,
+    held_ploidy,
     rerun_tool_spec,
 )
 from onca.agent.draw import (
@@ -83,6 +85,7 @@ from onca.evidence.bundle import write_bundle
 from onca.evidence.explain import margin_kind
 from onca.evidence.model import EvidenceBundle
 from onca.evolution.reading import EvolutionReading
+from onca.genome import AUTOSOMES
 from onca.models import TumourProfile
 from onca.precision import Kind, display, display_difference, kind_of_basis
 from onca.results import AnalysisResults, write_results
@@ -856,6 +859,9 @@ class ComparisonSession(ChatSession):
             for k in keys
         }
         chromosomes, whole_genome, tools, notes_for_model = self._rerun_tools(args)
+        held = {k: held_ploidy(self._profiles[k], chromosomes, args.ploidy) for k in keys}
+        if any(p is not None for p in held.values()):
+            notes_for_model.append(PLOIDY_HELD)
         made: dict[str, tuple[AnalysisResults, EvidenceBundle]] = {}
         for k in keys:
             t = self._by_key[k]
@@ -867,6 +873,7 @@ class ComparisonSession(ChatSession):
                 params[k],
                 cancer_type=t.results.cancer_type,
                 original=t.results,
+                keep_quality=not set(AUTOSOMES) <= set(chromosomes),
             )
         name = f"x{self._reruns + 1}"
         run_dir = self.workspace.run_dir(name)
@@ -953,6 +960,9 @@ class ComparisonSession(ChatSession):
             )
         scope = "whole genome" if whole_genome else "chromosomes " + ", ".join(chromosomes)
         ploidy = "" if args.ploidy is None else f", ploidy set to {args.ploidy:g}"
+        at = [f"{k} {display('ploidy', p)}" for k, p in held.items() if p is not None]
+        if at:
+            ploidy = f", ploidy held at the original ({', '.join(at)})"
         changed = f", {len(shown)} setting(s) changed" if shown else ""
         notes.append(
             f"Ran an exploratory re-analysis of tumour {', '.join(keys)} "
@@ -987,6 +997,7 @@ class ComparisonSession(ChatSession):
                 settings=fill_slots(shown, self.values),
                 diff=fill_slots(out.model_dump(mode="json"), self.values),
                 tumours=list(keys),
+                note=out.note,
             )
         )
         return out.model_dump_json()

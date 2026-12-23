@@ -55,15 +55,18 @@ from onca.agent.reruns import (
 from onca.agent.summaries import RefStatus, Value, build_summary, percentile_value, ref_statuses
 from onca.agent.workspace import ChatWorkspace, open_in_browser
 from onca.analysis import params_from_results
+from onca.errors import InsufficientDataError
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.model import EvidenceBundle, param_text
 from onca.evolution.display import GAIN_TIMING_CAVEAT, RESEARCH_LINE, TIMED, evolution_notes
 from onca.evolution.reading import EvolutionReading
 from onca.genome import AUTOSOMES
 from onca.models import TumourProfile
+from onca.precision import display
 from onca.reference.store import PANCAN, ReferenceStore, comparable_features
 from onca.results import AnalysisResults
 from onca.tools.base import Param, Tool
+from onca.tools.genome_state import ploidy_and_baseline
 from onca.tools.registry import default_tools
 
 CHAT_MODEL = "claude-opus-5-5"
@@ -166,6 +169,21 @@ Formatting rules that Onca checks mechanically (a claim that breaks them is remo
 )
 
 
+# Notes on a re-run of some chromosomes (sent to the model and shown on the run card).
+NO_AUTOSOMES = (
+    "A re-run needs at least one autosome: ploidy, the baseline and the calls are measured on "
+    "the autosomes. For chromosome X alone, use the original analysis."
+)
+WGD_NOT_RERUN = "Whole-genome doubling was not re-run: the method needs the whole genome."
+SUBSET_MEASURES = (
+    "Genome-wide shares, scores and counts in this re-run cover only the re-run chromosomes, "
+    "so they cannot be compared with the original's."
+)
+PLOIDY_HELD = (
+    "Gains and losses are called against the original analysis's ploidy and baseline, not ones "
+    "estimated from the re-run chromosomes alone; the re-run lists that ploidy as supplied."
+)
+
 # A timing value of one event: its label, a departure from its type's tier, or its type's tier.
 _TIMING_VALUE = re.compile(r"evolution\.(?:label|departure|tier)\.(.+)")
 
@@ -226,6 +244,7 @@ class RunCard(BaseModel):
     # {slot} replaced by its display text.
     diff: dict[str, Any] | None
     tumours: list[str] = []  # comparison: the letter keys re-run
+    note: str = ""  # what was left out or held fixed, as the model was told
 
 
 class DrawingCard(BaseModel):
@@ -292,7 +311,8 @@ def rerun_tool_spec(tool_names: list[str]) -> ToolSpec:
             "{parameter, value} using the keys of `onca params show` (for example "
             "gene.amp_ploidy_factor, arm.altered_fraction, wgd.fraction); each must be within "
             "its range. The result lists what changed. Set chromosomes to null for the whole "
-            "genome; CIN signatures only run on the whole genome. Set ploidy, tools, settings "
+            "genome; CIN signatures and whole-genome doubling only run on the whole genome, and a "
+            "subset keeps the original ploidy unless you set one. Set ploidy, tools, settings "
             "and tumour to null to keep the defaults."
         ),
         input_schema={
@@ -417,19 +437,37 @@ def evolution_tool_spec() -> ToolSpec:
     )
 
 
+def held_ploidy(
+    profile: TumourProfile, chromosomes: list[str], ploidy: float | None
+) -> float | None:
+    """The whole input's own ploidy, when a re-run must be held to it: no ploidy was asked for
+    or supplied with the input, and `chromosomes` leaves autosomes out. Estimated from the kept
+    segments instead, a gained or lost chromosome would become its own baseline and read as
+    neutral. None when nothing needs holding."""
+    if ploidy is not None or profile.ploidy is not None or set(AUTOSOMES) <= set(chromosomes):
+        return None
+    try:
+        return ploidy_and_baseline(profile)[0]
+    except InsufficientDataError:
+        return None
+
+
 def derive_profile(
     profile: TumourProfile, chromosomes: list[str], ploidy: float | None
 ) -> TumourProfile:
+    """The input cut to `chromosomes`, with `ploidy` if given, else its supplied ploidy, else
+    (for a subset) the whole input's own (see held_ploidy)."""
     keep = set(chromosomes)
     segments = tuple(s for s in profile.segments if s.chromosome in keep)
     if not segments:
         raise ChatToolError("None of the requested chromosomes are in the input.")
     transform = json.dumps({"chromosomes": sorted(keep), "ploidy": ploidy}, sort_keys=True)
     tag = hashlib.sha256(transform.encode()).hexdigest()[:8]
+    held = held_ploidy(profile, chromosomes, ploidy)
     return profile.model_copy(
         update={
             "segments": segments,
-            "ploidy": ploidy if ploidy is not None else profile.ploidy,
+            "ploidy": next((p for p in (ploidy, profile.ploidy, held) if p is not None), None),
             "input_sha256": hashlib.sha256(f"{profile.input_sha256}:{tag}".encode()).hexdigest(),
         }
     )
@@ -777,8 +815,10 @@ class ChatSession:
         *,
         cancer_type: str | None,
         original: AnalysisResults,
+        keep_quality: bool = False,
     ) -> tuple[AnalysisResults, EvidenceBundle]:
-        """``original``: the saved analysis being re-run (its mutation-file state is kept)."""
+        """``original``: the saved analysis being re-run (its mutation-file state is kept).
+        ``keep_quality``: use its input-quality verdict (the checks read the whole input)."""
         evidence = original.subclonal
         pool = ThreadPoolExecutor(max_workers=1)
         future = pool.submit(
@@ -790,6 +830,7 @@ class ChatSession:
             params=params,
             sensitivity=True,
             user_purity=evidence is not None and evidence.purity_source == "user",
+            quality=original.qc if keep_quality else "assess",
         )
         try:
             rerun, bundle = future.result(timeout=RERUN_TIMEOUT_S)
@@ -814,7 +855,14 @@ class ChatSession:
         chromosomes = list(CHROMOSOMES) if args.chromosomes is None else args.chromosomes
         tools = [t for t in self.tools_factory() if args.tools is None or t.name in args.tools]
         whole_genome = set(chromosomes) == set(CHROMOSOMES)
+        if not set(chromosomes) & set(AUTOSOMES):
+            raise ChatToolError(NO_AUTOSOMES)
         notes_for_model: list[str] = []
+        if not set(AUTOSOMES) <= set(chromosomes):
+            if any(t.name == "wgd" for t in tools):
+                tools = [t for t in tools if t.name != "wgd"]
+                notes_for_model.append(WGD_NOT_RERUN)
+            notes_for_model.append(SUBSET_MEASURES)
         if not whole_genome and any(t.name == "cin_signatures" for t in tools):
             tools = [t for t in tools if t.name != "cin_signatures"]
             notes_for_model.append(
@@ -826,7 +874,7 @@ class ChatSession:
                 "whole-genome reference distributions."
             )
         if not tools:
-            raise ChatToolError("No tools left to run.")
+            raise ChatToolError(" ".join(["No tools left to run.", *notes_for_model]))
         return chromosomes, whole_genome, tools, notes_for_model
 
     def _setting_slots(self, name: str, settings: list[SettingItem]) -> dict[str, str]:
@@ -854,6 +902,9 @@ class ChatSession:
         params = settings_params(args.settings or [], params_from_results(self.results))
         chromosomes, whole_genome, tools, notes_for_model = self._rerun_tools(args)
         derived = derive_profile(self.profile, chromosomes, args.ploidy)
+        held = held_ploidy(self.profile, chromosomes, args.ploidy)
+        if held is not None:
+            notes_for_model.append(PLOIDY_HELD)
         # Reference distributions are whole-genome: only a whole-genome re-run is ranked.
         rerun, rerun_bundle = self._run_with_timeout(
             derived,
@@ -862,6 +913,7 @@ class ChatSession:
             params,
             cancer_type=self.results.cancer_type,
             original=self.results,
+            keep_quality=not set(AUTOSOMES) <= set(chromosomes),
         )
         name = f"x{self._reruns + 1}"
         folder = self.workspace.run_dir(name)
@@ -907,6 +959,8 @@ class ChatSession:
         note = " ".join(notes_for_model)
         scope = "whole genome" if whole_genome else "chromosomes " + ", ".join(chromosomes)
         ploidy = "" if args.ploidy is None else f", ploidy set to {args.ploidy:g}"
+        if held is not None:
+            ploidy = f", ploidy held at the original {display('ploidy', held)}"
         changed = f", {len(shown)} setting(s) changed" if shown else ""
         notes.append(f"Ran an exploratory re-analysis ({scope}{ploidy}{changed}).")
         local.runs.append(
@@ -916,6 +970,7 @@ class ChatSession:
                 scope=scope,
                 settings=fill_slots(shown, self.values),
                 diff=fill_slots(diff, self.values),
+                note=note,
             )
         )
         return json.dumps(

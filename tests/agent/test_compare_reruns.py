@@ -302,6 +302,25 @@ def test_chromosome_subset_rerun_lists_only_its_verdicts(tmp_path: Path) -> None
         assert "arm:1p" not in json.dumps(diff)
 
 
+def test_subset_rerun_without_settings_changes_no_verdict(tmp_path: Path) -> None:
+    # B has three copies of all of chr8. Re-run on chr8 alone, its baseline must stay two, or
+    # 8q would read as neutral in both tumours ("shared") and B as doubled.
+    s, fake = compare_session_with_profiles(
+        tmp_path,
+        [
+            tool_response([rerun(tumour="all", chromosomes=["8"])]),
+            text_response(answer_json()),
+        ],
+    )
+    turn = s.ask("Re-run on chromosome 8.")
+    out = _out(fake)
+    assert out["verdict_changes"] == [] and out["tumours"]["B"]["calls_changed"] == []
+    assert "against the original analysis's ploidy" in out["note"]
+    assert "Whole-genome doubling was not re-run" in out["note"]
+    assert turn.runs[0].note == out["note"]
+    assert any("ploidy held at the original (A 2." in n for n in turn.notes)
+
+
 def test_rerun_all_names_tumours_without_input(tmp_path: Path) -> None:
     s, fake = compare_session_with_profiles(
         tmp_path,

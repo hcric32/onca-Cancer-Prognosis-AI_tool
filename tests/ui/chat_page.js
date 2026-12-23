@@ -114,6 +114,49 @@ const scenarios = {
     await wait(80);
     return { calls: p.calls, before, after: p.el("preview").checked };
   },
+  // Onca stops answering while a question runs, then answers again.
+  // With argv[4] "restarted" it is a new server, which refuses this page (403).
+  async server_gone() {
+    let gone = false;
+    let restarted = false;
+    const p = page((url) => {
+      if (url === "/chat/open") return { body: { chat: "c1", notes: [] } };
+      if (url.endsWith("/ask")) return { body: { job: "j" } };
+      if (gone) return null;
+      if (restarted) return { status: 403, body: {} };
+      return url.startsWith("/job/") ? { body: { state: "running", elapsed_s: 1 } } : usage;
+    });
+    p.ask("first");
+    await wait(50);
+    gone = true;
+    await wait(400);
+    const during = p.el("error").textContent;
+    gone = false;
+    restarted = process.argv[4] === "restarted";
+    await wait(150);
+    return { during, after: p.el("error").textContent, status: p.el("status").textContent };
+  },
+  // The first Send is lost on the way; the request must come back to be answered again.
+  async lost_decision() {
+    let lost = false;
+    const p = page((url) => {
+      if (url === "/chat/open") return { body: { chat: "c1", notes: [] } };
+      if (url.endsWith("/ask")) return { body: { job: "j" } };
+      if (url.endsWith("/decide") && !lost) { lost = true; return null; }
+      if (url.endsWith("/decide")) return { body: { ok: true } };
+      return url.startsWith("/job/")
+        ? { body: { state: "waiting", pending: { model: "m" }, pending_id: "p1", elapsed_s: 1 } } : usage;
+    });
+    p.ask("first");
+    await wait(50);
+    p.el("send").fire("click");
+    await wait(100);
+    const again = { shown: !p.el("pending").hidden, error: p.el("error").textContent };
+    p.el("send").fire("click");
+    await wait(100);
+    return { again, decisions: p.calls.filter(([url]) => url.endsWith("/decide")),
+      shown: !p.el("pending").hidden, error: p.el("error").textContent };
+  },
   // A remembered chat whose turns (argv[4]) are drawn on reload; the log's text.
   async reload() {
     const turns = JSON.parse(process.argv[4]).map(turn);

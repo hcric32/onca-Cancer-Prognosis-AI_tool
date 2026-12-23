@@ -32,6 +32,8 @@
   var shownId = null; // the pending request id whose body is on screen
   var decidedId = null; // the last pending request id the user answered
   var storeKey = "onca-chat:" + kind + ":" + name;
+  var failedPolls = 0; // polls in a row that did not reach Onca
+  var UNREACHABLE = "Could not reach Onca. Is it still running?";
   var RESTARTED = "Onca was restarted: open the new link from the terminal.";
 
   // The chat id lives in this tab's sessionStorage, so a reload (or a tab closed and reopened
@@ -302,6 +304,8 @@
     if (!jobId) return;
     fetch("/job/" + jobId, { credentials: "same-origin" })
       .then(function (r) {
+        if (failedPolls >= 3) showError("");
+        failedPolls = 0;
         if (r.status === 403) { finish(RESTARTED); return null; }
         if (r.status === 404) { finish("This question is no longer known to Onca."); return null; }
         return r.ok ? r.json() : {};
@@ -336,17 +340,29 @@
         }
         window.setTimeout(poll, 1000);
       })
-      .catch(function () { window.setTimeout(poll, 2000); });
+      .catch(function () {
+        failedPolls += 1;
+        if (failedPolls === 3) showError(UNREACHABLE); // and keep trying
+        window.setTimeout(poll, 2000);
+      });
   }
 
   function decide(send) {
     if (!jobId || !shownId || pending.hidden) return;
     pending.hidden = true;
-    decidedId = shownId;
+    var answered = shownId;
+    decidedId = answered;
     var body = new FormData();
     body.append("send", send ? "true" : "false");
     body.append("pending_id", shownId);
-    post("/job/" + jobId + "/decide", body).catch(function () {});
+    var undo = function () { // not received: the next poll shows the request again
+      if (decidedId === answered) decidedId = null;
+      showError("Your choice did not reach Onca. Please choose again.");
+    };
+    showError("");
+    post("/job/" + jobId + "/decide", body)
+      .then(function (res) { if (!res.ok && res.status >= 500) undo(); })
+      .catch(undo);
   }
 
   document.getElementById("chat-send").addEventListener("click", function () { decide(true); });
@@ -385,7 +401,7 @@
         });
       })
       .catch(function () {
-        showError("Could not reach Onca. Is it still running?");
+        showError(UNREACHABLE);
         askButton.disabled = false;
       });
   });

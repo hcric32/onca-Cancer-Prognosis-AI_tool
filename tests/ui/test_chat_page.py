@@ -65,6 +65,27 @@ def test_preview_ticked_during_a_question_is_sent_at_once() -> None:
     assert (out["before"], out["after"]) == (False, True)
 
 
+def test_a_stopped_server_is_said_and_cleared_when_it_answers_again() -> None:
+    out = play("server_gone")
+    assert out["during"] == "Could not reach Onca. Is it still running?"
+    assert out["after"] == "" and out["status"].startswith("Answering")
+
+
+def test_a_restarted_server_is_said() -> None:
+    out = play("server_gone", "restarted")
+    assert out["after"] == "Onca was restarted: open the new link from the terminal."
+
+
+def test_a_lost_send_shows_the_request_again() -> None:
+    out = play("lost_decision")
+    assert out["again"] == {
+        "shown": True,
+        "error": "Your choice did not reach Onca. Please choose again.",
+    }
+    assert out["decisions"] == [["/job/j/decide", {"send": "true", "pending_id": "p1"}]] * 2
+    assert out["shown"] is False and out["error"] == ""
+
+
 def drawn(run: RunCard) -> list[str]:
     """The lines of a re-run card as the page draws it."""
     lines: list[str] = play("reload", json.dumps([{"runs": [run.model_dump(mode="json")]}]))

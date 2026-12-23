@@ -40,7 +40,7 @@ from onca.agent.grounding import (
 )
 from onca.agent.index import build_index
 from onca.agent.lookups import Lookups, ToolInputError
-from onca.agent.model import ModelRequest, ToolCall, ToolSpec, strict_json_schema
+from onca.agent.model import ModelRequest, ModelResponse, ToolCall, ToolSpec, strict_json_schema
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.reruns import (
     DiffScope,
@@ -73,6 +73,14 @@ CHAT_MODEL = "claude-opus-5-5"
 MAX_TOOL_CALLS_PER_TURN = 6
 RERUN_TIMEOUT_S = 300.0
 DEFAULT_TOKEN_BUDGET = 400_000
+# Why a turn has no answer; such a turn is left out of the history (see ChatSession.ask).
+DECLINED = "The model declined to answer this question. It is left out of the rest of this chat."
+CUT_OFF = (
+    "The model's answer was cut off before it was finished, so it is not shown. Try a narrower "
+    "question (one finding or one chromosome)."
+)
+CHAT_TOO_LONG = "This chat has become too long for the model; start a new chat to continue."
+UNUSABLE = "The model's answer could not be used. Please ask again."
 CHROMOSOMES: tuple[str, ...] = (*AUTOSOMES, "X")
 CHAT_SYSTEM = (
     """\
@@ -480,6 +488,35 @@ def _tool_result(call_id: str, content: str, *, error: bool = False) -> dict[str
     return block
 
 
+class _TurnDropped(Exception):
+    """The model gave no usable answer: the turn leaves the history and `result` is shown."""
+
+    def __init__(self, result: TurnResult) -> None:
+        super().__init__()
+        self.result = result
+
+
+def _unusable(response: ModelResponse) -> str | None:
+    """Why a response is neither an answer nor a complete set of tool calls, else None. The
+    reason to stop is read before the content: a cut-off or declined response can hold tool
+    calls that must not run."""
+    if response.stop_reason == "refusal":
+        return DECLINED
+    if response.stop_reason == "max_tokens":
+        return CUT_OFF
+    if response.stop_reason == "model_context_window_exceeded":
+        return CHAT_TOO_LONG
+    if response.stop_reason == "tool_use" and response.tool_calls:
+        return None
+    if response.stop_reason != "end_turn" or response.tool_calls:
+        return UNUSABLE
+    try:
+        ChatAnswer.model_validate_json(response.text)
+    except ValidationError:
+        return UNUSABLE
+    return None
+
+
 class ChatSession:
     def __init__(
         self,
@@ -684,7 +721,10 @@ class ChatSession:
         look_status = dict(self.lookups.ref_status)
         try:
             return self._ask(text)
-        except BaseException:
+        except BaseException as exc:
+            # A turn without a usable answer never stays in the history: the API would keep
+            # declining a chat that holds a declined question, and rejects a tool call that has
+            # no result.
             del self.messages[n_messages:]
             self.values.clear()
             self.values.update(values)
@@ -694,6 +734,8 @@ class ChatSession:
             self.lookups.values.update(look_values)
             self.lookups.ref_status.clear()
             self.lookups.ref_status.update(look_status)
+            if isinstance(exc, _TurnDropped):
+                return exc.result
             raise
 
     def _ask(self, text: str) -> TurnResult:
@@ -709,6 +751,7 @@ class ChatSession:
             )
         self.messages.append({"role": "user", "content": text})
         calls_made = 0
+        retried = False
         for _round in range(MAX_TOOL_CALLS_PER_TURN + 2):
             if _round > 0 and self.tokens_used >= self.token_budget:
                 notes.append("The session's token budget is used up; start a new chat to continue.")
@@ -727,12 +770,18 @@ class ChatSession:
             audit_ids.append(sent.audit_id)
             response = sent.response
             self.tokens_used += response.input_tokens + response.output_tokens
-            self.messages.append({"role": "assistant", "content": response.assistant_content})
-            if response.stop_reason == "refusal":
-                notes.append("The model declined to answer this question.")
-                return TurnResult(
-                    claims=[], removed=[], notes=notes, audit_ids=audit_ids, **local.fields()
+            why = _unusable(response)
+            if why in (CUT_OFF, UNUSABLE) and not retried:
+                retried = True  # agent design section 7: the same request once more
+                continue
+            if why is not None:
+                notes.append(why)
+                raise _TurnDropped(
+                    TurnResult(
+                        claims=[], removed=[], notes=notes, audit_ids=audit_ids, **local.fields()
+                    )
                 )
+            self.messages.append({"role": "assistant", "content": response.assistant_content})
             if response.tool_calls:
                 blocks: list[dict[str, Any]] = []
                 for call in response.tool_calls:
@@ -750,13 +799,7 @@ class ChatSession:
                     blocks.append(self._run_call(call, notes, local))
                 self.messages.append({"role": "user", "content": blocks})
                 continue
-            try:
-                answer = ChatAnswer.model_validate_json(response.text)
-            except ValidationError:
-                notes.append("The model's answer could not be used.")
-                return TurnResult(
-                    claims=[], removed=[], notes=notes, audit_ids=audit_ids, **local.fields()
-                )
+            answer = ChatAnswer.model_validate_json(response.text)
             claims = [
                 Claim(section="answer", kind=c.kind, text=c.text, citations=c.citations)
                 for c in answer.claims

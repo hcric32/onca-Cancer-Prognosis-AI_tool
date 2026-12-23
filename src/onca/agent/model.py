@@ -161,7 +161,11 @@ def parse_message(message: Any) -> ModelResponse:
         request_id=getattr(message, "_request_id", None),
         input_tokens=int(usage.input_tokens or 0) + cached,
         output_tokens=int(usage.output_tokens or 0),
-        assistant_content=[b.model_dump(mode="json", exclude_none=True) for b in content],
+        # Sent back on later turns, so exactly as received: the API's field names (a fallback
+        # block's `from` is `from_` in Python) and only the fields that were present.
+        assistant_content=[
+            b.model_dump(mode="json", by_alias=True, exclude_unset=True) for b in content
+        ],
     )
 
 

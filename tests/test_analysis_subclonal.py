@@ -420,9 +420,9 @@ def test_rebuilds_at_once_leave_a_whole_bundle(
 ) -> None:
     rp, folder = _analysed_with_snvs(tmp_path, monkeypatch)
     before = (folder / "snvs.csv").read_bytes()
-    bundle = read_bundle(folder, rp)
+    bundle, results = read_bundle(folder, rp), read_results(rp)
     with ThreadPoolExecutor(4) as pool:
-        jobs = [pool.submit(write_rebuilt_bundle, bundle, rp) for _ in range(40)]
+        jobs = [pool.submit(write_rebuilt_bundle, bundle, rp, results) for _ in range(40)]
         assert all(len(j.result().tables["snvs"]) == 150 for j in jobs)
     assert len(read_bundle(folder, rp).tables["snvs"]) == 150
     assert (folder / "snvs.csv").read_bytes() == before

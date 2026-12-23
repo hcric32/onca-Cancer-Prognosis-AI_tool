@@ -16,6 +16,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from onca.atomic import write_directory
 from onca.evidence.model import COLUMNS, EvidenceBundle, Finding, Manifest, TableInfo, TableName
+from onca.results import AnalysisResults, read_results
 
 ErrorKind = Literal["missing", "mismatch", "damaged", "outdated"]
 _REBUILD = "Run `onca evidence build` to rebuild it."
@@ -108,15 +109,32 @@ def _kept_snvs(evidence_dir: Path, results_sha256: str) -> list[dict[str, Any]]:
     return rows
 
 
-def write_rebuilt_bundle(bundle: EvidenceBundle, results_path: Path) -> EvidenceBundle:
-    """Replace the evidence beside results.json with a rebuilt bundle, carrying the old
-    per-mutation rows over; returns the bundle as written."""
+def _unchanged_sha256(results_path: Path, results: AnalysisResults) -> str:
+    """The checksum of results.json, refused unless the file still holds `results`."""
+    digest = _sha256(results_path)
+    try:
+        same = read_results(results_path).model_dump_json() == results.model_dump_json()
+    except ValueError:
+        same = False
+    if not same or _sha256(results_path) != digest:
+        raise EvidenceError(
+            "mismatch",
+            f"{results_path.name} changed while its evidence was being rebuilt. Try again.",
+        )
+    return digest
+
+
+def write_rebuilt_bundle(
+    bundle: EvidenceBundle, results_path: Path, results: AnalysisResults
+) -> EvidenceBundle:
+    """Replace the evidence beside results.json with a bundle rebuilt from `results`, carrying
+    the old per-mutation rows over; returns the bundle as written."""
     evidence_dir = results_path.parent / "evidence"
     written = bundle
 
     def fill(tmp: Path) -> None:  # reads the old rows here, while no other writer can swap them
         nonlocal written
-        digest = _sha256(results_path)
+        digest = _unchanged_sha256(results_path, results)
         snvs = _kept_snvs(evidence_dir, digest)
         info = TableInfo(rows=len(snvs), columns=COLUMNS["snvs"])
         manifest = bundle.manifest.model_copy(

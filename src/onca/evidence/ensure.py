@@ -59,4 +59,4 @@ def ensure_bundle(
             "that results.json was made from.",
         )
     bundle = rebuild_evidence(results, profile, default_tools())
-    return write_rebuilt_bundle(bundle, results_path)
+    return write_rebuilt_bundle(bundle, results_path, results)

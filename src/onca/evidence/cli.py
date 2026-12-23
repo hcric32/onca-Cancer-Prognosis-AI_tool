@@ -55,7 +55,7 @@ def evidence_build(
         raise typer.Exit(code=1)
     try:
         bundle = rebuild_evidence(results, profile, default_tools())
-        bundle = write_rebuilt_bundle(bundle, results_path)
+        bundle = write_rebuilt_bundle(bundle, results_path, results)
     except EvidenceError as exc:
         typer.echo(f"Evidence not built: {exc}", err=True)
         raise typer.Exit(code=1) from exc

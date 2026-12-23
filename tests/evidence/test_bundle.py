@@ -1,6 +1,7 @@
 import csv
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -130,3 +131,27 @@ def test_ensure_bundle_rebuilds_outdated_with_input(
     bundle = ensure_bundle(rp, results, tmp_path / "input.tsv")
     assert bundle.manifest.schema_version == "2"
     assert read_bundle(ev, rp).manifest.schema_version == "2"
+
+
+def test_rebuild_refuses_when_results_were_replaced_meanwhile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ev, rp = _written(tmp_path)
+    _make_v1(ev)
+    before = (ev / "manifest.json").read_bytes()
+    results = read_results(rp)
+    other = results.model_copy(update={"created_at": "2030-01-01T00:00:00+00:00"})
+    rebuild = ensure.rebuild_evidence
+
+    def replaced_while_rebuilding(*args: Any) -> Any:
+        bundle = rebuild(*args)
+        write_results(other, rp)
+        return bundle
+
+    monkeypatch.setattr(ensure, "load_matching_profile", lambda *_: (busy_profile(), None))
+    monkeypatch.setattr(ensure, "default_tools", lambda: default_tools(FakeBackend()))
+    monkeypatch.setattr(ensure, "rebuild_evidence", replaced_while_rebuilding)
+    with pytest.raises(EvidenceError, match="changed while") as e:
+        ensure_bundle(rp, results, tmp_path / "input.tsv")
+    assert e.value.kind == "mismatch"
+    assert (ev / "manifest.json").read_bytes() == before

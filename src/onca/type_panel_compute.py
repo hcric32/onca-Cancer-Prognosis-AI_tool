@@ -146,12 +146,13 @@ def compute_type_panel(
 ) -> TypePanel | None:
     """The tumour set against its TCGA cancer type; None without a cancer type in the panel."""
     # Imported here: onca.reference.store imports onca.results, which imports this module.
-    from onca.reference.store import comparable_features, suggest_cancer_type
+    from onca.reference.store import comparable_features
 
     if not results.cancer_type:
         return None
-    code = suggest_cancer_type(results.cancer_type, panel.types.keys())
-    if code is None or code not in panel.types:
+    # The exact code only: a "did you mean" guess would compare the tumour with the wrong type.
+    code = results.cancer_type.strip().upper()
+    if code not in panel.types:
         return None
     dist = panel.types[code]
     tr = results.tool_results

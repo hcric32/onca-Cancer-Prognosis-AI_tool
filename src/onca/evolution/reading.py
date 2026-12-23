@@ -24,6 +24,8 @@ NO_ALLELES = "Evolution path not available: needs allele-specific (major/minor) 
 NOT_RUN = "Evolution path not available: the doubling call did not run."
 NO_TYPE = "Cancer-type path not available: no cancer type given."
 
+PAN_CANCER = "Cancer-type path not available: pan-cancer only (no TCGA cancer type chosen)."
+
 
 def _no_path(cancer_type: str) -> str:
     return (
@@ -161,6 +163,11 @@ def assess_evolution(
     ]
     if not cancer_type:
         return finish("labels_only", NO_TYPE, events=events, context=context)
+    # Imported here: onca.reference.store imports onca.results, which imports this module.
+    from onca.reference.store import PANCAN
+
+    if cancer_type == PANCAN:
+        return finish("labels_only", PAN_CANCER, events=events, context=context)
     path = paths.paths.get(cancer_type)
     if path is None:
         return finish("labels_only", _no_path(cancer_type), events=events, context=context)

@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from onca import validation_status
+from onca.formatting import reference_line
 from onca.type_panel import MEASURE_NAMES, load_type_panel, share_with_range
 
 if TYPE_CHECKING:
@@ -20,6 +21,7 @@ NOT_AVAILABLE_OLD = (
     "re-run the analysis to see it."
 )
 NO_TYPE_GIVEN = f"{UNAVAILABLE_HEADING}: add a cancer type to see this comparison."
+PAN_CANCER_ONLY = f"{UNAVAILABLE_HEADING}: pan-cancer only (no TCGA cancer type chosen)."
 PANEL_QC_NOTE = "Not reliable for this comparison (input quality fails)."
 
 
@@ -125,9 +127,12 @@ def panel_unavailable(results: AnalysisResults, *, name_type: bool = True) -> st
     if not results.cancer_type:
         return NO_TYPE_GIVEN
     # Imported here: onca.reference.store imports onca.results.
-    from onca.reference.store import suggest_cancer_type
+    from onca.reference.store import PANCAN
 
-    if suggest_cancer_type(results.cancer_type, load_type_panel().types.keys()) is not None:
+    code = results.cancer_type.strip().upper()
+    if code == PANCAN:
+        return PAN_CANCER_ONLY
+    if code in load_type_panel().types:
         return NOT_AVAILABLE_OLD
     if not name_type:
         return f"{UNAVAILABLE_HEADING}: no TCGA group for this cancer type."
@@ -142,7 +147,14 @@ def panel_markdown(results: AnalysisResults) -> list[str]:
     """The report subsection (### heading), placed after the genome-wide measures."""
     r = results.type_panel
     if r is None:
-        return [f"### {UNAVAILABLE_HEADING}", "", str(panel_unavailable(results)), ""]
+        why = str(panel_unavailable(results))
+        lines = [f"### {UNAVAILABLE_HEADING}", "", why, ""]
+        if why != NOT_AVAILABLE_OLD and results.reference_comparisons:
+            lines += [
+                f"- {reference_line(c, f' (caveat: {c.caveat})')}"
+                for c in results.reference_comparisons
+            ] + [""]
+        return lines
     lines = [f"### {panel_heading(r)}", "", panel_source(r), ""]
     if _qc_failed(results):
         lines += [f"Note: {PANEL_QC_NOTE}", ""]

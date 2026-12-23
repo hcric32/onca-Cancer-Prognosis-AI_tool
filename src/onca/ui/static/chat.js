@@ -180,12 +180,50 @@
     card.appendChild(el("p", null, "Settings changed: " + (keys.length
       ? keys.map(function (k) { return k + " = " + run.settings[k]; }).join("; ")
       : "none")));
+    if (run.note) card.appendChild(el("p", "muted", run.note));
     var diff = run.diff;
     if (!diff) {
-      card.appendChild(el("p", "muted", "No diff: the original analysis has no evidence to compare with."));
+      if (!run.note) card.appendChild(el("p", "muted", "No diff: the original analysis has no evidence to compare with."));
       return card;
     }
-    var change = function (c) { return c.finding + ": " + c.before + " → " + c.after; };
+    if (diff.tumours) {
+      comparisonDiff(card, diff);
+      return card;
+    }
+    tumourDiff(card, diff);
+    return card;
+  }
+
+  function words(code) {
+    return code === null || code === undefined ? "none" : String(code).replace(/_/g, " ");
+  }
+
+  // A comparison re-run: the verdicts that changed, then each re-run tumour's own changes.
+  function comparisonDiff(card, diff) {
+    var verdict = function (v, confidence) { return words(v) + (confidence ? " (" + confidence + ")" : ""); };
+    diffList(card, "Verdicts changed", diff.verdict_changes, function (c) {
+      return c.pair + " " + c.finding + ": " + verdict(c.before, c.confidence_before) + " → " +
+        verdict(c.after, c.confidence_after);
+    });
+    if (!diff.verdict_changes.length) {
+      card.appendChild(el("p", null, "No verdict changed among the re-run findings."));
+    }
+    var counts = [];
+    if (diff.more_verdict_changes) counts.push(diff.more_verdict_changes + " more verdict change(s) not listed");
+    if (diff.verdicts_not_rerun) {
+      counts.push(diff.verdicts_not_rerun + " verdict(s) changed only because their finding was not re-run");
+    }
+    if (counts.length) card.appendChild(el("p", "muted", counts.join("; ")));
+    Object.keys(diff.tumours).forEach(function (key) {
+      var part = el("div");
+      part.appendChild(el("h4", null, "Tumour " + key));
+      tumourDiff(part, diff.tumours[key]);
+      card.appendChild(part);
+    });
+  }
+
+  function tumourDiff(card, diff) {
+    var change = function (c) { return c.finding + ": " + words(c.before) + " → " + words(c.after); };
     diffList(card, "Calls changed", diff.calls_changed, change);
     diffList(card, "Borderline changed", diff.borderline_changed, change);
     diffList(card, "Values moved", diff.values_moved, change);
@@ -196,7 +234,6 @@
     if (diff.more) counts.push(diff.more + " more change(s) not listed");
     if (counts.length) card.appendChild(el("p", "muted", counts.join("; ")));
     if (diff.note) card.appendChild(el("p", "muted", diff.note));
-    return card;
   }
 
   function drawingCard(drawing) {

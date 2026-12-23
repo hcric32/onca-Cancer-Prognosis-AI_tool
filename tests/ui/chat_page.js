@@ -114,6 +114,14 @@ const scenarios = {
     await wait(80);
     return { calls: p.calls, before, after: p.el("preview").checked };
   },
+  // A remembered chat whose turns (argv[4]) are drawn on reload; the log's text.
+  async reload() {
+    const turns = JSON.parse(process.argv[4]).map(turn);
+    const p = page((url) => (url.endsWith("/history")
+      ? { body: { turns, busy: false, job: null, preview: false, notes: [] } } : usage), { saved: "c9" });
+    await wait(40);
+    return p.el("log").textContent.split("\n");
+  },
 };
 
 scenarios[process.argv[3]]().then((out) => {

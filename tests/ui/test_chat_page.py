@@ -4,12 +4,19 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+from onca.agent.chat import RunCard
+from onca.agent.model import text_response, tool_response
+from onca.agent.reruns import DiffOut
+from tests.agent.support import answer_json
+from tests.agent.test_compare_reruns import GAIN_15, compare_session_with_profiles, rerun
 
 NODE = shutil.which("node") or shutil.which("node.exe")  # node.exe: Windows node from WSL
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,11 +25,11 @@ SCRIPT = "src/onca/ui/static/chat.js"
 pytestmark = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 
-def play(scenario: str) -> Any:
+def play(scenario: str, *args: str) -> Any:
     """The result of one chat_page.js scenario. Paths are relative so any node can read them."""
     assert NODE is not None
     out = subprocess.run(
-        [NODE, "tests/ui/chat_page.js", SCRIPT, scenario],
+        [NODE, "tests/ui/chat_page.js", SCRIPT, scenario, *args],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -56,3 +63,62 @@ def test_preview_ticked_during_a_question_is_sent_at_once() -> None:
     out = play("tick_during_question")
     assert out["calls"][-1] == ["/chat/c1/preview", {"on": "true"}]
     assert (out["before"], out["after"]) == (False, True)
+
+
+def drawn(run: RunCard) -> list[str]:
+    """The lines of a re-run card as the page draws it."""
+    lines: list[str] = play("reload", json.dumps([{"runs": [run.model_dump(mode="json")]}]))
+    return lines[lines.index(f"Re-run {run.name} (exploratory)") :]
+
+
+def test_comparison_rerun_card_shows_what_changed(tmp_path: Path) -> None:
+    # B has three copies of chr8; a gain now needs one and a half extra copies, so 8q is neutral
+    # in both tumours and "only in B" becomes "shared".
+    s, _ = compare_session_with_profiles(
+        tmp_path,
+        [
+            tool_response([rerun(tumour="all", chromosomes=["8"], settings=GAIN_15)]),
+            text_response(answer_json()),
+        ],
+    )
+    [run] = s.ask("What if a gain needed more copies?").runs
+    assert run.diff is not None
+    lines = drawn(run)
+    assert "Settings changed: arm.gain_offset = 1.5" in lines
+    assert run.note and run.note in lines
+    verdicts = lines[lines.index("Verdicts changed") : lines.index("Tumour A")]
+    [line] = [x for x in verdicts if x.startswith("A-B arm:8q: ")]
+    assert re.fullmatch(r"A-B arm:8q: only in \(\w+\) → shared \(\w+\)", line)
+    outside = run.diff["verdicts_not_rerun"]
+    assert outside > 0
+    assert f"{outside} verdict(s) changed only because their finding was not re-run" in verdicts
+    a, b = (
+        lines[lines.index("Tumour A") : lines.index("Tumour B")],
+        lines[lines.index("Tumour B") :],
+    )
+    assert "arm:8q: gain → neutral" in b and "Calls changed" in b
+    assert "Calls changed" not in a
+
+
+def test_comparison_card_says_when_no_verdict_changed_and_counts_the_unlisted() -> None:
+    empty = DiffOut(
+        calls_changed=[],
+        borderline_changed=[],
+        values_moved=[],
+        only_in_original=[],
+        only_in_rerun=[],
+        not_rerun=0,
+        more=3,
+        note=None,
+    ).model_dump()
+    diff = {
+        "tumours": {"B": empty},
+        "verdict_changes": [],
+        "more_verdict_changes": 2,
+        "verdicts_not_rerun": 0,
+    }
+    card = RunCard(name="x1", folder=Path("f"), scope="whole genome", settings={}, diff=diff)
+    lines = drawn(card)
+    assert "No verdict changed among the re-run findings." in lines
+    assert "2 more verdict change(s) not listed" in lines
+    assert lines[-3:-1] == ["Tumour B", "3 more change(s) not listed"]

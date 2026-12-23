@@ -242,3 +242,17 @@ def test_no_callable_arm_gives_no_aneuploidy_percentile() -> None:
     sparse = make_profile([(c, 30_000_001, 32_000_000, 2.0, 1.0, 1.0) for c in AUTOSOMES])
     features = comparable_features(run_analysis(sparse, default_tools(FakeBackend())))
     assert "aneuploidy.score" not in features and "wgii.wgii" in features
+
+
+@pytest.mark.parametrize("broken", ["values.parquet", "manifest.json"])
+def test_unreadable_reference_raises_reference_data_error(tmp_path: Path, broken: str) -> None:
+    """REF-5: a cut-off file used to escape as a raw pyarrow or pydantic traceback."""
+    store = make_store()
+    store.values.to_parquet(tmp_path / "values.parquet", index=False)
+    (tmp_path / "manifest.json").write_text(store.manifest.model_dump_json())
+    path = tmp_path / broken
+    path.write_bytes(path.read_bytes()[:40])
+    with pytest.raises(ReferenceDataError, match="onca reference build"):
+        ReferenceStore.load(tmp_path)
+    with pytest.raises(ReferenceDataError):
+        ReferenceStore.load(tmp_path, all_features=True)

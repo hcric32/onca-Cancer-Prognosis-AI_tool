@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
+import math
+import zlib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -142,17 +145,45 @@ def detect_format(columns: Iterable[str]) -> SegmentFormat:
 
 
 def _read_table(path: Path) -> pd.DataFrame:
-    df = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False)
-    if df.shape[1] == 1:
-        df = pd.read_csv(path, sep=",", dtype=str, keep_default_na=False)
-    return df
+    try:
+        df = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False)
+        if df.shape[1] == 1:
+            df = pd.read_csv(path, sep=",", dtype=str, keep_default_na=False)
+    except pd.errors.ParserError as exc:
+        raise InputError("The segment file could not be read as a table.", [str(exc)]) from exc
+    except (
+        pd.errors.EmptyDataError,
+        UnicodeDecodeError,
+        EOFError,
+        gzip.BadGzipFile,
+        zlib.error,
+    ) as exc:
+        raise InputError(
+            "The segment file could not be read.",
+            ["It is empty, damaged or incomplete, or not a plain-text table (UTF-8)."],
+        ) from exc
+    if isinstance(df.index, pd.MultiIndex):
+        raise InputError("This file has rows with more columns than its header.")
+    # One column more than the header is R's row names (write.table), which pandas takes as the
+    # index. Number the rows by position instead.
+    return df.reset_index(drop=True)
 
 
 def _num(value: str) -> float | None:
     v = value.strip()
     if v == "" or v.upper() in {"NA", "NAN", "NULL"}:
         return None
-    return float(v)
+    number = float(v)
+    if not math.isfinite(number):
+        raise ValueError(f"{v!r} is not a finite number")
+    return number
+
+
+def _position(value: str) -> int:
+    number = _num(value)
+    if number is None:
+        raise ValueError("missing start or end position")
+    return int(number)
 
 
 def _clamp(value: float | None) -> float | None:
@@ -224,6 +255,8 @@ def _select_sample(
             raise InputError(f"Sample {sample!r} not found: this file has no sample column.")
         return df, None
     names = sorted(df[column].unique().tolist())
+    if not names:
+        raise InputError("The file contains no copy-number segments.")
     if sample is None:
         if len(names) > 1:
             raise InputError(
@@ -304,12 +337,12 @@ def load_profile(
             if ma is not None and mi is not None and mi > ma:
                 ma, mi = mi, ma
                 n_swapped += 1
-            start = int(float(typed_row[spec.start])) + (1 if spec.zero_based else 0)
+            start = _position(typed_row[spec.start]) + (1 if spec.zero_based else 0)
             segments.append(
                 CopyNumberSegment(
                     chromosome=normalise_chromosome(typed_row[spec.chrom]),
                     start=start,
-                    end=int(float(typed_row[spec.end])),
+                    end=_position(typed_row[spec.end]),
                     total_cn=total,
                     major_cn=ma,
                     minor_cn=mi,

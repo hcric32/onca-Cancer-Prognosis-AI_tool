@@ -1,3 +1,4 @@
+import gzip
 from pathlib import Path
 
 import pytest
@@ -250,3 +251,57 @@ def test_facets_cell_fraction_is_noted(tmp_path: Path) -> None:
     assert [s.total_cn for s in prof.segments] == [2.0, 3.0, 2.0]
     whole = head + "T1\t1\t1\t1000\t1\t2\t1\n"
     assert load_profile(write(tmp_path, "g.tsv", whole), GenomeBuild.GRCH38).ingest_notes == ()
+
+
+# ING-06: R's write.table writes a row-name column that the header does not name.
+@pytest.mark.parametrize("names", [("1", "2", "4"), ("T.1", "T.2", "T.4")])
+def test_r_row_names_are_ignored(tmp_path: Path, names: tuple[str, str, str]) -> None:
+    text = (
+        '"sample"\t"chr"\t"startpos"\t"endpos"\t"nMajor"\t"nMinor"\n'
+        f'"{names[0]}"\t"T1"\t"1"\t1\t1000\t2\t1\n'
+        f'"{names[1]}"\t"T1"\t"2"\t1\t5000\t1\t1\n'
+    )
+    prof = load_profile(write(tmp_path, "r.txt", text), GenomeBuild.GRCH38)
+    assert prof.sample_label == "T1"
+    assert [(s.chromosome, s.start, s.end, s.major_cn, s.minor_cn) for s in prof.segments] == [
+        ("1", 1, 1000, 2.0, 1.0),
+        ("2", 1, 5000, 1.0, 1.0),
+    ]
+    bad = text + f'"{names[2]}"\t"T1"\t"chr25"\t1\t100\t1\t1\n'
+    with pytest.raises(InputError) as exc:
+        load_profile(write(tmp_path, "bad.txt", bad), GenomeBuild.GRCH38)
+    assert exc.value.problems[0].startswith("row 4:")
+
+
+def test_rows_with_several_unnamed_columns_are_refused(tmp_path: Path) -> None:
+    text = "chromosome\tstart\tend\ttotal_cn\nx\ty\t1\t1\t1000\t2\n"
+    with pytest.raises(InputError, match="more columns than its header"):
+        load_profile(write(tmp_path, "m.tsv", text), GenomeBuild.GRCH38)
+
+
+# ING-10: malformed files give an input message, never a traceback.
+def test_header_only_file_with_a_sample_column(tmp_path: Path) -> None:
+    with pytest.raises(InputError, match="no copy-number segments"):
+        load_profile(write(tmp_path, "h.txt", ASCAT.splitlines()[0] + "\n"), GenomeBuild.GRCH38)
+
+
+@pytest.mark.parametrize("row", ["1\t1\tinf\t2", "1\tinf\t100\t2", "1\t1\t100\tinf"])
+def test_infinite_values_are_row_problems(tmp_path: Path, row: str) -> None:
+    text = f"chromosome\tstart\tend\ttotal_cn\n{row}\n"
+    with pytest.raises(InputError) as exc:
+        load_profile(write(tmp_path, "i.tsv", text), GenomeBuild.GRCH38)
+    assert exc.value.problems == ["row 2: 'inf' is not a finite number"]
+
+
+def test_unreadable_segment_files_are_plain_errors(tmp_path: Path) -> None:
+    good = "chromosome\tstart\tend\ttotal_cn\n1\t1\t100\t2\n"
+    binary = tmp_path / "x.tsv"
+    binary.write_bytes(b"PK\x03\x04\xff\xfe\x00\x81" * 40)
+    cut = tmp_path / "x.tsv.gz"
+    cut.write_bytes(gzip.compress(good.encode() * 500)[:-20])
+    not_gz = tmp_path / "y.tsv.gz"
+    not_gz.write_text(good)
+    empty = write(tmp_path, "empty.tsv", "")
+    for path in (binary, cut, not_gz, empty):
+        with pytest.raises(InputError, match="could not be read"):
+            load_profile(path, GenomeBuild.GRCH38)

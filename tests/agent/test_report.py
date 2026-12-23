@@ -2,6 +2,7 @@ import ast
 import functools
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -1014,3 +1015,46 @@ def test_ingest_notes_shown_under_input_quality() -> None:
     assert "Note: " not in _section(
         render_markdown(_fake_report(), results, bundle), "Input quality"
     )
+
+
+def test_report_header_dates_the_report_and_its_analysis() -> None:
+    # REP-5: a report left beside newer results must be recognisable from the file itself.
+    results, bundle = _pair()
+    dated = results.model_copy(update={"created_at": "2025-12-31T09:00:00+00:00"})
+    line = "Report written 2026-01-01T00:00:00+00:00 · Analysis run 2025-12-31T09:00:00+00:00"
+    doc = report_document(_fake_report(), dated, bundle)
+    assert line in render_markdown(_fake_report(), dated, bundle).split("## Summary")[0]
+    assert f"<p>{line}</p>" in render_html(doc)
+
+
+def test_failed_report_write_leaves_the_old_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # REP-6: report.html is written last; when it cannot be, .md and .json must stay as they were.
+    results, bundle = _pair()
+    names = ("report.md", "report.json", "report.html")
+    for name in names:
+        (tmp_path / name).write_text(f"old {name}")
+    real = os.replace
+
+    def failing(src: Any, dst: Any) -> None:
+        if Path(dst).name == "report.html" and ".tmp-" in Path(src).name:
+            raise PermissionError("file is open")
+        real(src, dst)
+
+    monkeypatch.setattr("onca.atomic.os.replace", failing)
+    with pytest.raises(PermissionError):
+        write_report(_fake_report(), results, tmp_path, bundle)
+    assert {p.name: p.read_text() for p in tmp_path.iterdir()} == {n: f"old {n}" for n in names}
+    monkeypatch.setattr("onca.atomic.os.replace", real)
+    write_report(_fake_report(), results, tmp_path, bundle)
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(names)
+    assert (tmp_path / "report.md").read_text(encoding="utf-8").startswith("# Onca report")
+
+
+def test_first_report_write_that_fails_leaves_nothing(tmp_path: Path) -> None:
+    results, bundle = _pair()
+    (tmp_path / "report.html").mkdir()  # cannot be replaced by a file
+    with pytest.raises(OSError):
+        write_report(_fake_report(), results, tmp_path, bundle)
+    assert [p.name for p in tmp_path.iterdir()] == ["report.html"]

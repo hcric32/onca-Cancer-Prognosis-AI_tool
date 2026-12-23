@@ -127,25 +127,34 @@ def _report_file(request: Request, name: str, stamp: str) -> Path:
     return path
 
 
-def _rendered(request: Request, *, entry_name: str, folder: Path) -> str | None:
-    """The report as HTML from report.json, results.json and the bundle; None for a report
-    written before report.html existed, or when those can no longer be read (the page then
-    shows report.md as text)."""
-    if not (folder / "report.html").is_file():
-        return None
+CHANGED = (
+    "The evidence of this analysis has changed since this report was written, so the report may "
+    "not match the current results. Write a new report to update it."
+)
+UNCHECKED = "Onca could not check this report against the current analysis; it is shown as saved."
+
+
+def _rendered(request: Request, *, entry_name: str, folder: Path) -> tuple[str | None, str | None]:
+    """The report as HTML from report.json, results.json and the bundle, and a notice for the
+    page. No HTML (the page then shows report.md as text) for a report written before
+    report.html existed, for one whose analysis has changed since, or when the files can no
+    longer be read; the notice says so in the last two cases."""
     entry = analysis_by_name(request.app.state.settings, entry_name)
     try:
         report = Report.model_validate_json((folder / "report.json").read_text(encoding="utf-8"))
         results = read_results(entry.path)
         bundle = require_bundle(_load_evidence(entry))
     except (OSError, ValueError, ReportError):
-        return None
+        return None, UNCHECKED
     if evidence_sha256(bundle) != report.evidence_sha256:
-        return None  # the analysis was re-run after this report: its model text is out of date
+        return None, CHANGED  # its model text is out of date
+    if not (folder / "report.html").is_file():
+        return None, None
     doc = report_document(report, results, bundle)
-    return render_html(
+    html = render_html(
         doc, figure_href=lambda n: f"/analysis/{entry.name}#figures-fig{n}", fragment=True
     )
+    return html, None
 
 
 @router.get("/analysis/{name}/report/{stamp}", response_class=HTMLResponse)
@@ -155,8 +164,10 @@ def report_page(request: Request, name: str, stamp: str) -> HTMLResponse:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise HTTPException(status_code=404) from exc
-    html = _rendered(request, entry_name=name, folder=path.parent)
-    return render(request, "report.html", name=name, stamp=stamp, text=text, html=html)
+    html, notice = _rendered(request, entry_name=name, folder=path.parent)
+    return render(
+        request, "report.html", name=name, stamp=stamp, text=text, html=html, notice=notice
+    )
 
 
 @router.get("/analysis/{name}/report/{stamp}/report.md")

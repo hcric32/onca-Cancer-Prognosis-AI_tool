@@ -175,3 +175,35 @@ def test_browser_report_without_stored_input_fails_with_page_message(
     assert fake.requests == []
     assert not (tmp_path / "ui" / "reports").exists()
     assert AuditLog(default_audit_dir()).entries() == []
+
+
+# REP-5: the page says when the saved report no longer matches the analysis, or when it
+# cannot tell.
+CHANGED = (
+    "The evidence of this analysis has changed since this report was written, so the report may "
+    "not match the current results. Write a new report to update it."
+)
+UNCHECKED = "Onca could not check this report against the current analysis; it is shown as saved."
+
+
+def test_report_page_says_when_the_analysis_changed(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_analysis(tmp_path)
+    use_fake(monkeypatch, [text_response(DRAFT)])
+    redirect = str(write(ui_client)["redirect"])
+    current = ui_client.get(redirect).text
+    assert CHANGED not in current and UNCHECKED not in current
+    folder = tmp_path / "ui" / "reports" / NAME / redirect.rsplit("/", 1)[1]
+    saved = (folder / "report.json").read_text(encoding="utf-8")
+    data = json.loads(saved)
+    data["evidence_sha256"] = "0" * 64
+    (folder / "report.json").write_text(json.dumps(data), encoding="utf-8")
+    assert CHANGED in ui_client.get(redirect).text
+    (folder / "report.html").unlink()  # a report from before report.html is checked too
+    assert CHANGED in ui_client.get(redirect).text
+    (folder / "report.json").write_text(saved, encoding="utf-8")
+    page = ui_client.get(redirect).text
+    assert '<pre class="report">' in page and CHANGED not in page and UNCHECKED not in page
+    (folder / "report.json").unlink()
+    assert UNCHECKED in ui_client.get(redirect).text

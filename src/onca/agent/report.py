@@ -31,6 +31,7 @@ from onca.agent.index import build_index
 from onca.agent.model import ModelRequest, strict_json_schema
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import AnalysisSummary, build_summary, ref_statuses
+from onca.atomic import write_files
 from onca.evidence.model import EvidenceBundle, param_text
 from onca.evolution.display import (
     RESEARCH_LINE,
@@ -629,6 +630,8 @@ def report_document(
     quality = [verdict_line(results.qc)]
     if results.qc is not None:
         quality += ["", *check_table_markdown(results.qc), "", not_run_line()]
+    if results.ingest_notes:  # what was dropped or changed while reading the input files
+        quality += ["", *(f"- Note: {note}" for note in results.ingest_notes)]
     removed_note = None
     if report.removed:
         n = len(report.removed)
@@ -640,6 +643,7 @@ def report_document(
             f"Cancer type: {results.cancer_type or 'not given'} · Genome build: "
             f"{results.build} · Onca {results.onca_version} · Research use only",
             _with_pointer(verdict_line(results.qc)),
+            f"Report written {report.generated_at} · Analysis run {results.created_at}",
         ],
         summary=_items(report, "summary", view, bundle),
         direction=_items(report, "direction", view, bundle),
@@ -716,7 +720,7 @@ def _findings_markdown(view: FindingsView) -> list[str]:
 
 
 def document_markdown(doc: ReportDocument) -> str:
-    lines = [f"# {doc.title}", "", *doc.header[:1], "", *doc.header[1:], ""]
+    lines = [f"# {doc.title}", "", *(x for h in doc.header for x in (h, ""))]
     for key, items in (("summary", doc.summary), ("direction", doc.direction)):
         lines += [f"## {SECTION_TITLES[key]}", ""]
         lines += [f"- {x.markdown()}" for x in items] if items else [EMPTY_SECTION]
@@ -820,12 +824,16 @@ def write_report(
     report: Report, results: AnalysisResults, out_dir: Path, bundle: EvidenceBundle
 ) -> tuple[Path, Path, Path]:
     """Write report.md, report.json and report.html (built from the report, results and the
-    local bundle). The bundle is never part of report.json; only its hash is."""
-    out_dir.mkdir(parents=True, exist_ok=True)
+    local bundle), all three or none. The bundle is never part of report.json; only its hash is."""
     md_path, json_path = out_dir / "report.md", out_dir / "report.json"
     html_path = out_dir / "report.html"
     doc = report_document(report, results, bundle)
-    md_path.write_text(document_markdown(doc), encoding="utf-8", newline="\n")
-    json_path.write_text(report.model_dump_json(indent=2), encoding="utf-8", newline="\n")
-    html_path.write_text(render_html(doc), encoding="utf-8", newline="\n")
+    write_files(
+        out_dir,
+        {
+            md_path.name: document_markdown(doc),
+            json_path.name: report.model_dump_json(indent=2),
+            html_path.name: render_html(doc),
+        },
+    )
     return md_path, json_path, html_path

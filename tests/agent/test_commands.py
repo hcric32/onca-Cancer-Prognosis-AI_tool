@@ -10,9 +10,9 @@ from onca.agent.egress import EgressGate
 from onca.agent.model import FakeModel, ModelError, ToolCall, text_response, tool_response
 from onca.analysis import run_analysis
 from onca.cli import app
-from onca.genome import GenomeBuild
+from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.ingest.formats import load_profile
-from onca.results import write_results
+from onca.results import read_results, write_results
 from onca.tools.registry import default_tools
 from tests.agent.support import (
     answer_json,
@@ -461,3 +461,24 @@ def test_input_that_does_not_match_is_refused(env: Path, monkeypatch: pytest.Mon
     assert "does not match" in out.stderr
     assert fake.requests == [] and not (env / "evidence").exists()
     assert not (env / "report.md").exists()
+
+
+def test_rerun_profile_keeps_the_exact_supplied_ploidy(env: Path) -> None:
+    # ING-05: amplification needs 2 x ploidy copies. At ploidy 2.00004 the cutoff is 4.00008,
+    # so chr8 at 4 copies is not amplified; at the displayed 2.0 it would be.
+    seg = env / "t.tsv"
+    rows = ["chromosome\tstart\tend\ttotal_cn"]
+    for c in AUTOSOMES:
+        end = chromosome_length(GenomeBuild.GRCH38, c)
+        rows.append(f"{c}\t1\t{end}\t{4 if c == '8' else 2}")
+    seg.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    original = load_profile(seg, GenomeBuild.GRCH38, ploidy=2.00004)
+    results = run_analysis(original, default_tools(FakeBackend()))
+    assert results.tool_results["gene_cn"].data["amplified"] == []
+    path = env / "results.json"
+    write_results(results, path)
+    profile, reason = commands.load_matching_profile(seg, read_results(path))
+    assert reason is None and profile is not None
+    assert profile.ploidy == 2.00004
+    again = run_analysis(profile, default_tools(FakeBackend()))
+    assert again.tool_results["gene_cn"].data == results.tool_results["gene_cn"].data

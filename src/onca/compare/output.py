@@ -46,6 +46,7 @@ from onca.subclonal_display import (
     CREDIT_LINE,
     STATUS_LABEL,
     badge,
+    cautions,
     clonal_fraction_label,
     clonal_fraction_text,
     subclonal_lines,
@@ -316,7 +317,7 @@ def subclonal_side(t: Tumour) -> SubclonalSide:
         n_snvs=str(ev.n_snvs),
         # A refusal has no badge, as in the report and on the analysis page.
         badge="" if refused else badge(ev),
-        reasons=list(ev.reasons),
+        reasons=[*ev.reasons, *cautions(ev)],
     )
 
 

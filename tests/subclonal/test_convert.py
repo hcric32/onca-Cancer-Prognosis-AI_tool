@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from onca.subclonal.convert import join_segments, nrpcc
+from onca.subclonal.convert import join_segments, join_with_overlap, nrpcc
 from tests.helpers import make_profile
 from tests.subclonal.helpers import mutations, profile
 
@@ -57,11 +57,25 @@ def test_no_low_overlap_note_at_half() -> None:
     assert not any(n.startswith("Only") for n in notes)
 
 
-def test_total_only_segments_read_as_one_allele() -> None:
+def test_snvs_in_segments_without_alleles_are_dropped_and_counted() -> None:
+    # EVO-1: 1-5000 has alleles, 5001-9000 only a total. 4996-5005: 5 kept, 5 dropped. The
+    # dropped ones do lie inside a segment, so they are not "not inside any segment".
+    prof = make_profile(
+        [("1", 1, 5000, 3.0, 2.0, 1.0), ("1", 5001, 9000, 3.0, None, None)], purity=0.5
+    )
+    table, notes = join_segments(mutations(10, start=4996), prof)
+    assert table["position"].tolist() == [4996, 4997, 4998, 4999, 5000]
+    assert table["major_cn"].tolist() == [2] * 5
+    assert table["minor_cn"].tolist() == [1] * 5
+    assert notes == ["Dropped 5 SNVs: their segment has no major and minor copy number."]
+
+
+def test_total_only_segments_join_no_snv() -> None:
     prof = make_profile([("1", 1, 200_000_000, 3.0, None, None)], purity=0.5)
-    table, _ = join_segments(mutations(5), prof)
-    assert table["major_cn"].tolist() == [3] * 5
-    assert table["minor_cn"].tolist() == [0] * 5
+    table, notes, overlap = join_with_overlap(mutations(5), prof)
+    assert len(table) == 0
+    assert notes == ["Dropped 5 SNVs: their segment has no major and minor copy number."]
+    assert overlap == 1.0  # every SNV is inside a segment: not a sign of a wrong file
 
 
 def test_nrpcc_formula() -> None:

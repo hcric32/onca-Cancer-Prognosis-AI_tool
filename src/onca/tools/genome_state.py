@@ -122,7 +122,9 @@ class PloidyTool:
 
         return ToolOutput(
             data={
-                "ploidy": round(ploidy, 4),
+                # A supplied ploidy is kept exactly: re-runs read it back from here, and calls
+                # on a cutoff change with a rounded one. Every display rounds it.
+                "ploidy": ploidy if source == "caller" else round(ploidy, 4),
                 "ploidy_source": source,
                 "segment_weighted_ploidy": round(estimated, 4),
                 "fraction_genome_altered": round(altered, 4),

@@ -6,7 +6,17 @@ import os
 import tomllib
 from pathlib import Path
 
-_SYNCED_MARKERS = ("onedrive", "dropbox", "google drive", "icloud")
+# Text in a path that means a synced folder, and the service named in the warning.
+_SYNCED_MARKERS = {
+    "onedrive": "onedrive",
+    "dropbox": "dropbox",
+    "google drive": "google drive",
+    "googledrive-": "google drive",
+    "icloud": "icloud",
+    "com~apple~clouddocs": "icloud",
+}
+# Whole folder names of a Google Drive mount (too common as words to match inside a name).
+_SYNCED_FOLDERS = {"my drive": "google drive", "shared drives": "google drive"}
 _PROJECT_NAME = "onca"
 
 # Approximate prices, US$ per million tokens (input, output). Shown only as "approximate".
@@ -41,19 +51,28 @@ def onca_repository_root(path: Path) -> Path | None:
     return None
 
 
+def _synced_services(path: Path) -> list[str]:
+    """The cloud services whose folder holds `path`, as given or once resolved (so a relative
+    path or a link into a synced folder counts)."""
+    found: list[str] = []
+    for p in (path, path.expanduser().resolve()):
+        lowered = str(p).lower()
+        found += [s for marker, s in _SYNCED_MARKERS.items() if marker in lowered]
+        found += [s for part in p.parts if (s := _SYNCED_FOLDERS.get(part.lower())) is not None]
+    return list(dict.fromkeys(found))
+
+
 def location_warnings(path: Path) -> list[str]:
     """Plain-language warnings for a place genomic data or results would be read or written.
 
     Flags cloud-synced folders (data would be uploaded) and the Onca source repository
     (data could be committed by mistake). Warnings only; callers do not refuse.
     """
-    lowered = str(path).lower()
     warnings = [
         f"{path} appears to be inside a cloud-synced folder ({m}); genomic data there would "
         "be uploaded to that cloud service. Use a local folder instead (for the data "
         "directory, set ONCA_DATA_DIR to a local path)."
-        for m in _SYNCED_MARKERS
-        if m in lowered
+        for m in _synced_services(path)
     ]
     if (root := onca_repository_root(path)) is not None:
         warnings.append(

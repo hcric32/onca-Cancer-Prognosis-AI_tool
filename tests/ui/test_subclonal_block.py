@@ -103,3 +103,14 @@ def test_comparison_page_shows_refusal_reasons(ui_client: TestClient, tmp_path: 
     table = page[start : page.index("</table>", start)]
     assert REASON_COLLAPSE in table
     assert "Status (presence)" in table
+
+
+def test_block_shows_the_low_overlap_caution(ui_client: TestClient, tmp_path: Path) -> None:
+    flagged = ["low_snv_overlap"]
+    yes = _analysis(tmp_path, "t8", subclonal=_ev("yes", qc_flags=flagged), mutations_given=True)
+    refused = _ev("not_enough_data", reasons=[REASON_COLLAPSE], snv_ccfs=[], qc_flags=flagged)
+    no_answer = _analysis(tmp_path, "t9", subclonal=refused, mutations_given=True)
+    plain = _analysis(tmp_path, "t10", subclonal=_ev("yes"), mutations_given=True)
+    assert sd.LOW_OVERLAP in _page(ui_client, yes)
+    assert sd.LOW_OVERLAP in _page(ui_client, no_answer)
+    assert sd.LOW_OVERLAP not in _page(ui_client, plain)

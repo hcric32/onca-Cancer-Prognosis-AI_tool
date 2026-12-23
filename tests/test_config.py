@@ -50,3 +50,34 @@ def test_location_warnings_flag_cloud_folders() -> None:
 def test_real_repository_is_detected() -> None:
     repo = Path(__file__).parents[1]
     assert any("inside the Onca source repository" in w for w in location_warnings(repo / "x"))
+
+
+def test_cloud_warning_for_relative_paths_and_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # ING-09: working inside OneDrive with `--out results` gave no warning.
+    synced = tmp_path / "OneDrive" / "work"
+    synced.mkdir(parents=True)
+    monkeypatch.chdir(synced)
+    assert "cloud-synced" in location_warnings(Path("results"))[0]
+    link = tmp_path / "plain"
+    link.symlink_to(synced)
+    assert "cloud-synced" in location_warnings(link / "out")[0]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/mnt/g/My Drive/onca",
+        "/mnt/g/Shared drives/lab/onca",
+        "/Users/h/Library/CloudStorage/GoogleDrive-h@example.org/onca",
+        "/Users/h/Library/Mobile Documents/com~apple~CloudDocs/onca",
+    ],
+)
+def test_other_sync_folders_are_flagged_once(path: str) -> None:
+    warnings = location_warnings(Path(path))
+    assert len(warnings) == 1 and "cloud-synced" in warnings[0]
+
+
+def test_folder_names_that_only_resemble_a_sync_folder_are_not_flagged() -> None:
+    assert location_warnings(Path("/data/my drive tests/onca")) == []

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
+import math
+import zlib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -142,17 +145,47 @@ def detect_format(columns: Iterable[str]) -> SegmentFormat:
 
 
 def _read_table(path: Path) -> pd.DataFrame:
-    df = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False)
-    if df.shape[1] == 1:
-        df = pd.read_csv(path, sep=",", dtype=str, keep_default_na=False)
-    return df
+    try:
+        df = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False)
+        if df.shape[1] == 1:
+            df = pd.read_csv(path, sep=",", dtype=str, keep_default_na=False)
+    except pd.errors.ParserError as exc:
+        raise InputError("The segment file could not be read as a table.", [str(exc)]) from exc
+    except (
+        pd.errors.EmptyDataError,
+        UnicodeDecodeError,
+        EOFError,
+        gzip.BadGzipFile,
+        zlib.error,
+    ) as exc:
+        raise InputError(
+            "The segment file could not be read.",
+            ["It is empty, damaged or incomplete, or not a plain-text table (UTF-8)."],
+        ) from exc
+    if isinstance(df.index, pd.MultiIndex):
+        raise InputError("This file has rows with more columns than its header.")
+    if not isinstance(df.index, pd.RangeIndex) and len(df) and (df.iloc[:, -1] == "").all():
+        raise InputError("Each row in this file ends with an extra separator; remove it.")
+    # One column more than the header is R's row names (write.table), which pandas takes as the
+    # index. Number the rows by position instead.
+    return df.reset_index(drop=True)
 
 
 def _num(value: str) -> float | None:
     v = value.strip()
     if v == "" or v.upper() in {"NA", "NAN", "NULL"}:
         return None
-    return float(v)
+    number = float(v)
+    if not math.isfinite(number):
+        raise ValueError(f"{v!r} is not a finite number")
+    return number
+
+
+def _position(value: str) -> int:
+    number = _num(value)
+    if number is None:
+        raise ValueError("missing start or end position")
+    return int(number)
 
 
 def _clamp(value: float | None) -> float | None:
@@ -224,6 +257,8 @@ def _select_sample(
             raise InputError(f"Sample {sample!r} not found: this file has no sample column.")
         return df, None
     names = sorted(df[column].unique().tolist())
+    if not names:
+        raise InputError("The file contains no copy-number segments.")
     if sample is None:
         if len(names) > 1:
             raise InputError(
@@ -250,6 +285,29 @@ def _dropped_contigs_note(dropped: list[str]) -> str:
     )
 
 
+FACETS_CELL_FRACTION = "cf.em"
+FACETS_CELL_FRACTION_NOTE = (
+    "This FACETS file gives the fraction of cells for each segment (cf.em). Onca does not use "
+    "it: every segment is read as if all tumour cells had it, so a change in only some tumour "
+    "cells counts in full."
+)
+
+
+def _has_partial_cell_fraction(df: pd.DataFrame) -> bool:
+    if FACETS_CELL_FRACTION not in df.columns:
+        return False
+    values = pd.to_numeric(df[FACETS_CELL_FRACTION], errors="coerce")
+    return bool((values < 1).any())
+
+
+def _swapped_alleles_note(n: int) -> str:
+    noun = "segment" if n == 1 else "segments"
+    return (
+        f"{n} {noun} listed a minor copy number above the major one; Onca took the larger as "
+        "the major. Check that the file's columns are what their names say."
+    )
+
+
 def load_profile(
     path: Path,
     build: GenomeBuild,
@@ -257,6 +315,8 @@ def load_profile(
     purity: float | None = None,
     ploidy: float | None = None,
 ) -> TumourProfile:
+    if ploidy is not None and not (math.isfinite(ploidy) and ploidy > 0):
+        raise InputError(f"ploidy must be a number above 0 (got {ploidy:g}).")
     raw = path.read_bytes()
     df = _read_table(path)
     fmt = detect_format(df.columns)
@@ -266,6 +326,7 @@ def load_profile(
     segments: list[CopyNumberSegment] = []
     problems: list[str] = []
     dropped: list[str] = []
+    n_swapped = 0
     positions = cast("list[int]", df.index.tolist())  # original row positions survive filtering
     for pos, (_, row) in zip(positions, df.iterrows(), strict=True):
         typed_row = cast("pd.Series[str]", row)
@@ -277,12 +338,15 @@ def load_profile(
             total, ma, mi = _alleles(fmt, typed_row)
             if total is None:
                 raise ValueError("missing total copy number")
-            start = int(float(typed_row[spec.start])) + (1 if spec.zero_based else 0)
+            if ma is not None and mi is not None and mi > ma:
+                ma, mi = mi, ma
+                n_swapped += 1
+            start = _position(typed_row[spec.start]) + (1 if spec.zero_based else 0)
             segments.append(
                 CopyNumberSegment(
                     chromosome=normalise_chromosome(typed_row[spec.chrom]),
                     start=start,
-                    end=int(float(typed_row[spec.end])),
+                    end=_position(typed_row[spec.end]),
                     total_cn=total,
                     major_cn=ma,
                     minor_cn=mi,
@@ -295,6 +359,13 @@ def load_profile(
     if problems:
         raise InputError("Some rows could not be read.", problems)
 
+    notes: list[str] = []
+    if dropped:
+        notes.append(_dropped_contigs_note(dropped))
+    if n_swapped:
+        notes.append(_swapped_alleles_note(n_swapped))
+    if fmt is SegmentFormat.FACETS and _has_partial_cell_fraction(df):
+        notes.append(FACETS_CELL_FRACTION_NOTE)
     return TumourProfile(
         sample_label=chosen or path.name.split(".")[0],
         build=build,
@@ -303,5 +374,5 @@ def load_profile(
         input_sha256=hashlib.sha256(raw).hexdigest(),
         purity=purity,
         ploidy=ploidy,
-        ingest_notes=(_dropped_contigs_note(dropped),) if dropped else (),
+        ingest_notes=tuple(notes),
     )

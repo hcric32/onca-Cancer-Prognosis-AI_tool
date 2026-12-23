@@ -287,3 +287,74 @@ def test_caveat_is_printed_with_summary_and_percentiles(
 )
 def test_percentile_ordinal(value: float, expected: str) -> None:
     assert percentile_ordinal(value) == expected
+
+
+# --- ING-07 / REP-5: what an earlier analysis left in the output folder -------------------
+
+
+def _analyse_into(out: Path, tmp_path: Path, cn: int) -> str:
+    seg = tmp_path / f"t{cn}.tsv"
+    seg.write_text(f"chromosome\tstart\tend\ttotal_cn\n1\t1\t248956422\t{cn}\n")
+    result = runner.invoke(
+        app, ["analyse", str(seg), "--build", "hg38", "--cancer-type", "BRCA", "--out", str(out)]
+    )
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+def test_earlier_report_and_figures_are_moved_aside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    out = tmp_path / "out"
+    assert "earlier analysis" not in _analyse_into(out, tmp_path, 2)
+    for name in ("report.md", "report.json", "report.html"):
+        (out / name).write_text(f"old {name}")
+    plotted = runner.invoke(app, ["plot", str(out / "results.json"), "--format", "none"])
+    assert plotted.exit_code == 0, plotted.output
+    (out / "notes.txt").write_text("mine")
+    output = _analyse_into(out, tmp_path, 3)
+    kept = [p for p in out.iterdir() if p.name.startswith("earlier-")]
+    assert len(kept) == 1
+    assert sorted(p.name for p in kept[0].iterdir()) == [
+        "figures",
+        "report.html",
+        "report.json",
+        "report.md",
+    ]
+    assert (kept[0] / "report.md").read_text() == "old report.md"  # moved, never deleted
+    assert sorted(p.name for p in out.iterdir() if p != kept[0]) == [
+        "evidence",
+        "notes.txt",
+        "results.json",
+    ]
+    assert "earlier analysis" in output and str(kept[0]) in output
+
+
+def test_figures_folder_onca_did_not_make_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    out = tmp_path / "out"
+    (out / "figures").mkdir(parents=True)
+    (out / "figures" / "mine.png").write_text("x")
+    _analyse_into(out, tmp_path, 2)
+    assert (out / "figures" / "mine.png").is_file()
+
+
+def test_earlier_report_that_cannot_be_moved_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "report.md").write_text("old")
+
+    def locked(*a: object, **k: object) -> None:
+        raise PermissionError("file is open")
+
+    monkeypatch.setattr(cli.shutil, "move", locked)
+    output = _analyse_into(out, tmp_path, 2)
+    assert (out / "report.md").read_text() == "old"
+    assert not [p for p in out.iterdir() if p.name.startswith("earlier-")]
+    assert "WARNING" in output and "report.md" in output and "earlier analysis" in output

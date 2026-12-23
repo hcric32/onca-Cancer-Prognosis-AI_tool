@@ -7,6 +7,8 @@ Exit codes: 0 success (skipped tools are fine), 1 a tool FAILED or a command cou
 from __future__ import annotations
 
 import logging
+import shutil
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -30,6 +32,7 @@ from onca.evolution.display import (
     evolution_notes,
 )
 from onca.figures.cli import figures_app, plot_command
+from onca.figures.render import made_by_onca
 from onca.formatting import (
     custom_params_note,
     licence_line,
@@ -168,8 +171,42 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
         typer.echo("  " + reference_line(c, " (see caveat above)"))
 
 
+def _set_aside_earlier_output(out: Path) -> None:
+    """A report or figures already in the output folder describe an earlier analysis: move them
+    into a subfolder and say so, or name them when they cannot be moved. Nothing is deleted."""
+    stale = [p for n in ("report.md", "report.json", "report.html") if (p := out / n).is_file()]
+    if made_by_onca(out / "figures"):
+        stale.append(out / "figures")
+    if not stale:
+        return
+    stamp = f"earlier-{datetime.now():%Y%m%dT%H%M%S}"
+    aside, n = out / stamp, 1
+    while aside.exists():
+        n += 1
+        aside = out / f"{stamp}-{n}"
+    moved, left = [], []
+    for path in stale:
+        try:
+            aside.mkdir(exist_ok=True)
+            shutil.move(path, aside / path.name)
+            moved.append(path.name)
+        except OSError:
+            left.append(path.name)
+    if moved:
+        typer.echo(f"Moved from an earlier analysis to {aside}: {', '.join(moved)}")
+    elif aside.exists():
+        aside.rmdir()
+    if left:
+        typer.echo(
+            f"WARNING: {', '.join(left)} in {out} came from an earlier analysis and could not be "
+            "moved; they do not describe the new results.",
+            err=True,
+        )
+
+
 def _finish(results: AnalysisResults, out: Path, bundle: EvidenceBundle) -> None:
     out.mkdir(parents=True, exist_ok=True)
+    _set_aside_earlier_output(out)
     write_results(results, out / "results.json")
     typer.echo(f"Results written to {out / 'results.json'}")
     try:

@@ -130,3 +130,15 @@ def test_old_comparison_json_without_subclonal_loads(tmp_path: Path) -> None:
     del data["subclonal"]
     old = ComparisonFile.model_validate(data)
     assert old.subclonal == []
+
+
+def test_low_overlap_is_said_under_the_answer(tmp_path: Path) -> None:
+    from onca.subclonal_display import LOW_OVERLAP
+
+    a = _tumour(tmp_path, "A", subclonal=_ev("yes", qc_flags=["low_snv_overlap"]), given=True)
+    b = _tumour(tmp_path, "B", subclonal=_ev("yes"), given=True)
+    cf = build_comparison(
+        load_tumour_set([("A", a), ("B", b)], None, False), resolve_compare_params({})
+    )
+    assert [side.reasons for side in cf.subclonal] == [[LOW_OVERLAP], []]
+    assert LOW_OVERLAP in summary_text(cf)

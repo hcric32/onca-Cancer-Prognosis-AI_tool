@@ -282,6 +282,8 @@ def load_params_file(path: Path) -> dict[str, object]:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as exc:
         raise ParamError([f"{path.name} is not valid TOML ({exc})"]) from exc
+    except UnicodeDecodeError as exc:
+        raise ParamError([f"{path.name} is not plain text (UTF-8)"]) from exc
     except OSError as exc:
         raise ParamError([f"cannot read {path} ({exc.strerror or exc})"]) from exc
     flat: dict[str, object] = {}

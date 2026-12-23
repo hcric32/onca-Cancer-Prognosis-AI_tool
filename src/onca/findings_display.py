@@ -328,14 +328,14 @@ def _subclonal_entry(results: AnalysisResults) -> FindingEntry | None:
     if ev is None:
         return None
     if ev.answer == "not_enough_data":
-        reasons = "; ".join(ev.reasons) or "no reason recorded"
+        reasons = "; ".join([*ev.reasons, *sd.cautions(ev)]) or "no reason recorded"
         return FindingEntry(
             finding_id=SUBCLONAL_ID,
             title=sd.SECTION_HEADING,
             location=GENOME_LOCATION,
             figures=[],
             evidence=f"not enough data — {reasons}",
-            status=sd.badge(ev),
+            status="",  # nothing was answered, so there is nothing to call validated
             detail=[],
             genes=[],
         )
@@ -349,6 +349,7 @@ def _subclonal_entry(results: AnalysisResults) -> FindingEntry | None:
         if own != status:
             evidence += f" ({own})"
             status = f"presence {status}; clonal fraction {own}"
+    evidence = "; ".join([evidence, *sd.cautions(ev)])
     return FindingEntry(
         finding_id=SUBCLONAL_ID,
         title=sd.SECTION_HEADING,

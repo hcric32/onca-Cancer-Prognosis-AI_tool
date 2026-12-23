@@ -15,6 +15,7 @@ from onca.evolution.registry import load_evolution_registry
 from onca.models import TumourProfile
 from onca.qc import QCVerdict
 from onca.tools.base import ToolResult, ToolStatus
+from onca.tools.genome_state import ploidy_and_baseline
 from onca.validation_status import feature_validated
 
 EvolutionStatus = Literal["placed", "labels_only", "no_doubling", "no_allele_data", "not_run"]
@@ -128,8 +129,7 @@ def assess_evolution(
         return finish("no_doubling", NO_DOUBLING)
 
     aneuploidy = _data(tool_results, "aneuploidy") or {}
-    ploidy_data = _data(tool_results, "ploidy") or {}
-    ploidy = float(ploidy_data.get("ploidy", profile.ploidy or 2.0))
+    ploidy, _ = ploidy_and_baseline(profile)  # not the results' value, which is rounded
     states = arm_states(
         profile,
         aneuploidy.get("calls", {}),

@@ -529,6 +529,19 @@ def test_tools_stay_the_same_after_a_rerun(tmp_path: Path, bundle: bool) -> None
         assert "run" in tools[name]["required"]
 
 
+def test_a_rerun_that_fails_is_shown_to_the_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*a: object, **k: object) -> None:
+        raise RuntimeError("C:/secret/path")
+
+    monkeypatch.setattr("onca.agent.chat.run_analysis_with_evidence", boom)
+    s, fake = amp6_session(tmp_path, [tool_response([AMP_RERUN]), text_response(answer_json())])
+    turn = s.ask("go")
+    assert error_of(fake) == "The re-analysis failed (RuntimeError)."
+    assert turn.notes == ["A re-run was not done: The re-analysis failed (RuntimeError)."]
+
+
 def test_a_failed_turn_takes_its_rerun_out_of_the_chat_but_reports_it(tmp_path: Path) -> None:
     def fail(request: object) -> ModelResponse:
         raise ModelError("server", "down")

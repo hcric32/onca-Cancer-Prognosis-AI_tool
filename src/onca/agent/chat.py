@@ -815,7 +815,12 @@ class ChatSession:
                             notes.append(message)
                         continue
                     calls_made += 1
-                    blocks.append(self._run_call(call, notes, local))
+                    block = self._run_call(call, notes, local)
+                    if call.name == "rerun_analysis" and block.get("is_error"):
+                        note = f"A re-run was not done: {block['content']}"
+                        if note not in notes:
+                            notes.append(note)
+                    blocks.append(block)
                 self.messages.append({"role": "user", "content": blocks})
                 continue
             answer = ChatAnswer.model_validate_json(response.text)

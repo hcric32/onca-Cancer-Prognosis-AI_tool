@@ -250,6 +250,21 @@ def _dropped_contigs_note(dropped: list[str]) -> str:
     )
 
 
+FACETS_CELL_FRACTION = "cf.em"
+FACETS_CELL_FRACTION_NOTE = (
+    "This FACETS file gives the fraction of cells for each segment (cf.em). Onca does not use "
+    "it: every segment is read as if all tumour cells had it, so a change in only some tumour "
+    "cells counts in full."
+)
+
+
+def _has_partial_cell_fraction(df: pd.DataFrame) -> bool:
+    if FACETS_CELL_FRACTION not in df.columns:
+        return False
+    values = pd.to_numeric(df[FACETS_CELL_FRACTION], errors="coerce")
+    return bool((values < 1).any())
+
+
 def _swapped_alleles_note(n: int) -> str:
     noun = "segment" if n == 1 else "segments"
     return (
@@ -312,6 +327,8 @@ def load_profile(
         notes.append(_dropped_contigs_note(dropped))
     if n_swapped:
         notes.append(_swapped_alleles_note(n_swapped))
+    if fmt is SegmentFormat.FACETS and _has_partial_cell_fraction(df):
+        notes.append(FACETS_CELL_FRACTION_NOTE)
     return TumourProfile(
         sample_label=chosen or path.name.split(".")[0],
         build=build,

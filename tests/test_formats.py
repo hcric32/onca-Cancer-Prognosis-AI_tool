@@ -235,3 +235,18 @@ def test_minor_above_major_is_ordered_with_a_note(tmp_path: Path, text: str) -> 
         "2 segments listed a minor copy number above the major one; Onca took the larger as "
         "the major. Check that the file's columns are what their names say.",
     )
+
+
+# ING-08: FACETS cf.em (the share of cells with the segment's copy number) is not used.
+def test_facets_cell_fraction_is_noted(tmp_path: Path) -> None:
+    head = "ID\tchrom\tstart\tend\tcf.em\ttcn.em\tlcn.em\n"
+    partial = head + "T1\t1\t1\t1000\t1\t2\t1\nT1\t2\t1\t1000\t0.2\t3\t1\nT1\t3\t1\t9\tNA\t2\t1\n"
+    prof = load_profile(write(tmp_path, "f.tsv", partial), GenomeBuild.GRCH38)
+    assert prof.ingest_notes == (
+        "This FACETS file gives the fraction of cells for each segment (cf.em). Onca does not "
+        "use it: every segment is read as if all tumour cells had it, so a change in only some "
+        "tumour cells counts in full.",
+    )
+    assert [s.total_cn for s in prof.segments] == [2.0, 3.0, 2.0]
+    whole = head + "T1\t1\t1\t1000\t1\t2\t1\n"
+    assert load_profile(write(tmp_path, "g.tsv", whole), GenomeBuild.GRCH38).ingest_notes == ()

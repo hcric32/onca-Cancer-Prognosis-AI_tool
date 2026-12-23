@@ -203,6 +203,33 @@ def test_gene_gain_flips_to_amplification_at_exact_ploidy() -> None:
     assert f.flip_point.below == pytest.approx(4 / factor)
 
 
+@pytest.mark.parametrize(
+    ("cn", "factor", "ploidy", "cutoff"),
+    [
+        (5.0, 3.0, 1.8167, 1.6666666),  # 5 / 3
+        (4.0, 1.7, 2.45, 2.3529411),  # 4 / 1.7
+        (3.8, 2.2, 1.9, 1.7272727),  # 3.8 / 2.2
+        (4.123456789197, 2.0, 2.2, 2.0617283),  # default factor, many decimals
+    ],
+)
+def test_amplification_flip_survives_a_cutoff_that_rounds_up(
+    cn: float, factor: float, ploidy: float, cutoff: float
+) -> None:
+    from onca.annotation import gene_panel
+    from onca.genome import GenomeBuild
+
+    g = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "CCND1")
+    specs = [
+        ("11", g.start, g.end, cn, cn - 1, 1.0),
+        ("1", 1, 200 * MB, 2.0, 1.0, 1.0),
+    ]
+    params = {"gene_cn": {"gene.amp_ploidy_factor": factor}}
+    fp = by_id(_bundle(make_profile(specs, ploidy=ploidy), params), "gene:CCND1").flip_point
+    assert fp is not None and fp.below is not None and fp.below_call == "amplification"
+    # at or below the cutoff, and no further from it than the 0.0001 test step
+    assert cutoff - 0.0001 <= fp.below <= cutoff + 0.0000001
+
+
 def test_real_pipeline_gene_gain_line_wording() -> None:
     from onca.annotation import gene_panel
     from onca.findings_display import assumption_lines

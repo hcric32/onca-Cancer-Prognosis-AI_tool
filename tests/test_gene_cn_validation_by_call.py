@@ -187,6 +187,12 @@ def test_old_results_without_flag_unchanged(monkeypatch: pytest.MonkeyPatch) -> 
     summary, values = build_summary(results, Pseudonyms())
     dumped = summary.model_dump(mode="json")
     assert dumped.pop("evolution") == [evolution_line(results.evolution)]
+    # The capture says "homozygous deletion(s)"; since 2026-12-24 the LOH summary says segments.
+    loh = next(t for t in dumped["tools"] if t["tool"] == "loh")
+    assert "1 homozygously deleted segment(s) totalling 0.1 Mb" in loh["summary"]
+    loh["summary"] = loh["summary"].replace(
+        "homozygously deleted segment(s)", "homozygous deletion(s)"
+    )
     # The capture also predates the summary's `quality` lines; only that entry is added.
     assert dumped.pop("quality") == ["Input quality: quality checks not run"]
     # It also predates the TCGA type comparison (2026-12-09); no cancer type is given here.

@@ -75,7 +75,8 @@ class LohTool:
         homdel_bp = sum(r["end"] - r["start"] + 1 for r in regions)
         genes = sorted({g for r in regions for g in r["genes"]})
         hd = (
-            f"{len(regions)} homozygous deletion(s) totalling {display('megabases', homdel_bp)}"
+            f"{len(regions)} homozygously deleted segment(s) totalling "
+            + display("megabases", homdel_bp)
             + (f" (affecting {', '.join(genes)})" if genes else "")
             if regions
             else "no homozygous deletions"

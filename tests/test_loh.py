@@ -83,3 +83,18 @@ def test_low_coverage_is_flagged_and_stated() -> None:
     assert "Segments with known alleles cover 2% of the autosomal genome." in r.summary
     full = execute_tool(LohTool(), uniform_profile(1, 1))
     assert full.qc_flags == [] and "cover" not in full.summary
+
+
+def test_summary_counts_deleted_segments_not_deletions() -> None:
+    """TOOL-8: two adjacent deleted segments are one deletion, so the summary says segments."""
+    length = chromosome_length(B, "9")
+    specs: list[SegmentSpec] = [
+        (c, 1, chromosome_length(B, c), 2.0, 1.0, 1.0) for c in AUTOSOMES if c != "9"
+    ] + [
+        ("9", 1, 20_000_000, 2.0, 1.0, 1.0),
+        ("9", 20_000_001, 21_000_000, 0.1, 0.1, 0.0),
+        ("9", 21_000_001, 23_000_000, 0.3, 0.3, 0.0),
+        ("9", 23_000_001, length, 2.0, 1.0, 1.0),
+    ]
+    r = execute_tool(LohTool(), make_profile(specs))
+    assert "2 homozygously deleted segment(s) totalling 3.0 Mb" in r.summary

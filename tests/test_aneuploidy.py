@@ -170,3 +170,18 @@ def test_arm_covered_over_exactly_half_can_be_called() -> None:
 def test_segment_exactly_half_a_copy_from_baseline_counts() -> None:
     r = execute_tool(AneuploidyTool(), arm_profile({"8q": 2.5, "13q": 1.5}, ploidy=2.0))
     assert r.data["calls"]["8q"] == "gain" and r.data["calls"]["13q"] == "loss"
+
+
+def test_well_covered_arms_all_altered_in_part_keep_their_score() -> None:
+    """Every arm half gained, half unaltered: measured, so the score of 0 stands."""
+    specs: list[SegmentSpec] = []
+    for a in arms(B):
+        mid = a.start + a.length // 2
+        specs += [
+            (a.chromosome, a.start, mid, 3.0, None, None),
+            (a.chromosome, mid + 1, a.end, 2.0, None, None),
+        ]
+    r = execute_tool(AneuploidyTool(), make_profile(specs, ploidy=2.0))
+    assert r.status is ToolStatus.OK
+    assert r.data["score"] == 0 and r.data["arms_called"] == 0
+    assert "few_arms_called" in r.qc_flags

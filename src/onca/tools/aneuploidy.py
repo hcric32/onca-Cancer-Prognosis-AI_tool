@@ -151,12 +151,13 @@ class AneuploidyTool:
         gained_arms = [a for a in TAYLOR_ARMS if calls[a] == "gain"]
         lost_arms = [a for a in TAYLOR_ARMS if calls[a] == "loss"]
         called = sum(1 for v in calls.values() if v != "not_called")
-        if called == 0:
-            enough = sum(1 for r in rows if r["covered_fraction"] >= min_cov)
+        # Nothing measured is not a score of 0. Arms that are covered but altered in part are
+        # measured, so they keep their score.
+        if all(r["covered_fraction"] < min_cov for r in rows):
             raise InsufficientDataError(
-                "No chromosome arm could be called gained, lost or neutral, so there is no "
-                f"aneuploidy score: {enough} of {len(rows)} arms have segments over at least "
-                f"{display('fraction', min_cov)} of their length."
+                "No chromosome arm could be called, so there is no aneuploidy score: 0 of "
+                f"{len(rows)} arms have segments over at least {display('fraction', min_cov)} "
+                "of their length."
             )
         score = len(gained_arms) + len(lost_arms)
         parts = []

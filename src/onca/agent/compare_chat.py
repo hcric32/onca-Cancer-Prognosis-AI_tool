@@ -480,14 +480,14 @@ class ComparisonSession(ChatSession):
     def _tool_specs(self) -> list[ToolSpec]:
         keys = [t.key for t in self.tumours]
         specs = [
-            evidence_tool_spec(keys, list(self.runs)),
-            chromosome_tool_spec(keys, list(self.runs)),
+            evidence_tool_spec(keys, self.can_rerun),
+            chromosome_tool_spec(keys, self.can_rerun),
             compare_tool_spec(list(self._pairs)),
         ]
         if self.can_rerun:
             specs.append(compare_rerun_tool_spec(keys, self._tool_names))
-        if self.comparison_path is not None or self.runs:
-            specs.append(draw_tool_spec(keys, list(self.runs)))
+        if self.comparison_path is not None or self.can_rerun:
+            specs.append(draw_tool_spec(keys, self.can_rerun))
         return specs
 
     def _draw(self, args: DrawArgs, notes: list[str], local: TurnLocal) -> str:

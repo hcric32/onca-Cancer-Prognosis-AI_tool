@@ -508,19 +508,41 @@ def test_original_lookup_still_not_exploratory(tmp_path: Path) -> None:
     assert out["values"] and not any(s.values[v].exploratory for v in out["values"])
 
 
-def test_run_enum_lists_runs_and_is_required(tmp_path: Path) -> None:
+@pytest.mark.parametrize("bundle", [True, False])
+def test_tools_stay_the_same_after_a_rerun(tmp_path: Path, bundle: bool) -> None:
+    # The API ties the model's thinking to `system` and `tools`: a later request that changes
+    # them can be refused.
     s, fake = amp6_session(
         tmp_path,
-        [tool_response([AMP_RERUN]), text_response(answer_json())],
+        [tool_response([AMP_RERUN]), text_response(answer_json()), text_response(answer_json())],
+        bundle=bundle,
     )
     s.ask("go")
-    for spec in fake.requests[0].tools:
-        if spec.name in ("evidence", "chromosome"):
-            assert spec.input_schema["properties"]["run"] == {"type": "null"}
-            assert "run" in spec.input_schema["required"]
-    s2 = {t.name: t for t in s._tool_specs()}
-    run = s2["evidence"].input_schema["properties"]["run"]
-    assert run["anyOf"][0]["enum"] == ["x1"]
+    s.ask("again")
+    assert list(s.runs) == ["x1"]
+    first, *later = fake.requests
+    assert [r.tools for r in later] == [first.tools] * 2
+    assert [r.system for r in later] == [first.system] * 2
+    tools = {t.name: t.input_schema for t in first.tools}
+    for name in ("evidence", "chromosome", "draw"):
+        assert tools[name]["properties"]["run"] == {"anyOf": [{"type": "string"}, {"type": "null"}]}
+        assert "run" in tools[name]["required"]
+
+
+def test_a_run_that_was_not_made_is_refused(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [
+            tool_response([lookup_call(run="x1")]),
+            tool_response([lookup_call()]),
+            text_response(answer_json()),
+        ],
+        bundle=False,
+    )
+    s.ask("go")
+    assert last_result(fake, 1)["is_error"] is True
+    assert last_result(fake, 1)["content"] == "No such run 'x1'. Runs so far: none."
+    assert "has no evidence" in last_result(fake, 2)["content"]
 
 
 def test_run_lookup_works_without_original_evidence(tmp_path: Path) -> None:

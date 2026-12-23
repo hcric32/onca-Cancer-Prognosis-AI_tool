@@ -65,6 +65,9 @@ def test_answer_is_grounded_and_rendered(tmp_path: Path) -> None:
         "rerun_analysis",
         "compare_reference",
         "evolution_path",
+        "evidence",  # these three can look at or draw a re-run, so they are there from the start
+        "chromosome",
+        "draw",
     }
     assert "CANARY-CHAT-1" not in json.dumps(request.model_dump(mode="json"))
 

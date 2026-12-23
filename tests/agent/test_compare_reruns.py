@@ -451,3 +451,14 @@ def test_comparison_rerun_card_lists_tumours(tmp_path: Path) -> None:
             assert shown == s.values[moved["after"].strip("{}")].display
     [second] = s.ask("Only B on chromosome 8").runs
     assert second.name == "x2" and second.tumours == ["B"] and second.scope == "chromosomes 8"
+
+
+def test_tools_stay_the_same_after_a_comparison_rerun(tmp_path: Path) -> None:
+    s, fake = compare_session_with_profiles(
+        tmp_path,
+        [tool_response([rerun(tumour="B", settings=GAIN_15)]), text_response(answer_json())],
+    )
+    s.ask("go")
+    assert list(s.runs) == ["x1"]
+    assert fake.requests[1].tools == fake.requests[0].tools
+    assert fake.requests[1].system == fake.requests[0].system

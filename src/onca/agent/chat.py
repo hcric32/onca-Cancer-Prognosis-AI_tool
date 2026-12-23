@@ -383,13 +383,15 @@ def _tumour_prop(tumours: list[str] | None) -> dict[str, Any]:
     return {"anyOf": [{"type": "string", "enum": tumours}, {"type": "null"}]}
 
 
-def _run_prop(runs: list[str]) -> dict[str, Any]:
-    if not runs:
+def _run_prop(reruns: bool) -> dict[str, Any]:
+    """A re-run's name, checked when the tool is called. The names are not listed here: the
+    tools must stay the same for a whole chat, or the model's earlier thinking is refused."""
+    if not reruns:
         return {"type": "null"}
-    return {"anyOf": [{"type": "string", "enum": runs}, {"type": "null"}]}
+    return {"anyOf": [{"type": "string"}, {"type": "null"}]}
 
 
-def evidence_tool_spec(tumours: list[str] | None, runs: list[str]) -> ToolSpec:
+def evidence_tool_spec(tumours: list[str] | None, reruns: bool) -> ToolSpec:
     return ToolSpec(
         name="evidence",
         description=(
@@ -404,7 +406,7 @@ def evidence_tool_spec(tumours: list[str] | None, runs: list[str]) -> ToolSpec:
             "properties": {
                 "finding": {"type": "string"},
                 "tumour": _tumour_prop(tumours),
-                "run": _run_prop(runs),
+                "run": _run_prop(reruns),
             },
             "required": ["finding", "tumour", "run"],
             "additionalProperties": False,
@@ -412,7 +414,7 @@ def evidence_tool_spec(tumours: list[str] | None, runs: list[str]) -> ToolSpec:
     )
 
 
-def chromosome_tool_spec(tumours: list[str] | None, runs: list[str]) -> ToolSpec:
+def chromosome_tool_spec(tumours: list[str] | None, reruns: bool) -> ToolSpec:
     return ToolSpec(
         name="chromosome",
         description=(
@@ -424,7 +426,7 @@ def chromosome_tool_spec(tumours: list[str] | None, runs: list[str]) -> ToolSpec
             "properties": {
                 "chromosome": {"type": "string", "enum": list(CHROMOSOMES)},
                 "tumour": _tumour_prop(tumours),
-                "run": _run_prop(runs),
+                "run": _run_prop(reruns),
             },
             "required": ["chromosome", "tumour", "run"],
             "additionalProperties": False,
@@ -571,18 +573,20 @@ class ChatSession:
         return self.profile is not None
 
     def _tool_specs(self) -> list[ToolSpec]:
+        """The tools offered. The same for every request of a chat, so never dependent on what
+        has happened in it (such as the re-runs made so far)."""
         specs: list[ToolSpec] = []
         if self.can_rerun:
             specs.append(rerun_tool_spec(self._tool_names))
         if self.reference is not None:
             specs.append(compare_tool_spec([*self.reference.cancer_types(), PANCAN]))
-        if self.bundle is not None or self.runs:
-            specs.append(evidence_tool_spec(None, list(self.runs)))
-            specs.append(chromosome_tool_spec(None, list(self.runs)))
+        if self.bundle is not None or self.can_rerun:
+            specs.append(evidence_tool_spec(None, self.can_rerun))
+            specs.append(chromosome_tool_spec(None, self.can_rerun))
         if self.results.evolution is not None:
             specs.append(evolution_tool_spec())
-        if self.results_path is not None or self.runs:
-            specs.append(draw_tool_spec(None, list(self.runs)))
+        if self.results_path is not None or self.can_rerun:
+            specs.append(draw_tool_spec(None, self.can_rerun))
         return specs
 
     def _context(self) -> GroundingContext:
@@ -692,7 +696,7 @@ class ChatSession:
         # never forwarded (the same guard as ComparisonSession._evidence_lookup).
         args = LookupArgs.model_validate(call.input)
         if args.run is None and self.bundle is None:
-            if not self.runs:
+            if not self.can_rerun:
                 return None
             raise ToolInputError("The original analysis has no evidence; name a run.")
         bundle = self._run_bundle(args.run, None) if args.run is not None else self.bundle

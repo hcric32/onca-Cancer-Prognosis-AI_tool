@@ -212,3 +212,26 @@ def test_gdc_ascat_total_must_equal_major_plus_minor(tmp_path: Path) -> None:
     with pytest.raises(InputError) as e:
         load_profile(write(tmp_path, "x.seg.txt", bad), GenomeBuild.GRCH38)
     assert "row 3" in " ".join(e.value.problems)
+
+
+# ING-04 / EVO-4: the major allele is by definition the one with more copies.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "chromosome\tstart\tend\ttotal_cn\tmajor_cn\tminor_cn\n"
+        "1\t1\t1000\t3\t1\t2\n1\t1001\t2000\t2\t0\t2\n1\t2001\t3000\t4\t3\t1\n",
+        "sample\tchr\tstartpos\tendpos\tnMajor\tnMinor\n"
+        "T\t1\t1\t1000\t1\t2\nT\t1\t1001\t2000\t0\t2\nT\t1\t2001\t3000\t3\t1\n",
+    ],
+)
+def test_minor_above_major_is_ordered_with_a_note(tmp_path: Path, text: str) -> None:
+    prof = load_profile(write(tmp_path, "s.tsv", text), GenomeBuild.GRCH38)
+    assert [(s.total_cn, s.major_cn, s.minor_cn) for s in prof.segments] == [
+        (3.0, 2.0, 1.0),
+        (2.0, 2.0, 0.0),
+        (4.0, 3.0, 1.0),
+    ]
+    assert prof.ingest_notes == (
+        "2 segments listed a minor copy number above the major one; Onca took the larger as "
+        "the major. Check that the file's columns are what their names say.",
+    )

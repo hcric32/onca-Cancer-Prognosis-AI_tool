@@ -250,6 +250,14 @@ def _dropped_contigs_note(dropped: list[str]) -> str:
     )
 
 
+def _swapped_alleles_note(n: int) -> str:
+    noun = "segment" if n == 1 else "segments"
+    return (
+        f"{n} {noun} listed a minor copy number above the major one; Onca took the larger as "
+        "the major. Check that the file's columns are what their names say."
+    )
+
+
 def load_profile(
     path: Path,
     build: GenomeBuild,
@@ -266,6 +274,7 @@ def load_profile(
     segments: list[CopyNumberSegment] = []
     problems: list[str] = []
     dropped: list[str] = []
+    n_swapped = 0
     positions = cast("list[int]", df.index.tolist())  # original row positions survive filtering
     for pos, (_, row) in zip(positions, df.iterrows(), strict=True):
         typed_row = cast("pd.Series[str]", row)
@@ -277,6 +286,9 @@ def load_profile(
             total, ma, mi = _alleles(fmt, typed_row)
             if total is None:
                 raise ValueError("missing total copy number")
+            if ma is not None and mi is not None and mi > ma:
+                ma, mi = mi, ma
+                n_swapped += 1
             start = int(float(typed_row[spec.start])) + (1 if spec.zero_based else 0)
             segments.append(
                 CopyNumberSegment(
@@ -295,6 +307,11 @@ def load_profile(
     if problems:
         raise InputError("Some rows could not be read.", problems)
 
+    notes: list[str] = []
+    if dropped:
+        notes.append(_dropped_contigs_note(dropped))
+    if n_swapped:
+        notes.append(_swapped_alleles_note(n_swapped))
     return TumourProfile(
         sample_label=chosen or path.name.split(".")[0],
         build=build,
@@ -303,5 +320,5 @@ def load_profile(
         input_sha256=hashlib.sha256(raw).hexdigest(),
         purity=purity,
         ploidy=ploidy,
-        ingest_notes=(_dropped_contigs_note(dropped),) if dropped else (),
+        ingest_notes=tuple(notes),
     )

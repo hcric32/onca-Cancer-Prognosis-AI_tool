@@ -116,9 +116,10 @@ def departures_value(r: TypePanel) -> str:
     return f"{r.departures}, counting validated events only"
 
 
-def panel_unavailable(results: AnalysisResults) -> str | None:
+def panel_unavailable(results: AnalysisResults, *, name_type: bool = True) -> str | None:
     """Why there is no panel, or None when one is saved. A type the packaged panel knows, with
-    nothing saved, means the analysis predates the feature."""
+    nothing saved, means the analysis predates the feature. ``name_type=False`` leaves out a
+    type with no TCGA group: it is the user's own text and must not leave the machine."""
     if results.type_panel is not None:
         return None
     if not results.cancer_type:
@@ -128,6 +129,8 @@ def panel_unavailable(results: AnalysisResults) -> str | None:
 
     if suggest_cancer_type(results.cancer_type, load_type_panel().types.keys()) is not None:
         return NOT_AVAILABLE_OLD
+    if not name_type:
+        return f"{UNAVAILABLE_HEADING}: no TCGA group for this cancer type."
     return f"{UNAVAILABLE_HEADING}: no TCGA group for cancer type {results.cancer_type}."
 
 

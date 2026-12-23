@@ -32,6 +32,13 @@ def _no_path(cancer_type: str) -> str:
     )
 
 
+# _no_path without the type's name, for copies that leave the machine.
+NO_PATH_UNNAMED = (
+    "Cancer-type path not available: too few doubled tumours, or no TCGA cohort, "
+    "for this cancer type."
+)
+
+
 class EvolutionReading(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

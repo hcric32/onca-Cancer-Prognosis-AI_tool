@@ -65,7 +65,15 @@ from onca.agent.reruns import (
     settings_params,
     verdict_changes,
 )
-from onca.agent.summaries import AnalysisSummary, RefStatus, Value, build_summary, ref_statuses
+from onca.agent.summaries import (
+    AnalysisSummary,
+    RefStatus,
+    Value,
+    build_summary,
+    outbound_reading,
+    ref_statuses,
+    sendable_cancer_type,
+)
 from onca.agent.workspace import ChatWorkspace, open_in_browser
 from onca.analysis import params_from_results
 from onca.atomic import write_directory
@@ -74,6 +82,7 @@ from onca.compare.model import Comparison, ComparisonFile, Pair, Side, ValuePair
 from onca.compare.output import (
     build_comparison,
     comparison_tables,
+    evolution_lines,
     pair_quality_text,
     read_comparison,
     write_comparison,
@@ -414,6 +423,7 @@ class ComparisonSession(ChatSession):
             + payload.model_dump_json()
             + "\n</analysis>"
         )
+        gate.refuse_colliding_labels(self.system)
         self.messages: list[dict[str, Any]] = []
         self.tokens_used = 0
         self._reruns = 0
@@ -465,8 +475,25 @@ class ComparisonSession(ChatSession):
             baseline=baseline,
             tumours={t.key: t.role for t in self.tumours},
             pairs=pairs,
-            evolution=[self._neutral(x) for x in self.cf.evolution],
+            evolution=[self._neutral(x) for x in self._evolution_index_lines()],
         )
+
+    def _evolution_index_lines(self) -> list[str]:
+        """The comparison's evolution lines, rebuilt from readings that may be sent: the saved
+        lines can name a cancer type the user typed, which must not leave the machine."""
+        if all(sendable_cancer_type(t.results.cancer_type) for t in self.tumours):
+            return list(self.cf.evolution)
+        tumours = tuple(
+            Tumour(
+                t.label,
+                t.results_path or Path(),
+                t.results.model_copy(update={"evolution": outbound_reading(t.results.evolution)}),
+                t.bundle,
+                t.sha256,
+            )
+            for t in self.tumours
+        )
+        return evolution_lines(TumourSet(tumours, self.cf.baseline, self.cf.related))
 
     # --- hooks ---------------------------------------------------------------------------
 

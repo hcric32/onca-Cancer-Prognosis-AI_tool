@@ -485,6 +485,7 @@ class ChatSession:
             index=[build_index(bundle, unavailable=evidence_unavailable)],
         )
         self.system = CHAT_SYSTEM + "\n<analysis>\n" + payload.model_dump_json() + "\n</analysis>"
+        gate.refuse_colliding_labels(self.system)
         self.messages: list[dict[str, Any]] = []
         self.tokens_used = 0
         self._reruns = 0

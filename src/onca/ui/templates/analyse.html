@@ -5,6 +5,7 @@
 <h1>New analysis</h1>
 <p class="help">Research use only. Your file stays on this computer.</p>
 
+{% if kept %}<p class="help" id="form-kept">Your entries are kept. Choose the file again{% if form.mutations %}, and the mutation file{% endif %}: a browser cannot refill files.</p>{% endif %}
 <form id="analyse-form" method="post" action="/analyse" enctype="multipart/form-data">
   <p>
     <label for="file">Copy-number segments file</label><br>
@@ -16,47 +17,46 @@
   </p>
   <p>
     <label for="mutation_sample">Mutation file sample (optional; needed for a tumour-normal VCF)</label><br>
-    <input type="text" id="mutation_sample" name="mutation_sample">
+    <input type="text" id="mutation_sample" name="mutation_sample" value="{{ form.mutation_sample }}">
   </p>
   <p>
     <label for="assay">Data type</label><br>
     <select id="assay" name="assay">
-      {% for value, label in assays %}<option value="{{ value }}"{% if value == "not_stated" %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      {% for value, label in assays %}<option value="{{ value }}"{% if value == form.assay %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
   </p>
   <p>
     <label for="build">Genome build</label><br>
-    <select id="build" name="build">
-      <option value="GRCh37">GRCh37 (hg19)</option>
-      <option value="GRCh38" selected>GRCh38 (hg38)</option>
+    <select id="build" name="build" required>
+      <option value=""{% if not form.build %} selected{% endif %}>Choose...</option>
+      <option value="GRCh37"{% if form.build == "GRCh37" %} selected{% endif %}>GRCh37 (hg19)</option>
+      <option value="GRCh38"{% if form.build == "GRCh38" %} selected{% endif %}>GRCh38 (hg38)</option>
     </select>
   </p>
   <p>
     <label for="cancer_type">Cancer type</label><br>
-    {% if cancer_types %}
     <select id="cancer_type" name="cancer_type" required>
-      {% for code in cancer_types %}<option value="{{ code }}">{{ code }}</option>{% endfor %}
+      <option value=""{% if not form.cancer_type %} selected{% endif %}>Choose...</option>
+      <option value="{{ pancan }}"{% if form.cancer_type == pancan %} selected{% endif %}>Not in the list (pan-cancer only)</option>
+      {% for code in cancer_types %}<option value="{{ code }}"{% if code == form.cancer_type %} selected{% endif %}>{{ code }}</option>{% endfor %}
     </select>
-    {% else %}
-    <input type="text" id="cancer_type" name="cancer_type" required placeholder="e.g. BRCA">
-    <span class="muted">No reference cohort built</span>
-    {% endif %}
+    {% if no_reference %}<span class="muted">No reference cohort built: pan-cancer percentiles are not available.</span>{% endif %}
   </p>
   <p>
     <label for="sample">Sample (optional)</label><br>
-    <input type="text" id="sample" name="sample">
+    <input type="text" id="sample" name="sample" value="{{ form.sample }}">
     <select id="sample-picker" hidden aria-label="Samples found in the file"></select>
   </p>
   <p>
     <label for="purity">Purity (fraction, 0 to 1; optional)</label><br>
-    <input type="text" id="purity" name="purity" inputmode="decimal">
+    <input type="text" id="purity" name="purity" value="{{ form.purity }}" inputmode="decimal">
   </p>
   <p>
     <label for="ploidy">Ploidy (optional)</label><br>
-    <input type="text" id="ploidy" name="ploidy" inputmode="decimal">
+    <input type="text" id="ploidy" name="ploidy" value="{{ form.ploidy }}" inputmode="decimal">
   </p>
 
-  <details>
+  <details{% if form.params %} open{% endif %}>
     <summary>Advanced: analysis parameters</summary>
     <p class="help">Only values you change are sent. Changed values are recorded in the results and are outside Onca's validated settings.</p>
     <table>
@@ -67,7 +67,7 @@
         <td><code>{{ p.key }}</code> <span class="muted">{{ p.meaning }}</span></td>
         <td>{{ number_text(p.default) }}</td>
         <td>{{ number_text(p.minimum) }} to {{ number_text(p.maximum) }} {{ p.units }}</td>
-        <td><input type="text" inputmode="decimal" data-param="{{ p.key }}" data-default="{{ number_text(p.default) }}" aria-label="{{ p.key }}" size="8"></td>
+        <td><input type="text" inputmode="decimal" data-param="{{ p.key }}" value="{{ form.params.get(p.key, "") }}" data-default="{{ number_text(p.default) }}" aria-label="{{ p.key }}" size="8"></td>
       </tr>
       {% endfor %}
       </tbody>

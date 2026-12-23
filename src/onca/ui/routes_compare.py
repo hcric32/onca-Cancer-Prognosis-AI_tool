@@ -41,6 +41,7 @@ from onca.results import read_results
 from onca.subclonal_display import STATUS_LABEL
 from onca.ui.app import UiSettings, render
 from onca.ui.chat import NO_KEY, inputs_dir, key_missing, safe_file_name, tumour_input_name
+from onca.ui.client_names import save_client_names
 from onca.ui.jobs import Job
 from onca.ui.library import (
     AnalysisEntry,
@@ -275,11 +276,13 @@ def attach_tumour_input(
         profile, reason = load_matching_profile(stored, results)
         if profile is None:
             return _bad(f"The file was not attached: {reason}.")
-        target = inputs_dir(settings, tumour_input_name(settings, entry.name, ref.results, label))
+        folder = tumour_input_name(settings, entry.name, ref.results, label)
+        target = inputs_dir(settings, folder)
         if target.exists():
             shutil.rmtree(target)
         target.mkdir(parents=True)
         shutil.copy2(stored, target / safe_file_name(file.filename))
+        save_client_names(settings, folder, files=[file.filename])
     finally:
         shutil.rmtree(stored.parent, ignore_errors=True)
     return JSONResponse({"ok": True})

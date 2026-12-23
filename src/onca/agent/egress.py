@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Callable, Iterator, Sequence
+from itertools import permutations
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -25,6 +26,12 @@ from onca.results import AnalysisResults
 
 MAX_USER_CHARS = 4000
 _TCGA_BARCODE = re.compile(r"(?<![A-Za-z0-9])TCGA[-._][A-Z0-9]{2}[-._][A-Z0-9]{4}", re.I)
+# The same barcode typed with spaces. A digit is needed in one of the two parts, and OV is a
+# TCGA cohort, so questions about TCGA cohorts pass.
+_TCGA_SPACED = re.compile(
+    r"(?<![a-z0-9])tcga[-._\s]{1,3}(?!ov\b)(?=[a-z0-9]{0,2}[-._\s]{0,3}[a-z0-9]{0,3}\d)"
+    r"[a-z0-9]{2}[-._\s]{1,3}[a-z0-9]{4}(?![a-z0-9])"
+)
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b")
 _MONTH = (
     r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
@@ -52,11 +59,19 @@ _DOB = re.compile(
 _SHORT_ID = 6  # identifiers at least this long match as substrings
 _MIN_PROTECTED_DIGITS = 4  # shorter all-digit values are not protected (Onca's own numbers)
 LABEL_COLLIDES = (
-    "The sample label in this results.json matches Onca's own pseudonym for the sample, "
-    "or is a long number, so it cannot be told apart from Onca's own text and every request "
-    "would be blocked. Re-run `onca analyse` with a different sample label (rename the input "
-    "file, or the sample in a multi-sample file). Nothing was sent."
+    "The sample label in this results.json also occurs in Onca's own text (such as a result "
+    "number or an arm name), or is a long number, so the two cannot be told apart and requests "
+    "are blocked. Give the sample a longer name of its own, such as the study name and the "
+    "sample number: rename the input file, or the sample in a multi-sample file, then re-run "
+    "`onca analyse` (and `onca compare`, for a comparison). Nothing was sent."
 )
+TUMOUR_LABEL_COLLIDES = (
+    "A tumour label in this comparison also occurs in Onca's own text (such as a result number "
+    "or an arm name), so the two cannot be told apart and requests are blocked. Compare the "
+    "tumours again with longer labels, or with primary, met or relapse. Nothing was sent."
+)
+# Names Onca gives its own results, re-runs and lookups (r1, x1, e1), and arm names.
+_ONCA_NAME = re.compile(r"[rxe]\d+|(?:\d{1,2}|x)[pq]")
 
 
 class OutboundPayload(BaseModel):
@@ -80,8 +95,15 @@ class Sent(BaseModel):
     audit_id: str
 
 
+# Every kind of hyphen and dash reads as "-"; invisible characters are dropped.
+_SAME_CHARS: dict[int, str | None] = {
+    **dict.fromkeys((*range(0x2010, 0x2016), 0x2212, 0xFE58, 0xFE63, 0xFF0D), "-"),
+    **dict.fromkeys((0xAD, 0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF)),
+}
+
+
 def _norm(text: str) -> str:
-    return unicodedata.normalize("NFKC", text).casefold()
+    return unicodedata.normalize("NFKC", text).casefold().translate(_SAME_CHARS)
 
 
 _JSON_ESCAPE = re.compile(r'\\(?:u([0-9a-fA-F]{4})|(["\\/bfnrt]))')
@@ -126,6 +148,80 @@ def _id_pattern(identifier: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![A-Za-z0-9]){raw}(?![A-Za-z0-9])")
 
 
+# Words that say what a sample or file is, not whose it is.
+_GENERIC_WORDS = frozenset(
+    {
+        "sample",
+        "tumour",
+        "tumor",
+        "normal",
+        "blood",
+        "primary",
+        "met",
+        "mets",
+        "metastasis",
+        "metastatic",
+        "recurrence",
+        "relapse",
+        "before",
+        "after",
+        "baseline",
+        "copy",
+        "number",
+        "segment",
+        "segments",
+        "seg",
+        "mutation",
+        "mutations",
+        "somatic",
+        "snv",
+        "snvs",
+        "calls",
+        "data",
+        "input",
+        "results",
+        "file",
+        "ascat",
+        "facets",
+        "purple",
+        "cnvkit",
+        "battenberg",
+        "maf",
+        "vcf",
+        "hg",
+        "grch",
+    }
+)
+_LOOSE_MIN = 4  # letters and digits a label needs before other separators are also matched
+
+
+def _tokens(label: str) -> list[str]:
+    return re.findall(r"[^\W\d_]+|\d+", _norm(label))
+
+
+def is_generic(label: str) -> bool:
+    """Whether a label is only descriptive words, with at most one digit ("primary_tumour_1")."""
+    tokens = _tokens(label)
+    digits = sum(len(t) for t in tokens if t.isdigit())
+    return digits < 2 and all(t.isdigit() or t in _GENERIC_WORDS for t in tokens)
+
+
+def _typed_pattern(label: str) -> re.Pattern[str]:
+    """A label as a person may type it: as a whole name in any case, with other separators or
+    none ("PT-0042", "pt 0042"), with its words reversed ("Smith_John", "John Smith"), or, when
+    it ends in a digit, with letters after it ("P-12b")."""
+    folded = _norm(label)
+    tokens = _tokens(label)
+    forms = [re.escape(folded)]
+    if len(tokens) > 1 and sum(map(len, tokens)) >= _LOOSE_MIN and not is_generic(label):
+        words = sum(not t.isdigit() for t in tokens)
+        orders = permutations(tokens) if words > 1 and len(tokens) <= 3 else [tokens]
+        forms += [r"[\W_]{0,3}".join(map(re.escape, order)) for order in orders]
+    mixed = any(c.isalpha() for c in folded) and folded[-1:].isdigit()
+    end = r"(?!\d)" if mixed else r"(?![^\W_])"
+    return re.compile(rf"(?<![^\W_])(?:{'|'.join(forms)}){end}")
+
+
 def _hits(patterns: list[re.Pattern[str]], text: str) -> bool:
     return any(p.search(v) for v in _views(text) for p in patterns)
 
@@ -160,6 +256,10 @@ class EgressGate:
         self.unrecorded_outcomes = 0  # calls whose response entry could not be written
         self._identifiers: set[str] = set()  # never in any request
         self._label_words: set[str] = set()  # plain-word labels: screened in user text only
+        # The user's names for files and mutation samples: screened in user text only, since
+        # nothing sent is built from them.
+        self._client_names: set[str] = set()
+        self._typed_labels: set[str] = set()  # sample labels, screened as people type them
         # Comparison tumour labels: screened in user text as whole tokens, in any case;
         # a label that is not a plain word is also blocked in requests (in any case).
         self._tumour_labels: set[str] = set()
@@ -194,10 +294,7 @@ class EgressGate:
 
     def _names_tumour(self, text: str) -> bool:
         folded = _norm(text)
-        return any(
-            re.search(rf"(?<![a-z0-9]){re.escape(_norm(x))}(?![a-z0-9])", folded)
-            for x in self._tumour_labels
-        )
+        return any(_typed_pattern(x).search(folded) for x in self._tumour_labels)
 
     def protect_results(self, results: AnalysisResults) -> None:
         """Protect a results file's identifiers. A sample label that would collide with Onca's
@@ -207,12 +304,42 @@ class EgressGate:
         identifier = bool(label) and not label.isalpha()  # plain words never block requests
         if identifier and (
             (label.isdigit() and len(label) >= _MIN_PROTECTED_DIGITS)
+            or _ONCA_NAME.fullmatch(_norm(label))
             or _id_pattern(label).search(_norm(Pseudonyms.SAMPLE))
         ):
             raise EgressBlocked(LABEL_COLLIDES)
         self.protect(label, results.input_sha256, results.input_sha256[:12])
+        if label in self._identifiers:
+            self._typed_labels.add(label)
         self.protect(*(r.result_id for r in results.tool_results.values()))
         self.protect(*(c.source_result_id for c in results.reference_comparisons))
+
+    def protect_client_names(self, files: Sequence[str], samples: Sequence[str]) -> None:
+        """Screen user text for the user's own file names and other sample names (a mutation
+        file's barcode). Generic ones ("segments.tsv", "TUMOR") are ordinary words in a question,
+        so only a generic file's full name is screened."""
+        self.protect(*(f for f in files if "." in f))
+        for name in [*(f.split(".")[0] for f in files), *samples]:
+            short_number = name.isdigit() and len(name) < _MIN_PROTECTED_DIGITS
+            if not short_number and not is_generic(name):
+                self._client_names.add(name)
+
+    def _label_collision(self, strings: Sequence[str]) -> str | None:
+        """The remedy when a sample or tumour label occurs in text to be sent, else None."""
+        for labels, remedy in (
+            (self._typed_labels, LABEL_COLLIDES),
+            (self._request_identifiers, TUMOUR_LABEL_COLLIDES),
+        ):
+            patterns = [_id_pattern(x) for x in labels]
+            if any(_hits(patterns, s) for s in strings):
+                return remedy
+        return None
+
+    def refuse_colliding_labels(self, text: str) -> None:
+        """Refuse a session whose own text holds a protected label: every request would be
+        blocked, so say so, with the remedy, before the first question."""
+        if (remedy := self._label_collision([text])) is not None:
+            raise EgressBlocked(remedy)
 
     def record_local(self, command: Command, text: str) -> None:
         """Audit something done on this machine only (nothing was sent to the model)."""
@@ -237,10 +364,11 @@ class EgressGate:
                 f"{keys}."
             )
         elif _hits(self._patterns(), text) or any(
-            re.search(rf"(?<!\w){re.escape(_norm(w))}(?!\w)", folded) for w in self._label_words
+            _typed_pattern(w).search(folded)
+            for w in self._label_words | self._typed_labels | self._client_names
         ):
             reason = "The message contains the sample name or an input file name or path."
-        elif _TCGA_BARCODE.search(text):
+        elif _TCGA_BARCODE.search(text) or _TCGA_SPACED.search(folded):
             reason = "The message contains a TCGA patient barcode."
         elif _EMAIL.search(text):
             reason = "The message contains an email address."
@@ -259,7 +387,8 @@ class EgressGate:
             raise self._block(
                 command,
                 outbound.model,
-                "Blocked: the request contained a protected identifier (sample name, input "
+                self._label_collision(list(_strings(content)))
+                or "Blocked: the request contained a protected identifier (sample name, input "
                 "hash, file path or result ID). Nothing was sent.",
             )
         if self._confirm is not None and not self._confirm(outbound.model_copy(deep=True)):

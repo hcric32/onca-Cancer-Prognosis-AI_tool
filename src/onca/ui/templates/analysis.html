@@ -23,7 +23,7 @@
 {% if chat_blocked %}<p class="muted">{{ chat_blocked }}</p>{% else %}
 <form id="report-form" action="/analysis/{{ name }}/report" method="post" class="report-actions">
 <button type="submit">Write report</button>
-<span class="muted">One model call; saved under Onca's data folder, not in this analysis.</span>
+<span class="muted">A summary of the findings is sent over the internet to Anthropic's Claude model, including the genome positions of called regions. Your segments file, file names and sample name are not sent. The report is saved under Onca's data folder, not in this analysis.</span>
 </form>
 <p id="report-error" class="error" role="alert" hidden></p>
 {% endif %}

@@ -27,7 +27,7 @@ from onca.evolution.display import (
     prevalence_text,
     tier_text,
 )
-from onca.evolution.reading import EvolutionReading
+from onca.evolution.reading import NO_PATH_UNNAMED, EvolutionReading
 from onca.formatting import percentile_ordinal
 from onca.precision import display
 from onca.qc import check_value_name, purity_note_lines, verdict_line_with_limits
@@ -96,6 +96,23 @@ TCGA_CODES = frozenset(
         "UVM",
     }
 )
+
+
+def sendable_cancer_type(cancer_type: str | None) -> bool:
+    """Whether a cancer type may leave the machine: a TCGA code, PANCAN or none. Anything
+    else is text the user typed."""
+    return cancer_type is None or cancer_type in TCGA_CODES or cancer_type == PANCAN
+
+
+def outbound_reading(r: EvolutionReading | None) -> EvolutionReading | None:
+    """The evolution reading as it may be sent: a cancer type that is not a TCGA code, and the
+    message that names it, are replaced by fixed text."""
+    if r is None or sendable_cancer_type(r.cancer_type):
+        return r
+    message = NO_PATH_UNNAMED if r.status == "labels_only" else r.message
+    return r.model_copy(update={"cancer_type": None, "message": message})
+
+
 # Data keys that may be shared (as formatted values) and keys that stay local. A key in
 # neither is dropped with a warning: fail closed when a tool grows a new field.
 SHARED: dict[str, frozenset[str]] = {
@@ -303,7 +320,7 @@ def _panel_values(
     """Add the TCGA type comparison's numbers as values and return its text lines."""
     r = results.type_panel
     if r is None:
-        return [str(panel_unavailable(results))]
+        return [str(panel_unavailable(results, name_type=False))]
     lines = [panel_heading(r), panel_source(r)]
     if results.qc is not None and results.qc.verdict == "fails":
         lines.append(PANEL_QC_NOTE)
@@ -514,7 +531,7 @@ def _evolution_values(
 ) -> list[str]:
     """Citable values for the evolution path and its summary lines. Labels carry their event's
     validation; "what comes next" is always exploratory. Only fixed Onca text and event ids."""
-    r = results.evolution
+    r = outbound_reading(results.evolution)
     lines = [evolution_line(r)]
     if r is None:
         return lines
@@ -641,7 +658,7 @@ def build_summary(
     cancer = results.cancer_type
     summary = AnalysisSummary(
         sample=Pseudonyms.SAMPLE,
-        cancer_type=cancer if cancer in TCGA_CODES or cancer == PANCAN else None,
+        cancer_type=cancer if sendable_cancer_type(cancer) else None,
         cancer_type_in_reference=results.cancer_type_in_reference,
         build=str(results.build),
         onca_version=results.onca_version,

@@ -7,7 +7,14 @@ from pydantic import BaseModel
 
 from onca.agent.audit import AuditLog
 from onca.agent.egress import MAX_USER_CHARS, EgressBlocked, EgressGate
-from onca.agent.model import FakeModel, ModelError, ModelRequest, ModelResponse, text_response
+from onca.agent.model import (
+    FakeModel,
+    ModelError,
+    ModelRequest,
+    ModelResponse,
+    ToolSpec,
+    text_response,
+)
 from tests.agent.support import make_results
 
 
@@ -438,3 +445,42 @@ def test_outbound_payload_is_closed_and_analysis_is_optional() -> None:
         OutboundPayload(analysis=None, glossary=[], index=[], unknown=1)  # type: ignore[call-arg]
     payload = OutboundPayload(analysis=None, glossary=[])
     assert payload.analysis is None and payload.index == [] and payload.analyses == {}
+
+
+@pytest.mark.parametrize("where", ["name", "description", "schema key", "schema value"])
+def test_tool_definitions_are_scanned(tmp_path: Path, where: str) -> None:
+    secret = "PATIENT-0042"
+    spec = ToolSpec(
+        name=secret if where == "name" else "draw",
+        description=f"Draw {secret}" if where == "description" else "Draw",
+        input_schema={
+            secret if where == "schema key" else "tumour": {
+                "enum": [secret if where == "schema value" else "A"]
+            }
+        },
+    )
+    fake = FakeModel([text_response("x")])
+    g = gate(tmp_path, fake)
+    g.protect(secret)
+    with pytest.raises(EgressBlocked):
+        g.send("chat", req("hello").model_copy(update={"tools": [spec]}))
+    assert fake.requests == []
+
+
+@pytest.mark.parametrize("which", ["tool result", "reference comparison"])
+def test_ids_are_protected_even_without_the_input_hash_in_them(tmp_path: Path, which: str) -> None:
+    """Real ids hold a piece of the input hash, which is protected on its own; these do not, so
+    only the protection of the ids themselves can block them."""
+    results = make_results()
+    if which == "tool result":
+        r = results.tool_results["wgii"].model_copy(update={"result_id": "OWN-ID-77"})
+        changed = {"tool_results": {**results.tool_results, "wgii": r}}
+    else:
+        c = results.reference_comparisons[0].model_copy(update={"source_result_id": "OWN-ID-77"})
+        changed = {"reference_comparisons": [c]}
+    fake = FakeModel([text_response("x")])
+    g = gate(tmp_path, fake)
+    g.protect_results(results.model_copy(update=changed))
+    with pytest.raises(EgressBlocked):
+        g.send("report", req("about OWN-ID-77"))
+    assert fake.requests == []

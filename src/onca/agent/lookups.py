@@ -23,6 +23,7 @@ from onca.agent.summaries import (
     RefStatus,
     Value,
     differs_values,
+    outbound_reading,
 )
 from onca.evidence.explain import finding_row, margin_kind, readable_point
 from onca.evidence.model import EvidenceBundle, Sensitivity, param_text
@@ -559,6 +560,7 @@ class Lookups:
     def evolution(self, reading: EvolutionReading | None) -> EvolutionOut:
         """The evolution-path reading: each event's label, badge and reason, and the exploratory
         next-event shares. Onca-written text only; numbers travel as slots, no sample label."""
+        reading = outbound_reading(reading)
         prefix, ref = self._open("Evolution path", False)
         values: dict[str, str] = {}
         if reading is None:

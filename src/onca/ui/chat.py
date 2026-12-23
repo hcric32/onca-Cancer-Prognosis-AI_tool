@@ -30,6 +30,7 @@ from onca.config import approx_usd
 from onca.errors import ReferenceDataError
 from onca.reference.store import load_default_reference
 from onca.ui.app import UiSettings
+from onca.ui.client_names import protect_client_names
 from onca.ui.jobs import Job
 from onca.ui.library import analyses_dir, analysis_by_name, comparison_by_name
 from onca.ui.routes_analyse import reference_dir
@@ -195,6 +196,7 @@ class ChatRegistry:
             raise ChatOpenError(f"Reference problem: {exc}") from exc
         holder: list[ChatHandle] = []
         gate, audit = self._gate(preview, holder)
+        protect_client_names(self.settings, entry.name, gate)
         try:
             setup = single_session(
                 entry.path,
@@ -236,14 +238,14 @@ class ChatRegistry:
         except CompareError as exc:
             raise ChatOpenError(str(exc)) from exc
         inputs: dict[str, Path] = {}
-        for ref in cf.tumours:
-            stored = stored_input(
-                self.settings, tumour_input_name(self.settings, entry.name, ref.results, ref.label)
-            )
-            if stored is not None:
-                inputs[ref.label] = stored
         holder: list[ChatHandle] = []
         gate, audit = self._gate(preview, holder)
+        for ref in cf.tumours:
+            folder = tumour_input_name(self.settings, entry.name, ref.results, ref.label)
+            protect_client_names(self.settings, folder, gate)
+            stored = stored_input(self.settings, folder)
+            if stored is not None:
+                inputs[ref.label] = stored
         try:
             setup = comparison_session(
                 entry.path,

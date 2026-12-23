@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from onca.evidence.model import COLUMNS
+
 _spec = importlib.util.spec_from_file_location(
     "check_forbidden_files", Path(__file__).parents[1] / "scripts" / "check_forbidden_files.py"
 )
@@ -118,6 +120,7 @@ def test_gitignore_stops_every_forbidden_kind(tmp_path: Path) -> None:
     """Each forbidden ending, plain and gzipped, and each report file is ignored by git."""
     kinds = [f"x{s}" if s.startswith(".") else s for s in cff.FORBIDDEN_SUFFIXES]
     names = [*kinds, *(f"{k}.gz" for k in kinds), "out/report.md", "report.json", "report.html"]
+    names += [f"out/evidence/{name}" for name in cff.EVIDENCE_FILES]
     template = "src/onca/ui/templates/report.html"
     _repo(tmp_path, [template])
     root = Path(__file__).parents[1]
@@ -130,3 +133,15 @@ def test_gitignore_stops_every_forbidden_kind(tmp_path: Path) -> None:
     )
     assert sorted(set(names) - set(done.stdout.split("\n"))) == []
     assert template not in done.stdout.split("\n")
+
+
+def test_every_evidence_table_is_forbidden() -> None:
+    """snvs.csv holds patient mutations; a table added to the bundle must be added here too."""
+    assert "snvs" in COLUMNS
+    paths = [f"out/evidence/{table}.csv" for table in COLUMNS]
+    assert cff.find_forbidden(paths) == paths
+
+
+def test_flags_index_and_parquet_files() -> None:
+    paths = ["a/tumour.vcf.gz.tbi", "a/values.parquet"]
+    assert cff.find_forbidden(paths) == paths

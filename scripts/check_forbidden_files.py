@@ -11,6 +11,7 @@ from collections.abc import Iterable
 # Each ending is also refused with .gz after it.
 FORBIDDEN_SUFFIXES: tuple[str, ...] = (
     ".vcf",
+    ".vcf.gz.tbi",
     ".bcf",
     ".bam",
     ".bai",
@@ -30,6 +31,7 @@ FORBIDDEN_SUFFIXES: tuple[str, ...] = (
     ".cnv.somatic.tsv",
     "results.json",
     "comparison.json",
+    ".parquet",
 )
 
 
@@ -40,6 +42,7 @@ EVIDENCE_FILES = frozenset(
         "genes.csv",
         "regions.csv",
         "sensitivity.csv",
+        "snvs.csv",
         "findings.json",
         "manifest.json",
     }

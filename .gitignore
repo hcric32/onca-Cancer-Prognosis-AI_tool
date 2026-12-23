@@ -38,6 +38,17 @@ comparison.json
 *.cnv.somatic.tsv.gz
 results.json.gz
 comparison.json.gz
+*.vcf.gz.tbi.gz
+*.parquet.gz
+# Onca's evidence bundles (raw segments and mutations)
+**/evidence/segments.csv
+**/evidence/arms.csv
+**/evidence/genes.csv
+**/evidence/regions.csv
+**/evidence/sensitivity.csv
+**/evidence/snvs.csv
+**/evidence/findings.json
+**/evidence/manifest.json
 # Onca's written reports name the sample (the page template is not one)
 report.md
 report.json

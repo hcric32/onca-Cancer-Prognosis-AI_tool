@@ -194,3 +194,15 @@ def test_summary_with_a_call_still_says_how_many_genes_are_covered() -> None:
     one = make_profile([(myc.chromosome, myc.start, myc.end, 30.0, 29.0, 1.0)], ploidy=2.0)
     r = execute_tool(GeneCnTool(), one)
     assert r.summary == ("MYC is amplified (30.0 copies). The segments cover 1 of 620 panel genes.")
+
+
+def test_exactly_half_a_copy_is_a_loss_not_a_deep_deletion() -> None:
+    myc = PANEL["MYC"]
+
+    def state(cn: float) -> object:
+        specs: list[SegmentSpec] = [(myc.chromosome, myc.start, myc.end, cn, None, None)]
+        return execute_tool(GeneCnTool(), make_profile(specs, ploidy=2.0)).data["genes"]["MYC"][
+            "state"
+        ]
+
+    assert state(0.5) == "loss" and state(0.49) == "deep_deletion"

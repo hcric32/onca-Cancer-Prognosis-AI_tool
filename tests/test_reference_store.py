@@ -256,3 +256,18 @@ def test_unreadable_reference_raises_reference_data_error(tmp_path: Path, broken
         ReferenceStore.load(tmp_path)
     with pytest.raises(ReferenceDataError):
         ReferenceStore.load(tmp_path, all_features=True)
+
+
+@pytest.mark.parametrize(
+    ("tool", "param", "prefix"),
+    [("wgd", {"wgd.fraction": 0.4}, "wgd."), ("aneuploidy", {"arm.altered_fraction": 0.7}, "aneu")],
+)
+def test_custom_parameters_give_no_percentile(
+    tool: str, param: dict[str, float], prefix: str
+) -> None:
+    tools = [WgdTool(), AneuploidyTool()]
+    default = comparable_features(run_analysis(busy_profile(), tools))
+    custom = comparable_features(run_analysis(busy_profile(), tools, params={tool: param}))
+    assert any(f.startswith(prefix) for f in default)
+    assert not any(f.startswith(prefix) for f in custom)
+    assert custom.keys() == {f for f in default if not f.startswith(prefix)}

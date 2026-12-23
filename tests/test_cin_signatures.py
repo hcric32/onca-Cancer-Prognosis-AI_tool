@@ -300,3 +300,13 @@ def test_tumour_quiet_after_smoothing_is_skipped_not_failed() -> None:
     r = execute_tool(CinSignatureTool(DrewsBackend()), profile)
     assert r.status is ToolStatus.SKIPPED
     assert r.reason is not None and "after segment smoothing" in r.reason
+
+
+def test_exactly_twenty_events_is_enough() -> None:
+    def status(n: int) -> ToolStatus:
+        specs: list[SegmentSpec] = [
+            ("1", i * 1000 + 1, i * 1000 + 500, 3.0, 2.0, 1.0) for i in range(n)
+        ]
+        return execute_tool(CinSignatureTool(FakeBackend()), make_profile(specs)).status
+
+    assert status(20) is ToolStatus.OK and status(19) is ToolStatus.SKIPPED

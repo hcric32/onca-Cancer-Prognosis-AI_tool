@@ -56,3 +56,19 @@ def test_all_chromosomes_touched_but_barely_covered_is_flagged() -> None:
 def test_full_coverage_has_no_coverage_note() -> None:
     r = execute_tool(WgiiTool(), uniform_profile(1, 1))
     assert r.qc_flags == [] and "Segments cover" not in r.summary
+
+
+def test_average_is_over_the_chromosomes_measured_not_all_22() -> None:
+    # Two chromosomes, one half gained and one unaltered: (0.5 + 0) / 2 = 0.25.
+    r = execute_tool(
+        WgiiTool(),
+        make_profile(
+            [
+                ("1", 1, 50_000_000, 3.0, None, None),
+                ("1", 50_000_001, 100_000_000, 2.0, None, None),
+                ("2", 1, 100_000_000, 2.0, None, None),
+            ],
+            ploidy=2.0,
+        ),
+    )
+    assert r.data["wgii"] == 0.25 and r.data["chromosomes_used"] == 2

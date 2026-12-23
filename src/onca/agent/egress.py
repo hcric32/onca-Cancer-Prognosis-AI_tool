@@ -150,9 +150,47 @@ def _id_pattern(identifier: str) -> re.Pattern[str]:
 
 # Words that say what a sample or file is, not whose it is.
 _GENERIC_WORDS = frozenset(
-    "sample tumour tumor normal blood primary met mets metastasis metastatic recurrence relapse "
-    "before after baseline copy number segment segments seg mutation mutations somatic snv snvs "
-    "calls data input results file ascat facets purple cnvkit battenberg maf vcf hg grch".split()
+    {
+        "sample",
+        "tumour",
+        "tumor",
+        "normal",
+        "blood",
+        "primary",
+        "met",
+        "mets",
+        "metastasis",
+        "metastatic",
+        "recurrence",
+        "relapse",
+        "before",
+        "after",
+        "baseline",
+        "copy",
+        "number",
+        "segment",
+        "segments",
+        "seg",
+        "mutation",
+        "mutations",
+        "somatic",
+        "snv",
+        "snvs",
+        "calls",
+        "data",
+        "input",
+        "results",
+        "file",
+        "ascat",
+        "facets",
+        "purple",
+        "cnvkit",
+        "battenberg",
+        "maf",
+        "vcf",
+        "hg",
+        "grch",
+    }
 )
 _LOOSE_MIN = 4  # letters and digits a label needs before other separators are also matched
 
@@ -282,9 +320,8 @@ class EgressGate:
         so only a generic file's full name is screened."""
         self.protect(*(f for f in files if "." in f))
         for name in [*(f.split(".")[0] for f in files), *samples]:
-            if any(c.isalpha() for c in name) and not is_generic(name):
-                self._client_names.add(name)
-            elif name.isdigit() and len(name) >= _MIN_PROTECTED_DIGITS:
+            short_number = name.isdigit() and len(name) < _MIN_PROTECTED_DIGITS
+            if not short_number and not is_generic(name):
                 self._client_names.add(name)
 
     def _label_collision(self, strings: Sequence[str]) -> str | None:

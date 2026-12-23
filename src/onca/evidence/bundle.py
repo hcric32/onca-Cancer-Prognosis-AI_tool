@@ -61,22 +61,24 @@ def _write_tables(tmp_dir: Path, bundle: EvidenceBundle) -> None:
                 writer.writerow([_cell(row.get(k)) for k in keys])
 
 
+def _fill(tmp: Path, bundle: EvidenceBundle, results_sha256: str) -> None:
+    _write_tables(tmp, bundle)
+    findings = [f.model_dump(mode="json") for f in bundle.findings]
+    (tmp / "findings.json").write_text(
+        json.dumps(findings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    manifest = bundle.manifest.model_copy(update={"results_sha256": results_sha256})
+    (tmp / "manifest.json").write_text(
+        json.dumps(manifest.model_dump(mode="json"), indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+
 def write_bundle(bundle: EvidenceBundle, out_dir: Path, results_path: Path) -> Path:
     """Write `out_dir/evidence`, replacing any previous bundle atomically; returns its path."""
-
-    def fill(tmp: Path) -> None:
-        _write_tables(tmp, bundle)
-        findings = [f.model_dump(mode="json") for f in bundle.findings]
-        (tmp / "findings.json").write_text(
-            json.dumps(findings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
-        manifest = bundle.manifest.model_copy(update={"results_sha256": _sha256(results_path)})
-        (tmp / "manifest.json").write_text(
-            json.dumps(manifest.model_dump(mode="json"), indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
-
-    return write_directory(out_dir / "evidence", fill)
+    return write_directory(
+        out_dir / "evidence", lambda tmp: _fill(tmp, bundle, _sha256(results_path))
+    )
 
 
 def _kept_snvs(evidence_dir: Path, results_sha256: str) -> list[dict[str, Any]]:
@@ -109,16 +111,24 @@ def _kept_snvs(evidence_dir: Path, results_sha256: str) -> list[dict[str, Any]]:
 def write_rebuilt_bundle(bundle: EvidenceBundle, results_path: Path) -> EvidenceBundle:
     """Replace the evidence beside results.json with a rebuilt bundle, carrying the old
     per-mutation rows over; returns the bundle as written."""
-    snvs = _kept_snvs(results_path.parent / "evidence", _sha256(results_path))
-    tables = {**bundle.manifest.tables, "snvs": TableInfo(rows=len(snvs), columns=COLUMNS["snvs"])}
-    bundle = bundle.model_copy(
-        update={
-            "tables": {**bundle.tables, "snvs": snvs},
-            "manifest": bundle.manifest.model_copy(update={"tables": tables}),
-        }
-    )
-    write_bundle(bundle, results_path.parent, results_path)
-    return bundle
+    evidence_dir = results_path.parent / "evidence"
+    written = bundle
+
+    def fill(tmp: Path) -> None:  # reads the old rows here, while no other writer can swap them
+        nonlocal written
+        digest = _sha256(results_path)
+        snvs = _kept_snvs(evidence_dir, digest)
+        info = TableInfo(rows=len(snvs), columns=COLUMNS["snvs"])
+        manifest = bundle.manifest.model_copy(
+            update={"tables": {**bundle.manifest.tables, "snvs": info}}
+        )
+        written = bundle.model_copy(
+            update={"tables": {**bundle.tables, "snvs": snvs}, "manifest": manifest}
+        )
+        _fill(tmp, written, digest)
+
+    write_directory(evidence_dir, fill)
+    return written
 
 
 def _damaged(name: str, detail: object) -> EvidenceError:

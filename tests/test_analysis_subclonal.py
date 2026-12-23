@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,12 @@ from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import build_summary
 from onca.cli import app
 from onca.evidence.build import run_analysis_with_evidence
-from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
+from onca.evidence.bundle import (
+    EvidenceError,
+    read_bundle,
+    write_bundle,
+    write_rebuilt_bundle,
+)
 from onca.evidence.ensure import ensure_bundle
 from onca.ingest.mutations import SNV, MutationSet
 from onca.results import AnalysisResults, read_results, write_results
@@ -407,3 +413,16 @@ def test_evidence_build_without_mutations_says_nothing_about_snvs(
     assert _cli(tmp_path).exit_code == 0
     out = _rebuild(tmp_path, tmp_path / "out" / "results.json")
     assert out.exit_code == 0 and "snvs" not in out.output
+
+
+def test_rebuilds_at_once_leave_a_whole_bundle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rp, folder = _analysed_with_snvs(tmp_path, monkeypatch)
+    before = (folder / "snvs.csv").read_bytes()
+    bundle = read_bundle(folder, rp)
+    with ThreadPoolExecutor(4) as pool:
+        jobs = [pool.submit(write_rebuilt_bundle, bundle, rp) for _ in range(40)]
+        assert all(len(j.result().tables["snvs"]) == 150 for j in jobs)
+    assert len(read_bundle(folder, rp).tables["snvs"]) == 150
+    assert (folder / "snvs.csv").read_bytes() == before

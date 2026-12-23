@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import csv
 import gzip
 import hashlib
 import io
 import re
+import zlib
 from collections import Counter
 from pathlib import Path
 from typing import IO, Literal
@@ -82,9 +82,16 @@ class MutationSet(BaseModel):
 
 def _open_text(path: Path) -> IO[str]:
     raw = path.read_bytes()
-    if raw[:2] == b"\x1f\x8b":
-        raw = gzip.decompress(raw)
-    return io.StringIO(raw.decode("utf-8-sig"), newline="")
+    try:
+        if raw[:2] == b"\x1f\x8b":
+            raw = gzip.decompress(raw)
+        text = raw.decode("utf-8-sig")
+    except (EOFError, gzip.BadGzipFile, zlib.error, UnicodeDecodeError) as exc:
+        raise InputError(
+            "The mutation file could not be read.",
+            ["It is damaged or incomplete, or not plain text (UTF-8)."],
+        ) from exc
+    return io.StringIO(text, newline="")
 
 
 def _strip_chr(name: str) -> str:
@@ -98,20 +105,22 @@ def _count(value: str) -> int | None:
         return None
     try:
         return int(float(v))
-    except ValueError:
+    except (ValueError, OverflowError):  # OverflowError: "inf"
         return None
 
 
-def _to_maf_header(text: IO[str]) -> str:
+def _to_maf_header(text: IO[str]) -> tuple[str, int]:
     """Move past the comment lines a MAF may start with (such as "#version 2.4", which vcf2maf
-    writes) and return the header line, leaving ``text`` at its start."""
+    writes). Returns the header line and its row number, leaving ``text`` at its start."""
+    number = 1
     while True:
         at = text.tell()
         line = text.readline()
         if line and (line.startswith("#") or not line.strip()):
+            number += 1
             continue
         text.seek(at)
-        return line
+        return line, number
 
 
 def _detect_format(path: Path, first_line: str, header_line: str) -> Literal["maf", "vcf"]:
@@ -190,12 +199,56 @@ def _maf_builds(rows: list[dict[str, str]]) -> set[str]:
     return {(r.get("NCBI_Build") or "").strip() for r in rows} - {"", "NA", "."}
 
 
+# The MAF columns Onca reads; a row must hold every one of them that the header names.
+_MAF_COLUMNS = frozenset(
+    {
+        "Chromosome",
+        "Start_Position",
+        "Reference_Allele",
+        "Tumor_Seq_Allele2",
+        "t_ref_count",
+        "t_alt_count",
+        "Tumor_Sample_Barcode",
+        "NCBI_Build",
+        "FILTER",
+    }
+)
+# As for a VCF, plus the ways a MAF writes "no value".
+_MAF_FILTER_KEPT = frozenset({"PASS", ".", "", "NA"})
+
+
+def _maf_fields(line: str) -> list[str]:
+    """Split on tabs only: a stray quote must not join rows. A field quoted as a whole (as R
+    writes text) loses its quotes."""
+    return [
+        f[1:-1].replace('""', '"') if len(f) >= 2 and f[0] == f[-1] == '"' else f
+        for f in line.rstrip("\r\n").split("\t")
+    ]
+
+
+def _maf_rows(text: IO[str], first_row: int) -> tuple[list[str], list[dict[str, str]]]:
+    """The header's names and one dict per data row; ``first_row`` is the header's row number."""
+    names = _maf_fields(text.readline())
+    n_read = max((i + 1 for i, name in enumerate(names) if name in _MAF_COLUMNS), default=0)
+    rows: list[dict[str, str]] = []
+    for number, line in enumerate(text, first_row + 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        values = _maf_fields(line)
+        if len(values) < n_read or any(v.strip() for v in values[len(names) :]):
+            raise InputError(
+                "A row in this MAF does not match its header.",
+                [f"row {number}: {len(values)} columns; the header has {len(names)}."],
+            )
+        rows.append(dict(zip(names, values, strict=False)))
+    return names, rows
+
+
 def _read_maf(
-    text: IO[str], sample: str | None
+    text: IO[str], sample: str | None, header_row: int
 ) -> tuple[_Collector, str | None, set[GenomeBuild | str]]:
-    reader = csv.DictReader(text, delimiter="\t")
-    rows = [r for r in reader if r and not (r.get("Hugo_Symbol") or "").startswith("#")]
-    fields = set(reader.fieldnames or [])
+    names_in_header, rows = _maf_rows(text, header_row)
+    fields = set(names_in_header)
     needed = {"Chromosome", "Start_Position", "Reference_Allele", "Tumor_Seq_Allele2"}
     missing = sorted(needed - fields)
     if missing or not {"t_ref_count", "t_alt_count"} <= fields:
@@ -227,6 +280,9 @@ def _read_maf(
     stated: set[GenomeBuild | str] = {_BUILD_WORDS.get(b.lower(), b) for b in _maf_builds(rows)}
     col = _Collector()
     for r in rows:
+        if "FILTER" in fields and r["FILTER"].strip() not in _MAF_FILTER_KEPT:
+            col.dropped["filter"] += 1
+            continue
         col.add(
             r["Chromosome"],
             r["Start_Position"],
@@ -305,14 +361,12 @@ def _read_vcf(
 
     col = _Collector()
     for r in records:
-        if len(r) <= idx:
-            continue
         if r[6] not in {"PASS", "."}:
             col.dropped["filter"] += 1
             continue
         fmt = r[8].split(":")
         ad: list[int | None] = []
-        if "AD" in fmt:
+        if "AD" in fmt and len(r) > idx:  # a row that stops short has no counts: it is counted
             parts = r[idx].split(":")
             pos_ad = fmt.index("AD")
             if pos_ad < len(parts):
@@ -365,13 +419,13 @@ def read_mutations(path: Path, sample: str | None = None, *, build: GenomeBuild)
     with _open_text(path) as text:
         first_line = text.readline()
         text.seek(0)
-        header_line = _to_maf_header(text)
+        header_line, header_row = _to_maf_header(text)
         fmt = _detect_format(path, first_line, header_line)
         if fmt == "vcf":
             text.seek(0)
             col, chosen, stated = _read_vcf(text, sample)
         else:
-            col, chosen, stated = _read_maf(text, sample)
+            col, chosen, stated = _read_maf(text, sample, header_row)
     build_note = _check_build(stated, build)
     return MutationSet(
         snvs=tuple(col.snvs),

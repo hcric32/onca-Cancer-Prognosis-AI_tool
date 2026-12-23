@@ -253,3 +253,82 @@ def test_maf_leading_comment_lines_skipped(tmp_path: Path, comments: str, name: 
     assert ms.snvs == (
         SNV(chromosome="17", position=7675088, ref="C", alt="T", ref_count=40, alt_count=60),
     )
+
+
+# --- MAF FILTER, quotes, short rows, damaged files ---------------------------------------
+
+
+def _maf(tmp_path: Path, header: str, *rows: str) -> Path:
+    p = tmp_path / "m.maf"
+    p.write_text(header + "".join(r + "\n" for r in rows))
+    return p
+
+
+def test_maf_filter_applied_and_counted_like_vcf(tmp_path: Path) -> None:
+    # ING-03: only the failing calls go; PASS and "no filter information" stay.
+    header = _MAF_HEADER.rstrip("\n") + "\tFILTER\n"
+    filters = ["PASS", ".", "", "panel_of_normals", "common_variant", "PASS;common_variant"]
+    rows = [f"G\t1\t{100 + i}\tA\tT\t80\t20\t{f}" for i, f in enumerate(filters)]
+    ms = read_mutations(_maf(tmp_path, header, *rows), build=B37)
+    assert [s.position for s in ms.snvs] == [100, 101, 102]
+    assert "Dropped 3 mutations: FILTER was not PASS." in ms.notes
+
+
+def test_maf_without_filter_column_drops_nothing(tmp_path: Path) -> None:
+    ms = read_mutations(_maf(tmp_path, _MAF_HEADER, "G\t1\t100\tA\tT\t80\t20"), build=B37)
+    assert len(ms.snvs) == 1 and not any("FILTER" in n for n in ms.notes)
+
+
+def test_maf_stray_quote_does_not_swallow_rows(tmp_path: Path) -> None:
+    # ING-12: an unclosed quote took in every later row, with no note.
+    header = _MAF_HEADER.rstrip("\n") + "\tnote\n"
+    rows = [f"G\t1\t{100 + i}\tA\tT\t80\t20\t{n}" for i, n in enumerate(['"abc', "x", "x", "x"])]
+    ms = read_mutations(_maf(tmp_path, header, *rows), build=B37)
+    assert [s.position for s in ms.snvs] == [100, 101, 102, 103]
+
+
+def test_maf_with_every_field_quoted_still_reads(tmp_path: Path) -> None:
+    # R's write.table quotes text by default.
+    header = "\t".join(f'"{c}"' for c in _MAF_HEADER.strip().split("\t")) + "\n"
+    ms = read_mutations(_maf(tmp_path, header, '"G"\t"1"\t100\t"A"\t"T"\t80\t20'), build=B37)
+    assert ms.snvs == (
+        SNV(chromosome="1", position=100, ref="A", alt="T", ref_count=80, alt_count=20),
+    )
+
+
+def test_maf_short_or_long_row_is_plain_error(tmp_path: Path) -> None:
+    good = "G\t1\t100\tA\tT\t80\t20"
+    for bad in ("G\t1\t200\tA\tT", good + "\t30"):
+        with pytest.raises(InputError) as exc:
+            read_mutations(_maf(tmp_path, "#version 2.4\n" + _MAF_HEADER, good, bad), build=B37)
+        assert "row 4" in " ".join(exc.value.problems)  # comment 1, header 2, good row 3
+
+
+def test_vcf_short_row_is_counted(tmp_path: Path) -> None:
+    # ING-13: the first record stops before the tumour's column.
+    p = tmp_path / "v.vcf"
+    p.write_text(
+        '##fileformat=VCFv4.2\n##FORMAT=<ID=AD,Number=R,Type=Integer,Description="d">\n'
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tN\tT\n"
+        "1\t10\t.\tA\tT\t.\tPASS\t.\tAD\t9,0\n"
+        "1\t11\t.\tA\tT\t.\tPASS\t.\tAD\t9,0\t9,5\n"
+    )
+    ms = read_mutations(p, sample="T", build=B37)
+    assert [s.position for s in ms.snvs] == [11]
+    assert "Dropped 1 mutation: no usable read counts." in ms.notes
+
+
+def test_unreadable_mutation_files_are_plain_errors(tmp_path: Path) -> None:
+    text = _MAF_HEADER + "G\t1\t100\tA\tT\t80\t20\n"
+    latin = tmp_path / "l.maf"
+    latin.write_bytes((text + "G\u00e9\t1\t101\tA\tT\t80\t20\n").encode("latin-1"))
+    cut = tmp_path / "c.maf.gz"
+    cut.write_bytes(gzip.compress(text.encode() * 200)[:-20])
+    for path in (latin, cut):
+        with pytest.raises(InputError, match="could not be read"):
+            read_mutations(path, build=B37)
+
+
+def test_infinite_read_count_is_no_count(tmp_path: Path) -> None:
+    ms = read_mutations(_maf(tmp_path, _MAF_HEADER, "G\t1\t100\tA\tT\tinf\t20"), build=B37)
+    assert ms.snvs == () and "Dropped 1 mutation: no usable read counts." in ms.notes

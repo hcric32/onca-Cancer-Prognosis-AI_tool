@@ -218,6 +218,9 @@ class EgressGate:
         self.unrecorded_outcomes = 0  # calls whose response entry could not be written
         self._identifiers: set[str] = set()  # never in any request
         self._label_words: set[str] = set()  # plain-word labels: screened in user text only
+        # The user's names for files and mutation samples: screened in user text only, since
+        # nothing sent is built from them.
+        self._client_names: set[str] = set()
         self._typed_labels: set[str] = set()  # sample labels, screened as people type them
         # Comparison tumour labels: screened in user text as whole tokens, in any case;
         # a label that is not a plain word is also blocked in requests (in any case).
@@ -273,6 +276,17 @@ class EgressGate:
         self.protect(*(r.result_id for r in results.tool_results.values()))
         self.protect(*(c.source_result_id for c in results.reference_comparisons))
 
+    def protect_client_names(self, files: Sequence[str], samples: Sequence[str]) -> None:
+        """Screen user text for the user's own file names and other sample names (a mutation
+        file's barcode). Generic ones ("segments.tsv", "TUMOR") are ordinary words in a question,
+        so only a generic file's full name is screened."""
+        self.protect(*(f for f in files if "." in f))
+        for name in [*(f.split(".")[0] for f in files), *samples]:
+            if any(c.isalpha() for c in name) and not is_generic(name):
+                self._client_names.add(name)
+            elif name.isdigit() and len(name) >= _MIN_PROTECTED_DIGITS:
+                self._client_names.add(name)
+
     def _label_collision(self, strings: Sequence[str]) -> str | None:
         """The remedy when a sample or tumour label occurs in text to be sent, else None."""
         for labels, remedy in (
@@ -313,7 +327,8 @@ class EgressGate:
                 f"{keys}."
             )
         elif _hits(self._patterns(), text) or any(
-            _typed_pattern(w).search(folded) for w in self._label_words | self._typed_labels
+            _typed_pattern(w).search(folded)
+            for w in self._label_words | self._typed_labels | self._client_names
         ):
             reason = "The message contains the sample name or an input file name or path."
         elif _TCGA_BARCODE.search(text) or _TCGA_SPACED.search(folded):

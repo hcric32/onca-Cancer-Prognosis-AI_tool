@@ -22,6 +22,7 @@ from onca.ui.chat import (
     safe_file_name,
     usage,
 )
+from onca.ui.client_names import save_client_names
 from onca.ui.jobs import Job
 from onca.ui.library import analysis_by_name
 from onca.ui.uploads import UploadError, store_upload
@@ -156,6 +157,7 @@ def attach_input(request: Request, name: str, file: Annotated[UploadFile, File()
             shutil.rmtree(target)
         target.mkdir(parents=True)
         shutil.copy2(stored, target / safe_file_name(file.filename))
+        save_client_names(settings, entry.name, files=[file.filename])
     finally:
         shutil.rmtree(stored.parent, ignore_errors=True)
     return JSONResponse({"ok": True})

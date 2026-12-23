@@ -84,3 +84,11 @@ def test_spaced_tcga_barcode_is_blocked(tmp_path: Path, text: str) -> None:
 )
 def test_tcga_cohort_questions_pass(tmp_path: Path, text: str) -> None:
     _gate(tmp_path, "synthetic").screen_user_text("chat", text)
+
+
+def test_generic_client_names_do_not_block_ordinary_words(tmp_path: Path) -> None:
+    gate = _gate(tmp_path, "synthetic")
+    gate.protect_client_names(["segments", "mutations.maf"], ["TUMOR", "NORMAL"])
+    gate.screen_user_text("chat", "Do the segments or mutations show a normal or tumor pattern?")
+    with pytest.raises(EgressBlocked):
+        gate.screen_user_text("chat", "What is in mutations.maf?")

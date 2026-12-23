@@ -30,6 +30,7 @@ from onca.tools.base import Param
 from onca.tools.registry import default_tools
 from onca.type_panel import load_type_panel
 from onca.ui.app import UiSettings, render
+from onca.ui.client_names import save_client_names
 from onca.ui.jobs import Job
 from onca.ui.library import analyses_dir
 from onca.ui.uploads import MUTATION_EXTENSIONS, UploadError, store_upload
@@ -203,6 +204,7 @@ def start_analysis(
             stored_mutations,
             mutation_sample.strip() or None,
             assay,
+            (file.filename, mutations.filename if mutations is not None else None),
         )
 
     form: dict[str, Any] = {
@@ -234,6 +236,7 @@ def _analyse(
     stored_mutations: Path | None = None,
     mutation_sample: str | None = None,
     assay: str = "not_stated",
+    client_files: tuple[str | None, ...] = (),
 ) -> object:
     """Run one analysis; the uploads are removed afterwards, whether it worked or not."""
     try:
@@ -251,6 +254,7 @@ def _analyse(
             stored_mutations,
             mutation_sample,
             assay,
+            client_files,
         )
     finally:
         shutil.rmtree(stored.parent, ignore_errors=True)
@@ -272,6 +276,7 @@ def _analyse_stored(
     stored_mutations: Path | None = None,
     mutation_sample: str | None = None,
     assay: str = "not_stated",
+    client_files: tuple[str | None, ...] = (),
 ) -> object:
     try:
         profile = load_profile(stored, build, sample, purity, ploidy)
@@ -320,6 +325,12 @@ def _analyse_stored(
         shutil.copy2(
             stored_mutations, inputs / stored_mutations.name.replace("input", "mutations", 1)
         )
+    save_client_names(
+        settings,
+        name,
+        files=client_files,
+        samples=(mutation_set.sample if mutation_set is not None else None,),
+    )
     job.redirect = f"/analysis/{name}"
     return name
 

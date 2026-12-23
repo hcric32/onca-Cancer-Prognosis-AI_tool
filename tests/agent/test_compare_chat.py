@@ -472,6 +472,15 @@ def test_only_in_answer_from_summary_refs_gets_purity_line(tmp_path: Path) -> No
     assert PURITY_CAVEAT not in s.ask("And the primary?").closing
 
 
+def test_prompt_names_only_offered_tools_and_allowed_words(tmp_path: Path) -> None:
+    s, _ = _session(_comparison(tmp_path), [])
+    prompt = s.system.split("<analysis>\n")[0]
+    assert "evolution_path" not in prompt and "discuss the evolution path" not in prompt
+    offered = {t.name for t in s._tool_specs()}
+    assert set(re.findall(r"\b([a-z_]+)\([a-z, ]*\)", prompt)) <= offered
+    assert "{A:evolution.departure.8q_gain}" in prompt  # the slots themselves are still described
+
+
 def test_run_before_any_run_is_refused(tmp_path: Path) -> None:
     call = ToolCall(
         id="c1", name="evidence", input={"finding": "arm:8q", "tumour": "B", "run": "x1"}

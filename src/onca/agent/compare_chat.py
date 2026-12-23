@@ -24,6 +24,7 @@ from onca.agent.chat import (
     CHAT_MODEL,
     CHAT_SYSTEM,
     DEFAULT_TOKEN_BUDGET,
+    EVOLUTION_PROMPT,
     PLOIDY_HELD,
     ChatSession,
     ChatToolError,
@@ -120,6 +121,16 @@ borderline. compare_finding(finding, pair) gives one finding's verdict and both 
 evidence; evidence() and chromosome() take a tumour key. Say what differs, never how or when
 it arose: no evolution, clonality, acquisition or origin wording. Measured values have a
 difference, never a verdict.
+"""
+COMPARE_EVOLUTION = """\
+Each tumour's summary has an `evolution` list: timing labels against genome doubling
+({...evolution.label.<event>}), and how the tumour differs from doubled TCGA tumours of its type:
+timing unlike the type ({...evolution.departure.<event>}), events whose timing matches the type
+({...evolution.tier.<event>}) and events uncommon in the type ({...evolution.prevalence.<event>}).
+Insert each of these slots directly after its own arm or gene name, as in
+"8q ({A:evolution.departure.8q_gain})", say which labels are not validated, and never interpret
+what a difference means for the tumour. Call them timing labels: a claim that uses the word
+evolution is removed in this chat. Never give treatment advice.
 """
 
 
@@ -411,7 +422,7 @@ class ComparisonSession(ChatSession):
             glossary=self.glossary,
         )
         self.system = (
-            CHAT_SYSTEM
+            CHAT_SYSTEM.replace(EVOLUTION_PROMPT, COMPARE_EVOLUTION)
             + COMPARE_SYSTEM
             + "\n<analysis>\n"
             + payload.model_dump_json()

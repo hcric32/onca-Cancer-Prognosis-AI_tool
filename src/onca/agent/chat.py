@@ -82,6 +82,26 @@ CUT_OFF = (
 CHAT_TOO_LONG = "This chat has become too long for the model; start a new chat to continue."
 UNUSABLE = "The model's answer could not be used. Please ask again."
 CHROMOSOMES: tuple[str, ...] = (*AUTOSOMES, "X")
+# The evolution paragraph of the prompt for one tumour. A comparison chat has its own
+# (COMPARE_EVOLUTION): it offers no evolution_path tool and allows no evolution wording.
+EVOLUTION_PROMPT = (
+    "When you discuss the evolution path, say which labels are not validated and that "
+    "'what comes next' is exploratory: it is how common each after-doubling event is among "
+    "doubled TCGA tumours of the type, not a prediction for this tumour; never give "
+    "treatment advice.\n"
+    """The <analysis> JSON has an `evolution` list;
+evolution_path() gives each event's label, badge and reason and, for after-doubling events
+the tumour lacks, the exploratory share of doubled TCGA tumours of the type that have each event
+(prevalence in the cohort, not a prediction for this tumour), with numbers as {slots}.
+The evolution summary and evolution_path() also say how this tumour differs from doubled TCGA
+tumours of its type: timing unlike the type ({...evolution.departure.<event>}), events whose
+timing matches the type ({...evolution.tier.<event>}) and events uncommon in the type
+({...evolution.prevalence.<event>}). Each slot's text gives the type's share and its n but not
+the event, so insert departure, tier and prevalence slots directly after their own arm or gene
+name, as in "8q ({evolution.departure.8q_gain})". Describe these comparisons with TCGA as
+listed; never interpret what a difference means for the tumour.
+"""
+)
 CHAT_SYSTEM = (
     """\
 You are Onca's analysis assistant. Onca is research software that analyses a tumour's
@@ -127,22 +147,8 @@ in that answer, citing the measured value {qc.<check id>} where it helps. If qua
 were not run, say so rather than implying the input is good.
 
 """
-    "When you discuss the evolution path, say which labels are not validated and that "
-    "'what comes next' is exploratory: it is how common each after-doubling event is among "
-    "doubled TCGA tumours of the type, not a prediction for this tumour; never give "
-    "treatment advice.\n"
-    """The <analysis> JSON has an `evolution` list;
-evolution_path() gives each event's label, badge and reason and, for after-doubling events
-the tumour lacks, the exploratory share of doubled TCGA tumours of the type that have each event
-(prevalence in the cohort, not a prediction for this tumour), with numbers as {slots}.
-The evolution summary and evolution_path() also say how this tumour differs from doubled TCGA
-tumours of its type: timing unlike the type ({...evolution.departure.<event>}), events whose
-timing matches the type ({...evolution.tier.<event>}) and events uncommon in the type
-({...evolution.prevalence.<event>}). Each slot's text gives the type's share and its n but not
-the event, so insert departure, tier and prevalence slots directly after their own arm or gene
-name, as in "8q ({evolution.departure.8q_gain})". Describe these comparisons with TCGA as
-listed; never interpret what a difference means for the tumour.
-
+    + EVOLUTION_PROMPT
+    + """
 The draw tool, when offered, writes figures to disk and opens them; you never see the images.
 Say what was drawn only from the draw result's `figures`, `zoom` and `options`. Never claim
 a style change that is not in `options`. If the tool refused a request, say in words which
@@ -165,8 +171,9 @@ evidence is unavailable, say so and answer from the summary.
 
 Formatting rules that Onca checks mechanically (a claim that breaks them is removed):
 - Each claim is a single line of plain ASCII English.
-- Put a space or ordinary punctuation (. , ; : ) between a {slot} and the text around it,
-  never letters or digits directly against it.
+- Put a space before every {slot}, or an opening bracket that follows a space, as in
+  "ploidy ({ploidy.ploidy})"; after it put a space, or closing punctuation (. , ; : ) and then
+  a space. Never put letters, digits, hyphens or slashes directly against a slot.
 - An evolution label slot ({...evolution.label.<event>}) reads only "before doubling",
   "after doubling" or "present", so put it directly after its own arm or gene name, as in
   "3q ({evolution.label.3q_gain})"; never list label slots on their own.

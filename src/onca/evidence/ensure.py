@@ -7,7 +7,7 @@ from pathlib import Path
 
 from onca.agent.sessions import load_matching_profile
 from onca.evidence.build import rebuild_evidence
-from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
+from onca.evidence.bundle import EvidenceError, read_bundle, write_rebuilt_bundle
 from onca.evidence.model import EvidenceBundle
 from onca.results import AnalysisResults
 from onca.tools.registry import default_tools
@@ -59,5 +59,4 @@ def ensure_bundle(
             "that results.json was made from.",
         )
     bundle = rebuild_evidence(results, profile, default_tools())
-    write_bundle(bundle, results_path.parent, results_path)
-    return bundle
+    return write_rebuilt_bundle(bundle, results_path)

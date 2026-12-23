@@ -15,10 +15,15 @@ from typing import Any, Literal, cast
 from pydantic import TypeAdapter, ValidationError
 
 from onca.atomic import write_directory
-from onca.evidence.model import COLUMNS, EvidenceBundle, Finding, Manifest, TableName
+from onca.evidence.model import COLUMNS, EvidenceBundle, Finding, Manifest, TableInfo, TableName
 
 ErrorKind = Literal["missing", "mismatch", "damaged", "outdated"]
 _REBUILD = "Run `onca evidence build` to rebuild it."
+_SNVS_AT_RISK = (
+    "the evidence folder holds a per-mutation table (snvs.csv) that cannot be matched to this "
+    "results.json, and a rebuild would delete it. Re-run `onca analyse` with the mutations file, "
+    "or move snvs.csv out of the evidence folder first."
+)
 _FINDINGS = TypeAdapter(list[Finding])
 
 
@@ -72,6 +77,48 @@ def write_bundle(bundle: EvidenceBundle, out_dir: Path, results_path: Path) -> P
         )
 
     return write_directory(out_dir / "evidence", fill)
+
+
+def _kept_snvs(evidence_dir: Path, results_sha256: str) -> list[dict[str, Any]]:
+    """The per-mutation rows of the bundle about to be replaced. A rebuild has no mutations file
+    and cannot recreate them, so rows that cannot be tied to this results.json are refused."""
+    path = evidence_dir / "snvs.csv"
+    if not path.exists():
+        return []
+    try:
+        with path.open(encoding="utf-8", newline="") as fh:
+            reader = csv.DictReader(fh)
+            rows: list[dict[str, Any]] = list(reader)
+            header = list(reader.fieldnames or [])
+        if not rows:
+            return []
+        manifest = json.loads((evidence_dir / "manifest.json").read_text(encoding="utf-8"))
+        belongs = (
+            manifest["results_sha256"] == results_sha256
+            and manifest["tables"]["snvs"]["rows"] == len(rows)
+            and header == list(COLUMNS["snvs"])
+            and all(None not in r and None not in r.values() for r in rows)
+        )
+    except (OSError, ValueError, KeyError, TypeError, csv.Error) as e:
+        raise EvidenceError("damaged", _SNVS_AT_RISK) from e
+    if not belongs:
+        raise EvidenceError("damaged", _SNVS_AT_RISK)
+    return rows
+
+
+def write_rebuilt_bundle(bundle: EvidenceBundle, results_path: Path) -> EvidenceBundle:
+    """Replace the evidence beside results.json with a rebuilt bundle, carrying the old
+    per-mutation rows over; returns the bundle as written."""
+    snvs = _kept_snvs(results_path.parent / "evidence", _sha256(results_path))
+    tables = {**bundle.manifest.tables, "snvs": TableInfo(rows=len(snvs), columns=COLUMNS["snvs"])}
+    bundle = bundle.model_copy(
+        update={
+            "tables": {**bundle.tables, "snvs": snvs},
+            "manifest": bundle.manifest.model_copy(update={"tables": tables}),
+        }
+    )
+    write_bundle(bundle, results_path.parent, results_path)
+    return bundle
 
 
 def _damaged(name: str, detail: object) -> EvidenceError:

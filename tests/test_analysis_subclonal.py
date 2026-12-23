@@ -15,7 +15,8 @@ from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import build_summary
 from onca.cli import app
 from onca.evidence.build import run_analysis_with_evidence
-from onca.evidence.bundle import read_bundle, write_bundle
+from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
+from onca.evidence.ensure import ensure_bundle
 from onca.ingest.mutations import SNV, MutationSet
 from onca.results import AnalysisResults, read_results, write_results
 from onca.subclonal import backend
@@ -325,3 +326,84 @@ def test_cli_keeps_mutation_reader_notes(tmp_path: Path, monkeypatch: pytest.Mon
     data = json.loads((tmp_path / "out" / "results.json").read_text())
     assert "Reader note for the test." in data["ingest_notes"]
     assert result.output.count("Note: Reader note for the test.") == 1
+
+
+def _analysed_with_snvs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    """(results.json, evidence folder) of a CLI analysis whose snvs.csv holds 150 fitted rows."""
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(backend, "run_pyclone", Fake())
+    result = _cli(tmp_path, "--mutations", str(_maf(tmp_path)), "--purity", "0.6")
+    assert result.exit_code == 0, result.output
+    rp, folder = tmp_path / "out" / "results.json", tmp_path / "out" / "evidence"
+    assert len((folder / "snvs.csv").read_text().splitlines()) == 151
+    return rp, folder
+
+
+def _rebuild(tmp_path: Path, rp: Path) -> Any:
+    return runner.invoke(app, ["evidence", "build", str(rp), "--input", str(tmp_path / "t.tsv")])
+
+
+def _edit_manifest(folder: Path, **changes: Any) -> None:
+    path = folder / "manifest.json"
+    path.write_text(json.dumps(json.loads(path.read_text()) | changes))
+
+
+def test_evidence_build_keeps_the_snv_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rp, folder = _analysed_with_snvs(tmp_path, monkeypatch)
+    before = (folder / "snvs.csv").read_bytes()
+    out = _rebuild(tmp_path, rp)
+    assert out.exit_code == 0, out.output
+    assert (folder / "snvs.csv").read_bytes() == before
+    assert read_bundle(folder, rp).manifest.tables["snvs"].rows == 150
+
+
+def test_ensure_bundle_keeps_the_snv_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rp, folder = _analysed_with_snvs(tmp_path, monkeypatch)
+    before = (folder / "snvs.csv").read_bytes()
+    _edit_manifest(folder, schema_version="1")
+    (folder / "arms.csv").unlink()  # another table is damaged; the SNV rows are not
+    bundle = ensure_bundle(rp, read_results(rp), tmp_path / "t.tsv")
+    assert len(bundle.tables["snvs"]) == 150 and bundle.manifest.tables["snvs"].rows == 150
+    assert (folder / "snvs.csv").read_bytes() == before
+
+
+@pytest.mark.parametrize("harm", ["other_results", "no_manifest", "lost_row", "cut_row"])
+def test_rebuild_refuses_to_delete_snv_rows_it_cannot_match(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harm: str
+) -> None:
+    rp, folder = _analysed_with_snvs(tmp_path, monkeypatch)
+    table = folder / "snvs.csv"
+    if harm == "other_results":
+        _edit_manifest(folder, results_sha256="0" * 64)
+    elif harm == "no_manifest":
+        (folder / "manifest.json").unlink()
+    elif harm == "lost_row":
+        table.write_text("\n".join(table.read_text().splitlines()[:-1]) + "\n")
+    else:
+        table.write_text(table.read_text().rstrip("\n").rsplit(",", 2)[0] + "\n")
+    before = table.read_bytes()
+    out = _rebuild(tmp_path, rp)
+    assert out.exit_code == 1 and "snvs.csv" in out.output and "mutations file" in out.output
+    assert table.read_bytes() == before
+    with pytest.raises(EvidenceError, match=r"snvs\.csv"):
+        (folder / "arms.csv").unlink()
+        ensure_bundle(rp, read_results(rp), tmp_path / "t.tsv")
+    assert table.read_bytes() == before
+
+
+def test_evidence_build_says_when_the_snv_rows_are_already_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rp, folder = _analysed_with_snvs(tmp_path, monkeypatch)
+    shutil.rmtree(folder)
+    out = _rebuild(tmp_path, rp)
+    assert out.exit_code == 0 and "snvs.csv is empty" in out.output
+
+
+def test_evidence_build_without_mutations_says_nothing_about_snvs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    assert _cli(tmp_path).exit_code == 0
+    out = _rebuild(tmp_path, tmp_path / "out" / "results.json")
+    assert out.exit_code == 0 and "snvs" not in out.output

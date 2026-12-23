@@ -325,6 +325,27 @@ def test_preview_timeout_is_cancel(
     assert fake.requests == []
 
 
+def test_a_failed_question_still_shows_what_it_used_and_made(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_analysis(tmp_path)
+
+    def fail(_request: ModelRequest) -> Any:
+        raise ModelError("server", "down")
+
+    first = tool_response([rerun(settings=[setting("gene.amp_ploidy_factor", 3.5)])])
+    first = first.model_copy(update={"input_tokens": 50_000, "output_tokens": 1_000})
+    use_fake(monkeypatch, [first, fail])
+    chat, _ = open_chat(ui_client)
+    view = turn(ui_client, chat, "What if?")
+    assert view["problem"] == "Model problem: down"
+    assert (view["tokens_in"], view["tokens_out"]) == (50_000, 1_000)
+    [note] = view["notes"]
+    assert re.match(r"Re-run x1 saved in \S", note)
+    used = ui_client.get(f"/chat/{chat}/usage").json()
+    assert used["approx_usd"] == pytest.approx(0.22)  # 50,000 x $4 + 1,000 x $20 per million
+
+
 def _no_browser(monkeypatch: pytest.MonkeyPatch) -> None:
     def fail(*_a: object) -> bool:
         raise AssertionError("a browser was opened")

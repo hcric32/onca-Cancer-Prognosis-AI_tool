@@ -252,6 +252,10 @@ def _chat_loop(session: ChatSession, intro: str) -> None:
             typer.echo(f"Model problem: {exc}", err=True)
         except OSError as exc:
             typer.echo(f"Audit problem: {snap.audit_failure(exc)}", err=True)
+        else:
+            continue
+        for line in session.last_local.files:  # made before the question failed
+            typer.echo(line)
 
 
 @egress_app.command("log")

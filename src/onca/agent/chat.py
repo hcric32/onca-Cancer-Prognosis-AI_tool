@@ -520,6 +520,10 @@ def _unusable(response: ModelResponse) -> str | None:
 
 
 class ChatSession:
+    # What the last question made on this machine and the tokens it used, also when it failed.
+    last_local = TurnLocal()
+    last_tokens: tuple[int, int] = (0, 0)
+
     def __init__(
         self,
         results: AnalysisResults,
@@ -723,6 +727,8 @@ class ChatSession:
         ref_status = dict(self.ref_status)
         look_values = dict(self.lookups.values)
         look_status = dict(self.lookups.ref_status)
+        runs = dict(self.runs)
+        self.last_local, self.last_tokens = TurnLocal(), (0, 0)
         try:
             return self._ask(text)
         except BaseException as exc:
@@ -738,6 +744,10 @@ class ChatSession:
             self.lookups.values.update(look_values)
             self.lookups.ref_status.clear()
             self.lookups.ref_status.update(look_status)
+            # The history no longer mentions this turn's re-runs. Their folders and numbers
+            # stay: the caller shows last_local, and the next re-run takes the next number.
+            self.runs.clear()
+            self.runs.update(runs)
             if isinstance(exc, _TurnDropped):
                 return exc.result
             raise
@@ -746,7 +756,7 @@ class ChatSession:
         self.gate.screen_user_text("chat", text)
         self._evolution_used = False
         notes: list[str] = []
-        local = TurnLocal()  # this turn's files and cards only
+        local = self.last_local  # this turn's files and cards only
         audit_ids: list[str] = []
         if self.tokens_used >= self.token_budget:
             notes.append("The session's token budget is used up; start a new chat to continue.")
@@ -774,6 +784,11 @@ class ChatSession:
             audit_ids.append(sent.audit_id)
             response = sent.response
             self.tokens_used += response.input_tokens + response.output_tokens
+            tokens_in, tokens_out = self.last_tokens
+            self.last_tokens = (
+                tokens_in + response.input_tokens,
+                tokens_out + response.output_tokens,
+            )
             why = _unusable(response)
             if why in (CUT_OFF, UNUSABLE) and not retried:
                 retried = True  # agent design section 7: the same request once more

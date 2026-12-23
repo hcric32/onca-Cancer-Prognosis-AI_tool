@@ -322,6 +322,9 @@ def run_turn(handle: ChatHandle, question: str, job: Job) -> dict[str, Any]:
             view = TurnView(question=question, problem=f"Audit problem: {snap.audit_failure(exc)}")
         else:
             view = _view(handle, question, turn)
+        if view.problem is not None:  # what was used and made before the problem still counts
+            view.tokens_in, view.tokens_out = handle.session.last_tokens
+            view.notes = list(handle.session.last_local.files)
         handle.history.append(view)
         return view.model_dump(mode="json")
     finally:

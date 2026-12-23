@@ -529,6 +529,28 @@ def test_tools_stay_the_same_after_a_rerun(tmp_path: Path, bundle: bool) -> None
         assert "run" in tools[name]["required"]
 
 
+def test_a_failed_turn_takes_its_rerun_out_of_the_chat_but_reports_it(tmp_path: Path) -> None:
+    def fail(request: object) -> ModelResponse:
+        raise ModelError("server", "down")
+
+    s, _ = amp6_session(
+        tmp_path,
+        [
+            tool_response([AMP_RERUN]),
+            fail,
+            tool_response([AMP_RERUN]),
+            text_response(answer_json()),
+        ],
+    )
+    with pytest.raises(ModelError):
+        s.ask("go")
+    assert s.runs == {} and s.messages == []
+    [line] = s.last_local.files
+    assert line.startswith("Re-run x1 saved in ")
+    assert [r.name for r in s.ask("go").runs] == ["x2"]  # x1's folder is kept, so not reused
+    assert list(s.runs) == ["x2"]
+
+
 def test_a_run_that_was_not_made_is_refused(tmp_path: Path) -> None:
     s, fake = amp6_session(
         tmp_path,

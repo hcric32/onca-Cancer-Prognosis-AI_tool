@@ -328,3 +328,18 @@ def test_next_events_exploratory_flips_when_validated(monkeypatch):
     assert on.next_events_exploratory is True
     off = _assess(undoubled(), {}, monkeypatch, validated={"evolution.next_events"})
     assert off.next_events_exploratory is False
+
+
+def test_labels_use_the_unrounded_ploidy(monkeypatch: pytest.MonkeyPatch) -> None:
+    # ING-05: the labels change above ploidy 5.5. Every segment has 5.50003 copies, which the
+    # results show as 5.5; the label rule must get the value above the limit.
+    seen: list[float] = []
+    real = reading_mod.arm_events
+
+    def spy(states, ploidy, **kw):
+        seen.append(ploidy)
+        return real(states, ploidy, **kw)
+
+    monkeypatch.setattr(reading_mod, "arm_events", spy)
+    reading(uniform_profile(2.75002, 2.75001))
+    assert seen and all(p == pytest.approx(5.50003, abs=1e-9) for p in seen)

@@ -225,3 +225,31 @@ def test_vcf_reference_line_hs37d5_matches_grch37(tmp_path: Path) -> None:
 def test_vcf_without_build_notes_assumption(tmp_path: Path) -> None:
     ms = read_mutations(_vcf_with_header(tmp_path, ""), build=GenomeBuild.GRCH37)
     assert "GRCh37" in _note_with(ms.notes, "build")
+
+
+# --- MAF comment lines -------------------------------------------------------------------
+
+_MAF_HEADER = (
+    "Hugo_Symbol\tChromosome\tStart_Position\tReference_Allele\tTumor_Seq_Allele2\t"
+    "t_ref_count\tt_alt_count\n"
+)
+
+
+@pytest.mark.parametrize(
+    "comments",
+    [
+        "#version 2.4\n",
+        "#version gdc-1.0.0\n#filedate 20260101\n#n.analyzed.samples 1\n",
+        "#version 2.4\n\n",
+    ],
+)
+@pytest.mark.parametrize("name", ["t.maf", "mutations.txt"])
+def test_maf_leading_comment_lines_skipped(tmp_path: Path, comments: str, name: str) -> None:
+    # ING-01: vcf2maf writes "#version 2.4" before the header.
+    p = tmp_path / name
+    p.write_text(comments + _MAF_HEADER + "TP53\tchr17\t7675088\tC\tT\t40\t60\n")
+    ms = read_mutations(p, build=GenomeBuild.GRCH38)
+    assert ms.source_format == "maf"
+    assert ms.snvs == (
+        SNV(chromosome="17", position=7675088, ref="C", alt="T", ref_count=40, alt_count=60),
+    )

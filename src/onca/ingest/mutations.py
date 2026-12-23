@@ -102,11 +102,23 @@ def _count(value: str) -> int | None:
         return None
 
 
-def _detect_format(path: Path, first_line: str) -> Literal["maf", "vcf"]:
+def _to_maf_header(text: IO[str]) -> str:
+    """Move past the comment lines a MAF may start with (such as "#version 2.4", which vcf2maf
+    writes) and return the header line, leaving ``text`` at its start."""
+    while True:
+        at = text.tell()
+        line = text.readline()
+        if line and (line.startswith("#") or not line.strip()):
+            continue
+        text.seek(at)
+        return line
+
+
+def _detect_format(path: Path, first_line: str, header_line: str) -> Literal["maf", "vcf"]:
     name = path.name.lower().removesuffix(".gz")
     if name.endswith(".vcf") or first_line.startswith("##fileformat=VCF"):
         return "vcf"
-    if name.endswith(".maf") or "t_alt_count" in first_line:
+    if name.endswith(".maf") or "t_alt_count" in header_line:
         return "maf"
     raise InputError(
         "Onca did not recognise this mutation file.",
@@ -353,8 +365,13 @@ def read_mutations(path: Path, sample: str | None = None, *, build: GenomeBuild)
     with _open_text(path) as text:
         first_line = text.readline()
         text.seek(0)
-        fmt = _detect_format(path, first_line)
-        col, chosen, stated = _read_vcf(text, sample) if fmt == "vcf" else _read_maf(text, sample)
+        header_line = _to_maf_header(text)
+        fmt = _detect_format(path, first_line, header_line)
+        if fmt == "vcf":
+            text.seek(0)
+            col, chosen, stated = _read_vcf(text, sample)
+        else:
+            col, chosen, stated = _read_maf(text, sample)
     build_note = _check_build(stated, build)
     return MutationSet(
         snvs=tuple(col.snvs),

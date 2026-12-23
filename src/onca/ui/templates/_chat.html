@@ -6,7 +6,7 @@
 {% set chat_kind = chat_kind|default("analysis") %}
 <div id="chat" data-kind="{{ chat_kind }}" data-name="{{ name }}">
 <p class="muted">Answers come from this {{ chat_kind }} only. Research use only.</p>
-<p class="muted" id="chat-sent">Your question and a summary of the findings are sent over the internet to Anthropic's Claude model; not your segments, file names or sample name.</p>
+<p class="muted" id="chat-sent">Your question and a summary of the findings are sent over the internet to Anthropic's Claude model, including the genome positions of called regions. Your segments file, file names and sample name are not sent.</p>
 {% if key_line %}<p id="chat-key-line" class="chat-key-line">{{ key_line }}</p>{% endif %}
 <label class="chat-preview-toggle"><input type="checkbox" id="chat-preview"> Preview each request before it is sent</label>
 <ul id="chat-notes" class="chat-notes"></ul>

@@ -27,6 +27,9 @@ def test_analysis_page_says_what_chat_and_report_send(
     chat = html[html.index('id="chat-details"') :]
     assert f"A summary of the findings is {SENT}" in report
     assert f"Your question and a summary of the findings are {SENT}" in chat
+    for text in (report, chat):
+        assert "including the genome positions of called regions" in text
+        assert "not your segments" not in text
 
 
 def test_comparison_form_says_which_labels_are_sent(ui_client: TestClient, tmp_path: Path) -> None:

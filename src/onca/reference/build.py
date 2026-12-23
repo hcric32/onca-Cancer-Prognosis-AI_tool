@@ -27,6 +27,7 @@ from onca.tools.cin_signatures import (
     CinBackend,
     count_cn_events,
     has_rounded_copy_number,
+    is_partly_rounded,
 )
 from onca.tools.gene_cn import STATE_CODE, GeneCnTool
 from onca.tools.genome_state import PloidyTool, WgdTool
@@ -215,7 +216,8 @@ def build_reference(
                             p.sample_label,
                         )
                     continue
-                withheld = WITHHELD_ON_ROUNDED_INPUT if has_rounded_copy_number(p) else ()
+                rounded = has_rounded_copy_number(p) or is_partly_rounded(p)
+                withheld = WITHHELD_ON_ROUNDED_INPUT if rounded else ()
                 for sig, val in activities.items():
                     if sig in withheld:
                         continue

@@ -384,8 +384,8 @@ def _summary(
     genes: dict[str, dict[str, object]], amp: list[str], deep: list[str], n: int, covered: int
 ) -> str:
     """At most SHOWN_GENES genes: tumour-suppressor deep deletions and oncogene amplifications
-    are picked first; the rest are counted and left to data.amplified / data.deep_deleted. When some panel genes have no
-    segment, the summary says how many were covered."""
+    are picked first; the rest are counted and left to data.amplified / data.deep_deleted. When
+    some panel genes have no segment, the summary says how many were covered."""
     if not amp and not deep:
         if covered == 0:
             return f"None of the {n} panel genes is covered by a segment, so no gene was assessed."

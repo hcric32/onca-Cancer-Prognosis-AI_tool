@@ -313,6 +313,8 @@ def load_profile(
     purity: float | None = None,
     ploidy: float | None = None,
 ) -> TumourProfile:
+    if ploidy is not None and not (math.isfinite(ploidy) and ploidy > 0):
+        raise InputError(f"ploidy must be a number above 0 (got {ploidy:g}).")
     raw = path.read_bytes()
     df = _read_table(path)
     fmt = detect_format(df.columns)

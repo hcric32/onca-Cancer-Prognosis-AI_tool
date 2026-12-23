@@ -305,3 +305,16 @@ def test_unreadable_segment_files_are_plain_errors(tmp_path: Path) -> None:
     for path in (binary, cut, not_gz, empty):
         with pytest.raises(InputError, match="could not be read"):
             load_profile(path, GenomeBuild.GRCH38)
+
+
+# ING-11: only values that cannot be a ploidy are refused.
+@pytest.mark.parametrize("ploidy", [0.0, -1.0, float("inf"), float("nan")])
+def test_impossible_ploidy_is_a_plain_error(tmp_path: Path, ploidy: float) -> None:
+    with pytest.raises(InputError) as exc:
+        load_profile(write(tmp_path, "a.txt", ASCAT), GenomeBuild.GRCH38, ploidy=ploidy)
+    assert str(exc.value) == f"ploidy must be a number above 0 (got {ploidy:g})."
+
+
+def test_unusual_but_possible_ploidy_is_accepted(tmp_path: Path) -> None:
+    path = write(tmp_path, "a.txt", ASCAT)
+    assert load_profile(path, GenomeBuild.GRCH38, ploidy=0.4).ploidy == 0.4

@@ -177,3 +177,10 @@ def test_analysis_refuses_a_compare_parameter() -> None:
 
     with pytest.raises(ParamError, match=r"unknown parameter compare.region_overlap"):
         resolve_user_params({"compare.region_overlap": 0.8})
+
+
+def test_params_file_that_is_not_utf8_is_a_plain_error(tmp_path: Path) -> None:
+    path = tmp_path / "p.toml"
+    path.write_bytes("# caf\u00e9\n".encode("latin-1"))
+    with pytest.raises(P.ParamError, match=r"p\.toml is not plain text"):
+        P.load_params_file(path)

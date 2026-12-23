@@ -24,6 +24,11 @@
   var chatId = null;
   var jobId = null;
   var reopen = false;
+  var opening = false; // POST /chat/open is on its way
+  var restoring = null; // the id of a remembered chat whose history is on its way
+  var previewSaving = false; // a preview change is on its way
+  var previewChange = Promise.resolve(true); // the last one: whether it was made
+  var previewSet = false; // the user has used the preview box on this page
   var shownId = null; // the pending request id whose body is on screen
   var decidedId = null; // the last pending request id the user answered
   var storeKey = "onca-chat:" + kind + ":" + name;
@@ -81,10 +86,10 @@
     (list || []).forEach(function (n) { notesEl.appendChild(el("li", null, n)); });
   }
 
-  // A new chat is opened on the next question (after preview is changed or input attached).
+  // A new chat is opened on the next question (after input is attached).
   // While a question is being answered the reset waits until it is done.
   function reset() {
-    if (jobId) { reopen = true; return; }
+    if (jobId || opening) { reopen = true; return; }
     reopen = false;
     if (chatId) log.appendChild(el("p", "muted", "A new chat starts with the next question."));
     chatId = null;
@@ -92,12 +97,50 @@
     setNotes([]);
   }
 
+  // Preview is kept by the server and read before every request, so a change also applies to a
+  // question that is running. Until the server has confirmed it, the box shows the old value:
+  // it never shows a preview that is not in effect. Resolves to whether the change was made.
+  function setPreview(on) {
+    var id = chatId || restoring;
+    if (!id) return Promise.resolve(true); // no chat yet: the box is sent with the question
+    previewSaving = true;
+    previewBox.checked = !on;
+    var body = new FormData();
+    body.append("on", on ? "true" : "false");
+    previewChange = post("/chat/" + id + "/preview", body)
+      .then(function (res) {
+        if (res.ok) { previewBox.checked = res.data.preview === true; return true; }
+        if (!restarted(res.status)) showError(previewFailed(on));
+        return false;
+      })
+      .catch(function () { showError(previewFailed(on)); return false; })
+      .then(function (done) { previewSaving = false; return done; });
+    return previewChange;
+  }
+
+  // The chat id once any preview change under way has been made; null (send nothing) when it
+  // could not be made, which has been said on the page.
+  function previewSettled(id) {
+    return previewChange.then(function (done) {
+      previewChange = Promise.resolve(true);
+      return done ? id : null;
+    });
+  }
+
+  function previewFailed(on) {
+    return on
+      ? "Preview could not be turned on: requests are still sent without it."
+      : "Preview could not be turned off: it is still on.";
+  }
+
   function openChat() {
     if (chatId) return Promise.resolve(chatId);
     var body = new FormData();
     body.append("kind", kind);
     body.append("name", name);
-    body.append("preview", previewBox.checked ? "true" : "false");
+    var preview = previewBox.checked;
+    body.append("preview", preview ? "true" : "false");
+    opening = true;
     return post("/chat/open", body).then(function (res) {
       if (restarted(res.status)) return null;
       setNotes(res.data.notes);
@@ -107,8 +150,13 @@
       }
       chatId = res.data.chat;
       remember(chatId);
+      // The box was changed while the chat was opening: apply it before anything is sent.
+      if (previewBox.checked !== preview) setPreview(previewBox.checked);
       return chatId;
-    });
+    }).then(
+      function (id) { opening = false; return id; },
+      function (err) { opening = false; throw err; }
+    );
   }
 
   function lines(parent, items, prefix) {
@@ -266,7 +314,11 @@
 
   document.getElementById("chat-send").addEventListener("click", function () { decide(true); });
   document.getElementById("chat-cancel").addEventListener("click", function () { decide(false); });
-  previewBox.addEventListener("change", reset);
+  previewBox.addEventListener("change", function () {
+    if (previewSaving) { previewBox.checked = !previewBox.checked; return; }
+    previewSet = true;
+    setPreview(previewBox.checked);
+  });
 
   form.addEventListener("submit", function (event) {
     event.preventDefault();
@@ -275,10 +327,12 @@
     showError("");
     askButton.disabled = true;
     openChat()
+      .then(previewSettled)
       .then(function (id) {
         if (!id) { askButton.disabled = false; return; }
         var body = new FormData();
         body.append("text", question);
+        body.append("preview", previewBox.checked ? "true" : "false");
         return post("/chat/" + id + "/ask", body).then(function (res) {
           if (restarted(res.status)) { askButton.disabled = false; return; }
           if (!res.ok) {
@@ -302,6 +356,7 @@
   // Reopened page: show the turns this chat has answered, and wait for one still running.
   var restored = 0;
   function restore(saved) {
+    if (!chatId) restoring = saved;
     fetch("/chat/" + saved + "/history", { credentials: "same-origin" })
       .then(function (r) {
         if (r.status === 403) { showError(RESTARTED); return null; }
@@ -309,10 +364,11 @@
         return r.ok ? r.json() : null;
       })
       .then(function (data) {
+        restoring = null;
         if (!data) { askButton.disabled = false; return; }
         if (!chatId) {
           chatId = saved;
-          previewBox.checked = !!data.preview;
+          if (!previewSet) previewBox.checked = !!data.preview;
           setNotes(data.notes);
         }
         data.turns.slice(restored).forEach(showTurn);
@@ -335,7 +391,7 @@
           askButton.disabled = false;
         }
       })
-      .catch(function () { askButton.disabled = false; });
+      .catch(function () { restoring = null; askButton.disabled = false; });
   }
 
   var saved = remembered();

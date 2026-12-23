@@ -57,8 +57,17 @@ def open_chat(
 
 
 @router.post("/chat/{chat_id}/ask", response_model=None)
-def ask(request: Request, chat_id: str, text: Annotated[str, Form()] = "") -> JSONResponse:
+def ask(
+    request: Request,
+    chat_id: str,
+    text: Annotated[str, Form()] = "",
+    preview: Annotated[bool, Form()] = False,
+) -> JSONResponse:
+    """`preview` true turns preview on for this chat; false leaves it as it is, so a question
+    can never turn it off (only set_preview does)."""
     handle = _handle(request, chat_id)
+    if preview:
+        handle.preview = True
     question = text.strip()
     if not question:
         return _error("Type a question first.")
@@ -70,6 +79,14 @@ def ask(request: Request, chat_id: str, text: Annotated[str, Form()] = "") -> JS
         handle.busy.release()
         raise
     return JSONResponse({"job": job.id})
+
+
+@router.post("/chat/{chat_id}/preview")
+def set_preview(request: Request, chat_id: str, on: Annotated[bool, Form()]) -> JSONResponse:
+    """Turn preview on or off from the next request on, also while a question is running."""
+    handle = _handle(request, chat_id)
+    handle.preview = on
+    return JSONResponse({"preview": handle.preview})
 
 
 @router.post("/job/{job_id}/decide", response_model=None)

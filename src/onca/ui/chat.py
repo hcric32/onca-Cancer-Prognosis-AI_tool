@@ -94,7 +94,7 @@ class ChatHandle:
     name: str
     session: ChatSession
     audit: AuditLog
-    preview: bool
+    preview: bool  # read before every request: ChatHandle.preview may change mid-question
     rerun_off: str | None
     notes: list[str]
     busy: threading.Lock = field(default_factory=threading.Lock)
@@ -167,15 +167,19 @@ class ChatRegistry:
         with self._lock:
             return self._chats[chat_id]
 
-    def _gate(self, preview: bool, holder: list[ChatHandle]) -> tuple[EgressGate, AuditLog]:
+    def _gate(self, holder: list[ChatHandle]) -> tuple[EgressGate, AuditLog]:
         def confirm(request: ModelRequest) -> bool:
-            job = holder[0].job if holder else None
+            if not holder:
+                return False
+            if not holder[0].preview:
+                return True
+            job = holder[0].job
             if job is None:
                 return False
             return job.wait_for_decision(request.model_dump(mode="json"), PREVIEW_TIMEOUT_S)
 
         audit = AuditLog(default_audit_dir())
-        return EgressGate(make_adapter(), audit, confirm=confirm if preview else None), audit
+        return EgressGate(make_adapter(), audit, confirm=confirm), audit
 
     def _register(self, handle: ChatHandle, holder: list[ChatHandle]) -> ChatHandle:
         holder.append(handle)
@@ -194,7 +198,7 @@ class ChatRegistry:
         except ReferenceDataError as exc:
             raise ChatOpenError(f"Reference problem: {exc}") from exc
         holder: list[ChatHandle] = []
-        gate, audit = self._gate(preview, holder)
+        gate, audit = self._gate(holder)
         try:
             setup = single_session(
                 entry.path,
@@ -243,7 +247,7 @@ class ChatRegistry:
             if stored is not None:
                 inputs[ref.label] = stored
         holder: list[ChatHandle] = []
-        gate, audit = self._gate(preview, holder)
+        gate, audit = self._gate(holder)
         try:
             setup = comparison_session(
                 entry.path,

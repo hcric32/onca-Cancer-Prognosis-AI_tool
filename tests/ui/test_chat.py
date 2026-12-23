@@ -264,6 +264,54 @@ def test_decide_answers_only_the_request_shown(
     assert len(fake.requests) == 2
 
 
+def test_preview_turned_on_during_a_question_stops_its_next_request(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_analysis(tmp_path)
+    lookup = ToolCall(id="e", name="evidence", input={"finding": "wgd", "run": None})
+    reached, go = threading.Event(), threading.Event()
+
+    def first(_request: ModelRequest) -> Any:
+        reached.set()
+        assert go.wait(30)
+        return tool_response([lookup])
+
+    fake = use_fake(monkeypatch, [first, text_response(ANSWER)])
+    chat, _ = open_chat(ui_client)
+    job = ask(ui_client, chat, "Why is that the WGD call?")
+    assert reached.wait(30)  # the first request went out with preview off
+    r = ui_client.post(f"/chat/{chat}/preview", data={"on": "true"})
+    assert r.json() == {"preview": True}
+    assert ui_client.get(f"/chat/{chat}/history").json()["preview"] is True
+    go.set()
+    waiting = poll(ui_client, job, {"waiting", "done", "failed"})
+    assert waiting["state"] == "waiting" and len(fake.requests) == 1
+    # Turned off again: the request on screen still needs its answer.
+    ui_client.post(f"/chat/{chat}/preview", data={"on": "false"})
+    assert ui_client.get(f"/job/{job}").json()["state"] == "waiting"
+    cancel = {"send": "false", "pending_id": waiting["pending_id"]}
+    ui_client.post(f"/job/{job}/decide", data=cancel)
+    done = poll(ui_client, job, {"done", "failed"})
+    assert done["result"]["problem"] == "Not sent: declined at preview."
+    assert len(fake.requests) == 1
+
+
+def test_a_question_can_turn_preview_on_but_never_off(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_analysis(tmp_path)
+    fake = use_fake(monkeypatch, [])
+    chat, _ = open_chat(ui_client)
+    for sent in ("true", "false"):
+        r = ui_client.post(f"/chat/{chat}/ask", data={"text": "Ploidy?", "preview": sent})
+        waiting = poll(ui_client, r.json()["job"], {"waiting", "done", "failed"})
+        assert waiting["state"] == "waiting"
+        cancel = {"send": "false", "pending_id": waiting["pending_id"]}
+        ui_client.post(f"/job/{r.json()['job']}/decide", data=cancel)
+        poll(ui_client, r.json()["job"], {"done"})
+    assert fake.requests == []
+
+
 def test_preview_timeout_is_cancel(
     ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

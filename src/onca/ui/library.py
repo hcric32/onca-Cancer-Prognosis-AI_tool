@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from onca.compare.model import ComparisonFile
 from onca.compare.output import read_comparison
 from onca.compare.tumourset import CompareError
+from onca.qc import shown_level
 from onca.results import read_results
 from onca.ui.app import UiSettings
 
@@ -96,7 +97,7 @@ def _analysis(folder: Path) -> tuple[str, AnalysisEntry]:
         onca_version=results.onca_version,
         created=stamp[:10],
         has_evidence=(folder / "evidence" / "manifest.json").is_file(),
-        quality=quality_badge(results.qc.verdict if results.qc else None),
+        quality=quality_badge(shown_level(results.qc)),
     )
     return stamp, entry
 

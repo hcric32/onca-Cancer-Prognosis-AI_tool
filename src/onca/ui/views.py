@@ -38,7 +38,7 @@ from onca.evolution.display import (
 )
 from onca.findings_display import top_cin
 from onca.formatting import custom_params_note, licence_line, reference_line, tool_status_line
-from onca.qc import QCVerdictLevel, purity_note_lines, verdict_line_with_limits
+from onca.qc import QCVerdictLevel, purity_note_lines, shown_level, verdict_line_with_limits
 from onca.results import AnalysisResults, read_results
 from onca.subclonal_display import analysis_block
 from onca.tools.base import ToolStatus
@@ -284,7 +284,7 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
         reference_lines=_reference_lines(results),
         notes=_notes(results),
         quality=" ".join([verdict_line_with_limits(results.qc), *purity_note_lines(results.qc)]),
-        quality_level=results.qc.verdict if results.qc is not None else None,
+        quality_level=shown_level(results.qc),
         evolution_message=_evolution_message(results),
         evolution_rows=evidence_table_rows(results.evolution),
         evolution_table_note=gain_timing_note(results.evolution) or "",

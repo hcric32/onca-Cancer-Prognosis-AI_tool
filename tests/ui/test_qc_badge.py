@@ -17,7 +17,7 @@ from onca.ui.app import UiSettings
 from onca.ui.library import analysis_by_name
 from onca.ui.views import analysis_view
 from tests.helpers import busy_profile
-from tests.test_qc import many_hds, noisy_cut
+from tests.test_qc import many_hds, noisy_cut, x_only_profile
 
 OLD_RESULTS = Path(__file__).parent.parent / "data" / "results_pre_qc.json"
 
@@ -93,3 +93,16 @@ def test_passing_analysis_page_still_names_the_checks_it_cannot_run(
     write_bundle(bundle, out, out / "results.json")
     body = ui_client.get("/analysis/good").text
     assert "Input quality: passes." in body and html.escape(not_run_line()) in body
+
+
+def test_badge_is_not_checked_when_no_check_ran(ui_client: TestClient, tmp_path: Path) -> None:
+    profile = x_only_profile().model_copy(update={"purity": None})
+    results, bundle = run_analysis_with_evidence(profile, default_tools(), sensitivity=False)
+    out = tmp_path / "analyses" / "xonly"
+    out.mkdir(parents=True)
+    write_results(results, out / "results.json")
+    write_bundle(bundle, out, out / "results.json")
+    assert analysis_view(analysis_by_name(settings(tmp_path), "xonly")).quality_level is None
+    assert ">passes<" not in ui_client.get("/analysis/xonly").text
+    home = ui_client.get("/").text
+    assert ">not checked<" in home and ">passes<" not in home

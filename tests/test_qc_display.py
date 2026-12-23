@@ -20,9 +20,11 @@ from onca.figures.options import resolve_options
 from onca.qc import (
     NOT_RUN,
     QUALITY_NOT_RUN_TEXT,
+    assess_quality,
     check_table_markdown,
     not_run_line,
     purity_note_lines,
+    shown_level,
     verdict_line,
     verdict_line_with_limits,
 )
@@ -30,7 +32,7 @@ from onca.results import AnalysisResults, write_results
 from onca.tools.registry import default_tools
 from tests.helpers import any_bundle, busy_profile
 from tests.test_cin_signatures import FakeBackend
-from tests.test_qc import many_hds, noisy_cut
+from tests.test_qc import many_hds, noisy_cut, total_only_profile, x_only_profile
 
 OLD_RESULTS = Path(__file__).parent / "data" / "results_pre_qc.json"
 DRAFT = "draft thresholds, awaiting approval"
@@ -193,3 +195,29 @@ def test_purity_note_not_repeated_when_low_purity_warns():
         busy_profile().model_copy(update={"purity": 0.1}), default_tools(), sensitivity=False
     )
     assert purity_note_lines(results.qc) == []  # the warning sentence already carries it
+
+
+# REF-3: a pass never hides the checks that did not run (QC spec section 4.1)
+def test_verdict_line_names_the_checks_that_did_not_run():
+    clean = total_only_profile()  # no alleles, no purity
+    line = verdict_line(assess_quality(clean, None))
+    assert line == (
+        "Input quality: passes. Not checked: genome-doubling ambiguity (input has no "
+        "allele-specific copy number); low tumour purity (purity not supplied)."
+    )
+    known = busy_profile().model_copy(update={"purity": 0.7})
+    assert "Not checked" not in verdict_line(assess_quality(known, False))
+
+
+def test_verdict_line_when_no_check_ran():
+    verdict = assess_quality(x_only_profile().model_copy(update={"purity": None}), None)
+    line = verdict_line(verdict)
+    assert "passes" not in line
+    assert line == (
+        "Input quality: not checked. Not checked: impossible copy-number fit (no autosomal "
+        "segments); noisy profile (no autosomal segments); genome-doubling ambiguity (no "
+        "autosomal segments); low tumour purity (purity not supplied); near-normal profile (no "
+        "autosomal segments)."
+    )
+    assert shown_level(verdict) is None
+    assert shown_level(assess_quality(total_only_profile(), None)) == "passes"

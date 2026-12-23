@@ -33,12 +33,13 @@ def _strip_chr(name: object) -> str:
 
 def _join(
     snvs: pd.DataFrame, segs: pd.DataFrame, purity: float
-) -> tuple[pd.DataFrame, int, int, int]:
+) -> tuple[pd.DataFrame, int, int, int, int]:
     """Attach each eligible SNV to its segment.
 
     ``snvs`` has chr, pos, ref, alt, t_ref_count, t_alt_count; ``segs`` has chr, startpos,
     endpos, nMajor, nMinor. Returns the table and the counts: eligible SNVs, SNVs with no
-    covering segment, SNVs in a segment of total copy number 0."""
+    covering segment, SNVs in a segment whose major or minor copy number is missing, SNVs in a
+    segment of total copy number 0."""
     s = snvs.copy()
     s["chr"] = s["chr"].astype(str).map(_strip_chr)
     s = s[
@@ -65,9 +66,11 @@ def _join(
         p["minor_cn"] = h["nMinor"].to_numpy()
         rows.append(p)
     if not rows:
-        return pd.DataFrame(columns=TABLE_COLUMNS), n_eligible, n_eligible, 0
-    m = pd.concat(rows).dropna(subset=["major_cn", "minor_cn"])
+        return pd.DataFrame(columns=TABLE_COLUMNS), n_eligible, n_eligible, 0, 0
+    m = pd.concat(rows)
     n_no_segment = n_eligible - len(m)
+    m = m.dropna(subset=["major_cn", "minor_cn"])
+    n_no_alleles = n_eligible - n_no_segment - len(m)
     nonzero = (m["major_cn"] + m["minor_cn"]) >= 1
     n_zero = int((~nonzero).sum())
     m = m[nonzero]
@@ -86,7 +89,7 @@ def _join(
             "position": m["pos"].astype(int),
         }
     ).drop_duplicates("mutation_id")  # fmt: skip
-    return table.reset_index(drop=True), n_eligible, n_no_segment, n_zero
+    return table.reset_index(drop=True), n_eligible, n_no_segment, n_no_alleles, n_zero
 
 
 def pyclone_table(snvs: pd.DataFrame, segs: pd.DataFrame, purity: float) -> pd.DataFrame:
@@ -100,8 +103,9 @@ def join_with_overlap(
 ) -> tuple[pd.DataFrame, list[str], float | None]:
     """Join a tumour's SNVs to its copy-number segments for PyClone-VI.
 
-    ``purity`` defaults to the profile's. Segments without allele-specific copy number are
-    read as all one allele (major = total, minor = 0). Chromosome names are compared without a
+    ``purity`` defaults to the profile's. SNVs in segments without major and minor copy number
+    are dropped and counted: guessing the alleles can turn a clonal tumour into a subclonal
+    one. Chromosome names are compared without a
     ``chr`` prefix. Returns the table (PyClone-VI's columns plus chromosome and position) and
     the notes (dropped counts and the low-overlap note) and the share of eligible SNVs that fall
     inside a segment (None when there are no SNVs)."""
@@ -122,21 +126,29 @@ def join_with_overlap(
             "startpos": [s.start for s in profile.segments],
             "endpos": [s.end for s in profile.segments],
             "nMajor": [
-                round(s.major_cn) if s.major_cn is not None else round(s.total_cn)
+                round(s.major_cn) if s.major_cn is not None else float("nan")
                 for s in profile.segments
             ],
             "nMinor": [
-                round(s.minor_cn) if s.minor_cn is not None else 0 for s in profile.segments
+                round(s.minor_cn) if s.minor_cn is not None else float("nan")
+                for s in profile.segments
             ],
         }
     )
     if snvs.empty:
         return pd.DataFrame(columns=TABLE_COLUMNS), [], None
-    table, n_eligible, n_no_segment, n_zero = _join(snvs, segs, float("nan") if p is None else p)
+    table, n_eligible, n_no_segment, n_no_alleles, n_zero = _join(
+        snvs, segs, float("nan") if p is None else p
+    )
     notes: list[str] = []
     if n_no_segment:
         noun = "SNV" if n_no_segment == 1 else "SNVs"
         notes.append(f"Dropped {n_no_segment} {noun}: not inside any copy-number segment.")
+    if n_no_alleles:
+        noun = "SNV" if n_no_alleles == 1 else "SNVs"
+        notes.append(
+            f"Dropped {n_no_alleles} {noun}: their segment has no major and minor copy number."
+        )
     if n_zero:
         noun = "SNV" if n_zero == 1 else "SNVs"
         notes.append(f"Dropped {n_zero} {noun}: inside a segment with total copy number 0.")

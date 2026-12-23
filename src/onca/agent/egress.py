@@ -59,11 +59,19 @@ _DOB = re.compile(
 _SHORT_ID = 6  # identifiers at least this long match as substrings
 _MIN_PROTECTED_DIGITS = 4  # shorter all-digit values are not protected (Onca's own numbers)
 LABEL_COLLIDES = (
-    "The sample label in this results.json matches Onca's own pseudonym for the sample, "
-    "or is a long number, so it cannot be told apart from Onca's own text and every request "
-    "would be blocked. Re-run `onca analyse` with a different sample label (rename the input "
-    "file, or the sample in a multi-sample file). Nothing was sent."
+    "The sample label in this results.json also occurs in Onca's own text (such as a result "
+    "number or an arm name), or is a long number, so the two cannot be told apart and requests "
+    "are blocked. Give the sample a longer name of its own, such as the study name and the "
+    "sample number: rename the input file, or the sample in a multi-sample file, then re-run "
+    "`onca analyse` (and `onca compare`, for a comparison). Nothing was sent."
 )
+TUMOUR_LABEL_COLLIDES = (
+    "A tumour label in this comparison also occurs in Onca's own text (such as a result number "
+    "or an arm name), so the two cannot be told apart and requests are blocked. Compare the "
+    "tumours again with longer labels, or with primary, met or relapse. Nothing was sent."
+)
+# Names Onca gives its own results, re-runs and lookups (r1, x1, e1), and arm names.
+_ONCA_NAME = re.compile(r"[rxe]\d+|(?:\d{1,2}|x)[pq]")
 
 
 class OutboundPayload(BaseModel):
@@ -255,6 +263,7 @@ class EgressGate:
         identifier = bool(label) and not label.isalpha()  # plain words never block requests
         if identifier and (
             (label.isdigit() and len(label) >= _MIN_PROTECTED_DIGITS)
+            or _ONCA_NAME.fullmatch(_norm(label))
             or _id_pattern(label).search(_norm(Pseudonyms.SAMPLE))
         ):
             raise EgressBlocked(LABEL_COLLIDES)
@@ -263,6 +272,23 @@ class EgressGate:
             self._typed_labels.add(label)
         self.protect(*(r.result_id for r in results.tool_results.values()))
         self.protect(*(c.source_result_id for c in results.reference_comparisons))
+
+    def _label_collision(self, strings: Sequence[str]) -> str | None:
+        """The remedy when a sample or tumour label occurs in text to be sent, else None."""
+        for labels, remedy in (
+            (self._typed_labels, LABEL_COLLIDES),
+            (self._request_identifiers, TUMOUR_LABEL_COLLIDES),
+        ):
+            patterns = [_id_pattern(x) for x in labels]
+            if any(_hits(patterns, s) for s in strings):
+                return remedy
+        return None
+
+    def refuse_colliding_labels(self, text: str) -> None:
+        """Refuse a session whose own text holds a protected label: every request would be
+        blocked, so say so, with the remedy, before the first question."""
+        if (remedy := self._label_collision([text])) is not None:
+            raise EgressBlocked(remedy)
 
     def record_local(self, command: Command, text: str) -> None:
         """Audit something done on this machine only (nothing was sent to the model)."""
@@ -309,7 +335,8 @@ class EgressGate:
             raise self._block(
                 command,
                 outbound.model,
-                "Blocked: the request contained a protected identifier (sample name, input "
+                self._label_collision(list(_strings(content)))
+                or "Blocked: the request contained a protected identifier (sample name, input "
                 "hash, file path or result ID). Nothing was sent.",
             )
         if self._confirm is not None and not self._confirm(outbound.model_copy(deep=True)):

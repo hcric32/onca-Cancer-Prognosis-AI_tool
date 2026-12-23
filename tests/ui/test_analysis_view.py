@@ -17,6 +17,7 @@ from onca.ui.app import UiSettings
 from onca.ui.library import analysis_by_name
 from onca.ui.views import KEY_VALUE_IDS, FindingRow, analysis_view
 from tests.compare.helpers import analysed
+from tests.helpers import drop_checksums
 
 
 def settings(tmp_path: Path) -> UiSettings:
@@ -66,6 +67,7 @@ def test_header_and_numbers_match_results(ui_client: TestClient, tmp_path: Path)
 
 def test_badges_from_evidence(tmp_path: Path) -> None:
     path = make(tmp_path, params={"arm.gain_offset": 0.6})
+    drop_checksums(path.parent / "evidence")
     findings_path = path.parent / "evidence" / "findings.json"
     data = json.loads(findings_path.read_text(encoding="utf-8"))
     target = next(f for f in data if f["id"].startswith("gene:"))
@@ -150,6 +152,7 @@ def test_not_validated_badge_on_the_right_values(tmp_path: Path) -> None:
 
 def test_borderline_wgd_key_number(tmp_path: Path) -> None:
     path = make(tmp_path)
+    drop_checksums(path.parent / "evidence")
     findings_path = path.parent / "evidence" / "findings.json"
     data = json.loads(findings_path.read_text(encoding="utf-8"))
     next(f for f in data if f["id"] == "wgd")["borderline"] = True

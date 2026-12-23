@@ -25,6 +25,7 @@ _SNVS_AT_RISK = (
     "results.json, and a rebuild would delete it. Re-run `onca analyse` with the mutations file, "
     "or move snvs.csv out of the evidence folder first."
 )
+_CHANGED = "its content changed after Onca wrote it"
 _FINDINGS = TypeAdapter(list[Finding])
 
 
@@ -68,7 +69,17 @@ def _fill(tmp: Path, bundle: EvidenceBundle, results_sha256: str) -> None:
     (tmp / "findings.json").write_text(
         json.dumps(findings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
-    manifest = bundle.manifest.model_copy(update={"results_sha256": results_sha256})
+    tables = {
+        name: info.model_copy(update={"sha256": _sha256(tmp / f"{name}.csv")})
+        for name, info in bundle.manifest.tables.items()
+    }
+    manifest = bundle.manifest.model_copy(
+        update={
+            "results_sha256": results_sha256,
+            "findings_sha256": _sha256(tmp / "findings.json"),
+            "tables": tables,
+        }
+    )
     (tmp / "manifest.json").write_text(
         json.dumps(manifest.model_dump(mode="json"), indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
@@ -99,6 +110,7 @@ def _kept_snvs(evidence_dir: Path, results_sha256: str) -> list[dict[str, Any]]:
         belongs = (
             manifest["results_sha256"] == results_sha256
             and manifest["tables"]["snvs"]["rows"] == len(rows)
+            and manifest["tables"]["snvs"].get("sha256") in (None, "", _sha256(path))
             and header == list(COLUMNS["snvs"])
             and all(None not in r and None not in r.values() for r in rows)
         )
@@ -173,6 +185,8 @@ def read_bundle(evidence_dir: Path, results_path: Path) -> EvidenceBundle:
         manifest = Manifest.model_validate(raw)
         name = "findings.json"
         findings = _FINDINGS.validate_json((evidence_dir / name).read_text(encoding="utf-8"))
+        if manifest.findings_sha256 not in ("", _sha256(evidence_dir / name)):
+            raise _damaged(name, _CHANGED)
         name = results_path.name
         digest = _sha256(results_path)
     except (OSError, json.JSONDecodeError, ValidationError, csv.Error, UnicodeDecodeError) as e:
@@ -182,16 +196,25 @@ def read_bundle(evidence_dir: Path, results_path: Path) -> EvidenceBundle:
             "mismatch",
             f"This evidence belongs to a different analysis than {results_path.name}. {_REBUILD}",
         )
+    if unlisted := [t for t in COLUMNS if t not in manifest.tables]:
+        raise _damaged("manifest.json", f"it does not list {', '.join(unlisted)}")
     tables: dict[TableName, list[dict[str, Any]]] = {}
     for table, info in manifest.tables.items():
         name = f"{table}.csv"
         try:
             with (evidence_dir / name).open(encoding="utf-8", newline="") as fh:
-                rows = list(csv.DictReader(fh))
+                reader = csv.DictReader(fh)
+                rows = list(reader)
+                header = list(reader.fieldnames or [])
+            digest = _sha256(evidence_dir / name)
         except (OSError, csv.Error, UnicodeDecodeError) as e:
             raise _damaged(name, e) from e
         if len(rows) != info.rows:
             raise _damaged(name, f"expected {info.rows} rows, found {len(rows)}")
+        if info.sha256 not in ("", digest):
+            raise _damaged(name, _CHANGED)
+        if header != list(COLUMNS.get(cast(TableName, table), header)):
+            raise _damaged(name, "its columns are not the expected ones")
         tables[cast(TableName, table)] = [dict(r) for r in rows]
     try:
         return EvidenceBundle(manifest=manifest, findings=findings, tables=tables)

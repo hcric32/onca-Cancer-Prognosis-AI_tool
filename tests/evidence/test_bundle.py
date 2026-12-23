@@ -12,7 +12,7 @@ from onca.evidence.ensure import NeedsInput, ensure_bundle
 from onca.evidence.model import COLUMNS
 from onca.results import read_results, write_results
 from onca.tools.registry import default_tools
-from tests.helpers import busy_profile
+from tests.helpers import busy_profile, drop_checksums
 from tests.test_cin_signatures import FakeBackend
 
 
@@ -155,3 +155,46 @@ def test_rebuild_refuses_when_results_were_replaced_meanwhile(
         ensure_bundle(rp, results, tmp_path / "input.tsv")
     assert e.value.kind == "mismatch"
     assert (ev / "manifest.json").read_bytes() == before
+
+
+def _manifest(ev: Path) -> dict[str, Any]:
+    raw: dict[str, Any] = json.loads((ev / "manifest.json").read_text(encoding="utf-8"))
+    return raw
+
+
+def _refused_as_damaged(ev: Path, rp: Path, name: str) -> None:
+    with pytest.raises(EvidenceError, match=name) as e:
+        read_bundle(ev, rp)
+    assert e.value.kind == "damaged"
+
+
+@pytest.mark.parametrize("name", ["genes.csv", "findings.json"])
+def test_changed_content_is_damaged(tmp_path: Path, name: str) -> None:
+    ev, rp = _written(tmp_path)
+    text = (ev / name).read_text(encoding="utf-8")
+    assert "CCND1" in text
+    (ev / name).write_text(text.replace("CCND1", "CCND9"), encoding="utf-8")  # same row count
+    _refused_as_damaged(ev, rp, name)
+
+
+def test_manifest_without_a_table_is_damaged(tmp_path: Path) -> None:
+    ev, rp = _written(tmp_path)
+    manifest = _manifest(ev)
+    del manifest["tables"]["regions"]
+    (ev / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (ev / "regions.csv").unlink()
+    _refused_as_damaged(ev, rp, "regions")
+
+
+def test_bundle_without_recorded_checksums_still_reads(tmp_path: Path) -> None:
+    ev, rp = _written(tmp_path)
+    drop_checksums(ev)
+    assert read_bundle(ev, rp).tables["genes"]
+
+
+def test_wrong_header_is_damaged_without_checksums(tmp_path: Path) -> None:
+    ev, rp = _written(tmp_path)
+    drop_checksums(ev)
+    text = (ev / "genes.csv").read_text(encoding="utf-8")
+    (ev / "genes.csv").write_text(text.replace("symbol,", "name,", 1), encoding="utf-8")
+    _refused_as_damaged(ev, rp, "genes.csv")

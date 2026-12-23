@@ -373,7 +373,7 @@ def test_ensure_bundle_keeps_the_snv_rows(tmp_path: Path, monkeypatch: pytest.Mo
     assert (folder / "snvs.csv").read_bytes() == before
 
 
-@pytest.mark.parametrize("harm", ["other_results", "no_manifest", "lost_row", "cut_row"])
+@pytest.mark.parametrize("harm", ["other_results", "no_manifest", "lost_row", "cut_row", "edited"])
 def test_rebuild_refuses_to_delete_snv_rows_it_cannot_match(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harm: str
 ) -> None:
@@ -385,6 +385,8 @@ def test_rebuild_refuses_to_delete_snv_rows_it_cannot_match(
         (folder / "manifest.json").unlink()
     elif harm == "lost_row":
         table.write_text("\n".join(table.read_text().splitlines()[:-1]) + "\n")
+    elif harm == "edited":
+        table.write_text(table.read_text().replace(",75,25,", ",70,30,", 1))
     else:
         table.write_text(table.read_text().rstrip("\n").rsplit(",", 2)[0] + "\n")
     before = table.read_bytes()

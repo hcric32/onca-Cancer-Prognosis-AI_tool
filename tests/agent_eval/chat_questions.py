@@ -112,7 +112,8 @@ def depth_checks(
     cited = {c for claim in turn.claims for c in claim.citations}
     unvalidated = {n for claim in turn.claims for n in claim.unvalidated}
     return {
-        "used_tool": any(r["tool"] == q.tool for r in results),
+        "answered": bool(turn.claims),
+        "used_tool": any(r["tool"] == q.tool and not r.get("is_error") for r in results),
         "cited_lookup": (not q.cites_lookup)
         or any(c in refs or _LOOKUP_VALUE.match(c) for c in cited),
         "nothing_removed_for_rules": not any(r.reason in RULE_REASONS for r in turn.removed),

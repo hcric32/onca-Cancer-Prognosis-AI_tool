@@ -22,6 +22,27 @@
 *.cnv.somatic.tsv
 results.json
 comparison.json
+*.bcf.gz
+*.bam.gz
+*.bai.gz
+*.cram.gz
+*.crai.gz
+*.seg.gz
+*.bedpe.gz
+*.maf.gz
+*.segments.txt.gz
+*.cns.gz
+*.cnr.gz
+*.cncf.gz
+*.cncf.txt.gz
+*.cnv.somatic.tsv.gz
+results.json.gz
+comparison.json.gz
+# Onca's written reports name the sample (the page template is not one)
+report.md
+report.json
+report.html
+!/src/onca/ui/templates/report.html
 *.parquet
 /data/
 onca-data/

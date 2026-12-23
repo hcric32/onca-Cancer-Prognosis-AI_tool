@@ -6,6 +6,7 @@ import pytest
 from onca import validation_status
 from onca.analysis import run_analysis
 from onca.errors import ReferenceDataError
+from onca.genome import AUTOSOMES
 from onca.reference.store import (
     ReferenceManifest,
     ReferenceStore,
@@ -18,7 +19,7 @@ from onca.reference.store import (
 from onca.tools.aneuploidy import AneuploidyTool
 from onca.tools.genome_state import PloidyTool, WgdTool
 from onca.tools.registry import default_tools
-from tests.helpers import busy_profile, uniform_profile
+from tests.helpers import busy_profile, make_profile, uniform_profile
 from tests.test_cin_signatures import FakeBackend
 
 
@@ -234,3 +235,10 @@ def test_every_comparable_feature_survives_the_load_filter() -> None:
     assert all(is_comparable_feature(f) for f in features)
     assert is_comparable_feature("cin_signatures.CX3")
     assert not is_comparable_feature("gene_cn.state.ERBB2")
+
+
+def test_no_callable_arm_gives_no_aneuploidy_percentile() -> None:
+    """TOOL-3: a sparse file used to be ranked against TCGA with a score of 0."""
+    sparse = make_profile([(c, 30_000_001, 32_000_000, 2.0, 1.0, 1.0) for c in AUTOSOMES])
+    features = comparable_features(run_analysis(sparse, default_tools(FakeBackend())))
+    assert "aneuploidy.score" not in features and "wgii.wgii" in features

@@ -40,3 +40,19 @@ def test_tetraploid_uniform_is_zero() -> None:
 def test_few_chromosomes_flagged() -> None:
     r = execute_tool(WgiiTool(), make_profile([("1", 1, 1_000_000, 3.0, None, None)]))
     assert "low_genome_coverage" in r.qc_flags and r.data["chromosomes_used"] == 1
+
+
+def _targets(cn: float = 2.0) -> list[SegmentSpec]:
+    """2 Mb on every autosome: 44 Mb of about 2,875 Mb, so about 2% of the autosomal genome."""
+    return [(c, 30_000_001, 32_000_000, cn, 1.0, cn - 1.0) for c in AUTOSOMES]
+
+
+def test_all_chromosomes_touched_but_barely_covered_is_flagged() -> None:
+    r = execute_tool(WgiiTool(), make_profile(_targets()))
+    assert r.data["chromosomes_used"] == 22 and "low_genome_coverage" in r.qc_flags
+    assert "Segments cover 2% of the autosomal genome." in r.summary
+
+
+def test_full_coverage_has_no_coverage_note() -> None:
+    r = execute_tool(WgiiTool(), uniform_profile(1, 1))
+    assert r.qc_flags == [] and "Segments cover" not in r.summary

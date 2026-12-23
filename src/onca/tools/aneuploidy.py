@@ -7,6 +7,7 @@ from typing import Any
 
 from onca import params as P
 from onca.annotation import TAYLOR_ARMS, arms
+from onca.errors import InsufficientDataError
 from onca.evidence.model import (
     Pointer,
     Source,
@@ -17,6 +18,7 @@ from onca.evidence.model import (
 )
 from onca.evidence.segments import segment_id
 from onca.models import InputField, TumourProfile
+from onca.precision import display
 from onca.tools.base import Param, ToolOutput
 from onca.tools.genome_state import ploidy_and_baseline
 
@@ -149,6 +151,13 @@ class AneuploidyTool:
         gained_arms = [a for a in TAYLOR_ARMS if calls[a] == "gain"]
         lost_arms = [a for a in TAYLOR_ARMS if calls[a] == "loss"]
         called = sum(1 for v in calls.values() if v != "not_called")
+        if called == 0:
+            enough = sum(1 for r in rows if r["covered_fraction"] >= min_cov)
+            raise InsufficientDataError(
+                "No chromosome arm could be called gained, lost or neutral, so there is no "
+                f"aneuploidy score: {enough} of {len(rows)} arms have segments over at least "
+                f"{display('fraction', min_cov)} of their length."
+            )
         score = len(gained_arms) + len(lost_arms)
         parts = []
         if gained_arms:

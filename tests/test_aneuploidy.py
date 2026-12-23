@@ -62,7 +62,7 @@ def test_low_coverage_arm_is_not_called_and_flagged() -> None:
     ]
     r = execute_tool(AneuploidyTool(), make_profile(specs))
     assert r.data["calls"]["1p"] == "not_called" and r.data["calls"]["1q"] == "not_called"
-    only_chr1 = make_profile([("1", 1, 50_000_000, 3.0, None, None)])
+    only_chr1 = make_profile([("1", 1, 100_000_000, 3.0, None, None)])  # most of 1p, no 1q
     r2 = execute_tool(AneuploidyTool(), only_chr1)
     assert "few_arms_called" in r2.qc_flags
 
@@ -114,3 +114,21 @@ def test_arm_call_boundaries(numerator: int, denominator: int, expected: str) ->
     calls, gained, length = _partly_gained_5p(numerator, denominator)
     assert gained / length == numerator / denominator
     assert calls["5p"] == expected
+
+
+# TOOL-3: nothing measured is not a real zero
+def test_no_arm_with_enough_coverage_is_skipped_not_scored_zero() -> None:
+    sparse = make_profile([(c, 30_000_001, 32_000_000, 2.0, 1.0, 1.0) for c in AUTOSOMES])
+    r = execute_tool(AneuploidyTool(), sparse)
+    assert r.status is ToolStatus.SKIPPED and r.data == {}
+    assert r.reason is not None
+    assert "No chromosome arm could be called" in r.reason
+    assert "0 of 39 arms have segments over at least 50% of their length" in r.reason
+
+
+def test_one_callable_arm_is_still_scored() -> None:
+    a = next(x for x in arms(B) if x.name == "8q")
+    r = execute_tool(AneuploidyTool(), make_profile([("8", a.start, a.end, 2.0, None, None)]))
+    assert r.status is ToolStatus.OK
+    assert r.data["score"] == 0 and r.data["arms_called"] == 1
+    assert "0 of 1 callable chromosome arms" in r.summary

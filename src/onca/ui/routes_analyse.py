@@ -11,9 +11,9 @@ import uuid
 import zipfile
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from onca.errors import InputError, ReferenceDataError
@@ -24,10 +24,11 @@ from onca.genome import GenomeBuild, parse_build
 from onca.ingest.formats import load_profile
 from onca.ingest.mutations import read_mutations
 from onca.params import PARAMS, ParamError, number_text, parse_set, resolve_user_params
-from onca.reference.store import load_default_reference
+from onca.reference.store import PANCAN, load_default_reference
 from onca.results import read_results, write_results
 from onca.tools.base import Param
 from onca.tools.registry import default_tools
+from onca.type_panel import load_type_panel
 from onca.ui.app import UiSettings, render
 from onca.ui.jobs import Job
 from onca.ui.library import analyses_dir
@@ -42,6 +43,8 @@ ASSAYS = {
     "not_stated": "Not stated",
 }
 REFERENCE_SUBDIR = ("reference", "ascat_tcga_hg19")
+CHOOSE_BUILD = "Choose a genome build."
+CHOOSE_TYPE = 'Choose a cancer type from the list, or "Not in the list (pan-cancer only)".'
 NOT_RESULTS = "This zip is not an Onca results folder."
 MAX_UNZIPPED_BYTES = 200_000_000
 SAMPLES_PREFIX = "Samples in file: "
@@ -93,17 +96,32 @@ def _reference_codes(settings: UiSettings) -> list[str] | None:
     return store.cancer_types() if store is not None else None
 
 
+def _cancer_types(reference: list[str] | None) -> list[str]:
+    """The codes the form offers: every type Onca can compare a tumour with."""
+    return sorted({*(reference or []), *load_type_panel().types} - {PANCAN})
+
+
 def _bad(message: str) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=400)
 
 
 @router.get("/analyse", response_class=HTMLResponse)
-def analyse_form(request: Request) -> HTMLResponse:
+def analyse_form(request: Request, from_: Annotated[str, Query(alias="from")] = "") -> HTMLResponse:
+    """The empty form, or (`from`: a job id) the form as it was sent for that analysis."""
     settings: UiSettings = request.app.state.settings
+    reference = _reference_codes(settings)
+    try:
+        form = request.app.state.jobs.get(from_).form
+    except KeyError:
+        form = None
     return render(
         request,
         "analyse.html",
-        cancer_types=_reference_codes(settings),
+        cancer_types=_cancer_types(reference),
+        no_reference=reference is None,
+        pancan=PANCAN,
+        kept=form is not None,
+        form=form or {"assay": "not_stated", "params": {}},
         params=list(PARAMS.values()),
         number_text=number_text,
         # "Not stated" (the default) first, then the rest in ASSAYS order.
@@ -125,7 +143,7 @@ def _optional_float(raw: str, what: str) -> float | None:
 def start_analysis(
     request: Request,
     file: Annotated[UploadFile, File()],
-    build: Annotated[str, Form()],
+    build: Annotated[str, Form()] = "",
     cancer_type: Annotated[str, Form()] = "",
     sample: Annotated[str, Form()] = "",
     purity: Annotated[str, Form()] = "",
@@ -137,13 +155,17 @@ def start_analysis(
 ) -> JSONResponse:
     settings: UiSettings = request.app.state.settings
     try:
+        if not build.strip():
+            raise InputError(CHOOSE_BUILD)
         genome = parse_build(build)
         purity_value = _optional_float(purity, "Purity")
         ploidy_value = _optional_float(ploidy, "Ploidy")
         if (problem := purity_problem(purity_value)) is not None:
             raise InputError(problem)
-        if not cancer_type.strip():
-            raise InputError("Choose a cancer type.")
+        code = cancer_type.strip().upper()
+        known = code == PANCAN or code in load_type_panel().types
+        if not known and code not in (_reference_codes(settings) or []):
+            raise InputError(CHOOSE_TYPE)
         user_params = resolve_user_params(parse_set(set_ or []))
         if assay not in ASSAYS:
             raise InputError(
@@ -172,7 +194,7 @@ def start_analysis(
             job,
             stored,
             genome,
-            cancer_type.strip(),
+            code,
             sample.strip() or None,
             purity_value,
             ploidy_value,
@@ -183,7 +205,18 @@ def start_analysis(
             assay,
         )
 
-    job = request.app.state.jobs.submit("analyse", run)
+    form: dict[str, Any] = {
+        "build": str(genome),
+        "cancer_type": code,
+        "sample": sample,
+        "purity": purity,
+        "ploidy": ploidy,
+        "assay": assay,
+        "mutation_sample": mutation_sample,
+        "mutations": has_mutations,
+        "params": dict(item.split("=", 1) for item in set_ or []),
+    }
+    job = request.app.state.jobs.submit("analyse", run, form=form)
     return JSONResponse({"job": job.id})
 
 
@@ -295,11 +328,12 @@ def _analyse_stored(
 def list_samples(
     request: Request,
     file: Annotated[UploadFile, File()],
-    build: Annotated[str, Form()] = "GRCh38",
+    build: Annotated[str, Form()] = "",
 ) -> JSONResponse:
     settings: UiSettings = request.app.state.settings
     try:
-        genome = parse_build(build)
+        # Only the sample names are read here, so the build may still be unchosen.
+        genome = parse_build(build) if build else GenomeBuild.GRCH38
         stored = store_upload(settings, file)
     except (ValueError, UploadError) as exc:
         return _bad(str(exc))
@@ -414,6 +448,8 @@ def back_link(job: Job) -> tuple[str, str]:
     """Where the job page leads back to, and what the link says."""
     if job.back is not None:
         return job.back, "Back to the analysis"
+    if job.form is not None:
+        return f"/analyse?from={job.id}", "Back to the form"
     if job.kind in ("analyse", "import"):
         return "/analyse", "Back to the form"
     if job.kind == "compare":

@@ -246,3 +246,97 @@ def test_windows_path_file_name_labels_like_the_cli(ui_client: TestClient, tmp_p
     )
     job = finish(ui_client, resp.json()["job"])
     assert job.redirect is not None and job.redirect.startswith("/analysis/tumour-")
+
+
+def _select(html: str, name: str) -> str:
+    start = html.index(f'<select id="{name}"')
+    return html[start : html.index("</select>", start)]
+
+
+@pytest.mark.parametrize("name", ["build", "cancer_type"])
+def test_form_starts_with_nothing_chosen(ui_client: TestClient, name: str) -> None:
+    select = _select(ui_client.get("/analyse").text, name)
+    assert " required" in select.split(">")[0]
+    first = select.split("<option")[1]
+    assert first.startswith(' value=""') and "selected" in first
+    assert select.count("selected") == 1
+
+
+def test_form_offers_not_in_the_list_and_no_free_text(ui_client: TestClient) -> None:
+    html = ui_client.get("/analyse").text
+    select = _select(html, "cancer_type")
+    assert '<option value="PANCAN">Not in the list (pan-cancer only)</option>' in select
+    assert '<option value="UVM">UVM</option>' in select
+    assert '<input type="text" id="cancer_type"' not in html
+
+
+def test_unchosen_build_or_cancer_type_refused(ui_client: TestClient, tmp_path: Path) -> None:
+    seg = segments_bytes(tmp_path)
+    no_build = post_analysis(ui_client, seg, build="")
+    assert (no_build.status_code, no_build.json()) == (400, {"error": "Choose a genome build."})
+    files = {"file": ("tumour.tsv", seg)}
+    left_out = ui_client.post("/analyse", data={"cancer_type": "BRCA"}, files=files)
+    assert (left_out.status_code, left_out.json()) == (400, {"error": "Choose a genome build."})
+    no_type = post_analysis(ui_client, seg, cancer_type=" ")
+    assert no_type.status_code == 400
+    assert no_type.json()["error"].startswith("Choose a cancer type")
+    assert not (tmp_path / "analyses").exists()
+
+
+def test_cancer_type_not_in_the_list_refused_without_a_guess(
+    ui_client: TestClient, tmp_path: Path
+) -> None:
+    resp = post_analysis(ui_client, segments_bytes(tmp_path), cancer_type="RCC")
+    assert resp.status_code == 400
+    assert "Not in the list" in resp.json()["error"]
+
+
+def test_pan_cancer_choice_runs(ui_client: TestClient, tmp_path: Path) -> None:
+    resp = post_analysis(ui_client, segments_bytes(tmp_path), cancer_type="PANCAN")
+    job = finish(ui_client, resp.json()["job"])
+    assert job.state == "done", job.error
+    page = ui_client.get(str(job.redirect)).text
+    assert "pan-cancer only (no TCGA cancer type chosen)" in page
+
+
+def test_failed_analysis_keeps_the_form(ui_client: TestClient) -> None:
+    resp = post_analysis(
+        ui_client,
+        b"this is not a segments file\n",
+        build="GRCh37",
+        cancer_type="PRAD",
+        sample='S"1',
+        purity="0.7",
+        ploidy="3.1",
+        assay="wgs",
+        mutation_sample="TUM-9",
+        set=["arm.gain_offset=0.6"],
+    )
+    job = finish(ui_client, resp.json()["job"])
+    assert job.state == "failed"
+    back = ui_client.get(f"/job/{job.id}").json()["back"]
+    assert back == f"/analyse?from={job.id}"
+    assert f'href="{back}"' in ui_client.get(f"/job/{job.id}/page").text
+    html = ui_client.get(back).text
+    assert '<option value="GRCh37" selected>' in _select(html, "build")
+    assert '<option value="PRAD" selected>' in _select(html, "cancer_type")
+    assert '<option value="wgs" selected>' in _select(html, "assay")
+    for name, value in (
+        ("sample", "S&#34;1"),
+        ("purity", "0.7"),
+        ("ploidy", "3.1"),
+        ("mutation_sample", "TUM-9"),
+    ):
+        assert f'name="{name}" value="{value}"' in html
+    assert 'data-param="arm.gain_offset" value="0.6"' in html
+    assert "Choose the file again" in html
+    # An unknown job gives the empty form.
+    assert "selected>GRCh37" not in ui_client.get("/analyse?from=nope").text
+
+
+def test_samples_listed_before_a_build_is_chosen(ui_client: TestClient) -> None:
+    text = "sample\tchromosome\tstart\tend\ttotal_cn\nA1\t1\t1\t1000\t2\nB2\t1\t1\t1000\t3\n"
+    resp = ui_client.post(
+        "/analyse/samples", data={"build": ""}, files={"file": ("m.tsv", text.encode())}
+    )
+    assert resp.json() == {"samples": ["A1", "B2"]}

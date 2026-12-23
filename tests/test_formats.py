@@ -279,6 +279,13 @@ def test_rows_with_several_unnamed_columns_are_refused(tmp_path: Path) -> None:
         load_profile(write(tmp_path, "m.tsv", text), GenomeBuild.GRCH38)
 
 
+def test_rows_ending_in_an_extra_separator_are_refused_plainly(tmp_path: Path) -> None:
+    # pandas reads these like row names, which shifts every column by one.
+    text = ASCAT.replace("\n", "\t\n").replace("nMinor\t\n", "nMinor\n")
+    with pytest.raises(InputError, match="extra separator"):
+        load_profile(write(tmp_path, "t.txt", text), GenomeBuild.GRCH38)
+
+
 # ING-10: malformed files give an input message, never a traceback.
 def test_header_only_file_with_a_sample_column(tmp_path: Path) -> None:
     with pytest.raises(InputError, match="no copy-number segments"):

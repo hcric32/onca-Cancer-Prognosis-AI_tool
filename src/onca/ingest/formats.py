@@ -164,6 +164,8 @@ def _read_table(path: Path) -> pd.DataFrame:
         ) from exc
     if isinstance(df.index, pd.MultiIndex):
         raise InputError("This file has rows with more columns than its header.")
+    if not isinstance(df.index, pd.RangeIndex) and len(df) and (df.iloc[:, -1] == "").all():
+        raise InputError("Each row in this file ends with an extra separator; remove it.")
     # One column more than the header is R's row names (write.table), which pandas takes as the
     # index. Number the rows by position instead.
     return df.reset_index(drop=True)

@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import os
 import shutil
+import uuid
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -42,9 +43,9 @@ def write_files(folder: Path, texts: Mapping[str, str]) -> None:
     for name in texts:
         if (folder / name).is_dir():
             raise IsADirectoryError(f"{folder / name} is a folder")
-    pid = os.getpid()
-    new = {name: folder / f".{name}.tmp-{pid}" for name in texts}
-    old = {name: folder / f".{name}.old-{pid}" for name in texts}
+    tag = uuid.uuid4().hex  # not the process id: two jobs of one server may write at once
+    new = {name: folder / f".{name}.tmp-{tag}" for name in texts}
+    old = {name: folder / f".{name}.old-{tag}" for name in texts}
     placed: list[str] = []
     try:
         for name, text in texts.items():

@@ -12,7 +12,7 @@ from onca.evidence.ensure import NeedsInput, ensure_bundle
 from onca.evidence.model import COLUMNS
 from onca.results import read_results, write_results
 from onca.tools.registry import default_tools
-from tests.helpers import busy_profile, drop_checksums
+from tests.helpers import busy_profile, drop_checksums, make_profile
 from tests.test_cin_signatures import FakeBackend
 
 
@@ -35,9 +35,18 @@ def test_round_trip_and_columns(tmp_path: Path) -> None:
 
 
 def test_full_precision_floats(tmp_path: Path) -> None:
-    ev, _ = _written(tmp_path)
-    text = (ev / "segments.csv").read_text(encoding="utf-8")
-    assert "\r" not in text and ("true" in text or "false" in text)
+    cn = 2.1234567890123457  # 17 significant digits: any rounding on the way to disk shows
+    results, bundle = run_analysis_with_evidence(
+        make_profile([("1", 1, 100_000_000, cn, 1.1234567890123457, 1.0)]),
+        default_tools(FakeBackend()),
+    )
+    rp = tmp_path / "results.json"
+    write_results(results, rp)
+    ev = write_bundle(bundle, tmp_path, rp)
+    assert "\r" not in (ev / "segments.csv").read_bytes().decode("utf-8")
+    row = read_bundle(ev, rp).tables["segments"][0]
+    assert row["total_cn"] == "2.1234567890123457"
+    assert row["major_cn"] == "1.1234567890123457"
 
 
 def test_mismatched_results_refused(tmp_path: Path) -> None:

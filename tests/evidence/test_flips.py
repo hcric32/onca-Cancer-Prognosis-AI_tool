@@ -171,12 +171,26 @@ def test_direction_skips_and_few_reruns(monkeypatch) -> None:  # type: ignore[no
         return orig(*a, **k)
 
     monkeypatch.setattr(fl, "execute_tool_with_evidence", wrap)
-    bundle = _bundle(_shape_profile())
-    for f in bundle.findings:
-        if f.flip_point and f.call == "loss":
-            assert f.flip_point.above is None
-        if f.flip_point and f.call == "gain" and f.id.startswith(("arm:", "gene:")):
-            assert f.flip_point.below is None or f.flip_point.below_call is not None
+    # 3 of 2 copies on chr 7 (gain) and 1 on chr 9 (loss), beside the chr 6 amplifications.
+    shape = _shape_profile()
+    extra = make_profile(
+        [("7", 1, 159 * MB, 3.0, 2.0, 1.0), ("9", 1, 138 * MB, 1.0, 1.0, 0.0)]
+    ).segments
+    bundle = _bundle(shape.model_copy(update={"segments": (*shape.segments, *extra)}))
+    flips = {f.id: f.flip_point for f in bundle.findings if f.flip_point and f.call is not None}
+    calls = {f.id: f.call for f in bundle.findings}
+    losses = [i for i in flips if calls[i] == "loss"]
+    arm_gains = [i for i in flips if calls[i] == "gain" and i.startswith("arm:")]
+    gene_gains = [i for i in flips if calls[i] == "gain" and i.startswith("gene:")]
+    assert losses and arm_gains and gene_gains
+    # A higher baseline cannot undo a loss, nor a lower one a gain.
+    assert all(flips[i].above is None for i in losses)
+    assert all(flips[i].below is None for i in arm_gains)
+    # A gained gene of 3 copies becomes an amplification at ploidy 3 / 2, and nothing else.
+    assert all(
+        (flips[i].below, flips[i].below_call) == (pytest.approx(1.5), "amplification")
+        for i in gene_gains
+    )
     assert n["c"] <= 14
 
 

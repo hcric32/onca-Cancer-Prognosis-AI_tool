@@ -518,3 +518,23 @@ def test_a_report_that_cannot_be_built_is_refused_before_anything_is_sent(
     out = runner.invoke(app, ["report", str(results_path)])
     assert out.exit_code == 1 and "Report not written" in out.output and "MYC" in out.output
     assert fake.requests == [] and audit(env).entries() == []
+
+
+def test_report_never_overwrites_a_report_onca_did_not_write(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results_path = env / "results.json"
+    write_with_bundle(results_path)
+    mine = env / "report.md"
+    mine.write_text("# My own notes\n", encoding="utf-8")
+    good = draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"]))
+    use_fake(monkeypatch, good, good)
+    out = runner.invoke(app, ["report", str(results_path)])
+    assert out.exit_code == 1 and "report.md" in out.output and "not written by Onca" in out.output
+    assert mine.read_text(encoding="utf-8") == "# My own notes\n"
+    assert audit(env).entries() == []  # nothing was sent
+    # Onca's own earlier report is replaced as before.
+    mine.unlink()
+    for _ in range(2):
+        out = runner.invoke(app, ["report", str(results_path)])
+        assert out.exit_code == 0, out.output

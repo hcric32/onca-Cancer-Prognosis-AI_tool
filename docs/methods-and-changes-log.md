@@ -1341,4 +1341,17 @@ changed; older results are kept and named. Corrected with dated notes: 6, not 24
 one relapse pair's recurrence was in the cohort; the shipped subclonal depth minimum is nrpcc 10, tested at 6. The WGD
 text now says a major copy number of 1.5 or more counts and that only whole-number input was validated.
 
-@@REVIEW@@
+**Review of the combined changes.** Three fresh reviewers and a real-browser check (made-up tumours, no model reached)
+found problems that the separate branches had not shown. The new "contradicts the analysis" rule removed many true
+sentences ("CCND1 on 11q is gained", or a call that holds only in a re-run). It now compares a statement with the
+calls of every tumour and re-run and judges only a few plain forms: 70 true test sentences all stay and 22 false ones
+all go. It catches slips, not every error. Ordinary questions are no longer blocked for looking like a TCGA barcode or
+a very short or common file name; the full name of an uploaded file is still blocked. Two samples of one file are no
+longer called the same input. A doubled tumour in which no arm could be called says so instead of showing 0
+departures. Going back to the form keeps the chosen sample. The chat says when it may not know every file name to
+screen for. `onca analyse` moves only reports Onca wrote, and `onca report` refuses to overwrite one it did not write.
+
+**Still open (for Harry).** The CIN 20-event minimum and the arm-length denominator; which results stay marked
+validated, and their caveats; percentiles at very low coverage; the gain-timing note; what "events this tumour lacks"
+may list; whether text from an imported analysis goes to the model; licences; one paid live check of chat and report;
+the GitHub checks, which only a push can prove.

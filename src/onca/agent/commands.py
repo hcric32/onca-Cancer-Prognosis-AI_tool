@@ -15,7 +15,14 @@ from onca.agent.chat import ChatSession, TurnResult
 from onca.agent.compare_chat import CompareError, is_comparison, load_chat_comparison
 from onca.agent.egress import EgressBlocked, EgressGate
 from onca.agent.model import AnthropicAdapter, ModelError, ModelRequest
-from onca.agent.report import ReportAgent, ReportError, check_report_builds, write_report
+from onca.agent.report import (
+    REPORT_FILES,
+    ReportAgent,
+    ReportError,
+    check_report_builds,
+    is_onca_report,
+    write_report,
+)
 from onca.agent.sessions import (
     SessionError,
     _Snapshot,
@@ -93,6 +100,15 @@ def report_command(
     gate = make_gate(preview)
     gate.protect(str(results_path), str(results_path.resolve()), results_path.name)
     snap = _Snapshot(gate)
+    target = out or results_path.parent
+    own = [n for n in REPORT_FILES if (p := target / n).exists() and not is_onca_report(p)]
+    if own:  # checked before the model call, so nothing is paid for or overwritten
+        typer.echo(
+            f"Report not written: {', '.join(own)} in {target} was not written by Onca. Move it, "
+            "or choose another folder with --out.",
+            err=True,
+        )
+        raise typer.Exit(1)
     # The bundle is local data: only its finding index is sent (as the chat sends it), and
     # the report's findings are built from it.
     try:
@@ -104,7 +120,6 @@ def report_command(
     except OSError as exc:
         typer.echo(f"Report not written: {snap.audit_failure(exc)}", err=True)
         raise typer.Exit(code=1) from exc
-    target = out or results_path.parent
     try:
         md, js, html = write_report(report, results, target, evidence)
     except (OSError, ReportError) as exc:

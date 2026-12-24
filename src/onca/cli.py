@@ -20,6 +20,7 @@ import typer
 
 from onca import __version__
 from onca.agent.commands import chat_command, egress_app, report_command
+from onca.agent.report import REPORT_FILES, is_onca_report
 from onca.compare.cli import compare_command
 from onca.config import data_dir, location_warnings, private_dir
 from onca.demo import demo_profile
@@ -174,25 +175,6 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
         typer.echo("  " + reference_line(c, " (see caveat above)"))
 
 
-_REPORT_KEYS = {"claims", "removed", "methods", "model", "audit_ids", "ruleset_version"}
-
-
-def _is_onca_report(path: Path) -> bool:
-    """Whether a report.md, .json or .html is one Onca wrote, by how Onca starts such a file (or,
-    for .json, by its keys). Anything else may be the user's own."""
-    try:
-        text = path.read_text(encoding="utf-8")
-        if path.suffix == ".json":
-            data = json.loads(text)
-            return isinstance(data, dict) and data.keys() >= _REPORT_KEYS
-    except (OSError, ValueError):
-        return False
-    if path.suffix == ".md":
-        return text.startswith("# Onca report — ")
-    head = text[:1000].lstrip()
-    return head.startswith("<!DOCTYPE html>") and "<title>Onca report — " in head
-
-
 def _only_onca_figures(folder: Path) -> bool:
     """Whether a figures folder made by Onca holds nothing but the files its manifest lists."""
     try:
@@ -206,8 +188,7 @@ def _set_aside_earlier_output(out: Path) -> None:
     """Onca's own report or figures already in the output folder describe an earlier analysis:
     move them into a subfolder and say so, or name them when they are not moved. Files Onca did
     not write stay where they are, and nothing is deleted."""
-    names = ("report.md", "report.json", "report.html")
-    stale = [p for n in names if (p := out / n).is_file() and _is_onca_report(p)]
+    stale = [p for n in REPORT_FILES if (p := out / n).is_file() and is_onca_report(p)]
     left: list[str] = []
     if made_by_onca(out / "figures"):
         if _only_onca_figures(out / "figures"):

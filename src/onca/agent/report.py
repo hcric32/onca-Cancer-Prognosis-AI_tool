@@ -4,6 +4,7 @@ two model sections, deterministic checks, and local rendering of everything else
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
@@ -861,6 +862,26 @@ def render_html(
         panel=_line_blocks(doc.panel),
         quality=_line_blocks(doc.quality),
     )
+
+
+REPORT_FILES = ("report.md", "report.json", "report.html")
+_REPORT_KEYS = {"claims", "removed", "methods", "model", "audit_ids", "ruleset_version"}
+
+
+def is_onca_report(path: Path) -> bool:
+    """Whether a report.md, .json or .html is one Onca wrote, by how Onca starts such a file (or,
+    for .json, by its keys). Anything else may be the user's own."""
+    try:
+        text = path.read_text(encoding="utf-8")
+        if path.suffix == ".json":
+            data = json.loads(text)
+            return isinstance(data, dict) and data.keys() >= _REPORT_KEYS
+    except (OSError, ValueError):
+        return False
+    if path.suffix == ".md":
+        return text.startswith("# Onca report — ")
+    head = text[:1000].lstrip()
+    return head.startswith("<!DOCTYPE html>") and "<title>Onca report — " in head
 
 
 def write_report(

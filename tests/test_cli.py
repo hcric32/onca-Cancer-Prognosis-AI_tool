@@ -307,7 +307,7 @@ def _analyse_into(out: Path, tmp_path: Path, cn: int) -> str:
 def test_the_report_files_onca_writes_are_recognised(tmp_path: Path) -> None:
     results, bundle = _pair()
     paths = write_report(_fake_report(), results, tmp_path, bundle)
-    assert [p.name for p in paths if not cli._is_onca_report(p)] == []
+    assert [p.name for p in paths if not cli.is_onca_report(p)] == []
 
 
 # The start of each file as Onca writes it.

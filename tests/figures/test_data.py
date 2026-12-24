@@ -193,7 +193,7 @@ def test_chromosome_y_is_not_assessed_like_x() -> None:
 def test_colour_rule_names_the_dashed_lines_only_when_drawn() -> None:
     assert "(the dashed lines)" in colour_rule(True)
     assert "dashed" not in colour_rule(False)
-    assert "X and Y not assessed" in colour_rule(False)
+    assert "gain and loss not assessed on chromosomes X and Y" in colour_rule(False)
 
 
 def test_figure_tables_reports_an_unconvertible_cell_as_damaged(tmp_path: Path) -> None:

@@ -162,8 +162,8 @@ def colour_rule(reference_lines: bool) -> str:
     return (
         "Segment colours: gain at or above baseline + the arm gain offset, loss at or below "
         f"baseline - the arm loss offset{lines}; amplification at or above the "
-        "amplification cutoff; deep deletion below the deep-deletion cutoff; chromosomes X and "
-        "Y not assessed because the patient's sex is unknown."
+        "amplification cutoff; deep deletion below the deep-deletion cutoff; gain and loss not "
+        "assessed on chromosomes X and Y because the patient's sex is unknown."
     )
 
 
@@ -231,7 +231,8 @@ def segment_rows(inp: FigureInput, opts: Options) -> list[dict[str, Any]]:
                 "minor_text": "" if minor is None else display("copy_number", minor),
                 "capped_major": major is not None and major > cap,
                 "capped_minor": minor is not None and minor > cap,
-                "loh": _flag(r["loh"]),
+                # A normal male has one X and one Y copy: minor 0 there is not LOH.
+                "loh": _flag(r["loh"]) if a.chromosome not in NOT_ASSESSED_CHROMOSOMES else None,
                 "cls": (cls := _class(total, a.chromosome, cut)),
                 "state_text": CLASS_WORD[cls],
                 "where": _where(a.chromosome, start, end),
@@ -239,6 +240,12 @@ def segment_rows(inp: FigureInput, opts: Options) -> list[dict[str, Any]]:
             }
         )
     return rows
+
+
+def undrawn_segments_note(inp: FigureInput) -> str:
+    """Says so when the input has chromosome Y, which no genome-wide figure draws."""
+    present = {str(r["chromosome"]) for r in inp.bundle.tables.get("segments", [])}
+    return "Chromosome Y is in the input but is not drawn here" if "Y" in present else ""
 
 
 def has_allele_data(inp: FigureInput) -> bool:
@@ -680,6 +687,7 @@ class FigureTables:
     panel_values: dict[str, list[float]] = field(default_factory=dict)
     qc_failed: bool = False
     subclonal: SubclonalEvidence | None = None
+    undrawn_segments: str = ""
 
 
 STRIP_QUANTILES = 101  # faint ticks per measure in figure 8: every percentile of the type
@@ -743,4 +751,5 @@ def figure_tables(inp: FigureInput, opts: Options, window: Window | None = None)
             panel_values=panel_values(panel),
             qc_failed=inp.results.qc is not None and inp.results.qc.verdict == "fails",
             subclonal=inp.results.subclonal,
+            undrawn_segments=undrawn_segments_note(inp),
         )

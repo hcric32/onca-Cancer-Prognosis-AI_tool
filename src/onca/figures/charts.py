@@ -38,7 +38,7 @@ ARM_OUTLINE_NOTE = "Thick outline: borderline call (within the arm borderline ma
 ARM_MARK_NOTE = "Diamond: call changes under sensitivity checks"
 ALLELE_KEY = (
     "Lower track: major allele (dark line) and minor allele (light dashed line); "
-    "shaded: loss of heterozygosity"
+    "shaded: loss of heterozygosity (chromosomes X and Y not assessed)"
 )
 
 
@@ -264,6 +264,8 @@ def copy_number_chart(t: D.FigureTables, opts: Options) -> Chart:
     segs = t.segments
     h = t.header
     key = [ALLELE_KEY] if shows_allele_track(t, opts) else []
+    if t.undrawn_segments:
+        key.append(t.undrawn_segments)
     title = title_block(
         t,
         opts,

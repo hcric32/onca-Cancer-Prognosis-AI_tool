@@ -2,6 +2,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import vl_convert as vlc
+
 from onca.figures import charts as C
 from onca.figures.charts import ALLELE_KEY, NO_REGIONS, class_scale
 from onca.figures.data import (
@@ -20,9 +22,11 @@ from onca.figures.theme import (
     NOT_CALLED_COLOUR,
     REGION_MIN_MARK,
 )
+from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
+from onca.models import TumourProfile
 from onca.tools.base import ToolStatus
 from tests.figures.helpers import figure_input, focal_profile
-from tests.helpers import busy_profile
+from tests.helpers import busy_profile, make_profile
 
 DEFAULT = resolve_options({}, {})
 COLOUR_RULE = colour_rule(True)
@@ -343,8 +347,6 @@ def test_gap_message_starts_at_left_edge() -> None:
     # start at the left, or a browser panel narrower than the figure shows it blank.
     import re
 
-    import vl_convert as vlc
-
     from onca.figures.data import Gap
 
     msg = "Evolution path not available: no doubling detected."
@@ -372,3 +374,32 @@ def test_evolution_table_columns_fit_their_longest_text() -> None:
     for i, chars in enumerate(longest):
         assert xs[i] + chars * per_char < xs[i + 1], f"column {i} overruns column {i + 1}"
     assert xs[3] + T.EVOLUTION_NOTE_WIDTH * per_char <= T.EVOLUTION_TABLE_WIDTH
+
+
+def _male(y_copies: float) -> TumourProfile:
+    """1+1 autosomes but 17 at 2+0, one X copy (1+0), and `y_copies` of chrY, as in a male."""
+    b = GenomeBuild.GRCH38
+    specs = [
+        (c, 1, chromosome_length(b, c), 2.0, *((2.0, 0.0) if c == "17" else (1.0, 1.0)))
+        for c in AUTOSOMES
+    ]
+    specs += [
+        ("X", 1, chromosome_length(b, "X"), 1.0, 1.0, 0.0),
+        ("Y", 1, chromosome_length(b, "Y"), y_copies, y_copies, 0.0),
+    ]
+    return make_profile(specs, build=b, label="male")
+
+
+def test_figure1_never_shades_a_male_x_as_loh(tmp_path: Path) -> None:
+    t = figure_tables(figure_input(tmp_path, _male(1.0)), DEFAULT)
+    assert [s["chromosome"] for s in t.segments if s["loh"]] == ["17"]
+    subtitle = _spec(C.copy_number_chart(t, DEFAULT))["title"]["subtitle"]
+    assert any("loss of heterozygosity (chromosomes X and Y not assessed)" in x for x in subtitle)
+
+
+def test_figure1_says_when_chromosome_y_is_left_out(tmp_path: Path) -> None:
+    line = "Chromosome Y is in the input but is not drawn here"
+    male = _spec(copy_number_chart(figure_input(tmp_path / "m", _male(1.0)), DEFAULT))
+    assert line in male["title"]["subtitle"]
+    no_y = _spec(copy_number_chart(figure_input(tmp_path / "n", focal_profile()), DEFAULT))
+    assert line not in no_y["title"]["subtitle"]

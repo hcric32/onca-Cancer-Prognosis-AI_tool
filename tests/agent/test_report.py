@@ -1064,3 +1064,27 @@ def test_first_report_write_that_fails_leaves_nothing(tmp_path: Path) -> None:
     with pytest.raises(OSError):
         write_report(_fake_report(), results, tmp_path, bundle)
     assert [p.name for p in tmp_path.iterdir()] == ["report.html"]
+
+
+def test_prompt_does_not_promise_finding_titles_that_are_not_sent(tmp_path: Path) -> None:
+    ra, fake = agent(tmp_path, GOOD)
+    ra.generate(*_pair())
+    sent = json.dumps(fake.requests[0].messages)
+    assert "Whole-genome doubling: no" not in sent
+    assert "with their titles" not in REPORT_SYSTEM
+
+
+def test_claims_past_the_section_limits_are_removed() -> None:
+    from onca.agent.report import OVER_LIMIT
+
+    _, _, ctx = report_context(*_pair())
+    good = "Ploidy is {ploidy.ploidy}."
+
+    def make(section: str, text: str = good) -> Claim:
+        return Claim(section=section, kind="observation", text=text, citations=["r1", "ploidy"])
+
+    # A claim removed for another reason does not use up a place.
+    claims = [make("summary", "Ploidy is 9."), *[make("summary")] * 7, *[make("direction")] * 5]
+    rendered, removed = ground_report(claims, ctx)
+    assert [c.section for c in rendered] == ["summary"] * 5 + ["direction"] * 4
+    assert [r.reason for r in removed] == ["number not inserted by Onca"] + [OVER_LIMIT] * 3

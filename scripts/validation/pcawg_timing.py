@@ -3,7 +3,7 @@
 `run` times the Onca-doubled, not-excluded PCAWG tumours with at least one SNV, using
 scripts/validation/mutation_timing_pooled.run_all unchanged (same pooling, filters and n.boot as
 check 1). Outputs go to ONCA_DATA_DIR/validation/pcawg/mutation_timing_pooled/ (resumable: a
-tumour with a non-empty result file is skipped).
+tumour with a non-empty result file is skipped unless its inputs changed).
 
 `sanity --attempt {1,2}` is the pipeline sanity gate (docs/validation/evolution-checks.md, check 1w
 step 5; addendum `sanity_gate`): Spearman rho between OUR WGD-pool `time` and the published
@@ -29,6 +29,7 @@ import pandas as pd
 from scipy.stats import spearmanr
 
 from onca.evolution.registry import load_wgs_addendum
+from scripts.validation.mutation_timing import NAME_LISTS
 from scripts.validation.mutation_timing_pooled import run_all
 from scripts.validation.pcawg_gate import pcawg_dir
 
@@ -243,7 +244,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         brief = {
             k: v
             for k, v in result.items()
-            if k not in ("failures", "skipped_low_reads_per_clonal_copy", "field_notes")
+            if k not in (*NAME_LISTS, "skipped_low_reads_per_clonal_copy", "field_notes")
         }
         brief["n_low_reads"] = len(result["skipped_low_reads_per_clonal_copy"])
         print(json.dumps(brief), flush=True)

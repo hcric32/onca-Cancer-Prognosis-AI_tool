@@ -33,19 +33,20 @@ _PRIVATE = frozenset({"analyses", "comparisons", "chat", "ui"})
 
 def private_dir(path: Path, *, exist_ok: bool = False) -> None:
     """Make a folder and its missing parents. Those that will hold tumour data in the data
-    directory are readable by this account only; existing folders, and other places, keep the
-    usual permissions."""
+    directory are readable by this account only, also when one of its folders is a link to another
+    disk; existing folders, and other places, keep the usual permissions."""
     base = data_dir().resolve()
     target = path.resolve()
-    top = target.relative_to(base).parts[:1] if target.is_relative_to(base) else ()
-    if not _PRIVATE.intersection(top):
+    roots = [(base / name).resolve() for name in sorted(_PRIVATE)]
+    root = next((r for r in roots if target.is_relative_to(r)), None)
+    if root is None:
         path.mkdir(parents=True, exist_ok=exist_ok)
         return
-    base.mkdir(parents=True, exist_ok=True)
+    root.parent.mkdir(parents=True, exist_ok=True)
     for parent in reversed(target.parents):
-        if parent.is_relative_to(base):
+        if parent.is_relative_to(root):
             parent.mkdir(mode=0o700, exist_ok=True)
-    path.mkdir(mode=0o700, exist_ok=exist_ok)
+    target.mkdir(mode=0o700, exist_ok=exist_ok)
 
 
 def approx_usd(model: str, tokens_in: int, tokens_out: int) -> float | None:

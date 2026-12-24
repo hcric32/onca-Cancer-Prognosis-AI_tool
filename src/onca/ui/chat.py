@@ -26,7 +26,7 @@ from onca.agent.sessions import SessionError, _Snapshot, comparison_session, sin
 from onca.agent.workspace import ChatWorkspace
 from onca.compare.output import read_comparison
 from onca.compare.tumourset import CompareError
-from onca.config import approx_usd
+from onca.config import approx_usd, private_dir
 from onca.errors import ReferenceDataError
 from onca.reference.store import load_default_reference
 from onca.ui.app import UiSettings
@@ -131,7 +131,7 @@ def replace_stored_input(
     """Move an uploaded segments file into an inputs folder, in place of the segments file kept
     there. Everything else in the folder (the mutation file) stays."""
     folder = inputs_dir(settings, name)
-    folder.mkdir(parents=True, exist_ok=True)
+    private_dir(folder, exist_ok=True)
     target = folder / safe_file_name(filename)
     if _STORED_MUTATIONS.fullmatch(target.name):
         target = folder / f"input-{target.name}"

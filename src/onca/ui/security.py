@@ -68,8 +68,11 @@ def _forbidden(request: Request, reason: str, *, page: str | None = None) -> Res
     return PlainTextResponse(f"403 Forbidden: {reason}\n", status_code=403)
 
 
-def _finish(response: Response) -> Response:
+def _finish(response: Response, *, static: bool = False) -> Response:
     response.headers["X-Frame-Options"] = "DENY"
+    if not static:  # pages and data name samples: the browser keeps no copy
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
     if "content-security-policy" not in response.headers:
         response.headers["Content-Security-Policy"] = content_security_policy(
             secrets.token_urlsafe(16)
@@ -129,4 +132,4 @@ def install_security(app: FastAPI) -> None:
             if _wants_html(request):
                 return _finish(_page("500 Error", message, 500))
             return _finish(PlainTextResponse(f"500 {message}\n", status_code=500))
-        return _finish(response)
+        return _finish(response, static=request.url.path.startswith("/static/"))

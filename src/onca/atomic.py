@@ -12,6 +12,8 @@ import uuid
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from onca.config import private_dir
+
 _locks: dict[Path, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
@@ -33,7 +35,7 @@ def _write(final: Path, fill: Callable[[Path], None]) -> Path:
     tmp = final.parent / f".{final.name}.tmp-{call}"
     old = final.parent / f".{final.name}.old-{call}"
     try:
-        tmp.mkdir(parents=True)
+        private_dir(tmp)
         fill(tmp)
         _swap(tmp, final, old)
     except BaseException:
@@ -67,7 +69,7 @@ def _swap(tmp: Path, final: Path, old: Path) -> None:
 def write_files(folder: Path, texts: Mapping[str, str]) -> None:
     """Write a set of text files that belong together. Every file is written under a temporary
     name first; if any cannot be put in place, those already replaced are put back."""
-    folder.mkdir(parents=True, exist_ok=True)
+    private_dir(folder, exist_ok=True)
     for name in texts:
         if (folder / name).is_dir():
             raise IsADirectoryError(f"{folder / name} is a folder")

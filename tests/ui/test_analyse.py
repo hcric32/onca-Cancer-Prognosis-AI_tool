@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import time
 import zipfile
 from pathlib import Path
@@ -446,3 +447,17 @@ def test_impossible_ploidy_refused_on_the_form(
     resp = post_analysis(ui_client, segments_bytes(tmp_path), ploidy=ploidy)
     assert resp.status_code == 400  # before a job starts, so the form is still there
     assert resp.json()["error"] == f"ploidy must be a number above 0 (got {ploidy})."
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs Unix file permissions")
+def test_folders_made_by_an_analysis_are_private(ui_client: TestClient, tmp_path: Path) -> None:
+    old = os.umask(0o022)
+    try:
+        resp = post_analysis(ui_client, segments_bytes(tmp_path))
+        assert finish(ui_client, resp.json()["job"]).state == "done"
+    finally:
+        os.umask(old)
+    tops = [p for top in ("analyses", "ui") for p in (tmp_path / top).rglob("*") if p.is_dir()]
+    made = {p.relative_to(tmp_path).parts[:2] for p in tops}
+    assert made >= {("ui", "inputs"), ("ui", "input_names"), ("ui", "uploads"), ("ui", "work")}
+    assert [p for p in tops if p.stat().st_mode & 0o077] == []

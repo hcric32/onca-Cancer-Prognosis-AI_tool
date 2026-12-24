@@ -32,6 +32,7 @@ from onca.compare.output import (
     write_comparison,
 )
 from onca.compare.tumourset import MIN_TUMOURS, CompareError, TumourSet, load_tumour_set
+from onca.config import private_dir
 from onca.figures.compare_data import load_comparison_input
 from onca.figures.data import FigureError
 from onca.figures.options import resolve_options
@@ -111,7 +112,7 @@ def _comparison_name(settings: UiSettings, labels: list[str]) -> str:
 def _write(settings: UiSettings, job: Job, ts: TumourSet, params: dict[str, float]) -> object:
     cf = build_comparison(ts, params)
     parent = comparisons_dir(settings)
-    parent.mkdir(parents=True, exist_ok=True)
+    private_dir(parent, exist_ok=True)
     with _name_lock:
         name = _comparison_name(settings, [t.label for t in ts.tumours])
         check_out(cf, parent / name)

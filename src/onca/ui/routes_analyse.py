@@ -18,6 +18,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from onca.config import private_dir
 from onca.errors import InputError, ReferenceDataError
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
@@ -81,14 +82,14 @@ def client_label(filename: str | None) -> str:
 def work_dir(settings: UiSettings) -> Path:
     """A fresh private folder for a job's output before it is moved into place."""
     folder = settings.data_dir / "ui" / "work" / uuid.uuid4().hex
-    folder.mkdir(parents=True)
+    private_dir(folder)
     return folder
 
 
 def place_analysis(settings: UiSettings, built: Path, label: str) -> str:
     """Move a finished output folder to analyses/<slug>-<timestamp>/; returns its name."""
     parent = analyses_dir(settings)
-    parent.mkdir(parents=True, exist_ok=True)
+    private_dir(parent, exist_ok=True)
     base = f"{slugify(label)}-{datetime.now().strftime('%Y%m%dT%H%M%S')}"
     with _name_lock:
         name, n = base, 1
@@ -360,7 +361,7 @@ def _keep_inputs(
     """Copy the uploads to ui/inputs/<name>/; a failure leaves no part of a copy behind."""
     inputs = settings.data_dir / "ui" / "inputs" / name
     try:
-        inputs.mkdir(parents=True)
+        private_dir(inputs)
         shutil.copy2(stored, inputs / stored.name)
         if stored_mutations is not None:
             shutil.copy2(

@@ -93,3 +93,11 @@ def test_too_large_a_request_is_refused_before_it_is_read(ui_client: TestClient)
     assert resp.status_code == 411
     # room for the largest pair of files the form takes
     assert MAX_REQUEST_BYTES > 2 * MAX_UPLOAD_BYTES
+
+
+def test_pages_are_not_kept_by_the_browser(ui_client: TestClient, anon_client: TestClient) -> None:
+    for resp in (ui_client.get("/"), ui_client.get("/job/unknown"), anon_client.get("/audit")):
+        assert resp.headers["cache-control"] == "no-store"
+        assert resp.headers["x-content-type-options"] == "nosniff"
+    # the page's own scripts and styles hold no data
+    assert "cache-control" not in ui_client.get("/static/onca.css").headers

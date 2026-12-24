@@ -10,6 +10,7 @@ from pathlib import Path
 
 from fastapi import UploadFile
 
+from onca.config import private_dir
 from onca.ui.app import UiSettings
 
 MAX_UPLOAD_BYTES = 200_000_000
@@ -42,7 +43,7 @@ def store_upload(
     if allowed is not None and not suffix.endswith(allowed):
         raise UploadError(f"This file type is not accepted here (use {', '.join(allowed)}).")
     folder = settings.data_dir / "ui" / "uploads" / uuid.uuid4().hex
-    folder.mkdir(parents=True)
+    private_dir(folder)
     target = folder / f"input{suffix}"
     size = 0
     try:

@@ -7,6 +7,7 @@ checks whether a figure file exists; figures are named by number only ("Figure 3
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Sequence
 from typing import Any
@@ -1263,7 +1264,7 @@ def _conditions(
 
 def _on_grid(x: float) -> bool:
     """Whether `x` is a two-decimal value (2.50), not one tested just past it (2.5001)."""
-    return abs(x - round(x, 2)) < EPS_TEST / 10
+    return abs(x - round(x, 2)) < 1e-8
 
 
 def flip_words(point: float, sign: int, prefix: str = "") -> str:
@@ -1275,7 +1276,12 @@ def flip_words(point: float, sign: int, prefix: str = "") -> str:
     edge = point - sign * EPS_TEST
     if not _on_grid(point) and _on_grid(edge):
         return f"just {side} {prefix}{edge:.2f}"
-    shown = f"{point:.2f}" if _on_grid(point) else f"{point:.4f}".rstrip("0")
+    if _on_grid(point):
+        return f"at {prefix}{point:.2f} or {side}"
+    # Rounded away from the estimate: every value the words name lies past the flip point.
+    steps = point / EPS_TEST
+    outward = math.ceil(steps - 1e-6) if sign > 0 else math.floor(steps + 1e-6)
+    shown = f"{outward * EPS_TEST:.4f}".rstrip("0")
     return f"at {prefix}{shown} or {side}"
 
 

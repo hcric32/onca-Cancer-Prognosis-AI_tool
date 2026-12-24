@@ -6,6 +6,8 @@ import re
 from functools import cache
 from pathlib import Path
 
+import pytest
+
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.model import EvidenceBundle, Finding, Sensitivity
 from onca.findings_display import (
@@ -1652,3 +1654,26 @@ def test_a_score_from_few_arms_says_how_many_were_called() -> None:
     specs = [x for x in _flat_specs() if x[0] in ("1", "2")]
     entry = _entry(_quiet_view(specs), "aneuploidy_score")
     assert entry.evidence == "0; only 4 of 39 arms could be called"
+
+
+@pytest.mark.parametrize(
+    ("point", "sign", "words"),
+    [
+        # "or below" may never name a value above the point, nor "or above" one below it.
+        (2.41669, -1, "at ploidy 2.4166 or below"),
+        (2.41661, 1, "at ploidy 2.4167 or above"),
+        (2.499996, -1, "at ploidy 2.4999 or below"),
+        (2.500004, 1, "at ploidy 2.5001 or above"),
+        (2.50003, -1, "at ploidy 2.5 or below"),
+        # exact values and points tested just past a cutoff read as before
+        (2.5, -1, "at ploidy 2.50 or below"),
+        (2.415, 1, "at ploidy 2.415 or above"),
+        (1.4999, -1, "just below ploidy 1.50"),
+        (2.5001, 1, "just above ploidy 2.50"),
+        (0.1 + 0.2, 1, "at ploidy 0.30 or above"),
+    ],
+)
+def test_flip_words_never_round_past_the_point(point: float, sign: int, words: str) -> None:
+    from onca.findings_display import flip_words
+
+    assert flip_words(point, sign, "ploidy ") == words

@@ -8,7 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from onca.evolution.departures import Departures, compute_departures
-from onca.evolution.labels import arm_events, arm_states
+from onca.evolution.labels import arm_events, arm_states, not_absent
 from onca.evolution.model import ArmState, PathEvent
 from onca.evolution.paths import NextEvent, load_evolution_paths, place
 from onca.evolution.registry import load_evolution_registry
@@ -171,7 +171,8 @@ def assess_evolution(
     path = paths.paths.get(cancer_type)
     if path is None:
         return finish("labels_only", _no_path(cancer_type), events=events, context=context)
-    before, after, nxt = place(events, path)
+    unknown = not_absent(states)
+    before, after, nxt = place(events, path, unknown)
     return finish(
         "placed",
         "",
@@ -180,5 +181,5 @@ def assess_evolution(
         before_tier=before,
         after_tier=after,
         next_events=nxt,
-        departures=compute_departures(events, path, paths.version),
+        departures=compute_departures(events, path, paths.version, unknown),
     )

@@ -534,7 +534,8 @@
             "same_side",
             "other_side",
             "ambiguous",
-            "lacks"
+            "lacks",
+            "not_assessed"
           ],
           "title": "Status",
           "type": "string"

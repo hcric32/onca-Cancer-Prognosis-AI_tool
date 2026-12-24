@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import re
 import shutil
@@ -10,7 +11,7 @@ import stat
 import threading
 import uuid
 import zipfile
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -33,7 +34,7 @@ from onca.type_panel import load_type_panel
 from onca.ui.app import UiSettings, render
 from onca.ui.client_names import save_client_names
 from onca.ui.jobs import Job
-from onca.ui.library import analyses_dir
+from onca.ui.library import IMPORTED_FILE, analyses_dir
 from onca.ui.uploads import MUTATION_EXTENSIONS, UploadError, store_upload
 
 router = APIRouter()
@@ -467,6 +468,8 @@ def _import_stored(settings: UiSettings, job: Job, stored: Path) -> object:
             problem = (
                 "This results folder has no evidence bundle." if exc.kind == "missing" else str(exc)
             )
+        stamp = datetime.now(UTC).isoformat(timespec="seconds")
+        (built / IMPORTED_FILE).write_text(json.dumps({"imported_at": stamp}), encoding="utf-8")
         name = place_analysis(settings, built, results.sample_label)
     except BaseException:
         shutil.rmtree(built, ignore_errors=True)

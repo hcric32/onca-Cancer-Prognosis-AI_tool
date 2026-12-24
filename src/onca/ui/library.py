@@ -31,6 +31,19 @@ def safe_name(name: str) -> str:
 BADGE_TEXT = {"passes": "passes", "passes_with_warnings": "passes with warnings", "fails": "fails"}
 
 
+# Written beside results.json when an analysis is opened from a zip.
+IMPORTED_FILE = "imported.json"
+IMPORTED_NOTE = (
+    "This {what} opened from a results file, and Onca cannot tell who wrote it. Its written "
+    "summaries are sent to the model word for word. Go on only if you trust where the file "
+    "came from."
+)
+
+
+def was_imported(results_path: Path) -> bool:
+    return (results_path.parent / IMPORTED_FILE).is_file()
+
+
 def quality_badge(level: str | None) -> str:
     return BADGE_TEXT.get(level or "", "not checked")
 

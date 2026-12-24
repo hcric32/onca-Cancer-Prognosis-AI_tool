@@ -50,10 +50,12 @@ from onca.ui.chat import (
 from onca.ui.client_names import save_client_names
 from onca.ui.jobs import Job
 from onca.ui.library import (
+    IMPORTED_NOTE,
     AnalysisEntry,
     comparison_by_name,
     comparisons_dir,
     list_analyses,
+    was_imported,
 )
 from onca.ui.routes_analyse import _name_lock, slugify
 from onca.ui.uploads import UploadError, store_upload
@@ -247,6 +249,9 @@ def comparison_page(request: Request, name: str) -> HTMLResponse:
         figure_problem=figure_problem,
         embed_actions=EMBED_ACTIONS,
         chat_blocked=chat_blocked,
+        imported=IMPORTED_NOTE.format(what="comparison has an analysis that was")
+        if any(was_imported(Path(ref.results)) for ref in cf.tumours)
+        else None,
         tumours=_tumour_inputs(settings, entry.name, cf),
         panel_title=PANEL_TITLE,
         panel_rows=panel_table(cf.type_panel),

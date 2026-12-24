@@ -11,7 +11,6 @@ from collections.abc import Callable
 
 import typer
 import uvicorn
-from uvicorn.main import STARTUP_FAILURE
 
 from onca.browser import open_url
 from onca.config import data_dir
@@ -20,6 +19,7 @@ from onca.ui.uploads import clear_abandoned_uploads, hold_uploads
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
+STARTUP_FAILURE = 3  # the exit code uvicorn.run uses
 _PORT_TRIES = 100
 
 

@@ -25,9 +25,10 @@ from onca.evidence.explain import (
 )
 from onca.evidence.model import EvidenceBundle, Finding, FlipPoint, Pointer, param_text
 from onca.evidence.placement import PEAK_MARGIN, _weighted_median, gene_arm
-from onca.genome import AUTOSOMES, CHROMOSOMES
+from onca.genome import AUTOSOMES, CHROMOSOMES, autosomal_length
 from onca.precision import display
 from onca.results import AnalysisResults
+from onca.tools.genome_state import LOW_COVERAGE
 
 FIGURE_NAMES: dict[int, str] = {
     1: "genome-wide copy number",
@@ -59,6 +60,9 @@ _GENOME_IDS = (
     "homdel_fraction",
     "aneuploidy_score",
 )
+# A skipped or failed tool has one finding, named by the tool: it stands where its first
+# result would, so a reader sees that the measure is missing and why.
+_SKIPPED_IDS = {"loh_fraction": "loh", "aneuploidy_score": "aneuploidy"}
 _FIGURES_BY_ID: dict[str, list[int]] = {
     "ploidy": [1],
     "fga": [1],
@@ -268,6 +272,13 @@ def _detail(f: Finding, extra: Sequence[str] = ()) -> list[str]:
     return [*lines, *extra, f"finding id: {f.id}"]
 
 
+def _local_reason(f: Finding) -> str:
+    """Why a finding has no result: the tool's own reason, without the sentence that stands in
+    for it where the reason may not leave the machine."""
+    reason = f.reason or "no reason recorded"
+    return reason.partition("Local reason: ")[2] or reason
+
+
 def _entry(
     f: Finding,
     *,
@@ -286,8 +297,8 @@ def _entry(
             title=title,
             location=location,
             figures=[],
-            evidence=f"{f.status} — {f.reason or 'no reason recorded'}",
-            status=status_text(f),
+            evidence=f"{f.status} — {_local_reason(f)}",
+            status="",  # there is no result, so there is nothing to call validated
             detail=[],
             genes=[],
         )
@@ -308,7 +319,34 @@ def _entry(
 # ---- genome-wide -------------------------------------------------------------------------
 
 
-def _genome_entry(f: Finding, bundle: EvidenceBundle) -> FindingEntry:
+def _coverage_note(f: Finding, bundle: EvidenceBundle, results: AnalysisResults) -> str:
+    """How little a genome-wide value rests on, when its tool flagged it: the autosomal share
+    the segments cover (for WGD and LOH, the segments with known alleles), or for the
+    aneuploidy score how many arms were called."""
+    tool = next((r for r in results.tool_results.values() if r.tool_name == f.tool), None)
+    if tool is None:
+        return ""
+    if f.id == "aneuploidy_score" and "few_arms_called" in tool.qc_flags:
+        arms = bundle.tables.get("arms", [])
+        n = sum(1 for a in arms if a.get("call") != "not_called")
+        return f"; only {n} of {len(arms)} arms could be called"
+    if "low_genome_coverage" not in tool.qc_flags:
+        return ""
+    alleles = f.id in ("wgd", "loh_fraction")
+    covered = sum(
+        _int(s["end"]) - _int(s["start"]) + 1
+        for s in bundle.tables.get("segments", [])
+        if str(s["chromosome"]) in AUTOSOMES
+        and (not alleles or _num(s.get("minor_cn")) is not None)
+    )
+    share = covered / autosomal_length(results.build)
+    if f.id == "homdel_fraction" and share >= LOW_COVERAGE:
+        return ""  # the flag is about known alleles, which this share does not use
+    what = "segments with known alleles" if alleles else "segments"
+    return f"; low coverage: {what} cover {display('fraction', share)} of the autosomal genome"
+
+
+def _genome_entry(f: Finding, bundle: EvidenceBundle, results: AnalysisResults) -> FindingEntry:
     measured = compact_measured(f, bundle)
     call = (f.call or "").replace("_", " ")
     text = f.display or call
@@ -318,7 +356,7 @@ def _genome_entry(f: Finding, bundle: EvidenceBundle) -> FindingEntry:
         f,
         title=f.title,
         location=GENOME_LOCATION,
-        evidence=text + _cutoff_text(f),
+        evidence=text + _cutoff_text(f) + _coverage_note(f, bundle, results),
         detail=_detail(f),
         bundle=bundle,
     )
@@ -370,8 +408,10 @@ def _subclonal_entry(results: AnalysisResults) -> FindingEntry | None:
 
 def _genome_group(bundle: EvidenceBundle, results: AnalysisResults) -> FindingGroup:
     by_id = {f.id: f for f in bundle.findings}
-    chosen = [by_id[i] for i in _GENOME_IDS if i in by_id] + top_cin(bundle.findings)
-    entries = [_genome_entry(f, bundle) for f in chosen]
+    ids = [i if i in by_id else _SKIPPED_IDS.get(i, i) for i in _GENOME_IDS]
+    chosen = [by_id[i] for i in ids if i in by_id] + top_cin(bundle.findings)
+    chosen += [by_id[i] for i in ("cin_signatures", "gene_cn") if i in by_id]  # not run
+    entries = [_genome_entry(f, bundle, results) for f in chosen]
     if (sub := _subclonal_entry(results)) is not None:
         entries.append(sub)
     if (unchanged := by_id.get("genes_unchanged")) is not None:

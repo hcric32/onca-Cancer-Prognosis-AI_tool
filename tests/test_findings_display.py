@@ -313,6 +313,9 @@ def test_status_word_replaces_inline_tags() -> None:
         for e in _entries(build_findings(bundle, results)):
             if e.finding_id == "genes_unchanged":
                 continue
+            if e.evidence.startswith("skipped — "):
+                assert e.status == ""  # no result, so nothing to call validated (REP-12)
+                continue
             assert "(not validated)" not in e.evidence
             assert e.status.startswith(
                 ("validated method", "not validated method", "supplied by you")
@@ -1575,3 +1578,77 @@ def test_no_arm_calls_at_all_is_not_reported_as_no_arm_called() -> None:
         "No region or named gene called (arm calls were not made) on: 1, 2, 3"
     )
     assert not any("No arm, region" in x for x in view.quiet_lines)
+
+
+# ---- review 2026-12: TOOL-3 display and REP-12, skipped tools and low coverage -----------
+
+
+def _five_mb() -> list[SegmentSpec]:
+    """5 Mb of every autosome at 1+1: 110 Mb of the 2,875 Mb of autosomes, 4%."""
+    return [(c, 30_000_001, 35_000_000, 2.0, 1.0, 1.0) for c in AUTOSOMES]
+
+
+def test_skipped_aneuploidy_has_an_entry_with_its_reason() -> None:
+    entry = _entry(_quiet_view(_five_mb()), "aneuploidy")
+    assert entry.title == "Arm-level aneuploidy"
+    assert entry.evidence.startswith("skipped — No chromosome arm could be called")
+    assert entry.status == "" and entry.figures == [] and entry.detail == []
+
+
+def test_skipped_tools_show_the_local_reason_and_no_status() -> None:
+    specs: list[SegmentSpec] = [
+        (c, 1, chromosome_length(GenomeBuild.GRCH38, c), 2.0, None, None) for c in AUTOSOMES
+    ]
+    view = _quiet_view(specs)
+    genome = [e.finding_id for e in view.groups[0].entries]
+    # Each skipped tool stands where its result would: LOH after wGII, signatures after arms.
+    assert genome == [
+        "ploidy",
+        "wgd",
+        "fga",
+        "wgii",
+        "loh",
+        "aneuploidy_score",
+        "cin_signatures",
+        "genes_unchanged",
+    ]
+    for finding_id in ("wgd", "loh", "cin_signatures"):
+        entry = _entry(view, finding_id)
+        assert entry.status == ""
+        assert entry.evidence.startswith("skipped — ")
+        assert "Local reason" not in entry.evidence and "local results only" not in entry.evidence
+    assert _entry(view, "wgd").evidence.startswith("skipped — Requires allele-specific copy number")
+
+
+def test_low_coverage_is_stated_beside_each_genome_wide_value() -> None:
+    view = _quiet_view(_five_mb())
+    for finding_id in ("ploidy", "fga", "wgii", "homdel_fraction"):
+        assert _entry(view, finding_id).evidence.endswith(
+            "; low coverage: segments cover 4% of the autosomal genome"
+        ), finding_id
+    for finding_id in ("wgd", "loh_fraction"):
+        assert _entry(view, finding_id).evidence.endswith(
+            "; low coverage: segments with known alleles cover 4% of the autosomal genome"
+        ), finding_id
+    assert not any("low coverage" in e.evidence for e in _entries(_quiet_view(_flat_specs())))
+
+
+def test_low_allele_coverage_is_not_said_of_homozygous_deletions() -> None:
+    # Chromosomes 19-22 are not measured (221 of 2,875 Mb) and 1 and 2 have total copy number
+    # only (491 Mb): segments cover 92%, segments with known alleles 75%.
+    specs: list[SegmentSpec] = [
+        (c, s, e, t, None, None) if c in ("1", "2") else (c, s, e, t, a, b)
+        for c, s, e, t, a, b in _flat_specs(skip=("19", "20", "21", "22"))
+    ]
+    view = _quiet_view(specs)
+    assert _entry(view, "loh_fraction").evidence == (
+        "0%; low coverage: segments with known alleles cover 75% of the autosomal genome"
+    )
+    assert _entry(view, "homdel_fraction").evidence == "0%"
+
+
+def test_a_score_from_few_arms_says_how_many_were_called() -> None:
+    # Only chromosomes 1 and 2 are measured: 4 of the 39 arms.
+    specs = [x for x in _flat_specs() if x[0] in ("1", "2")]
+    entry = _entry(_quiet_view(specs), "aneuploidy_score")
+    assert entry.evidence == "0; only 4 of 39 arms could be called"

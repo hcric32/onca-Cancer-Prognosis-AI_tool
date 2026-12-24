@@ -284,3 +284,14 @@ def test_explain_states_the_baseline_note_and_what_does_not_apply() -> None:
     wgd = format_finding(by_id["wgd"], bundle)
     assert "holds across 2 checks" in wgd or "changes at: WGD" in wgd or "changes at: wgd" in wgd
     assert "does not depend on ploidy" in wgd
+
+
+def test_a_finding_without_a_result_carries_no_validation_status() -> None:
+    from onca.evidence.explain import format_finding
+
+    bundle = _busy_bundle()
+    wgd = next(f for f in bundle.findings if f.id == "wgd")
+    f = wgd.model_copy(update={"status": "skipped", "reason": "No alleles.", "display": ""})
+    text = format_finding(f, bundle)
+    assert text.splitlines()[:2] == ["Whole-genome doubling", "Status: skipped — No alleles."]
+    assert "(validated method" in format_finding(wgd, bundle).splitlines()[0]

@@ -81,6 +81,18 @@ def incomparable(fa: Finding, fb: Finding, va: str, vb: str) -> str | None:
     return None
 
 
+def panel_mismatch(a: Tumour, b: Tumour) -> str | None:
+    """Why gene calls of the two tumours cannot be compared when their gene panels (gene list
+    and gene positions) differ, or None."""
+    va, vb = (
+        str(r.data.get("panel_version")) if (r := t.results.tool_results.get(REGION_TOOL)) else None
+        for t in (a, b)
+    )
+    if va is None or vb is None or va == vb:
+        return None
+    return f"made with different versions of the Onca gene panel ({va} and {vb})"
+
+
 def _side(label: str, f: Finding | None) -> Side:
     if f is None:
         return Side(label=label)
@@ -131,6 +143,7 @@ def compare_calls(
     vb: str,
     tool_a: Finding | None = None,
     tool_b: Finding | None = None,
+    mismatch: str | None = None,
 ) -> Comparison:
     a, b = _side(la, fa), _side(lb, fb)
 
@@ -157,7 +170,7 @@ def compare_calls(
     missing = [w for w in (_why_unassessed(la, fa, tool_a), _why_unassessed(lb, fb, tool_b)) if w]
     if missing or fa is None or fb is None or fa.call is None or fb.call is None:
         return result("not_assessed", "; ".join(missing), False)
-    why = incomparable(fa, fb, va, vb)
+    why = incomparable(fa, fb, va, vb) or mismatch
     if why:
         return result("not_comparable", why, False)
     free = EVENT_FREE[kind]
@@ -491,6 +504,7 @@ def compare_pair(a: Tumour, b: Tumour, region_overlap: float) -> Pair:
         )
     whole_genes = tool_comparison("gene", REGION_TOOL, "Genes (gene_cn tool)", a, b)
     comparisons += [whole_genes] if whole_genes is not None else []
+    panel = panel_mismatch(a, b)
     for gene in sorted(_keys(a, b, "gene:")):
         comparisons.append(
             compare_calls(
@@ -505,6 +519,7 @@ def compare_pair(a: Tumour, b: Tumour, region_overlap: float) -> Pair:
                 vb,
                 _tool_level(a, "gene_cn"),
                 _tool_level(b, "gene_cn"),
+                panel,
             )
         )
     comparisons += _region_comparisons(a, b, region_overlap)

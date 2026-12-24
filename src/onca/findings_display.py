@@ -24,7 +24,7 @@ from onca.evidence.explain import (
     status_text,
 )
 from onca.evidence.model import EvidenceBundle, Finding, FlipPoint, Pointer, param_text
-from onca.evidence.placement import gene_arm
+from onca.evidence.placement import PEAK_MARGIN, _weighted_median, gene_arm
 from onca.genome import CHROMOSOMES
 from onca.precision import display
 from onca.results import AnalysisResults
@@ -574,29 +574,70 @@ def _named_level(
 
 
 def _arm_scale(
-    region: dict[str, Any], level: tuple[str, str, str, bool] | None, bundle: EvidenceBundle
+    region: dict[str, Any],
+    level: tuple[str, str, str, bool] | None,
+    genes: Sequence[GeneTrace],
+    elsewhere: int,
+    bundle: EvidenceBundle,
 ) -> str | None:
-    """The arm-scale flag for an amplification region covering most of one arm."""
+    """The arm-scale flag for an amplification region covering most of an arm: each such arm
+    with its own copy level. A region that also holds segments at least PEAK_MARGIN copies above
+    their arm's level (the rule of the "Contains higher segments" line) names them and their
+    genes; only a region without any is "not a focal amplification". `elsewhere` counts genes the
+    region overlaps that another entry names."""
     chromosome = str(region["chromosome"])
     start, end = _int(region["start"]), _int(region["end"])
-    best: tuple[float, str] | None = None
+    ids = set(_names(region.get("segment_ids")))
+    segments = [
+        (str(s["segment_id"]), _int(s["start"]), _int(s["end"]), cn)
+        for s in bundle.tables.get("segments", [])
+        if str(s["segment_id"]) in ids and (cn := _num(s.get("total_cn"))) is not None
+    ]
+    # (arm, share covered, first base, last base, copy level) of each arm the region covers
+    covered: list[tuple[str, float, int, int, float]] = []
     for arm in bundle.tables.get("arms", []):
-        if str(arm["chromosome"]) != chromosome:
-            continue
         lo, hi = _int(arm["start"]), _int(arm["end"])
-        overlap = min(end, hi) - max(start, lo) + 1
-        share = overlap / (hi - lo + 1)
-        if overlap > 0 and (best is None or share > best[0]):
-            best = (share, str(arm["arm"]))
-    if best is None or best[0] < ARM_SCALE_SHARE:
+        share = (min(end, hi) - max(start, lo) + 1) / (hi - lo + 1)
+        if str(arm["chromosome"]) != chromosome or share < ARM_SCALE_SHARE:
+            continue
+        on_arm = [
+            (cn, float(min(e, hi) - max(s, lo) + 1))
+            for _, s, e, cn in segments
+            if s <= hi and lo <= e
+        ]
+        if on_arm:
+            covered.append((str(arm["arm"]), min(share, 1.0), lo, hi, _weighted_median(on_arm)))
+    if not covered:
         return None
-    spans = f"spans {display('fraction', min(best[0], 1.0))} of {best[1]}"
-    if level is None:
-        return f"{spans}: an arm-level gain at this ploidy, not a focal amplification"
-    copies, cutoff = level[0], level[1]
-    return (
-        f"{spans}: an arm-level gain to {copies} copies at this ploidy (cutoff {cutoff}), "
-        "not a focal amplification"
+    spans = " and ".join(f"{display('fraction', share)} of {arm}" for arm, share, *_ in covered)
+    copies = " and ".join(dict.fromkeys(display("copy_number", x[4]) for x in covered))
+    cutoff = f" (cutoff {level[1]})" if level is not None else ""
+    what = "an arm-level gain" if len(covered) == 1 else "arm-level gains"
+    text = f"spans {spans}: {what} to {copies} copies at this ploidy{cutoff}"
+
+    def level_at(s: int, e: int) -> float:
+        """The copy level of the covered arm the segment lies on (most of it), else the lowest."""
+        overlap, base = max((min(e, hi) - max(s, lo) + 1, cn) for _, _, lo, hi, cn in covered)
+        return base if overlap > 0 else min(x[4] for x in covered)
+
+    higher = {i: cn for i, s, e, cn in segments if cn >= level_at(s, e) + PEAK_MARGIN}
+    if not higher:
+        return f"{text}, not a focal amplification"
+    inside = [
+        g.symbol + ("" if set(g.segment_ids) <= set(higher) else " (partly)")
+        for g in sorted(genes, key=lambda g: (g.start, g.end))
+        if set(g.segment_ids) & set(higher)
+    ]
+    n = len(higher)
+    text += f", with {n} higher {_plural(n, 'segment')} inside it, {'at' if n == 1 else 'up to'} "
+    text += f"{display('copy_number', max(higher.values()))} copies"
+    if not inside:
+        if elsewhere:  # one of those genes may reach in, so do not say there is none
+            return text
+        return f"{text} (no panel gene in {_plural(n, 'it', 'them')})"
+    more = len(inside) - MAX_NAMED_GENES
+    return f"{text}: {', '.join(inside[:MAX_NAMED_GENES])}" + (
+        f" and {more} more (all in Detail)" if more > 0 else ""
     )
 
 
@@ -664,7 +705,9 @@ def _region_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry
             f"; also overlaps {elsewhere} changed {_plural(elsewhere, 'gene')} named in "
             f"another entry"
         )
-    arm_scale = _arm_scale(region, level, bundle) if kind == "amplification" else None
+    arm_scale = (
+        _arm_scale(region, level, genes, elsewhere, bundle) if kind == "amplification" else None
+    )
     entry = _entry(
         f,
         title=title,

@@ -1430,3 +1430,79 @@ def test_region_on_an_uncalled_arm_shows_the_larger_change() -> None:
     )
     assert "on 6p, which is not called (60% lost, between cutoffs)" in text
     assert "3% gained" not in text
+
+
+# ---- review 2026-12: REP-1, a whole-arm region that holds a true focal peak --------------
+
+
+def _whole_arm(*arms: tuple[str, float], peak: tuple[str, float] | None = None) -> TumourProfile:
+    """Autosomes at 1+1, each named arm at a copy number, and `peak` (gene, copies) 200 kb
+    either side of the gene."""
+    from onca.annotation import arms as arm_table
+    from onca.annotation import gene_panel
+
+    build = GenomeBuild.GRCH38
+    spans = {a.name: a for a in arm_table(build)}
+    pieces: dict[str, list[tuple[int, int, float]]] = {}
+    for name, cn in arms:
+        a = spans[name]
+        end = chromosome_length(build, a.chromosome) if name.endswith("q") else a.end
+        cuts = [(a.start, end, cn)]
+        if peak is not None:
+            g = next(x for x in gene_panel(build) if x.gene == peak[0])
+            lo, hi = g.start - 200_000, g.end + 200_000
+            if g.chromosome == a.chromosome and a.start < lo and hi < end:
+                cuts = [(a.start, lo - 1, cn), (lo, hi, peak[1]), (hi + 1, end, cn)]
+        pieces.setdefault(a.chromosome, []).extend(cuts)
+    return _with_pieces(pieces)
+
+
+def _region_entry_of(profile: TumourProfile) -> FindingEntry:
+    results, bundle = run_analysis_with_evidence(
+        profile, default_tools(FakeBackend()), sensitivity=False
+    )
+    regions = [e for e in _entries(build_findings(bundle, results)) if e.arm_scale is not None]
+    assert len(regions) == 1
+    return regions[0]
+
+
+def test_whole_arm_region_with_a_focal_peak_names_the_peak_and_its_genes() -> None:
+    entry = _region_entry_of(_whole_arm(("17q", 5.0), peak=("ERBB2", 40.0)))
+    text = entry.arm_scale
+    assert text is not None and "not a focal amplification" not in text
+    assert text.startswith("spans 100% of 17q: an arm-level gain to 5.00 copies at this ploidy")
+    # CDK12 starts below the 40-copy segment; the other three lie wholly inside it.
+    assert text.endswith(
+        ", with 1 higher segment inside it, at 40.00 copies: CDK12 (partly), ERBB2, GRB7, IKZF3"
+    )
+    assert "5.00-40.00" not in text
+
+
+def test_whole_chromosome_region_gives_each_arm_its_own_level() -> None:
+    # Both arms are one region across the centromere, at 5 and 12 copies: neither is focal.
+    profile = _with_pieces({"17": [(1, 27_400_000, 5.0), (27_400_001, 83_257_441, 12.0)]})
+    text = _region_entry_of(profile).arm_scale
+    assert text is not None
+    assert "of 17p and 100% of 17q: arm-level gains to 5.00 and 12.00 copies" in text
+    assert text.endswith(", not a focal amplification")
+
+
+def test_focal_peak_on_the_other_arm_of_a_whole_chromosome_region_is_not_hidden() -> None:
+    from onca.annotation import gene_panel
+
+    g = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "ERBB2")
+    lo, hi = g.start - 200_000, g.end + 200_000
+    profile = _with_pieces({"17": [(1, lo - 1, 5.0), (lo, hi, 40.0), (hi + 1, 83_257_441, 5.0)]})
+    text = _region_entry_of(profile).arm_scale
+    assert text is not None and "not a focal amplification" not in text
+    assert "at 40.00 copies: CDK12 (partly), ERBB2" in text
+
+
+def test_higher_segment_without_a_panel_gene_says_so() -> None:
+    # 6p at 8 copies with 100 kb at 20 copies in a stretch of 6p that holds no panel gene.
+    profile = _with_pieces(
+        {"6": [(1, 50_000_000, 8.0), (50_000_001, 50_100_000, 20.0), (50_100_001, ARM_6P_END, 8.0)]}
+    )
+    text = _region_entry_of(profile).arm_scale
+    assert text is not None
+    assert text.endswith(", with 1 higher segment inside it, at 20.00 copies (no panel gene in it)")

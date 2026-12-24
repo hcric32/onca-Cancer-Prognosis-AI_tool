@@ -21,7 +21,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from onca.errors import InputError, ReferenceDataError
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
-from onca.formatting import purity_problem
+from onca.formatting import ploidy_problem, purity_problem
 from onca.genome import GenomeBuild, parse_build
 from onca.ingest.formats import load_profile
 from onca.ingest.mutations import read_mutations
@@ -175,7 +175,8 @@ def start_analysis(
         genome = parse_build(build)
         purity_value = _optional_float(purity, "Purity")
         ploidy_value = _optional_float(ploidy, "Ploidy")
-        if (problem := purity_problem(purity_value)) is not None:
+        problem = purity_problem(purity_value) or ploidy_problem(ploidy_value)
+        if problem is not None:
             raise InputError(problem)
         code = cancer_type.strip().upper()
         known = code == PANCAN or code in load_type_panel().types

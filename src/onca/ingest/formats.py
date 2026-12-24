@@ -16,6 +16,7 @@ import pandas as pd
 from pydantic import ValidationError
 
 from onca.errors import InputError
+from onca.formatting import ploidy_problem
 from onca.genome import GenomeBuild, is_nonstandard_contig, normalise_chromosome
 from onca.ingest.validate import validate_segments
 from onca.models import CopyNumberSegment, TumourProfile
@@ -315,8 +316,8 @@ def load_profile(
     purity: float | None = None,
     ploidy: float | None = None,
 ) -> TumourProfile:
-    if ploidy is not None and not (math.isfinite(ploidy) and ploidy > 0):
-        raise InputError(f"ploidy must be a number above 0 (got {ploidy:g}).")
+    if (problem := ploidy_problem(ploidy)) is not None:
+        raise InputError(problem)
     raw = path.read_bytes()
     df = _read_table(path)
     fmt = detect_format(df.columns)

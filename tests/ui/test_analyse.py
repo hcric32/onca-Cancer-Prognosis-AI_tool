@@ -437,3 +437,12 @@ def test_refused_import_says_what_is_in_the_way(ui_client: TestClient, tmp_path:
 
 def test_import_page_says_reports_and_figures_are_left_out(ui_client: TestClient) -> None:
     assert "Reports and figures in it are not imported." in ui_client.get("/analyse").text
+
+
+@pytest.mark.parametrize("ploidy", ["0", "-1", "nan", "inf"])
+def test_impossible_ploidy_refused_on_the_form(
+    ui_client: TestClient, tmp_path: Path, ploidy: str
+) -> None:
+    resp = post_analysis(ui_client, segments_bytes(tmp_path), ploidy=ploidy)
+    assert resp.status_code == 400  # before a job starts, so the form is still there
+    assert resp.json()["error"] == f"ploidy must be a number above 0 (got {ploidy})."

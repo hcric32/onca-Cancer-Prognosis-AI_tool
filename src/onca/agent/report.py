@@ -685,6 +685,23 @@ def report_document(
     return doc
 
 
+def check_report_builds(results: AnalysisResults, bundle: EvidenceBundle) -> None:
+    """Build everything but the model's lines once, before a model call is made: raises
+    ReportError when the report could not be shown, so nothing is sent or paid for."""
+    empty = Report(
+        claims=[],
+        removed=[],
+        caveats=[],
+        methods="",
+        model="",
+        audit_ids=[],
+        ruleset_version=RULESET_VERSION,
+        generated_at="",
+        evidence_sha256="",
+    )
+    report_document(empty, results, bundle)
+
+
 def check_report_genes(doc: ReportDocument, bundle: EvidenceBundle) -> None:
     """Every changed gene (non-empty shown_in) must appear as a whole word in exactly one
     entry's evidence, peaks or detail text: a render-side drop, or a gene named in two

@@ -15,7 +15,7 @@ from onca.agent.chat import ChatSession, TurnResult
 from onca.agent.compare_chat import CompareError, is_comparison, load_chat_comparison
 from onca.agent.egress import EgressBlocked, EgressGate
 from onca.agent.model import AnthropicAdapter, ModelError, ModelRequest
-from onca.agent.report import ReportAgent, ReportError, write_report
+from onca.agent.report import ReportAgent, ReportError, check_report_builds, write_report
 from onca.agent.sessions import (
     SessionError,
     _Snapshot,
@@ -96,6 +96,7 @@ def report_command(
     # The bundle is local data: only its finding index is sent (as the chat sends it), and
     # the report's findings are built from it.
     try:
+        check_report_builds(results, evidence)
         report = ReportAgent(gate).generate(results, evidence)
     except (ModelError, ReportError, EgressBlocked) as exc:
         typer.echo(f"Report not written: {exc}", err=True)
@@ -106,7 +107,7 @@ def report_command(
     target = out or results_path.parent
     try:
         md, js, html = write_report(report, results, target, evidence)
-    except OSError as exc:
+    except (OSError, ReportError) as exc:
         typer.echo(
             f"Report not written to {target}: {exc}. The model call was made and is in the "
             "audit log.",

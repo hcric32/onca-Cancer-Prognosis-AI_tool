@@ -18,6 +18,7 @@ from onca.agent.report import (
     Report,
     ReportAgent,
     ReportError,
+    check_report_builds,
     evidence_sha256,
     render_html,
     report_document,
@@ -90,6 +91,7 @@ def _write(settings: UiSettings, entry: AnalysisEntry, job: Job) -> object:
         raise ReportError(exc.page_message) from exc
     except (EvidenceError, OSError) as exc:
         raise ReportError(f"Report not written: {exc}") from exc
+    check_report_builds(results, bundle)
     try:
         report = ReportAgent(gate).generate(results, bundle)
     except OSError as exc:
@@ -97,7 +99,7 @@ def _write(settings: UiSettings, entry: AnalysisEntry, job: Job) -> object:
     stamp, folder = _new_folder(settings, entry.name)
     try:
         write_report(report, results, folder, bundle)
-    except OSError as exc:
+    except (OSError, ReportError) as exc:
         raise ReportError(
             f"Report not written ({exc}). The model call was made and is in the audit log."
         ) from exc

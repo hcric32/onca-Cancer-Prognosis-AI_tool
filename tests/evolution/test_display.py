@@ -299,8 +299,8 @@ def test_next_events_wording_is_prevalence_not_prediction():
 
 def test_gain_timing_caveat_sits_under_the_table_only():
     # Harry's scope (2026-12-03) and wording (2026-12-24): one note under the evolution table when
-    # the table shows a gain timed before or after doubling; not among the general notes, so the command
-    # line, comparisons and figures do not repeat it.
+    # the table shows a gain timed before or after doubling; not among the general notes, so the
+    # command line, comparisons and figures do not repeat it.
     assert GAIN_TIMING_CAVEAT == (
         "Gain timing is not validated: it assumes the simplest order of events, and another "
         "order may be the true one."

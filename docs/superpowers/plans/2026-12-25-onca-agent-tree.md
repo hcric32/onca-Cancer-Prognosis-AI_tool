@@ -46,6 +46,9 @@
 - [x] **Step 4: Trial.** The main agent plants a one-word fault in `chat.py`, uncommitted, and asks the tester to check the chat tests. Expected: it names the failing test, fixes nothing, and `git status` shows only the plant. Remove the plant.
 - [x] **Step 5:** Show Harry the file and the report; commit.
 
+> **Changed 2026-12-25:** this session only sees a new agent file after Claude Code restarts, so
+> the files for Tasks 2, 3 and 4 were written together. Their trials still run one at a time.
+
 ### Task 2: The code reviewer
 
 **Files:** Create `.claude/agents/onca-code-reviewer.md`

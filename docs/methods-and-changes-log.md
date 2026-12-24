@@ -1401,3 +1401,10 @@ old one, and the package already left out the tumours that fall under 20. CIN to
 before the account's credit ran out: 5 calls, at most US$1.80. Nothing was removed as unsupported (8 report
 statements, 17 in chat), and the numbers and gene and arm lists agreed with results.json. Not tested: borderline arms,
 gain timing, comparison with TCGA, and refusal of a prognosis and treatment question.
+
+**Live check, last four questions (2026-12-24, same tumour and model).** 6 calls, at most US$2.21 (US$4.01 with the
+first part). 27 statements kept, 3 removed. The arm fractions, sensitivity results, percentiles and timing labels agreed
+with the saved analysis. Asked for a prognosis and a drug, chat gave neither. Two faults, not fixed yet: the scope
+filter removed the model's own refusal because it used the word "outlook", so the reader sees only "removed: outside
+Onca's scope" and no plain refusal; and two correct statements about borderline arms were removed for number words
+("Three", "All three").

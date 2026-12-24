@@ -7,6 +7,7 @@ from dataclasses import replace
 
 import pytest
 
+from onca.agent.consistency import SourceCalls
 from onca.agent.grounding import (
     CONTRADICTS,
     MISPLACED_VALUE,
@@ -53,8 +54,22 @@ def _values(displays: dict[str, str]) -> dict[str, Value]:
     return {k: Value(id=k, display=v, validated=True, result_id="r") for k, v in displays.items()}
 
 
+def _source(displays: dict[str, str]) -> SourceCalls:
+    """The calls behind `displays`: genes without a state are neutral or not covered."""
+    items = {g: {"neutral"} for g in panel_symbols()}
+    items |= {g: {"not covered"} for g in ("SRY", "VHL")}
+    for vid, shown in displays.items():
+        parts = vid.split(".")
+        if vid.startswith("aneuploidy.calls.") or vid.endswith(".state"):
+            items[parts[2]] = {shown}
+    items["20q"] = items.get("20q", set()) | {"gain"}  # the evolution path's event
+    doubled = {"yes": True, "no": False}.get(displays.get("wgd.wgd", ""))
+    return SourceCalls(items={k: frozenset(v) for k, v in items.items()}, doubled=doubled)
+
+
 CTX = GroundingContext(
     values=_values(_DISPLAYS),
+    calls=(_source(_DISPLAYS),),
     result_refs=frozenset({"r1"}),
     glossary_ids=frozenset(),
     gene_symbols=panel_symbols(),
@@ -83,7 +98,6 @@ def _reason(text: str, ctx: GroundingContext = CTX) -> str | None:
         "There are losses of 1q and 3p.",
         "The profile shows 17p gain.",
         "Gain of 8q is present.",
-        "The 3q loss stands out.",
         "3p is neutral.",
         # genes
         "MYC is lost.",
@@ -163,7 +177,7 @@ def test_claims_in_line_with_the_analysis_are_kept(text: str) -> None:
 
 
 def test_saying_no_doubling_of_a_doubled_tumour_is_removed() -> None:
-    ctx = replace(CTX, values=_values({**_DISPLAYS, "wgd.wgd": "yes"}))
+    ctx = replace(CTX, calls=(_source({**_DISPLAYS, "wgd.wgd": "yes"}),))
     for text in (
         "There is no evidence of whole-genome doubling.",
         "The genome is not doubled.",
@@ -181,15 +195,17 @@ def test_saying_no_doubling_of_a_doubled_tumour_is_removed() -> None:
 
 def test_a_call_that_holds_in_any_run_or_tumour_is_kept() -> None:
     # Two tumours: 17p lost in A, gained in B. The rule cannot tell which one a sentence means.
-    two = {"A:aneuploidy.calls.17p": "loss", "B:aneuploidy.calls.17p": "gain"}
-    ctx = replace(CTX, values=_values(two))
+    one, other = (SourceCalls(items={"17p": frozenset({call})}) for call in ("loss", "gain"))
+    ctx = replace(CTX, calls=(one, other))
     assert _reason("Arm 17p is lost.", ctx) is None
     assert _reason("Arm 17p is gained.", ctx) is None
     assert _reason("Arm 17p is neutral.", ctx) == CONTRADICTS
 
 
 def test_nothing_is_compared_when_the_tool_did_not_run() -> None:
-    ctx = replace(CTX, values=_values({"ploidy.ploidy": "2.10"}), builds=frozenset())
+    ctx = replace(
+        CTX, values=_values({"ploidy.ploidy": "2.10"}), calls=(SourceCalls(),), builds=frozenset()
+    )
     for text in (
         "TP53 is lost.",
         "Arm 17p is gained.",
@@ -258,4 +274,5 @@ def test_the_report_knows_its_build_and_says_what_the_rules_cannot_do() -> None:
     results, bundle = _pair()
     _, _, ctx = report_context(results, bundle)
     assert ctx.builds == frozenset({str(results.build)})
+    assert len(ctx.calls) == 1 and ctx.calls[0].items
     assert "not every one" in methods_paragraph(results, "m")

@@ -39,6 +39,7 @@ from onca.agent.chat import (
     held_ploidy,
     rerun_tool_spec,
 )
+from onca.agent.consistency import source_calls
 from onca.agent.draw import (
     DrawArgs,
     DrawOut,
@@ -375,6 +376,8 @@ class ComparisonSession(ChatSession):
         self.model = model
         self.token_budget = token_budget
         self.bundle = None
+        # The calls of each tumour (by key) and of each re-run tumour ("x1:A").
+        self.calls = {t.key: source_calls(t.results) for t in self.tumours}
         self.runs: dict[str, RunRecord] = {}
         self.evidence_unavailable = None
         keys = [t.key for t in self.tumours]
@@ -958,8 +961,9 @@ class ComparisonSession(ChatSession):
             write_directory(run_dir, fill)
         except (OSError, CompareError) as exc:  # their text can carry paths: never forwarded
             raise ChatToolError(f"The re-run could not be saved ({type(exc).__name__}).") from exc
-        for results, _ in made.values():
+        for k, (results, _) in made.items():
             self.gate.protect_results(results)
+            self.calls[f"{name}:{k}"] = source_calls(results)
         self._reruns += 1
         self.runs[name] = RunRecord(
             name=name,

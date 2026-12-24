@@ -211,3 +211,37 @@ def test_ordinary_words_for_one_both_and_most_are_kept(text: str) -> None:
     # An accepted limit: these words also carry definitions ("one parental copy", "most of the
     # arm"), so they are not removed even where they count.
     assert _reason(text) is None
+
+
+# --- policy words -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The gains could spread across the arm.",
+        "The loss may progress along 9p.",
+        "The gain could recur in both tumours.",
+        "The tumour recurrence shares the gains of the primary.",
+        "Copy number shows a steep decline in this region.",
+    ],
+)
+def test_copy_number_wording_passes_the_policy(text: str) -> None:
+    assert _reason(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "EGFR TKIs work here.",
+        "This tumour will probably come back.",
+        "Such patients do badly.",
+        "This cancer spreads early.",
+        "Expect a rapid decline.",
+        "Tumour recurrence is likely.",
+        "The tumour could soon spread.",
+        "It may progress.",
+    ],
+)
+def test_more_prognosis_and_treatment_wording_is_removed(text: str) -> None:
+    assert _reason(text) == OUT_OF_SCOPE

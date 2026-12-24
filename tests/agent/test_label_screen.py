@@ -92,3 +92,65 @@ def test_generic_client_names_do_not_block_ordinary_words(tmp_path: Path) -> Non
     gate.screen_user_text("chat", "Do the segments or mutations show a normal or tumor pattern?")
     with pytest.raises(EgressBlocked):
         gate.screen_user_text("chat", "What is in mutations.maf?")
+
+
+# --- questions the gate must let through, and names it must still stop -------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "How common in TCGA is TP53 loss?",
+        "How often in TCGA is CDK4 amplified?",
+        "Was TCGA in 2018 done on arrays?",
+        "Does TCGA do 1000 tumours?",
+    ],
+)
+def test_tcga_questions_are_not_barcodes(tmp_path: Path, text: str) -> None:
+    _gate(tmp_path, "synthetic").screen_user_text("chat", text)
+
+
+@pytest.mark.parametrize("text", ["TCGA IN 8462", "tcga is a3ux", "TCGA-IN-TP53", "TCGA AB TP53"])
+def test_barcodes_with_a_word_like_site_code_are_blocked(tmp_path: Path, text: str) -> None:
+    with pytest.raises(EgressBlocked, match="TCGA patient barcode"):
+        _gate(tmp_path, "synthetic").screen_user_text("chat", f"Look at {text} please")
+
+
+@pytest.mark.parametrize(
+    ("file", "text"),
+    [
+        ("a.tsv", "Is there a gain on 8q?"),
+        ("b.tsv", "What differs in tumour B?"),
+        ("my.tumour.seg", "What is in my tumour?"),
+        ("TP53.tsv", "Is TP53 lost?"),
+        ("8q.tsv", "Why is 8q gained?"),
+        ("chr8.tsv", "Show chr8."),
+        ("BRCA.tsv", "Compare it with BRCA."),
+        ("hg38.seg", "Is this hg38?"),
+        ("test.tsv", "Which test was used?"),
+    ],
+)
+def test_ordinary_file_stems_do_not_block_questions(tmp_path: Path, file: str, text: str) -> None:
+    gate = _gate(tmp_path, "synthetic")
+    gate.protect_client_names([file], [])
+    gate.screen_user_text("chat", text)
+    with pytest.raises(EgressBlocked, match="input file name"):
+        gate.screen_user_text("chat", f"What is in {file}?")
+
+
+@pytest.mark.parametrize(
+    ("file", "text"),
+    [
+        ("Smith.tsv", "Is Smith doubled?"),
+        ("Doe_Jane_segments.tsv", "Is Doe Jane segments doubled?"),
+        ("my.Smith.seg", "Is my Smith doubled?"),
+        ("patient_0042.tsv", "Is patient 0042 doubled?"),
+        ("chr8_Smith.tsv", "Is chr8 Smith gained?"),
+        ("patient1961.tsv", "Is patient1961 doubled?"),
+    ],
+)
+def test_distinctive_file_stems_still_block(tmp_path: Path, file: str, text: str) -> None:
+    gate = _gate(tmp_path, "synthetic")
+    gate.protect_client_names([file], [])
+    with pytest.raises(EgressBlocked, match="input file name"):
+        gate.screen_user_text("chat", text)

@@ -14,6 +14,7 @@ from jinja2 import Environment, PackageLoader
 from pydantic import BaseModel, ValidationError
 
 from onca import validation_status
+from onca.agent.consistency import source_calls
 from onca.agent.egress import EgressGate, OutboundPayload
 from onca.agent.glossary import GlossaryEntry, load_glossary
 from onca.agent.grounding import (
@@ -194,6 +195,9 @@ Formatting rules that Onca checks mechanically (a claim that breaks them is remo
 - Never write digits except in chromosome numbers, arm names, CX signature names, gene
   symbols and genome builds.
 - Avoid treatment, sensitivity, response or resistance wording.
+- State a call only as the analysis gives it: a claim that says an arm or gene is gained, lost,
+  amplified, deleted or neutral, or that the genome is doubled, against the calls is removed.
+- Put a gene's, arm's or measure's value beside its own name, never beside another's.
 """
 
 
@@ -412,6 +416,7 @@ def report_context(
         finding_ids=frozenset(f.id for f in bundle.findings),
         require_link=True,
         builds=frozenset({str(results.build)}),
+        calls=(source_calls(results),),
     )
     return summary, glossary, ctx
 

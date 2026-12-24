@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from onca.agent.consistency import contradiction, misplaced_value
+from onca.agent.consistency import SourceCalls, contradiction, misplaced_value
 from onca.agent.summaries import RefStatus, Value
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
@@ -87,15 +87,37 @@ POLICY = re.compile(
     r"sever\w*" + _SEP + r"(?:cancers?|diseases?|illness\w*)|"
     r"(?:fast\w*|rapid\w*|quick\w*|slow\w*)" + _SEP + r"grow\w*|"
     r"grow\w*" + _SEP + r"(?:\w+" + _SEP + r")?(?:fast\w*|rapid\w*|quick\w*|slow\w*)|"
-    r"(?:may|might|will|could|likely" + _SEP + r"to|tends?" + _SEP + r"to)" + _SEP + r"(?:recur|"
-    r"spread|progress|come" + _SEP + r"back|worsen)|"
-    r"(?:early|late|risk" + _SEP + r"of|likely|(?:cancer|tumou?r|disease))" + _SEP + r"recurrence|"
+    # Copy-number changes spread along an arm or recur too, so those verbs need the disease.
+    r"(?:cancers?|tumou?rs?|diseases?|it)" + _SEP + r"(?:(?:is|are)" + _SEP + r")?"
+    r"(?:may|might|will|could|likely"
+    + _SEP
+    + r"to|tends?"
+    + _SEP
+    + r"to)"
+    + _SEP
+    + r"(?:\w+"
+    + _SEP
+    + r")?(?:recur|spread|progress)|"
+    r"(?:cancers?|tumou?rs?|diseases?)" + _SEP + r"spreads?|"
+    r"(?:may|might|will|could|to)" + _SEP + r"(?:\w+" + _SEP + r")?"
+    r"(?:come" + _SEP + r"back|worsen)|"
+    r"(?:early|late|risk" + _SEP + r"of|likely|(?:cancer|disease))" + _SEP + r"recurrence|"
+    r"recurrence" + _SEP + r"(?:is|seems)" + _SEP + r"(?:\w+" + _SEP + r")?"
+    r"(?:likely|unlikely|expected|possible|probable)|"
+    r"(?:patients?|people|they)"
+    + _SEP
+    + r"(?:\w+"
+    + _SEP
+    + r")?do"
+    + _SEP
+    + r"(?:badly|poorly|worse|better|well)|"
+    r"(?:rapid|quick|fast|steep)" + _SEP + r"decline(?!" + _SEP + r"in\b)|"
     r"disease" + _SEP + r"progression|progression" + _SEP + r"free|disease" + _SEP + r"free|"
     r"time" + _SEP + r"to" + _SEP + r"(?:progression|recurrence)|"
     # Treatment in plain paraphrase.
     r"target(?:ed|ing)"
     + _SEP
-    + r"(?:agents?|medicines?|approach\w*|options?)|blockades?|blockers?|"
+    + r"(?:agents?|medicines?|approach\w*|options?)|blockades?|blockers?|TKIs?|"
     r"antagonists?|agonists?|antibod\w*|vaccin\w*|vulnerabilit\w*|vulnerable" + _SEP + r"to|"
     r"patients?" + _SEP + r"(?:\w+" + _SEP + r")?benefit\w*|"
     r"predict\w*" + _SEP + r"(?:\w+" + _SEP + r")?benefit\w*)\b",
@@ -220,6 +242,8 @@ class GroundingContext:
     require_link: bool = False
     # The genome builds of the analyses the claims are about; empty: not checked.
     builds: frozenset[str] = frozenset()
+    # The calls of every tumour and re-run the claims may be about; empty: not checked.
+    calls: tuple[SourceCalls, ...] = ()
 
     @property
     def citable(self) -> frozenset[str]:
@@ -352,7 +376,7 @@ def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None
                 return EVOLUTIONARY, m.group(0)
     if (vid := misplaced_value(t, ctx.gene_symbols)) is not None:
         return MISPLACED_VALUE, vid
-    if (what := contradiction(t, ctx.values, ctx.gene_symbols, ctx.builds)) is not None:
+    if (what := contradiction(t, ctx.calls, ctx.gene_symbols, ctx.builds)) is not None:
         return CONTRADICTS, what
     return None
 

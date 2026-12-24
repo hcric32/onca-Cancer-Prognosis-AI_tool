@@ -1,45 +1,73 @@
 """Whether a claim's plain statements agree with the analysis (review REP-2).
 
-Two checks used by ``onca.agent.grounding``: a statement that contradicts the calls the model was
-given ("TP53 is deep-deleted" when it is not), and a value slot written beside another item's
-name ("Ploidy is {aneuploidy.score}"). Both read only the local value registry.
+Two checks used by ``onca.agent.grounding``: a statement that contradicts every analysis in the
+conversation ("TP53 is deep-deleted" when it is not), and a value slot written beside another
+item's name ("Ploidy is {aneuploidy.score}"). Both are local.
 
-They are built not to drop a true sentence, so they judge only plain statements in a few fixed
-forms, and leave alone any sentence with a negation, a condition, a part ("partly gained") or
-wording about cut-offs, other tumours or general knowledge. They catch slips, not every error.
+They must not remove a true sentence, so they judge only a few fixed forms whose subject is the
+arm or gene itself ("8q is gained", "there is loss of 3p"). An arm that only says where something
+lies ("CCND1 on 11q is gained") is not judged. They catch slips, not every error.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from functools import cache
-from typing import Protocol
+
+from onca.results import AnalysisResults
 
 SLOT_ID = re.compile(r"\{([A-Za-z0-9_.:\-]+)\}")
 _ARM = r"(?:1[0-9]|2[0-2]|[1-9]|X)[pq]"
 
-# A sentence with any of these is not a plain statement about this tumour's calls.
-_NOT_PLAIN = re.compile(
-    r"\b(?:no|not|none|never|neither|nor|without|lack\w*|absen\w*|cannot|\w+n't|if|whether|would|"
-    r"could|might|may|unless|when|becom\w*|became|rather|instead|unlike|than|until|except|"
+_NEGATED = re.compile(
+    r"\b(?:no|not|none|never|neither|nor|without|lack\w*|absen\w*|cannot|\w+n't|unlike|except)\b",
+    re.I,
+)
+# A sentence with any of these is not a plain statement about a whole arm or gene of a tumour.
+_HEDGED = re.compile(
+    r"\b(?:if|whether|would|could|might|may|unless|when|becom\w*|became|rather|instead|than|"
+    r"until|although|though|however|despite|"
     r"common\w*|typical\w*|often|usual\w*|expect\w*|next|TCGA|types?|cohort|reference|"
-    r"raised|lowered|cutoffs?|cut-offs?|thresholds?|means?|define\w*|example|part|parts|partly|"
-    r"partial\w*|most|mostly|largely|some|only|borderline|nearly|almost|close|near|re-?runs?|"
+    r"raised|lowered|cutoffs?|cut-offs?|thresholds?|means?|define\w*|example|"
+    r"part|parts|partly|partial\w*|most|mostly|largely|some|only|borderline|nearly|almost|"
+    r"close|near|around|within|focal\w*|regions?|segments?|locus|loci|distal\w*|proximal\w*|"
+    r"telomer\w*|centromer\w*|ends?|tip|allel\w*|heterozyg\w*|LOH|"
+    r"relative|against|compared|versus|diploid|convert\w*|lift\w*|"
+    r"weak\w*|short|exclud\w*|ruled|fail\w*|need\w*|requir\w*|wrong|too|re-?runs?|"
     r"exploratory|link\w*|associat\w*|caus\w*|mechanism\w*|pathways?|signatures?|known)\b",
     re.I,
 )
-_CONDITIONAL = re.compile(
-    r"\b(?:if|whether|would|could|might|may|unless|when|were|rather|instead|means?|define\w*)\b",
+_SENTENCE_END = re.compile(r"[.!?](?:\s+|$)")
+_ASIDE = re.compile(r"\s*\([^()]*\)")
+# What may stand between the start of a clause and the arm or gene it is about.
+_SUBJECT = re.compile(
+    r"(?:^|[,;:]|\b(?:and|but|while|whereas))\s*(?:(?:and|but|while|whereas|also|both|the)\s+)*"
+    r"(?:chromosome\s+)?(?:(?:arms?|genes?)\s+)?$",
     re.I,
 )
-_SENTENCE_END = re.compile(r"[.;:!?](?:\s+|$)")
+# "Along its lower stretch, 8q is gained": the sentence is about a place on the arm. "In {t.B},
+# 8q is gained" is not.
+_PLACED = re.compile(
+    r"^(?:along|over|across|at|towards?|from|inside|on|for|by|through\w*|beyond|past|up|down|"
+    r"in(?!\s+(?:~|tumou?r|both|each|this|the\s+(?:tumou?r|profile|sample|genome))))\b",
+    re.I,
+)
+# What may follow the state: the end of the clause, or the tumour it is said of ("in {t.A}").
+_CLAUSE_END = (
+    r"(?=\s*(?:$|[,;:])|\s+(?:and|but|while|whereas)\b|"
+    r"\s+in\s+(?:~|tumou?r|both|each|this|the\s+(?:tumou?r|profile|sample|genome)))"
+)
 
-_ADVERBS = r"(?:(?:both|all|each|also|clearly|fully|called|labelled|labeled|reported|seen as)\s+)*"
-_IS = r"(?:is|are|was|were|has been|have been)\s+" + _ADVERBS
-# Words for a state -> the calls that agree with them.
+_IS = (
+    r"(?:is|are|was|were|has been|have been)\s+"
+    r"(?:(?:both|all|each|also|clearly|fully|called|labelled|labeled|reported|seen as)\s+)*"
+)
 _GAIN = frozenset({"gain", "amplification"})
 _LOSS = frozenset({"loss", "deep deletion"})
+_NEUTRAL = frozenset({"neutral", "not assessed"})
+# Words for a state -> the calls that agree with them.
 _STATE_ADJECTIVES: dict[str, frozenset[str]] = {
     "gained": _GAIN,
     "lost": _LOSS,
@@ -48,8 +76,8 @@ _STATE_ADJECTIVES: dict[str, frozenset[str]] = {
     "deeply deleted": frozenset({"deep deletion"}),
     "homozygously deleted": frozenset({"deep deletion"}),
     "deleted": _LOSS,
-    "neutral": frozenset({"neutral"}),
-    "unchanged": frozenset({"neutral"}),
+    "neutral": _NEUTRAL,
+    "unchanged": _NEUTRAL,
 }
 _STATE_NOUNS: dict[str, frozenset[str]] = {
     "gain": _GAIN,
@@ -61,25 +89,30 @@ _STATE_NOUNS: dict[str, frozenset[str]] = {
 _ADJECTIVE = "(?P<state>" + "|".join(sorted(_STATE_ADJECTIVES, key=len, reverse=True)) + r")\b"
 _NOUN = "|".join(sorted(_STATE_NOUNS, key=len, reverse=True))
 _NOUNS = r"(?P<state>gains?|loss(?:es)?|amplifications?|(?:deep|homozygous) deletions?)"
+_PRESENT = r"\s+(?:is|are|was|were)\s+(?:present|seen|called|found|detected)\b"
 # These arm words have no arm-level call to compare with.
 _NOT_ARM_STATES = frozenset({"amplification", "deep deletion"})
 
-_DOUBLING = r"(?:whole[- ])?genome[- ]doubling(?:\s+\(WGD\))?"
+_DOUBLING = r"(?:whole[- ])?genome[- ]doubling"
 _DOUBLED = re.compile(
-    r"\b(?:genome|tumou?r|sample|profile)\s+(?:is|was|has been|has)\s+"
-    r"(?:whole-genome\s+)?doubled\b|"
-    r"\b(?:undergone|undergoes|underwent|evidence of|signs? of|shows|carries)\s+(?:an?\s+)?"
+    r"\b(?:genome|tumou?r|sample|profile)\s+(?:is|was|has been)\s+(?:whole-genome\s+)?doubled"
+    + _CLAUSE_END
+    + r"|\b(?:undergone|underwent|evidence of|signs? of|shows|carries)\s+(?:an?\s+)?"
     + _DOUBLING
+    + _CLAUSE_END
     + r"|\b"
     + _DOUBLING
-    + r"\s+(?:is|was)\s+(?:present|called|detected|found|seen)\b",
+    + r"\s+(?:is|was)\s+(?:present|called|detected|found|seen)"
+    + _CLAUSE_END,
     re.I,
 )
 _NOT_DOUBLED = re.compile(
     r"\bno\s+(?:(?:evidence|signs?)\s+of\s+)?"
     + _DOUBLING
+    + r"(?:\s+(?:is|was)\s+(?:present|called|detected|found|seen))?"
+    + _CLAUSE_END
     + r"|\b(?:genome|tumou?r|sample|profile)\s+(?:is|was|has)\s+not\s+(?:been\s+)?"
-    r"(?:whole-genome\s+)?(?:doubled|undergone\s+(?:an?\s+)?" + _DOUBLING + r")",
+    r"(?:(?:whole-genome\s+)?doubled|undergone\s+(?:an?\s+)?" + _DOUBLING + ")" + _CLAUSE_END,
     re.I,
 )
 
@@ -88,7 +121,6 @@ _BUILD_NAMES = {"grch37": "GRCh37", "hg19": "GRCh37", "grch38": "GRCh38", "hg38"
 
 _ARM_CALL_ID = re.compile(r"(?:^|:)aneuploidy\.calls\.([0-9X]+[pq])$")
 _GENE_VALUE_ID = re.compile(r"(?:^|:)gene_cn\.genes\.(.+)\.(state|copy_number)$")
-_EVENT_ID = re.compile(r"(?:^|:)evolution\.[a-z]+\.([A-Za-z0-9-]+)_(gain|loss|loh|amp|del)\b")
 _EVENT_CALLS = {
     "gain": "gain",
     "loss": "loss",
@@ -110,159 +142,168 @@ _COMPARED_VALUES = frozenset().union(
     {"wgd.fraction_major_cn_ge_2", "aneuploidy.arms_called"},
 )
 _MEASURE_BESIDE_SLOT = re.compile(
-    r"\b(ploidy|purity|aneuploidy score|wGII)\s+(?:(?:is|was|of|at|=)\s+)?\(?"
-    r"\{([A-Za-z0-9_.:\-]+)\}",
+    r"\b(ploidy|purity|aneuploidy score|wGII)\s+(?:(?:is|was|of|at|=)\s+)?"
+    r"(?:\{([A-Za-z0-9_.:\-]+)\}|\(\{([A-Za-z0-9_.:\-]+)\}\))",
     re.I,
 )
 # Between one gene or arm and the value said of it: "MYC is at {...}". A singular verb only:
 # in "KAT7 and COL1A1 at {...} copies" one value stands for the whole list.
 _BESIDE = re.compile(r"\s+(?:is|was|is at|was at|sits at|is called|has copy number)\s+\(?")
+_LIST_BESIDE = re.compile(r"\s+(?:are|were)\s+(?:(?:at|called)\s+)?")
 
 
-class _HasDisplay(Protocol):
-    @property
-    def display(self) -> str: ...
+@dataclass(frozen=True)
+class SourceCalls:
+    """The calls of one analysis: one tumour, or one re-run of it."""
+
+    items: Mapping[str, frozenset[str]] = field(default_factory=dict)  # arm or gene -> calls
+    doubled: bool | None = None  # None: the doubling call was not made
 
 
-Values = Mapping[str, _HasDisplay]
+def source_calls(results: AnalysisResults) -> SourceCalls:
+    """Every arm and gene call of one analysis, neutral and not covered ones included. An event
+    of the evolution path is called against its own baseline, so its wording is allowed too."""
 
+    def data(tool: str) -> Mapping[str, object]:
+        r = results.tool_results.get(tool)
+        return r.data if r is not None and r.status.value == "ok" else {}
 
-def _calls(values: Values, genes: Collection[str]) -> dict[str, set[str]]:
-    """Every arm and gene -> the calls it has in any tumour or re-run the values cover. A panel
-    gene without a state is unchanged where the gene tool ran, unless listed as not covered."""
-    calls: dict[str, set[str]] = {}
-    not_covered: set[str] = set()
-    gene_tool = False
-    for vid, v in values.items():
-        if (m := _ARM_CALL_ID.search(vid)) is not None:
-            calls.setdefault(m[1], set()).add(v.display)
-        elif (m := _GENE_VALUE_ID.search(vid)) is not None:
-            gene_tool = True
-            if m[2] == "state":
-                calls.setdefault(m[1], set()).add(v.display)
-        elif vid.rpartition(":")[2].startswith("gene_cn."):
-            gene_tool = True
-            if vid.endswith("gene_cn.not_covered"):
-                not_covered |= set(v.display.split(", "))
-    if gene_tool:
-        for g in genes:
-            if g not in calls:
-                calls[g] = {"not covered"} if g in not_covered else {"neutral"}
-    # An event of the evolution path is called against its own baseline: its wording is allowed.
-    for vid in values:
-        if (m := _EVENT_ID.search(vid)) is not None and m[1] in calls:
-            calls[m[1]].add(_EVENT_CALLS[m[2]])
-    return calls
+    items: dict[str, set[str]] = {}
+    arms, genes = data("aneuploidy").get("calls"), data("gene_cn").get("genes")
+    if isinstance(arms, Mapping):
+        for arm, call in arms.items():
+            items[str(arm)] = {str(call).replace("_", " ")}
+    if isinstance(genes, Mapping):
+        for gene, info in genes.items():
+            if isinstance(info, Mapping) and info.get("state") is not None:
+                items[str(gene)] = {str(info["state"]).replace("_", " ")}
+    for e in results.evolution.events if results.evolution is not None else []:
+        name, _, kind = e.event_id.rpartition("_")
+        if name in items and kind in _EVENT_CALLS:
+            items[name].add(_EVENT_CALLS[kind])
+    wgd = data("wgd").get("wgd")
+    return SourceCalls(
+        items={k: frozenset(v) for k, v in items.items()},
+        doubled=wgd if isinstance(wgd, bool) else None,
+    )
 
 
 @cache
 def _patterns(genes: frozenset[str]) -> tuple[re.Pattern[str], ...]:
-    """(one item, "<items> are <state>", "<state> of <items>", "<item> <state>")."""
+    """(one item, "<items> are <state>", "there is <state> of <items>", "<state> of <items> is
+    seen", "<item> <state> is seen", "the tumour shows <item> <state>")."""
     names = "|".join(re.escape(g) for g in sorted(genes, key=lambda g: (-len(g), g)))
     symbol = f"{_ARM}|{names}" if names else _ARM
     item = rf"(?<![A-Za-z0-9-])(?:{symbol})(?![A-Za-z0-9-])"
-    aside = r"(?:\s*\([^()]*\))?"
     joined = r"(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+)(?:arms?\s+)?"
     # "gain of 1q and 17p is lost": the 17p belongs to the next statement, not to the list.
-    own = item + aside + rf"(?!\s+(?:{_NOUN}|{_IS}{_ADJECTIVE.replace('?P<state>', '?:')}))"
+    own = item + rf"(?!\s+(?:{_NOUN}|{_IS}{_ADJECTIVE.replace('?P<state>', '?:')}))"
+    of = (
+        rf"{_NOUNS}\s+of\s+(?:both\s+)?(?:the\s+)?(?:chromosome\s+)?(?:arms?\s+|genes?\s+)?"
+        rf"(?P<items>{own}(?:{joined}{own})*)"
+    )
+    one = rf"(?P<items>{item})\s+(?P<state>{_NOUN})\b"
     return (
         re.compile(item),
         re.compile(
-            rf"(?P<lead>(?:^|\b(?:arms?|genes?)\s+))?"
-            rf"(?P<items>{item}{aside}(?:{joined}{item}{aside})*)"
-            rf"\s+(?:arms?\s+)?{_IS}{_ADJECTIVE}"
+            rf"(?P<items>{item}(?:{joined}{item})*)\s+(?:arms?\s+)?{_IS}{_ADJECTIVE}{_CLAUSE_END}"
         ),
+        re.compile(rf"\b(?:there|There)\s+(?:is|are|was|were)\s+(?:an?\s+)?{of}{_CLAUSE_END}"),
+        re.compile(rf"(?:^|[;:]\s*)(?:(?:A|An|The)\s+)?(?i:{of}){_PRESENT}{_CLAUSE_END}"),
+        re.compile(rf"{one}{_PRESENT}{_CLAUSE_END}"),
         re.compile(
-            rf"\b{_NOUNS}\s+of\s+(?:both\s+)?(?:the\s+)?(?:chromosome\s+)?(?:arms?\s+|genes?\s+)?"
-            rf"(?P<items>{own}(?:{joined}{own})*)",
-            re.I,
+            rf"\b(?:genome|tumou?r|sample|profile)\s+(?:shows|has|carries)\s+(?:an?\s+)?"
+            rf"{one}{_CLAUSE_END}"
         ),
-        re.compile(rf"(?P<items>{item}){aside}\s+(?P<state>{_NOUN})\b(?!\s+of\s+heterozygosity)"),
     )
 
 
-def _statements(sentence: str, genes: frozenset[str]) -> Iterator[tuple[str, frozenset[str]]]:
-    """(arm or gene, the calls that would agree) of each plain statement in the sentence."""
-    item, are, of, noun = _patterns(genes)
-    for m in are.finditer(sentence):
-        items = [x[0] for x in item.finditer(m["items"])]
-        if m["lead"] is None:  # "TP53 lies on 17p, and 1q is gained": only 1q is the subject
-            items = items[-1:]
-        for name in items:
-            yield name, _STATE_ADJECTIVES[m["state"]]
-    for pattern in (of, noun):
+def _statements(sentence: str, genes: frozenset[str]) -> Iterator[tuple[str, str, frozenset[str]]]:
+    """(arm or gene, state word, the calls that would agree) of each plain statement."""
+    item, are, there, of, noun, shows = _patterns(genes)
+    placed = _PLACED.search(sentence) is not None
+    for pattern in (are, there, of, noun, shows):
         for m in pattern.finditer(sentence):
-            state = m["state"].lower()
-            state = "loss" if state == "losses" else state
-            agree = _STATE_NOUNS.get(state) or _STATE_NOUNS[state.removesuffix("s")]
+            if pattern in (are, noun) and _SUBJECT.search(sentence[: m.start()]) is None:
+                continue  # "CCND1 on 11q is gained", "the end of 8q is gained"
+            word = m["state"].lower()
+            agree = _STATE_ADJECTIVES.get(word) or _STATE_NOUNS.get(word)
+            if agree is None:
+                agree = _LOSS if word == "losses" else _STATE_NOUNS[word.removesuffix("s")]
             for x in item.finditer(m["items"]):
-                yield x[0], agree
+                if not (placed and re.fullmatch(_ARM, x[0])):
+                    yield x[0], word, agree
 
 
 def contradiction(
-    text: str, values: Values, genes: frozenset[str], builds: frozenset[str]
+    text: str, sources: Sequence[SourceCalls], genes: frozenset[str], builds: frozenset[str]
 ) -> str | None:
     """What in the text contradicts the analysis ("TP53", "whole-genome doubling", "hg19"), or
-    None. A call that holds in any tumour or re-run of the conversation agrees."""
-    plain = SLOT_ID.sub("~", text)
-    sentences = [s for s in _SENTENCE_END.split(plain) if s.strip()]
-    calls = _calls(values, genes)
-    doubled = {v.display for k, v in values.items() if k.rpartition(":")[2] == "wgd.wgd"}
-    for sentence in sentences:
-        if not _CONDITIONAL.search(sentence):
-            no = _NOT_DOUBLED.search(sentence)
-            if no is not None and doubled == {"yes"}:
-                return no[0]
-            if (
-                doubled == {"no"}
-                and not _NOT_PLAIN.search(sentence)
-                and (yes := _DOUBLED.search(sentence)) is not None
-            ):
-                return yes[0]
-        if _NOT_PLAIN.search(sentence):
+    None. A statement that holds in any source (tumour or re-run) stands."""
+    plain = _ASIDE.sub("", SLOT_ID.sub("~", text))
+    doubled = {s.doubled for s in sources}
+    for sentence in (s.strip() for s in _SENTENCE_END.split(plain)):
+        if _HEDGED.search(sentence):
             continue
-        for name, agree in _statements(sentence.strip(), genes):
-            known = calls.get(name)
-            if not known:
+        if doubled == {True} and (no := _NOT_DOUBLED.search(sentence)) is not None:
+            return no[0]
+        if _NEGATED.search(sentence):
+            continue
+        if doubled == {False} and (yes := _DOUBLED.search(sentence)) is not None:
+            return yes[0]
+        for name, word, agree in _statements(sentence, genes):
+            known = [s.items[name] for s in sources if name in s.items]
+            if not known or any(calls & agree for calls in known):
                 continue
             if re.fullmatch(_ARM, name) and agree <= _NOT_ARM_STATES:
                 continue
-            if not known & agree:
-                return name
+            if word == "unchanged" and len(sources) > 1:
+                continue  # it can mean "the same as in the other analysis"
+            return name
     named = {_BUILD_NAMES[m[1].lower()]: m[1] for m in _BUILD.finditer(plain)}
-    if builds and named and not set(named) & builds and not _CONDITIONAL.search(plain):
+    if (
+        builds
+        and named
+        and not set(named) & builds
+        and not _HEDGED.search(plain)
+        and not _NEGATED.search(plain)
+    ):
         return next(iter(named.values()))
     return None
 
 
 def misplaced_value(text: str, genes: frozenset[str]) -> str | None:
     """The id of the first value written beside another item's name, or None: a gene's or arm's
-    value in a claim that names other genes or arms but not its own, directly after another
-    name, or in a list out of the order of the names; and a genome-wide value beside another
-    measure's name."""
+    value said directly of another one ("MYC is at {CCND1's}"), a list of values out of the
+    order of its names, and a genome-wide value beside another measure's name."""
     for m in _MEASURE_BESIDE_SLOT.finditer(text):
-        value = m[2].rpartition(":")[2]
+        vid = m[2] or m[3]
+        value = vid.rpartition(":")[2]
         if value in _COMPARED_VALUES and value not in _MEASURES[m[1].lower()]:
-            return m[2]
+            return vid
     item = _patterns(genes)[0]
     plain = SLOT_ID.sub(lambda m: " " * len(m[0]), text)  # same positions, no ids
-    named = [(m.start(), m[0]) for m in item.finditer(plain)]  # (position, name)
+    named = list(item.finditer(plain))
     for id_pattern, is_arm in ((_ARM_CALL_ID, True), (_GENE_VALUE_ID, False)):
-        own_kind = [(at, n) for at, n in named if bool(re.fullmatch(_ARM, n)) is is_arm]
-        slots: dict[str, list[tuple[int, str, str]]] = {}  # field -> (position, id, name)
-        for s in SLOT_ID.finditer(text):
-            if (v := id_pattern.search(s[1])) is not None:
-                slots.setdefault("" if is_arm else v[2], []).append((s.start(), s[1], v[1]))
-        names = list(dict.fromkeys(n for _, n in own_kind))
-        for found in slots.values():
-            # A list ("A and B are at {b} and {a}") is only judged when each name has a value.
-            order = list(dict.fromkeys(n for _, _, n in found))
-            swapped = sorted(order) == sorted(names) and order != names
-            for at, vid, name in found:
-                before = [(p, n) for p, n in own_kind if p < at]
-                if not names or (before and before[-1][1] == name):
-                    continue
-                beside = before and _BESIDE.fullmatch(text[before[-1][0] + len(before[-1][1]) : at])
-                if name not in names or swapped or beside:
-                    return vid
+        own_kind = [n for n in named if bool(re.fullmatch(_ARM, n[0])) is is_arm]
+        slots = [
+            (s, v[1]) for s in SLOT_ID.finditer(text) if (v := id_pattern.search(s[1])) is not None
+        ]
+        for s, name in slots:
+            before = [n for n in own_kind if n.start() < s.start()]
+            if (
+                before
+                and before[-1][0] != name
+                and _BESIDE.fullmatch(text[before[-1].end() : s.start()])
+                and _SUBJECT.search(text[: before[-1].start()])
+            ):
+                return s[1]
+        names, order = [n[0] for n in own_kind], [name for _, name in slots]
+        if (
+            len(names) > 1
+            and names != order
+            and sorted(names) == sorted(order)
+            and _LIST_BESIDE.fullmatch(text[own_kind[-1].end() : slots[0][0].start()])
+        ):
+            return slots[0][0][1]
     return None

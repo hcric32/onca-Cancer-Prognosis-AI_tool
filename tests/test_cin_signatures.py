@@ -9,6 +9,7 @@ from onca import validation_status as vs
 from onca.analysis import run_analysis
 from onca.capability import assess_capabilities
 from onca.models import TumourProfile
+from onca.tools import cin_signatures as cin_module
 from onca.tools import r_runner
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus, execute_tool
 from onca.tools.cin_signatures import (
@@ -20,7 +21,7 @@ from onca.tools.cin_signatures import (
     count_cn_events,
 )
 from onca.tools.genome_state import PloidyTool
-from tests.helpers import busy_profile, make_profile, uniform_profile
+from tests.helpers import SegmentSpec, busy_profile, make_profile, uniform_profile
 
 
 class FakeBackend:
@@ -86,12 +87,16 @@ def test_rounded_input_is_marked_unvalidated_even_when_cin_is_validated(
 
 
 def _fractional(profile: TumourProfile) -> TumourProfile:
-    first = profile.segments[0]
     return profile.model_copy(
         update={
-            "segments": (
-                first.model_copy(update={"total_cn": 2.3, "major_cn": 1.3, "minor_cn": 1.0}),
-                *profile.segments[1:],
+            "segments": tuple(
+                # As in the Drews segments: altered values are fractional, diploid ones exactly 2.
+                s
+                if s.total_cn == 2 or s.major_cn is None
+                else s.model_copy(
+                    update={"total_cn": s.total_cn + 0.3, "major_cn": s.major_cn + 0.3}
+                )
+                for s in profile.segments
             )
         }
     )
@@ -209,3 +214,99 @@ def test_count_cn_events_fractional_purple_like_values() -> None:
     )
     # |total_cn - 2| >= 0.5: 2.5, 1.5, 3.2 and 0.9 are events; 2.0, 2.49, 1.51 are not.
     assert count_cn_events(profile) == 4
+
+
+def _with_first(profile: TumourProfile, n: int) -> TumourProfile:
+    """The profile with only its first `n` altered (not 2-copy) segments made fractional."""
+    left, segs = n, []
+    for s in profile.segments:
+        if left and s.total_cn != 2 and s.major_cn is not None:
+            left -= 1
+            s = s.model_copy(update={"total_cn": s.total_cn + 0.3, "major_cn": s.major_cn + 0.3})
+        segs.append(s)
+    assert left == 0
+    return profile.model_copy(update={"segments": tuple(segs)})
+
+
+# TOOL-6. busy_profile has 88 altered autosomal segments (4 on each of 22 chromosomes).
+@pytest.mark.parametrize("fractional", [1, 44, 79])
+def test_partly_whole_number_input_is_outside_validation(fractional: int) -> None:
+    r = execute_tool(CinSignatureTool(FakeBackend()), _with_first(busy_profile(), fractional))
+    assert r.qc_flags == ["rounded_copy_number_input", INPUT_OUTSIDE_VALIDATION]
+    assert set(r.data["withheld"]) == {"CX7", "CX14"}
+    assert "CX7" not in r.data["activities"] and "CX14" not in r.data["activities"]
+    assert r.summary is not None and "partly as whole numbers" in r.summary
+    assert ROUNDED_NOTE not in r.summary
+
+
+def test_a_few_chance_whole_numbers_do_not_make_input_rounded() -> None:
+    # 80 of 88 altered segments fractional, so 8 (9%) whole: within the one-in-ten allowance.
+    r = execute_tool(CinSignatureTool(FakeBackend()), _with_first(busy_profile(), 80))
+    assert r.qc_flags == [] and "withheld" not in r.data
+
+
+def test_segment_file_for_r_never_carries_the_sample_label(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """TOOL-2: R read `P#12` as `P`, lost rows at quotes and read `NA` as missing."""
+    labels = ["P#12", "O'Brien", 'a"b', "NA", "tab\tname"]
+    seen: list[str] = []
+
+    def fake_r(_script: Path, args: Sequence[str], timeout_s: int = 0) -> None:
+        rows = [ln.split("\t") for ln in Path(args[0]).read_text().splitlines()[1:]]
+        assert all(len(r) == 5 for r in rows)
+        ids = list(dict.fromkeys(r[4] for r in rows))
+        seen.extend(ids)
+        Path(args[1]).write_text(
+            json.dumps(
+                {
+                    "package_version": "0",
+                    "activities": {i: {"CX1": float(n)} for n, i in enumerate(ids[:-1])},
+                    "excluded": ids[-1:],
+                }
+            )
+        )
+
+    monkeypatch.setattr(cin_module, "run_rscript", fake_r)
+    profiles = [busy_profile().model_copy(update={"sample_label": x}) for x in labels]
+    batch = DrewsBackend().quantify_many(profiles)
+    assert len(seen) == 5 and all(i.isalnum() for i in seen)
+    assert batch.activities == {x: {"CX1": float(n)} for n, x in enumerate(labels[:-1])}
+    assert batch.excluded == labels[-1:]
+
+
+@pytest.mark.r
+@pytest.mark.parametrize("label", ["P#12", "O'Brien", 'a"b', "NA"])
+def test_odd_sample_labels_give_the_same_signatures(label: str) -> None:
+    plain = execute_tool(CinSignatureTool(DrewsBackend()), busy_profile())
+    odd = busy_profile().model_copy(update={"sample_label": label})
+    r = execute_tool(CinSignatureTool(DrewsBackend()), odd)
+    assert r.status is ToolStatus.OK, r.reason
+    assert r.data == plain.data
+
+
+@pytest.mark.r
+def test_tumour_quiet_after_smoothing_is_skipped_not_failed() -> None:
+    """TOOL-7: 24 altered segments that merge into 12 (3 copies as 2+1 next to 3+0)."""
+    specs: list[SegmentSpec] = []
+    for c in range(1, 13):
+        specs += [
+            (str(c), 1, 10_000_000, 3.0, 2.0, 1.0),
+            (str(c), 10_000_001, 20_000_000, 3.0, 3.0, 0.0),
+            (str(c), 20_000_001, 40_000_000, 2.0, 1.0, 1.0),
+        ]
+    profile = make_profile(specs)
+    assert count_cn_events(profile) == 24
+    r = execute_tool(CinSignatureTool(DrewsBackend()), profile)
+    assert r.status is ToolStatus.SKIPPED
+    assert r.reason is not None and "after segment smoothing" in r.reason
+
+
+def test_exactly_twenty_events_is_enough() -> None:
+    def status(n: int) -> ToolStatus:
+        specs: list[SegmentSpec] = [
+            ("1", i * 1000 + 1, i * 1000 + 500, 3.0, 2.0, 1.0) for i in range(n)
+        ]
+        return execute_tool(CinSignatureTool(FakeBackend()), make_profile(specs)).status
+
+    assert status(20) is ToolStatus.OK and status(19) is ToolStatus.SKIPPED

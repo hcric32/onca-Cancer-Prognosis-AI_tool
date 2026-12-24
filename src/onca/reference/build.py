@@ -27,6 +27,7 @@ from onca.tools.cin_signatures import (
     CinBackend,
     count_cn_events,
     has_rounded_copy_number,
+    is_partly_rounded,
 )
 from onca.tools.gene_cn import STATE_CODE, GeneCnTool
 from onca.tools.genome_state import PloidyTool, WgdTool
@@ -81,12 +82,14 @@ def build_reference(
         summary = summary.head(limit)
     rows: list[dict[str, object]] = []
     profiles: list[tuple[TumourProfile, str]] = []
+    n_missing = 0
 
     for rec in cast("Iterable[Any]", summary.itertuples(index=False)):
         name, cancer = str(rec.name), str(rec.cancer_type)
         seg_file = raw_dir / "segments" / f"{name}.segments.txt"
         if not seg_file.exists():
             log.warning("Skipping reference case %s: no segments file", name)
+            n_missing += 1
             continue
         try:
             profile = load_profile(
@@ -194,6 +197,14 @@ def build_reference(
         if count_cn_events(profile) >= MIN_CN_EVENTS:
             profiles.append((profile, cancer))
 
+    if n_missing:
+        log.warning(
+            "%d of %d reference cases have no segments file, so the cohort is incomplete; run "
+            "`onca reference fetch` to repair the download, then build again",
+            n_missing,
+            len(summary),
+        )
+
     if cin_backend is not None:
         for i in range(0, len(profiles), CIN_BATCH):
             batch = profiles[i : i + CIN_BATCH]
@@ -215,7 +226,8 @@ def build_reference(
                             p.sample_label,
                         )
                     continue
-                withheld = WITHHELD_ON_ROUNDED_INPUT if has_rounded_copy_number(p) else ()
+                rounded = has_rounded_copy_number(p) or is_partly_rounded(p)
+                withheld = WITHHELD_ON_ROUNDED_INPUT if rounded else ()
                 for sig, val in activities.items():
                     if sig in withheld:
                         continue
@@ -230,7 +242,6 @@ def build_reference(
 
     out_dir.mkdir(parents=True, exist_ok=True)
     values = pd.DataFrame(rows, columns=["case", "cancer_type", "feature", "value"])
-    values.to_parquet(out_dir / "values.parquet", index=False)
     manifest = ReferenceManifest(
         cohort=ASCAT_COHORT,
         version=ASCAT_VERSION,
@@ -240,7 +251,15 @@ def build_reference(
         n_cases=int(values["case"].nunique()),
         qc_filter=QC_PASS,
         n_dropped_qc=n_dropped_qc,
+        n_missing_segments=n_missing,
+        limit=limit,
+        cin_signatures=cin_backend is not None,
         git_commit=_git_commit(),
     )
-    (out_dir / "manifest.json").write_text(json.dumps(manifest.model_dump(), indent=2))
+    # Write both files in full before replacing either, so a stopped build keeps the old reference.
+    new_values, new_manifest = out_dir / "values.parquet.part", out_dir / "manifest.json.part"
+    values.to_parquet(new_values, index=False)
+    new_manifest.write_text(json.dumps(manifest.model_dump(), indent=2))
+    new_values.replace(out_dir / "values.parquet")
+    new_manifest.replace(out_dir / "manifest.json")
     return manifest

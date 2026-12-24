@@ -904,6 +904,19 @@
           "title": "Built At",
           "type": "string"
         },
+        "cin_signatures": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Whether CIN signatures were computed (None: not recorded).",
+          "title": "Cin Signatures"
+        },
         "cohort": {
           "title": "Cohort",
           "type": "string"
@@ -921,6 +934,19 @@
           "description": "Git commit the build ran from ('-dirty' suffix if uncommitted changes).",
           "title": "Git Commit"
         },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only the first N cases were built (None: no limit recorded).",
+          "title": "Limit"
+        },
         "n_cases": {
           "title": "N Cases",
           "type": "integer"
@@ -937,6 +963,19 @@
           "default": null,
           "description": "Cases excluded by the QC filter (None: not recorded).",
           "title": "N Dropped Qc"
+        },
+        "n_missing_segments": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Cases left out because their segments file was missing (None: not recorded). Above 0 means the downloaded release was incomplete.",
+          "title": "N Missing Segments"
         },
         "onca_version": {
           "title": "Onca Version",

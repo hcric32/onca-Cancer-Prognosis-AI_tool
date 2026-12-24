@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 import pandas as pd
+import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
@@ -91,7 +92,19 @@ class ReferenceStore:
     @classmethod
     def load(cls, directory: Path, all_features: bool = False) -> ReferenceStore:
         """Load a built reference. Only comparable features are read (a parquet filter)
-        unless `all_features` is set, as the validation tests need."""
+        unless `all_features` is set, as the validation tests need.
+
+        Raises ReferenceDataError when a file is missing or cannot be read."""
+        try:
+            return cls._load(directory, all_features)
+        except (OSError, ValueError, pa.ArrowException) as exc:
+            raise ReferenceDataError(
+                f"The reference cohort in {directory} cannot be read ({type(exc).__name__}); a "
+                "file may be damaged or incomplete. Rebuild it with `onca reference build`."
+            ) from exc
+
+    @classmethod
+    def _load(cls, directory: Path, all_features: bool) -> ReferenceStore:
         manifest = ReferenceManifest.model_validate_json((directory / "manifest.json").read_text())
         values = directory / "values.parquet"
         if not values.exists():

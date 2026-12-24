@@ -8,6 +8,7 @@ from pathlib import Path
 
 import httpx
 
+from onca.atomic import write_directory
 from onca.reference.sources import ASCAT_TCGA_HG19, PANCANATLAS, Source
 
 CHUNK = 1 << 20
@@ -43,6 +44,31 @@ def download(source: Source, dest_dir: Path, client: httpx.Client) -> Path:
     return target
 
 
+SEGMENTS = "segments"
+
+
+def _segment_name(member: tarfile.TarInfo) -> str | None:
+    """The member's path inside `segments/`, or None for anything else (and the folder itself)."""
+    folder, _, name = member.name.partition("/")
+    return name if folder == SEGMENTS and name else None
+
+
+def _unpack_segments(archive: Path, final: Path) -> None:
+    """Make `final` hold every file of the release, unpacking only when one is missing or has
+    another size (a stopped unpacking, or a new release). The folder is replaced in one step."""
+
+    def only_segments(member: tarfile.TarInfo, dest: str) -> tarfile.TarInfo | None:
+        name = _segment_name(member)
+        return tarfile.data_filter(member.replace(name=name), dest) if name else None
+
+    with tarfile.open(archive) as tar:
+        expected = {n: m.size for m in tar if m.isfile() and (n := _segment_name(m))}
+        present = {p.name: p.stat().st_size for p in final.iterdir()} if final.is_dir() else {}
+        if all(present.get(n) == size for n, size in expected.items()) and expected:
+            return
+        write_directory(final, lambda tmp: tar.extractall(tmp, filter=only_segments))
+
+
 def fetch_ascat(dest_dir: Path, client: httpx.Client | None = None) -> Path:
     own = client is None
     http = client or httpx.Client()
@@ -51,9 +77,7 @@ def fetch_ascat(dest_dir: Path, client: httpx.Client | None = None) -> Path:
     finally:
         if own:
             http.close()
-    if not (dest_dir / "segments").is_dir():
-        with tarfile.open(paths["segments"]) as tar:
-            tar.extractall(dest_dir, filter="data")
+    _unpack_segments(paths["segments"], dest_dir / SEGMENTS)
     return dest_dir
 
 

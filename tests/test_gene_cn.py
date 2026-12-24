@@ -150,7 +150,11 @@ def test_summary_lists_at_most_eight_genes_then_points_to_data() -> None:
     n = len(r.data["amplified"]) + len(r.data["deep_deleted"])
     assert n > 8
     assert r.summary.count(" is amplified") + r.summary.count(" is deeply deleted") == 8
-    assert r.summary.endswith(f"and {n - 8} more (see data.amplified / data.deep_deleted).")
+    covered = 620 - len(r.data["not_covered"])
+    assert r.summary.endswith(
+        f"and {n - 8} more (see data.amplified / data.deep_deleted). "
+        f"The segments cover {covered} of 620 panel genes."
+    )
     assert "CDKN2A is deeply deleted" in r.summary  # TSG deletions are shown first
     shown_amp = [g for g in r.data["amplified"] if f"{g} is amplified" in r.summary]
     assert len(shown_amp) == 7 and all(PANEL[g].role == "oncogene" for g in shown_amp)
@@ -166,3 +170,39 @@ def test_citation_states_panel_version_and_segmentation_caveat() -> None:
     citation = GeneCnTool.citation
     assert "panel v1.1" in citation and "GENCODE release 46" in citation
     assert "can miss small focal homozygous deletions" in citation
+
+
+# TOOL-3: "none found" must say how many genes were looked at
+def test_summary_counts_only_the_covered_genes() -> None:
+    myc = next(g for g in gene_panel(GenomeBuild.GRCH38) if g.gene == "MYC")
+    one = make_profile([(myc.chromosome, myc.start, myc.end, 2.0, 1.0, 1.0)])
+    r = execute_tool(GeneCnTool(), one)
+    covered = [g for g, d in r.data["genes"].items() if d["state"] != "not_covered"]
+    assert covered == ["MYC"]
+    assert r.summary == (
+        "No amplifications or deep deletions were found in the 1 of 620 panel genes that the "
+        "segments cover."
+    )
+    nothing = execute_tool(GeneCnTool(), make_profile([("1", 1, 1000, 2.0, 1.0, 1.0)]))
+    assert nothing.summary == (
+        "None of the 620 panel genes is covered by a segment, so no gene was assessed."
+    )
+
+
+def test_summary_with_a_call_still_says_how_many_genes_are_covered() -> None:
+    myc = next(g for g in gene_panel(GenomeBuild.GRCH38) if g.gene == "MYC")
+    one = make_profile([(myc.chromosome, myc.start, myc.end, 30.0, 29.0, 1.0)], ploidy=2.0)
+    r = execute_tool(GeneCnTool(), one)
+    assert r.summary == ("MYC is amplified (30.0 copies). The segments cover 1 of 620 panel genes.")
+
+
+def test_exactly_half_a_copy_is_a_loss_not_a_deep_deletion() -> None:
+    myc = PANEL["MYC"]
+
+    def state(cn: float) -> object:
+        specs: list[SegmentSpec] = [(myc.chromosome, myc.start, myc.end, cn, None, None)]
+        return execute_tool(GeneCnTool(), make_profile(specs, ploidy=2.0)).data["genes"]["MYC"][
+            "state"
+        ]
+
+    assert state(0.5) == "loss" and state(0.49) == "deep_deletion"

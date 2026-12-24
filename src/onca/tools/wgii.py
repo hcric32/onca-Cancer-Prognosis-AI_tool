@@ -8,7 +8,12 @@ from onca.genome import AUTOSOMES
 from onca.models import CopyNumberSegment, InputField, TumourProfile
 from onca.precision import display
 from onca.tools.base import Param, ToolOutput
-from onca.tools.genome_state import autosomal_segments, ploidy_and_baseline
+from onca.tools.genome_state import (
+    LOW_COVERAGE,
+    autosomal_coverage,
+    autosomal_segments,
+    ploidy_and_baseline,
+)
 
 MIN_CHROMOSOMES = 20
 
@@ -41,12 +46,15 @@ class WgiiTool:
         segs = autosomal_segments(profile)
         _, baseline = ploidy_and_baseline(profile)
         wgii, used = wgii_value(segs, baseline)
+        coverage = autosomal_coverage(profile, segs)
+        low = used < MIN_CHROMOSOMES or coverage < LOW_COVERAGE
+        covered = f" Segments cover {display('fraction', coverage)} of the autosomal genome."
         return ToolOutput(
             data={"wgii": round(wgii, 4), "chromosomes_used": used},
             summary=(
                 f"Weighted genome instability index (wGII) is {display('wgii', wgii)}: on average "
                 f"{display('fraction', wgii)} of each chromosome differs from the baseline of "
-                f"{baseline} copies."
+                f"{baseline} copies." + (covered if low else "")
             ),
-            qc_flags=(["low_genome_coverage"] if used < MIN_CHROMOSOMES else []),
+            qc_flags=["low_genome_coverage"] if low else [],
         )

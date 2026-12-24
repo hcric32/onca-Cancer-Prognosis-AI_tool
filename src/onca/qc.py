@@ -591,7 +591,7 @@ def finding_warnings(verdict: QCVerdict | None, finding: Finding) -> list[str]:
         or _is_deep_deletion(finding)
     ):
         add(
-            "The profile looks noisy (many small homozygous deletions), so this result may "
+            "The profile looks noisy because of its homozygous deletions, so this result may "
             "be inflated by artefacts: " + sentences["noisy_profile"]
         )
     if status.get("doubling_ambiguity") == "warning" and (
@@ -644,13 +644,38 @@ def worse_verdict(a: QCVerdict | None, b: QCVerdict | None) -> QCVerdictLevel | 
     return max(a.verdict, b.verdict, key=_LEVEL_ORDER.__getitem__)
 
 
+def shown_level(verdict: QCVerdict | None) -> QCVerdictLevel | None:
+    """The verdict to show, or None ("not checked") when no check was run: the roll-up ignores
+    checks that did not run, so with none run it says "passes"."""
+    if verdict is None or (
+        verdict.checks and all(c.status == "not_checked" for c in verdict.checks)
+    ):
+        return None
+    return verdict.verdict
+
+
+def level_word(verdict: QCVerdict | None) -> str:
+    level = shown_level(verdict)
+    return "not checked" if level is None else _LEVEL_WORDS[level]
+
+
+def _title_words(c: QCCheck) -> str:
+    return f"{c.title[:1].lower()}{c.title[1:]}"
+
+
+def unchecked_titles(verdict: QCVerdict) -> list[str]:
+    """The checks that did not run on this input, named for use inside a sentence."""
+    return [_title_words(c) for c in verdict.checks if c.status == "not_checked"]
+
+
 def verdict_line(verdict: QCVerdict | None) -> str:
-    """One plain-English line for the input-quality verdict, for every surface that shows it."""
+    """One plain-English line for the input-quality verdict, for every surface that shows it.
+    It names every check that did not run, with the reason (QC spec section 4.1)."""
     if verdict is None:
         return f"Input quality: {QUALITY_NOT_RUN_TEXT}"
-    line = f"Input quality: {_LEVEL_WORDS[verdict.verdict]}"
+    line = f"Input quality: {level_word(verdict)}"
     reasons = [
-        f"{c.title[:1].lower()}{c.title[1:]} ({_first_sentence(c.sentence)})"
+        f"{_title_words(c)} ({_first_sentence(c.sentence)})"
         for c in verdict.checks
         if c.status in ("warning", "failed")
     ]
@@ -659,6 +684,13 @@ def verdict_line(verdict: QCVerdict | None) -> str:
     line += "."
     if verdict.verdict == "fails":
         line += " " + FAILS_NOTE
+    unchecked = [
+        _title_words(c) + (f" ({c.reason})" if c.reason else "")
+        for c in verdict.checks
+        if c.status == "not_checked"
+    ]
+    if unchecked:
+        line += " Not checked: " + "; ".join(unchecked) + "."
     if not verdict.thresholds_approved:
         line += f" ({DRAFT_NOTE})"
     return line

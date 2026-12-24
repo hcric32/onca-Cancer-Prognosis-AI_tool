@@ -268,3 +268,33 @@ def test_manifest_records_git_commit(tmp_path: Path, monkeypatch: pytest.MonkeyP
     manifest = build_reference(raw, out, FakeBackend())
     assert manifest.git_commit == "abc123"
     assert ReferenceStore.load(out, all_features=True).manifest.git_commit == "abc123"
+
+
+def test_manifest_records_missing_files_and_build_options(tmp_path: Path) -> None:
+    """REF-2 and REF-5: a short cohort must be visible in the manifest."""
+    raw, out = tmp_path / "raw", tmp_path / "ref"
+    write_raw(raw)
+    full = build_reference(raw, out, FakeBackend())
+    assert (full.n_missing_segments, full.limit, full.cin_signatures) == (0, None, True)
+    (raw / "segments" / "TCGA-B.segments.txt").unlink()
+    short = build_reference(raw, out, None, limit=2)
+    assert (short.n_missing_segments, short.limit, short.cin_signatures) == (1, 2, False)
+    assert ReferenceStore.load(out).manifest == short
+
+
+def test_interrupted_rebuild_keeps_the_old_reference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw, out = tmp_path / "raw", tmp_path / "ref"
+    write_raw(raw)
+    build_reference(raw, out, FakeBackend())
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+
+    def cut_short(_df: pd.DataFrame, path: Path, **_kw: object) -> None:
+        Path(path).write_bytes(b"PAR1 half")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(pd.DataFrame, "to_parquet", cut_short)
+    with pytest.raises(KeyboardInterrupt):
+        build_reference(raw, out, FakeBackend())
+    assert {n: (out / n).read_bytes() for n in before} == before

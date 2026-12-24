@@ -136,8 +136,8 @@ QC_CAVEATS: dict[str, str] = {
         "results.json)."
     ),
     "rounded_copy_number_input": (
-        "the input copy number is whole-number (rounded); signatures that need unrounded "
-        "copy number are withheld (listed in results.json)."
+        "the input copy number is wholly or partly whole-number (rounded); signatures that "
+        "need unrounded copy number are withheld (listed in results.json)."
     ),
 }
 EMPTY_SECTION = "Nothing could be stated with grounding here."

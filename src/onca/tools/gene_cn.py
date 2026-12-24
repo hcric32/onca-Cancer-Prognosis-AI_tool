@@ -219,7 +219,7 @@ class GeneCnTool:
                 "deep_deleted": deep,
                 "not_covered": uncovered,
             },
-            summary=_summary(genes, amplified, deep, len(genes)),
+            summary=_summary(genes, amplified, deep, len(genes), len(genes) - len(uncovered)),
             qc_flags=["genes_not_covered"] if uncovered else [],
             evidence=ToolEvidence(findings=findings, genes=rows, regions=runs),
         )
@@ -380,10 +380,20 @@ def _group_by_chromosome(
     return {chrom: list(g) for chrom, g in groupby(ordered, key=lambda p: p[1].chromosome)}
 
 
-def _summary(genes: dict[str, dict[str, object]], amp: list[str], deep: list[str], n: int) -> str:
+def _summary(
+    genes: dict[str, dict[str, object]], amp: list[str], deep: list[str], n: int, covered: int
+) -> str:
     """At most SHOWN_GENES genes: tumour-suppressor deep deletions and oncogene amplifications
-    are picked first; the rest are counted and left to data.amplified / data.deep_deleted."""
+    are picked first; the rest are counted and left to data.amplified / data.deep_deleted. When
+    some panel genes have no segment, the summary says how many were covered."""
     if not amp and not deep:
+        if covered == 0:
+            return f"None of the {n} panel genes is covered by a segment, so no gene was assessed."
+        if covered < n:
+            return (
+                f"No amplifications or deep deletions were found in the {covered} of {n} panel "
+                "genes that the segments cover."
+            )
         return f"No amplifications or deep deletions were found in the {n}-gene panel."
     onc_amp = [g for g in amp if genes[g]["role"] == "oncogene"]
     tsg_del = [g for g in deep if genes[g]["role"] == "tumour_suppressor"]
@@ -398,4 +408,5 @@ def _summary(genes: dict[str, dict[str, object]], amp: list[str], deep: list[str
     parts += [f"{g} is deeply deleted" for g in tsg_del + other_del if g in shown]
     hidden = len(amp) + len(deep) - len(shown)
     more = f"; and {hidden} more (see data.amplified / data.deep_deleted)" if hidden else ""
-    return "; ".join(parts) + more + "."
+    note = f" The segments cover {covered} of {n} panel genes." if covered < n else ""
+    return "; ".join(parts) + more + "." + note

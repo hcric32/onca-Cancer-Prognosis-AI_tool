@@ -19,8 +19,15 @@ from onca.figures.compare_data import comparison_tables as figure_comparison_tab
 from onca.figures.compare_data import load_comparison_input
 from onca.figures.options import resolve_options
 from onca.figures.render import _comparison_notes
-from onca.qc import QUALITY_NOT_RUN_TEXT, QCVerdict, not_run_line, worse_verdict
+from onca.qc import (
+    QUALITY_NOT_RUN_TEXT,
+    QCVerdict,
+    assess_quality,
+    not_run_line,
+    worse_verdict,
+)
 from tests.compare.helpers import analysed
+from tests.test_qc import total_only_profile, x_only_profile
 
 PARAMS = {"compare.region_overlap": 0.5}
 
@@ -102,3 +109,21 @@ def test_old_comparison_without_quality_still_loads(tmp_path: Path) -> None:
     t = figure_comparison_tables(load_comparison_input(path, opts), opts)
     assert t.quality == [pair_quality_text(old.pairs[0])]
     assert pair_quality_text(old.pairs[0]) in _comparison_notes(t, opts)
+
+
+def test_pair_line_names_the_checks_that_did_not_run(tmp_path: Path) -> None:
+    a, b = _tumours(tmp_path, "passes", "passes")
+    total_only = assess_quality(total_only_profile(), None)
+    nothing = assess_quality(x_only_profile().model_copy(update={"purity": None}), None)
+
+    def quality(qb: QCVerdict) -> str:
+        other = replace(b, results=b.results.model_copy(update={"qc": qb}))
+        return compare_pair(a, other, 0.5).quality
+
+    assert quality(total_only) == (
+        "Input quality for this pair: passes (A: passes; B: passes, not checked: "
+        f"genome-doubling ambiguity, low tumour purity). {not_run_line()}"
+    )
+    assert quality(nothing) == (
+        f"Input quality for this pair: not checked (A: passes; B: not checked). {not_run_line()}"
+    )

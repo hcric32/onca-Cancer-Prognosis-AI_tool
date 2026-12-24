@@ -7,7 +7,14 @@ from pathlib import Path
 
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.model import Finding
-from onca.qc import QUALITY_NOT_RUN_TEXT, QCCheck, QCStatus, QCVerdict, finding_warnings
+from onca.qc import (
+    QUALITY_NOT_RUN_TEXT,
+    QCCheck,
+    QCStatus,
+    QCVerdict,
+    assess_quality,
+    finding_warnings,
+)
 from onca.results import AnalysisResults
 from onca.tools.registry import default_tools
 from tests.helpers import busy_profile, make_profile
@@ -150,3 +157,12 @@ def test_x_only_profile_analysis_completes():
     reasons = {c.id: c.reason for c in results.qc.checks if c.status == "not_checked"}
     assert set(reasons) == {"impossible_fit", "noisy_profile", "doubling_ambiguity", "near_normal"}
     assert set(reasons.values()) == {"no autosomal segments"}
+
+
+def test_noisy_warning_is_true_when_only_the_total_length_rule_fired():
+    """REF-7: two 13 Mb deletions are not "many small" ones."""
+    qc = assess_quality(many_hds(2, size=13_000_000), False)
+    noisy = next(c for c in qc.checks if c.id == "noisy_profile")
+    assert noisy.status == "warning" and noisy.value == 2
+    (text,) = [w for w in finding_warnings(qc, _f("wgii", "wgii")) if "noisy" in w]
+    assert "many small" not in text and "2 homozygous deletions" in text

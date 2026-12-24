@@ -25,6 +25,17 @@ ROUNDED_INPUT_NOTE = (
     "CX7 and CX14 depend on copy-number changes smaller than one copy, so they cannot be "
     "detected and are withheld, and the other signatures are approximate."
 )
+PARTLY_ROUNDED_INPUT_NOTE = (
+    " Copy number was supplied partly as whole numbers, which the method was not designed for: "
+    "CX7 and CX14 depend on copy-number changes smaller than one copy, so they may be missed and "
+    "are withheld, and the other signatures are approximate."
+)
+# Input is partly rounded when more than this share of its altered autosomal segments sits exactly
+# on a whole number. Copy numbers 0 and 2 say nothing: the Drews et al. segments hold exact 0s and
+# 2s but no other whole number (0 of 6,335 tumours). The allowance is for values that land on a
+# whole number by chance, for example when a caller writes two decimals.
+MAX_WHOLE_NUMBER_SHARE = 0.1
+UNINFORMATIVE_CN = (0.0, 2.0)
 # Signatures driven by sub-integer copy-number changes (changepoint components 1-2): always
 # exactly zero on whole-number input (validation log, 2026-10-01).
 WITHHELD_ON_ROUNDED_INPUT = ("CX7", "CX14")
@@ -82,6 +93,18 @@ def has_rounded_copy_number(profile: TumourProfile) -> bool:
     return bool(autosomal) and all(float(v).is_integer() for v in autosomal)
 
 
+def is_partly_rounded(profile: TumourProfile) -> bool:
+    """True when some segments, but not all, carry whole-number copy number (for example a table
+    of whole-number clonal segments with a few averaged subclonal ones)."""
+    altered = [
+        s.total_cn
+        for s in profile.segments
+        if s.chromosome in AUTOSOMES and s.total_cn not in UNINFORMATIVE_CN
+    ]
+    whole = sum(1 for v in altered if float(v).is_integer())
+    return not has_rounded_copy_number(profile) and whole > MAX_WHOLE_NUMBER_SHARE * len(altered)
+
+
 class DrewsBackend:
     name = "drews2022"
     citation = "Drews et al., A pan-cancer compendium of chromosomal instability, Nature 2022"
@@ -106,15 +129,15 @@ class DrewsBackend:
         builds = {p.build for p in profiles}
         if len(builds) != 1:
             raise ToolError("All profiles in one batch must share a genome build.")
+        # R sees neutral ids: a label can hold characters R reads as quotes, comments or missing.
+        labels = {f"s{i}": p.sample_label for i, p in enumerate(profiles)}
         with tempfile.TemporaryDirectory(prefix="onca-cin-") as tmp:
             inp, out = Path(tmp) / "segments.tsv", Path(tmp) / "result.json"
             with inp.open("w") as fh:
                 fh.write("chromosome\tstart\tend\tsegVal\tsample\n")
-                for p in profiles:
+                for sample_id, p in zip(labels, profiles, strict=True):
                     for s in p.segments:
-                        fh.write(
-                            f"{s.chromosome}\t{s.start}\t{s.end}\t{s.total_cn}\t{p.sample_label}\n"
-                        )
+                        fh.write(f"{s.chromosome}\t{s.start}\t{s.end}\t{s.total_cn}\t{sample_id}\n")
             run_rscript(
                 r_script("cin_signatures_drews.R"),
                 [str(inp), str(out), to_ucsc(builds.pop())],
@@ -126,8 +149,10 @@ class DrewsBackend:
         activities = payload.get("activities") or {}
         return BatchResult(
             package_version=payload["package_version"],
-            activities={k: {sig: float(v) for sig, v in a.items()} for k, a in activities.items()},
-            excluded=list(payload.get("excluded") or []),
+            activities={
+                labels[k]: {sig: float(v) for sig, v in a.items()} for k, a in activities.items()
+            },
+            excluded=[labels[k] for k in payload.get("excluded") or []],
         )
 
 
@@ -161,7 +186,8 @@ class CinSignatureTool:
                 "The CIN signature method excluded this sample because it has too few "
                 "copy-number events after segment smoothing."
             )
-        rounded = has_rounded_copy_number(profile)
+        all_rounded = has_rounded_copy_number(profile)
+        rounded = all_rounded or is_partly_rounded(profile)
         withheld: dict[str, str] = {}
         if rounded:
             withheld = {s: WITHHELD_REASON for s in WITHHELD_ON_ROUNDED_INPUT if s in activities}
@@ -180,7 +206,7 @@ class CinSignatureTool:
         }
         if rounded:
             flags += ["rounded_copy_number_input", INPUT_OUTSIDE_VALIDATION]
-            summary += ROUNDED_INPUT_NOTE
+            summary += ROUNDED_INPUT_NOTE if all_rounded else PARTLY_ROUNDED_INPUT_NOTE
             data["withheld"] = withheld
         return ToolOutput(
             data=data,

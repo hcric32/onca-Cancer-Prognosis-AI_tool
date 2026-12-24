@@ -14,7 +14,14 @@ from onca.evidence.model import Finding
 from onca.genome import CHROMOSOMES
 from onca.params import PARAMS
 from onca.precision import display
-from onca.qc import QUALITY_NOT_RUN_TEXT, not_run_line, worse_verdict
+from onca.qc import (
+    QUALITY_NOT_RUN_TEXT,
+    QCVerdict,
+    level_word,
+    not_run_line,
+    unchecked_titles,
+    worse_verdict,
+)
 from onca.tools.base import ToolStatus
 
 SEGMENTED_CAVEAT = (
@@ -413,6 +420,14 @@ def _caveats(a: Tumour, b: Tumour) -> list[str]:
     return [*out, SEGMENTED_CAVEAT, PURITY_CAVEAT, ARM_BASELINE_CAVEAT]
 
 
+def _own_quality(qc: QCVerdict) -> str:
+    """One tumour's verdict with the checks that did not run on it."""
+    word, missing = level_word(qc), unchecked_titles(qc)
+    if word == "not checked" or not missing:
+        return word
+    return f"{word}, not checked: {', '.join(missing)}"
+
+
 def _quality(a: Tumour, b: Tumour) -> str:
     """The pair's input-quality line: the worse verdict with each tumour's own, or which
     tumour has no quality checks."""
@@ -426,12 +441,15 @@ def _quality(a: Tumour, b: Tumour) -> str:
         assert known_q is not None
         line = (
             f"Input quality for this pair: {QUALITY_NOT_RUN_TEXT} for {missing.label} "
-            f"({known.label}: {_WORDS[known_q.verdict]})"
+            f"({known.label}: {_own_quality(known_q)})"
         )
         return f"{line}. {not_run_line()}"
     assert qa is not None and qb is not None
-    each = f"{a.label}: {_WORDS[qa.verdict]}; {b.label}: {_WORDS[qb.verdict]}"
-    return f"Input quality for this pair: {_WORDS[worse]} ({each}). {not_run_line()}"
+    each = f"{a.label}: {_own_quality(qa)}; {b.label}: {_own_quality(qb)}"
+    # A pass says nothing for a tumour on which no check ran.
+    unchecked = worse == "passes" and "not checked" in (level_word(qa), level_word(qb))
+    word = "not checked" if unchecked else _WORDS[worse]
+    return f"Input quality for this pair: {word} ({each}). {not_run_line()}"
 
 
 _WORDS = {"passes": "passes", "passes_with_warnings": "passes with warnings", "fails": "fails"}

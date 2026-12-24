@@ -78,6 +78,9 @@ def test_rows_follow_measure_order_and_badges():
         if flagged:
             assert r.reason == validation_status.OUTSIDE_VALIDATED_INPUT_NOTE
         assert r.n == 20 and r.source_result_id
+        if r.measure == "aneuploidy.score":  # this profile has under 30 callable arms
+            assert r.percentile is None and r.percentile_withheld
+            continue
         assert r.percentile is not None and r.lo <= r.percentile <= r.hi
     assert tp.panel_version == "test-1"
     assert (tp.doubled_k, tp.doubled_n) == (5, 20)
@@ -302,3 +305,25 @@ def test_sparse_doubled_tumour_says_no_arm_could_be_called():
     assert tp is not None and tp.doubled is True
     assert (tp.departures, tp.departures_missing) == (None, "no_arm_called")
     assert "no chromosome arm of this tumour could be called" in departures_line(tp)
+
+
+def _flag(results, tool, flag):
+    r = results.tool_results[tool]
+    r = r.model_copy(update={"qc_flags": [*r.qc_flags, flag]})
+    return results.model_copy(update={"tool_results": {**results.tool_results, tool: r}})
+
+
+def test_no_percentile_when_too_little_was_covered():
+    from onca.reference.store import percentile_withheld
+    from onca.type_panel_display import PERCENTILE_WITHHELD, panel_rows
+
+    prof = busy_profile()
+    results, arms, amp = _run(prof)
+    few = _compute(_flag(results, "aneuploidy", "few_arms_called"), prof, arms, amp)
+    assert {r.measure for r in few.rows if r.percentile is None} == {"aneuploidy.score"}
+    low = _flag(results, "wgii", "low_genome_coverage")
+    panel = _compute(low, prof, arms, amp)
+    assert panel.rows and all(r.percentile is None and r.percentile_withheld for r in panel.rows)
+    assert all(PERCENTILE_WITHHELD in row["text"] for row in panel_rows(panel))
+    assert percentile_withheld(low, "ploidy.ploidy")
+    assert not percentile_withheld(results, "ploidy.ploidy")

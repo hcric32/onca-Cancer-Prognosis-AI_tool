@@ -169,6 +169,7 @@ def test_low_overlap_flag_from_value_not_text(monkeypatch: pytest.MonkeyPatch) -
     ms = base.model_copy(update={"snvs": base.snvs + outside})
     out = ev.compute_subclonal(profile(), ms, 2.0, None, "wgs", run=Fake())
     assert "low_snv_overlap" in out.qc_flags
+    assert not out.validated and not out.clonal_fraction_validated
     assert out.n_snvs == 150  # joined count, not the 350 read
     # a rewording of the note must not change the flag
     real = convert.join_with_overlap
@@ -180,6 +181,7 @@ def test_low_overlap_flag_from_value_not_text(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(ev, "join_with_overlap", reworded)
     out = ev.compute_subclonal(profile(), ms, 2.0, None, "wgs", run=Fake())
     assert "low_snv_overlap" in out.qc_flags
+    assert not out.validated and not out.clonal_fraction_validated
     # a note that begins with "Only " for another reason does not raise the flag
     monkeypatch.setattr(
         ev,

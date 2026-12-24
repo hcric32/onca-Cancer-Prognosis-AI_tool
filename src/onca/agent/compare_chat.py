@@ -51,7 +51,7 @@ from onca.agent.draw import (
     require_zoom_for_fig4,
     style_options,
 )
-from onca.agent.egress import EgressGate, OutboundPayload
+from onca.agent.egress import ANALYSIS_MARK, EgressGate, OutboundPayload
 from onca.agent.glossary import load_glossary
 from onca.agent.grounding import SLOT, Claim, GroundingContext, RenderedClaim, fill_slots
 from onca.agent.index import ComparisonIndex, PairIndex, VerdictLine, build_index
@@ -387,6 +387,7 @@ class ComparisonSession(ChatSession):
                 gate.protect_tumour_label(t.label, keys)
         for tref in cf.tumours:
             gate.protect(tref.results, str(Path(tref.results).parent))
+            gate.withhold_imported(Path(tref.results))
         gate.protect(self.workspace.session_id, str(self.workspace.root))
         # Labels rewritten in Onca text: not role words (ordinary words there, and allowed to
         # leave) and not a single letter that is its own key. One alternation, longest label
@@ -448,7 +449,7 @@ class ComparisonSession(ChatSession):
         self.system = (
             CHAT_SYSTEM.replace(EVOLUTION_PROMPT, COMPARE_EVOLUTION)
             + COMPARE_SYSTEM
-            + "\n<analysis>\n"
+            + ANALYSIS_MARK
             + payload.model_dump_json()
             + "\n</analysis>"
         )

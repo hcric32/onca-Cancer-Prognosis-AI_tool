@@ -199,12 +199,25 @@ def comparable_features(results: AnalysisResults) -> dict[str, tuple[float, str]
     return out
 
 
+def percentile_withheld(results: AnalysisResults, feature: str) -> bool:
+    """Whether too little was covered to rank this feature against TCGA tumours, which were
+    measured over nearly the whole genome: under 80% of the autosomal genome covered (or of its
+    allele-specific part, for LOH), or too few arms called, by the tools' own flags."""
+    tr = results.tool_results
+    own = tr.get(feature.split(".", 1)[0])
+    flags = {f for r in (own, tr.get("wgii"), tr.get("ploidy")) if r for f in r.qc_flags}
+    few_arms = own is not None and "few_arms_called" in own.qc_flags
+    return "low_genome_coverage" in flags or few_arms
+
+
 def compare_results(results: AnalysisResults, store: ReferenceStore) -> list[ReferenceComparison]:
     cohorts = [PANCAN]
     if results.cancer_type and results.cancer_type != PANCAN:
         cohorts.insert(0, results.cancer_type)
     comps: list[ReferenceComparison] = []
     for feature, (value, result_id) in comparable_features(results).items():
+        if percentile_withheld(results, feature):
+            continue
         for cohort in cohorts:
             if cohort and (c := store.percentile(feature, value, cohort, result_id)):
                 comps.append(c)

@@ -11,6 +11,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from onca.agent.egress import IMPORTED_FILE
 from onca.compare.model import ComparisonFile
 from onca.compare.output import read_comparison
 from onca.compare.tumourset import CompareError
@@ -32,11 +33,10 @@ BADGE_TEXT = {"passes": "passes", "passes_with_warnings": "passes with warnings"
 
 
 # Written beside results.json when an analysis is opened from a zip.
-IMPORTED_FILE = "imported.json"
 IMPORTED_NOTE = (
     "This {what} opened from a results file, and Onca cannot tell who wrote it. Its written "
-    "summaries are sent to the model word for word. Go on only if you trust where the file "
-    "came from."
+    "sentences are not sent to the model, but its numbers and calls are. Go on only if you trust "
+    "where the file came from."
 )
 
 

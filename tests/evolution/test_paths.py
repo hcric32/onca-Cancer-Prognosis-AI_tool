@@ -17,7 +17,7 @@ def _tier(eid: str, kind: EventKind, tier: str, prev: float) -> TierEvent:
             "kind": kind,
             "tier": tier,
             "fraction_in_tier": 0.5,
-            "ci_low": 0.4,
+            "ci_low": 0.51,
             "ci_high": 0.6,
             "prevalence": prev,
             "n_with_event": 10,
@@ -97,3 +97,10 @@ def test_place_matches_counted_events_only_and_suggests_missing() -> None:
 def test_timing_loss_key_not_validated() -> None:
     assert vs.feature_validated("evolution.timing.loss") is False
     assert "no duplicated allele" in vs.load_validation_status()["evolution.timing.loss"].evidence
+
+
+def test_only_events_clearly_after_doubling_are_listed() -> None:
+    bare = _tier("bare", "gain", "after", 0.9).model_copy(update={"ci_low": 0.5})
+    clear = _tier("clear", "gain", "after", 0.3).model_copy(update={"ci_low": 0.51})
+    path = CancerTypePath(cancer_type="X", n_doubled=40, n_total=100, events=[bare, clear])
+    assert [n.event_id for n in place([], path)[2]] == ["clear"]

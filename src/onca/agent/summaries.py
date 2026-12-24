@@ -40,6 +40,7 @@ from onca.subclonal_display import (
     FOOTER,
     HEADING_FORMAT,
     REFUSAL_HEADING,
+    cautions,
     clonal_fraction_text,
     nrpcc_text,
     state,
@@ -401,7 +402,7 @@ def _subclonal_values(
             name=name,
         )
     if ev.answer == "not_enough_data":
-        return [REFUSAL_HEADING, *(_safe_reason_line(r) for r in ev.reasons)]
+        return [REFUSAL_HEADING, *(_safe_reason_line(r) for r in ev.reasons), *cautions(ev)]
     p = f"{{{id_prefix}subclonal:"
     depth = f"{p}nrpcc}}" if ev.nrpcc is not None else "-"
     lines = [
@@ -410,7 +411,7 @@ def _subclonal_values(
     ]
     if ev.clonal_fraction is not None:
         lines.append(f"{CLONAL_FRACTION_PREFIX}{p}clonal_fraction}}")
-    return [*lines, FOOTER]
+    return [*lines, *cautions(ev), FOOTER]
 
 
 def _value_name(title: str, vid: str) -> str:

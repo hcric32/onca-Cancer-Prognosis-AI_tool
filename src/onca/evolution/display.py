@@ -24,8 +24,8 @@ DRIVERS_NOTE = "Driver amplifications are not yet added to the evolution path."
 # Harry's scope: one note under the evolution table (report, browser page) and one chat closing
 # line when an answer cites a gain's timing.
 GAIN_TIMING_CAVEAT = (
-    "Gain timing assumes the simplest order of events; it shows which side of doubling a "
-    "gain most likely falls on, not that this history is certain."
+    "Gain timing is not validated: it assumes the simplest order of events, and another order "
+    "may be the true one."
 )
 TIMED = ("before", "after")
 
@@ -344,11 +344,11 @@ def next_event_sentence(r: EvolutionReading, row: dict[str, Any]) -> str:
 
 def next_events_heading(r: EvolutionReading) -> str:
     """Heading for the next-event rows: what the share is (prevalence among doubled TCGA
-    tumours of the type), not a forecast. An event is listed when more of the type's timed
-    tumours have it after doubling than before, which can be a bare majority."""
+    tumours of the type), not a forecast. Only events whose timing in the type is
+    clearly after doubling are listed (paths.confident_timing)."""
     text = (
         f"Events that this tumour lacks and that doubled TCGA {r.cancer_type} tumours have, "
-        "timed after doubling there more often than before, most common first"
+        "clearly timed after doubling there, most common first"
     )
     return f"{text} ({EXPLORATORY})" if r.next_events_exploratory else text
 

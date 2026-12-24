@@ -82,6 +82,7 @@ def _write(settings: UiSettings, entry: AnalysisEntry, job: Job) -> object:
         raise ReportError("The results.json of this analysis could not be read.") from exc
     gate = EgressGate(chat.make_adapter(), AuditLog(default_audit_dir()), confirm=None)
     gate.protect(str(entry.path), str(entry.path.resolve()), entry.path.name)
+    gate.withhold_imported(entry.path)
     snap = _Snapshot(gate)
     # The bundle is local: only its finding index is sent, and the report's findings are
     # built from it. It is found or rebuilt from the stored input before any model call.

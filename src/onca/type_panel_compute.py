@@ -44,6 +44,7 @@ class PanelRow(BaseModel):
     validated: bool
     reason: str | None
     source_result_id: str
+    percentile_withheld: bool = False  # too little of the genome was covered to rank it
 
 
 class ArmBar(BaseModel):
@@ -147,7 +148,7 @@ def compute_type_panel(
 ) -> TypePanel | None:
     """The tumour set against its TCGA cancer type; None without a cancer type in the panel."""
     # Imported here: onca.reference.store imports onca.results, which imports this module.
-    from onca.reference.store import comparable_features
+    from onca.reference.store import comparable_features, percentile_withheld
 
     if not results.cancer_type:
         return None
@@ -179,7 +180,8 @@ def compute_type_panel(
         sample = dist.measures.get(measure)
         if sample is None:
             continue
-        pr = percentile_with_range(sample, value)
+        withheld = percentile_withheld(results, measure)
+        pr = None if withheld else percentile_with_range(sample, value)
         validated, reason = _badge(measure, tr.get(_tool_for(measure)))
         rows.append(
             PanelRow(
@@ -192,6 +194,7 @@ def compute_type_panel(
                 validated=validated,
                 reason=reason,
                 source_result_id=result_id,
+                percentile_withheld=withheld,
             )
         )
 

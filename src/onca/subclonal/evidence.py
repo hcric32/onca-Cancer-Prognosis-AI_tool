@@ -165,7 +165,8 @@ def subclonal_with_table(
         version: str | None = None,
         fitted: pd.DataFrame | None = None,
     ) -> tuple[SubclonalEvidence, pd.DataFrame | None]:
-        inside = INPUT_OUTSIDE_VALIDATION not in flags
+        # Too few SNVs inside the segments: the files may not belong together.
+        inside = not {INPUT_OUTSIDE_VALIDATION, "low_snv_overlap"} & set(flags)
         validated = feature_validated("subclonal.presence") and inside
         cf_validated = feature_validated("subclonal.clonal_fraction") and inside
         table_out: pd.DataFrame | None = None

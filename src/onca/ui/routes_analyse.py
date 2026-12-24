@@ -18,6 +18,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from onca.agent.egress import IMPORTED_FILE
 from onca.config import private_dir
 from onca.errors import InputError, ReferenceDataError
 from onca.evidence.build import run_analysis_with_evidence
@@ -35,7 +36,7 @@ from onca.type_panel import load_type_panel
 from onca.ui.app import UiSettings, render
 from onca.ui.client_names import save_client_names
 from onca.ui.jobs import Job
-from onca.ui.library import IMPORTED_FILE, analyses_dir
+from onca.ui.library import analyses_dir
 from onca.ui.uploads import MUTATION_EXTENSIONS, UploadError, store_upload
 
 router = APIRouter()

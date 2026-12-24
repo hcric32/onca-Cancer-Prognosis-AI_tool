@@ -1355,3 +1355,23 @@ screen for. `onca analyse` moves only reports Onca wrote, and `onca report` refu
 validated, and their caveats; percentiles at very low coverage; the gain-timing note; what "events this tumour lacks"
 may list; whether text from an imported analysis goes to the model; licences; one paid live check of chat and report;
 the GitHub checks, which only a push can prove.
+
+**Decisions taken by Harry (2026-12-24, after the merge e7015e0).** They settle five of the open points above.
+- Gain-timing note: "Gain timing is not validated: it assumes the simplest order of events, and another order may be
+  the true one."
+- Events this tumour lacks: only events clearly timed after doubling in the cancer type are listed (95% lower bound
+  above one half, the rule departures already used). Check 3 was run before this limit and was not repeated; the list
+  stays exploratory.
+- TCGA percentiles are not given when a tool flags low coverage (under 80% of the autosomal genome, or of its
+  allele-specific part for LOH), nor for the aneuploidy score when under 30 arms could be called. Values are still
+  shown. No new cut-off was added.
+- Subclonal results are not validated when under half of the SNVs fall inside the segments, and the model is given
+  that caution.
+- Imported analyses: their written text (every string of more than three words in results.json and its evidence, whole
+  or by sentence) is taken out of each request. Numbers, calls and short labels are still sent.
+Analyses saved earlier keep their saved labels, lists and percentiles until they are re-run. Still open: the CIN
+20-event minimum, the arm-length denominator, licences, and one paid live check of chat and report.
+
+**GitHub checks.** The first push (e7015e0) passed the R job, lint, types and file checks, and failed 2 of 3,482
+tests: one counted findings that need the R package, one needed an API key to be set. Both were faults in the tests,
+not in Onca. They now give the same result with or without either.

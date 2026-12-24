@@ -211,13 +211,14 @@ def test_placed_reading_saves_departures_with_paths_version(monkeypatch):
     assert r.status == "placed" and r.departures is not None
     assert r.departures.paths_version == load_evolution_paths().version
     assert r.departures.cancer_type == "LUAD" and r.departures.n_doubled == 50
-    # contents come from the patched path: both tiers are coin flips (10 of 20 timed votes),
-    # so nothing is a departure, a match or a placement, and 8q's gain timing is 10 / 50 each
+    # contents come from the patched path: 17p loss is a coin flip (10 of 20 timed votes), so it
+    # is not placed; 8q gain is clearly after (16 of 20), so it is, and its timing is 4 and 16 / 50
     d = r.departures
-    assert d.timing_unlike == [] and d.matches == [] and d.path_events == []
+    assert d.timing_unlike == [] and d.matches == []
+    assert [(p.event_id, p.status) for p in d.path_events] == [("8q_gain", "lacks")]
     assert d.uncommon == []  # prevalence 0.4
     assert [(g.event_id, g.share_before, g.share_after) for g in d.type_gain_timing] == [
-        ("8q_gain", pytest.approx(0.2), pytest.approx(0.2))
+        ("8q_gain", pytest.approx(0.08), pytest.approx(0.32))
     ]
 
 

@@ -49,6 +49,9 @@ class EvolutionPaths(BaseModel):
     paths: dict[str, CancerTypePath]
 
 
+CONFIDENT_CI_LOW = 0.5
+
+
 class NextEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -64,6 +67,12 @@ def wilson(k: int, n: int, z: float = 1.959964) -> tuple[float, float]:
     half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
     # Float noise can put the bound a hair on the wrong side of k/n at k == 0 or k == n.
     return max(0.0, min(p, centre - half)), min(1.0, max(p, centre + half))
+
+
+def confident_timing(t: TierEvent) -> bool:
+    """Whether the type's timed tumours clearly agree on this event's side of doubling: the 95%
+    Wilson lower bound of the share is above one half."""
+    return t.ci_low > CONFIDENT_CI_LOW
 
 
 def timed_votes(e: TierEvent) -> int:
@@ -102,7 +111,8 @@ def place(
     """(before-tier ids present, after-tier ids present, next events) for one tumour.
 
     Only ``counts`` events are matched to tiers. Next events are the path's after-tier events
-    of a kind that can count that the tumour lacks among *all* its events, most prevalent first.
+    of a kind that can count, timed clearly after doubling in the type, that the tumour lacks
+    among *all* its events, most prevalent first. (Check 3 was run before the "clearly" limit.)
     ``not_absent`` ids (arms not called, or called gained but read as LOH) are left out: the
     tumour has no such event, but cannot be said to lack it."""
     counted = {e.event_id for e in events if e.counts}
@@ -113,7 +123,10 @@ def place(
         (
             t
             for t in path.events
-            if t.tier == "after" and t.kind in NEXT_EVENT_KINDS and t.event_id not in have
+            if t.tier == "after"
+            and t.kind in NEXT_EVENT_KINDS
+            and confident_timing(t)
+            and t.event_id not in have
         ),
         key=lambda t: (-t.prevalence, t.event_id),
     )

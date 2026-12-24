@@ -289,21 +289,21 @@ def test_ambiguous_unvalidated_badge_says_not_validated():
 def test_next_events_wording_is_prevalence_not_prediction():
     md = "\n".join(evolution_markdown(placed()))
     assert "Likely next" not in md and "comparable" not in md
-    # EVO-5: a type's tier can be a bare majority, so the heading says what it rests on.
+    # EVO-5: only events clearly timed after doubling in the type are listed.
     assert (
-        "Events that this tumour lacks and that doubled TCGA LUAD tumours have, timed after "
-        "doubling there more often than before, most common first (exploratory):"
+        "Events that this tumour lacks and that doubled TCGA LUAD tumours have, clearly "
+        "timed after doubling there, most common first (exploratory):"
     ) in md
     assert "- 9p LOH: 42% of 17 doubled TCGA LUAD tumours (exploratory)" in md
 
 
 def test_gain_timing_caveat_sits_under_the_table_only():
-    # Harry's wording and scope (2026-12-03): one note under the evolution table when the table
-    # shows a gain timed before or after doubling; not among the general notes, so the command
-    # line, comparisons and figures do not repeat it.
+    # Harry's scope (2026-12-03) and wording (2026-12-24): one note under the evolution table when
+    # the table shows a gain timed before or after doubling; not among the general notes, so the
+    # command line, comparisons and figures do not repeat it.
     assert GAIN_TIMING_CAVEAT == (
-        "Gain timing assumes the simplest order of events; it shows which side of doubling a "
-        "gain most likely falls on, not that this history is certain."
+        "Gain timing is not validated: it assumes the simplest order of events, and another "
+        "order may be the true one."
     )
     timed = placed(events=[*placed().events, _ev("8q_gain", "gain", "before", True)])
     assert gain_timing_note(timed) == GAIN_TIMING_CAVEAT

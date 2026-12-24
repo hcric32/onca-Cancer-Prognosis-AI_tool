@@ -55,7 +55,12 @@ def panel_source(r: TypePanel) -> str:
     )
 
 
+PERCENTILE_WITHHELD = "no percentile (too little of the genome was covered to compare)"
+
+
 def _percentile_text(row: PanelRow, cancer_type: str) -> str:
+    if row.percentile_withheld:
+        return PERCENTILE_WITHHELD
     group, the = f"{row.n} TCGA {cancer_type} tumours", ""
     if row.measure.startswith(CIN):  # tumours too quiet for signatures have no value to rank
         group, the = f"{group} with enough copy-number events for CIN signatures", "the "

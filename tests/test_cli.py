@@ -10,6 +10,7 @@ from onca import validation_status as vs
 from onca.agent.report import write_report
 from onca.cli import app
 from onca.formatting import percentile_ordinal
+from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.models import InputField, TumourProfile
 from onca.reference.manifest import ReferenceManifest
 from onca.tools.base import Param, Tool, ToolOutput
@@ -80,7 +81,12 @@ def test_unknown_cancer_type_warns_and_still_writes_results(
     monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
     write_reference(tmp_path / "data")
     seg = tmp_path / "t.tsv"
-    seg.write_text("chromosome\tstart\tend\ttotal_cn\n1\t1\t248956422\t2\n2\t1\t242193529\t3\n")
+    # The whole autosomal genome: with less, no percentile is given.
+    rows = [
+        f"{c}\t1\t{chromosome_length(GenomeBuild.GRCH38, c)}\t{3 if c == '2' else 2}\n"
+        for c in AUTOSOMES
+    ]
+    seg.write_text("chromosome\tstart\tend\ttotal_cn\n" + "".join(rows))
     out = tmp_path / "out"
     result = runner.invoke(
         app, ["analyse", str(seg), "--build", "hg38", "--cancer-type", "breast", "--out", str(out)]

@@ -573,7 +573,7 @@ class ComparisonSession(ChatSession):
             validated=True, exploratory=args.run is not None, name=f"Figure {', '.join(figures)}"
         )
         options = {k: option_text(v) for k, v in style.items()}
-        local.drawings.append(drawing_card(index, figures, args, options))
+        local.drawings.append(drawing_card(index, args, options))
         return DrawOut(
             ref=ref,
             figures=figures,

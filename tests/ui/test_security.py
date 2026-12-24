@@ -102,7 +102,8 @@ def test_pages_are_not_kept_by_the_browser(ui_client: TestClient, anon_client: T
         assert resp.headers["cache-control"] == "no-store"
         assert resp.headers["x-content-type-options"] == "nosniff"
     # the page's own scripts and styles hold no data
-    assert "cache-control" not in ui_client.get("/static/onca.css").headers
+    # Page files may be stored but are checked each time, so an update is seen at once.
+    assert ui_client.get("/static/onca.css").headers["cache-control"] == "no-cache"
 
 
 def test_two_running_oncas_do_not_replace_each_others_session(tmp_path: Path) -> None:

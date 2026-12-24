@@ -74,7 +74,9 @@ def _forbidden(request: Request, reason: str, *, page: str | None = None) -> Res
 
 def _finish(response: Response, *, static: bool = False) -> Response:
     response.headers["X-Frame-Options"] = "DENY"
-    if not static:  # pages and data name samples: the browser keeps no copy
+    if static:  # ask each time, so an updated Onca never runs with the old page scripts
+        response.headers["Cache-Control"] = "no-cache"
+    else:  # pages and data name samples: the browser keeps no copy
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
     if "content-security-policy" not in response.headers:

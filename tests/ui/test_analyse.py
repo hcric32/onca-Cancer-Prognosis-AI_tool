@@ -365,3 +365,75 @@ def test_a_half_made_input_copy_is_removed(
     job = finish(ui_client, post_analysis(ui_client, segments_bytes(tmp_path)).json()["job"])
     assert job.state == "done" and job.result["notes"] == [INPUTS_NOT_KEPT]  # type: ignore[index]
     assert list((tmp_path / "ui" / "inputs").iterdir()) == []
+
+
+def _rezip(folder: Path, top: str, extra: dict[str, bytes]) -> bytes:
+    """The folder as a zip whose members all sit under `top`, folder entries included."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(f"{top}/", b"")
+        zf.writestr(f"{top}/evidence/", b"")
+        for path in sorted(folder.rglob("*")):
+            if path.is_file():
+                zf.write(path, f"{top}/{path.relative_to(folder).as_posix()}")
+        for name, data in extra.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+ONCA_EXTRAS = {
+    "report.md": b"r",
+    "report.json": b"r",
+    "report.html": b"r",
+    "figures/fig1.svg": b"f",
+    "figures/tables/fig1.csv": b"f",
+    "earlier-20261224T010843/report.md": b"r",
+    "earlier-20261224T010843-2/figures/fig1.svg": b"r",
+}
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_import_zip_as_people_make_it(ui_client: TestClient, tmp_path: Path, wrapped: bool) -> None:
+    folder = results_folder(tmp_path)
+    if wrapped:
+        mac = {"__MACOSX/My tumour/._results.json": b"m", "My tumour/.DS_Store": b"m"}
+        extras = {f"My tumour/{k}": v for k, v in ONCA_EXTRAS.items()}
+        content = _rezip(folder, "My tumour", mac | extras)
+    else:
+        content = zip_folder(folder, ONCA_EXTRAS)
+    job = finish(ui_client, post_import(ui_client, content).json()["job"])
+    assert job.state == "done", job.error
+    dest = tmp_path / "analyses" / (job.redirect or "").removeprefix("/analysis/")
+    assert (dest / "results.json").read_bytes() == (folder / "results.json").read_bytes()
+    assert job.result["evidence_problem"] is None  # type: ignore[index]
+    assert {p.name for p in dest.iterdir()} == {"results.json", "evidence", "imported.json"}
+
+
+def test_refused_import_says_what_is_in_the_way(ui_client: TestClient, tmp_path: Path) -> None:
+    folder = results_folder(tmp_path)
+    (folder / "report.md").write_text("r")
+
+    def problems(content: bytes) -> list[str]:
+        job = finish(ui_client, post_import(ui_client, content).json()["job"])
+        assert job.state == "failed" and job.error == NOT_RESULTS
+        return job.problems
+
+    only = "Zip only results.json and its evidence folder."
+    assert problems(zip_folder(folder, {"notes.txt": b"hi"})) == [
+        f"It also holds notes.txt. {only}"
+    ]
+    assert problems(_rezip(folder, "a", {"a/notes.txt": b"hi"})) == [
+        f"It also holds a/notes.txt. {only}"
+    ]
+    # two results folders in one zip: neither is picked for the user
+    assert problems(_rezip(folder, "a", {"b/results.json": b"{}"})) == [
+        "There is no results.json at the top of the zip."
+    ]
+    # a wrapping folder does not get round the path checks
+    assert problems(_rezip(folder, "a", {"a/evidence/../../../escape.txt": b"x"}))
+    assert problems(_rezip(folder, "a", {"a/figures/../../../escape.txt": b"x"}))
+    assert list(tmp_path.rglob("escape*")) == []
+
+
+def test_import_page_says_reports_and_figures_are_left_out(ui_client: TestClient) -> None:
+    assert "Reports and figures in it are not imported." in ui_client.get("/analyse").text

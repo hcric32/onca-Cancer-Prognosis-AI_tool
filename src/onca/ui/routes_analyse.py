@@ -51,6 +51,9 @@ CHOOSE_BUILD = "Choose a genome build."
 CHOOSE_TYPE = 'Choose a cancer type from the list, or "Not in the list (pan-cancer only)".'
 NOT_RESULTS = "This zip is not an Onca results folder."
 MAX_UNZIPPED_BYTES = 200_000_000
+UNZIPPED_TOO_LARGE = "It is larger than 200 MB once unpacked."
+# Where `onca analyse` moves a report or figures that describe an earlier analysis.
+EARLIER_OUTPUT = re.compile(r"earlier-\d{8}T\d{6}(-\d+)?")
 SAMPLES_PREFIX = "Samples in file: "
 INPUTS_NOT_KEPT = (
     "The analysis was saved, but Onca could not keep a copy of your input files. Re-runs in the "
@@ -395,48 +398,78 @@ def list_samples(
     return JSONResponse({"samples": []})
 
 
-def _checked_members(zf: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
-    """The members to extract, or InputError when the zip holds anything else."""
-    members: list[zipfile.ZipInfo] = []
-    total = 0
-    for info in zf.infolist():
+def _refused(problem: str) -> InputError:
+    return InputError(NOT_RESULTS, [problem])
+
+
+def _is_clutter(name: str) -> bool:
+    """Files a computer's own zip command adds; never part of a results folder."""
+    parts = name.split("/")
+    return parts[0] == "__MACOSX" or parts[-1] in (".DS_Store", "Thumbs.db", "desktop.ini")
+
+
+def _wrapping_folder(names: list[str]) -> str:
+    """ "folder/" when the zip holds one results folder rather than its contents, else ""."""
+    tops = {name.split("/")[0] for name in names}
+    if "results.json" in names or len(tops) != 1:
+        return ""
+    top = f"{tops.pop()}/"
+    return top if f"{top}results.json" in names else ""
+
+
+def _onca_extra(parts: list[str]) -> bool:
+    """What Onca itself writes beside results.json that is not imported."""
+    if len(parts) == 1:
+        return parts[0] in ("report.md", "report.json", "report.html", IMPORTED_FILE)
+    return parts[0] == "figures" or EARLIER_OUTPUT.fullmatch(parts[0]) is not None
+
+
+def _checked_members(zf: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, str]]:
+    """The members to extract, each with its path inside the results folder, or InputError when
+    the zip holds anything else."""
+    infos = zf.infolist()
+    for info in infos:
         name = info.filename
-        parts = name.split("/")
         if (
             "\\" in name
             or name.startswith("/")
             or re.match(r"^[A-Za-z]:", name)
-            or any(p in ("..", ".") for p in parts)
+            or any(p in ("..", ".") for p in name.split("/"))
             or stat.S_ISLNK(info.external_attr >> 16)
         ):
-            raise InputError(NOT_RESULTS)
-        if info.is_dir():
-            if parts[0] != "evidence":
-                raise InputError(NOT_RESULTS)
+            raise _refused("It holds a file name or link that is not allowed.")
+    infos = [i for i in infos if not i.is_dir() and not _is_clutter(i.filename)]
+    top = _wrapping_folder([i.filename for i in infos])
+    members: list[tuple[zipfile.ZipInfo, str]] = []
+    if not any(i.filename == f"{top}results.json" for i in infos):
+        raise _refused("There is no results.json at the top of the zip.")
+    total = 0
+    for info in infos:
+        name = info.filename.removeprefix(top)
+        parts = name.split("/")
+        if _onca_extra(parts):
             continue
-        if name != "results.json" and not (parts[0] == "evidence" and len(parts) > 1):
-            raise InputError(NOT_RESULTS)
-        if "" in parts:
-            raise InputError(NOT_RESULTS)
+        if "" in parts or not (name == "results.json" or (parts[0] == "evidence" and parts[1:])):
+            raise _refused(
+                f"It also holds {info.filename}. Zip only results.json and its evidence folder."
+            )
         total += info.file_size
         if total > MAX_UNZIPPED_BYTES:
-            raise InputError(NOT_RESULTS)
-        members.append(info)
-    if not any(m.filename == "results.json" for m in members):
-        raise InputError(NOT_RESULTS)
+            raise _refused(UNZIPPED_TOO_LARGE)
+        members.append((info, name))
     return members
 
 
-def _extract(zf: zipfile.ZipFile, members: list[zipfile.ZipInfo], dest: Path) -> None:
+def _extract(zf: zipfile.ZipFile, members: list[tuple[zipfile.ZipInfo, str]], dest: Path) -> None:
     written = 0
-    for info in members:
-        target = dest.joinpath(*info.filename.split("/"))
+    for info, name in members:
+        target = dest.joinpath(*name.split("/"))
         target.parent.mkdir(parents=True, exist_ok=True)
         with zf.open(info) as src, target.open("wb") as out:
             while chunk := src.read(_CHUNK):
                 written += len(chunk)
                 if written > MAX_UNZIPPED_BYTES:  # headers can lie about sizes
-                    raise InputError(NOT_RESULTS)
+                    raise _refused(UNZIPPED_TOO_LARGE)
                 out.write(chunk)
 
 

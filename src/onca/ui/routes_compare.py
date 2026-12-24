@@ -53,7 +53,7 @@ from onca.ui.chat import (
     stored_input,
     tumour_input_name,
 )
-from onca.ui.client_names import save_client_names
+from onca.ui.client_names import NAME_NOT_SAVED, save_client_names
 from onca.ui.jobs import Job
 from onca.ui.library import (
     IMPORTED_NOTE,
@@ -302,7 +302,10 @@ def attach_tumour_input(
             return _bad(f"The file was not attached: {reason}.")
         folder = tumour_input_name(settings, entry.name, ref.results, label)
         replace_stored_input(settings, folder, stored, file.filename)
-        save_client_names(settings, folder, files=[file.filename])
+        try:
+            save_client_names(settings, folder, files=[file.filename])
+        except OSError:  # the file is attached all the same; every chat says so too
+            return JSONResponse({"ok": True, "note": NAME_NOT_SAVED})
     finally:
         shutil.rmtree(stored.parent, ignore_errors=True)
     return JSONResponse({"ok": True})

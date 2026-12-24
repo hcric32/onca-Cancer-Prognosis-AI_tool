@@ -80,6 +80,12 @@ def test_a_question_held_back_by_a_failed_preview_change_says_so() -> None:
     )
 
 
+def test_attaching_a_file_shows_the_note_that_comes_with_it() -> None:
+    attached = "Attached. Re-runs are on from the next question."
+    assert play("attach", '{"ok": true}') == attached
+    assert play("attach", '{"ok": true, "note": "A note."}') == f"{attached} A note."
+
+
 def test_preview_ticked_during_a_question_is_sent_at_once() -> None:
     out = play("tick_during_question")
     assert out["calls"][-1] == ["/chat/c1/preview", {"on": "true"}]

@@ -121,6 +121,17 @@ const scenarios = {
     await wait(60);
     return Object.assign(out, { again: p.calls.slice(sent) });
   },
+  // Attaching a segments file; the reply's body is argv[4].
+  async attach() {
+    const form = new El("form");
+    const status = new El("span");
+    form.dataset = { url: "/analysis/n/input" };
+    form.querySelector = (q) => (q === ".input-status" ? status : { files: ["f"] });
+    page(() => ({ body: JSON.parse(process.argv[4]) }), { form });
+    form.fire("submit");
+    await wait(40);
+    return status.textContent;
+  },
   // Tick while a question is running: the box shows ticked only once the server has it.
   async tick_during_question() {
     const p = page((url, form) => {

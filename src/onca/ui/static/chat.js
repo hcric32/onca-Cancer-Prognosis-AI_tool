@@ -473,7 +473,8 @@
         .then(function (res) {
           if (restarted(res.status)) { inputStatus.textContent = ""; return; }
           if (res.ok) {
-            inputStatus.textContent = "Attached. Re-runs are on from the next question.";
+            inputStatus.textContent = "Attached. Re-runs are on from the next question." +
+              (res.data.note ? " " + res.data.note : "");
             reset();
           } else {
             inputStatus.textContent = res.data.error || "The file was not attached.";

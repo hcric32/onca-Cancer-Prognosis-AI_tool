@@ -1400,6 +1400,11 @@
           "title": "Doubled N",
           "type": "integer"
         },
+        "doubling_custom": {
+          "default": false,
+          "title": "Doubling Custom",
+          "type": "boolean"
+        },
         "n": {
           "title": "N",
           "type": "integer"

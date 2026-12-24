@@ -210,3 +210,20 @@ def test_arm_loh_uses_displayed_state_not_rounded_ploidy_call():
     assert tp.baseline == 2
     bar = next(a for a in tp.arms if a.arm == "1p")
     assert bar.state == "neutral" and bar.loh is True
+
+
+def test_custom_doubling_settings_are_marked():
+    # REF-6: as for the percentiles, a tool run with custom settings is not set beside TCGA
+    prof = busy_profile()
+    results, arms, amp = _run(prof)
+    assert _compute(results, prof, arms, amp).doubling_custom is False
+    custom = run_analysis_with_evidence(
+        prof,
+        default_tools(FakeBackend()),
+        cancer_type="BRCA",
+        sensitivity=False,
+        params={"wgd": {"wgd.fraction": 0.1}},
+    )[0]
+    tp = _compute(custom, prof, arms, amp)
+    assert tp.doubling_custom is True
+    assert tp.doubled is custom.tool_results["wgd"].data["wgd"]

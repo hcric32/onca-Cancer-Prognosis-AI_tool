@@ -14,7 +14,9 @@ Design: `docs/superpowers/specs/2026-09-24-onca-design.md`. Developer setup: `do
 
 Analyses: ploidy and fraction genome altered, whole-genome doubling, arm-level aneuploidy
 (Taylor 2018), gene-level copy number for a 620-gene cancer panel, LOH fraction and homozygous
-deletions, wGII (Burrell 2013) and CIN signatures (Drews 2022). Which methods have passed their
+deletions, wGII (Burrell 2013) and CIN signatures (Drews 2022). For a genome-doubled tumour, an
+evolution path places arm changes before or after the doubling where the allele counts allow it. With
+`--cancer-type`, the tumour is also set against TCGA tumours of that type. Which methods have passed their
 pre-registered validation, with any caveats, is in `src/onca/data/validation_status.json` and
 `docs/validation/concordance-thresholds.md`.
 
@@ -34,13 +36,21 @@ Every finding comes with the evidence it was based on: the rule, how far the val
     pixi run onca evidence build results.json --input my_segments.tsv   # rebuild the evidence bundle
     pixi run onca params show                          # every analysis parameter, default and range
     pixi run onca analyse my_segments.tsv --build hg38 --cancer-type PRAD --out out \
-        --set wgd.counted_major_cn=1.5                 # change a parameter (or --params file.toml)
+        --set arm.altered_fraction=0.9                 # change a parameter (or --params file.toml)
 
 The evidence bundle (`evidence/` next to `results.json`) contains raw segments, so it stays on your machine. It is never sent to the model.
 
 ## Figures
 
-Three figures from an analysis, drawn locally from `results.json` and its evidence bundle: genome-wide copy number, arm calls, and regions and genes. `--zoom` adds a fourth, a zoom view of one chromosome or region.
+Figures from an analysis, drawn locally from `results.json` and its evidence bundle:
+
+- **1** genome-wide copy number, **2** arm calls, **3** regions and genes;
+- **4** a zoom view of one chromosome or region, only with `--zoom`;
+- **5** the evolution path and **6** the evolution map;
+- **7** arm gains and losses against the tumour's own baseline, and **8** where the tumour sits among TCGA tumours of its type;
+- **9** the cancer-cell fraction of each SNV, only when a subclonal fit was made (`--mutations`).
+
+A figure with nothing to draw (for example figure 8 without a cancer type) says why.
 
     pixi run onca plot results.json                       # writes figures/ next to results.json
     pixi run onca plot results.json --zoom chr11          # zoom on a chromosome
@@ -66,10 +76,10 @@ Running `onca plot` again replaces the `figures/` folder that Onca made last tim
     pixi run onca compare before=runs/a/results.json after=runs/b/results.json --out cmp   # give labels
     pixi run onca compare cmp.toml --out cmp                  # a saved setup (any number of tumours)
     pixi run onca compare ... --set compare.region_overlap=0.6
-    pixi run onca plot cmp/comparison.json                    # four stacked figures in cmp/figures/
+    pixi run onca plot cmp/comparison.json                    # stacked figures in cmp/figures/
     pixi run onca plot cmp/comparison.json --zoom chr11
 
-Each tumour must already be analysed: `onca compare` reads each tumour's `results.json` and its evidence bundle, and never re-analyses a tumour. A tumour is labelled by the name of the folder holding its `results.json`, or by `label=path`. `--baseline <label>` makes the comparison directional (each other tumour against the baseline); without it every pair is compared symmetrically.
+Each tumour must already be analysed: `onca compare` reads each tumour's `results.json` and its evidence bundle, and never re-analyses a tumour. A tumour is labelled by the name of the folder holding its `results.json`, or by `label=path`. A saved setup (`.toml`) has a `[[tumour]]` entry with a `label` and a `results` path for each tumour, and optionally `baseline = "<label>"` and `related = true` above them. `--baseline <label>` makes the comparison directional (each other tumour against the baseline); without it every pair is compared symmetrically.
 
 Each finding in each pair gets exactly one verdict:
 
@@ -91,7 +101,7 @@ Measured values (ploidy, FGA, wGII, LOH fraction, homozygous-deletion fraction, 
 
 Two cautions apply to every "only in" verdict. A call missing from one tumour can reflect lower tumour purity or sampling in that sample, so Onca never writes "acquired" or "lost in". And each tumour was segmented separately, so breakpoints are not expected to match exactly. Arm calls are relative to each tumour's own baseline copy number; when the tumours' genome-doubling calls or baselines differ, the output says so first.
 
-The four figures are the stacked copy number, the arm comparison, regions and genes, and a difference track. In the regions figure a region is filled when it is shared in every pair it takes part in, has a dashed outline when partly overlapping or split differently, and a solid outline when only in its tumour. With three or more tumours a region can be shared with one tumour and only in its own against another; it then has a dotted outline, and the hover text gives every pair's verdict. Regions that are not assessed or not comparable are grey with no outline, and a tumour whose regions were not assessed is named with the reason. The difference track is a visual aid only: it is not a finding and has not been validated. Each tumour is taken relative to its own baseline, so a genome doubling alone shows little or no difference; when a tumour has no baseline recorded, the track is blank and the comparison says so. Stacked figures draw at most 6 tumours by default (`fig.max_tumours`, up to 12); a larger set is refused for plotting, and `onca compare` still writes its tables. `--zoom chr11` redraws all four figures for that chromosome; `--zoom region:<id>` is refused for a comparison.
+The figures are (1) the stacked copy number, (2) the arm comparison, (3) regions and genes, (4) a difference track, (5) each tumour's evolution map and (6) each tumour's arm gains and losses against its own baseline. In the regions figure a region is filled when it is shared in every pair it takes part in, has a dashed outline when partly overlapping or split differently, and a solid outline when only in its tumour. With three or more tumours a region can be shared with one tumour and only in its own against another; it then has a dotted outline, and the hover text gives every pair's verdict. Regions that are not assessed or not comparable are grey with no outline, and a tumour whose regions were not assessed is named with the reason. The difference track is a visual aid only: it is not a finding and has not been validated. Each tumour is taken relative to its own baseline, so a genome doubling alone shows little or no difference; when a tumour has no baseline recorded, the track is blank and the comparison says so. Stacked figures draw at most 6 tumours by default (`fig.max_tumours`, up to 12); a larger set is refused for plotting, and `onca compare` still writes its tables. `--zoom chr11` redraws all the figures for that chromosome; `--zoom region:<id>` is refused for a comparison.
 
 Re-running `onca compare` replaces the output folder that Onca made last time as a whole, including its `figures/`. So `onca compare` refuses, and writes nothing, when:
 
@@ -101,6 +111,15 @@ Re-running `onca compare` replaces the output folder that Onca made last time as
 - it lies inside a tumour's folder (Onca never writes into a tumour's folder).
 
 Keep the `.toml` next to, not inside, the output folder. Tumours analysed on different genome builds are refused: Onca does not convert coordinates.
+
+## Report
+
+    pixi run onca report results.json                       # writes report.md, report.html and report.json
+    pixi run onca report results.json --out reports/mine    # default: next to results.json
+    pixi run onca report results.json --preview             # show the request and confirm before sending
+    pixi run onca report results.json --input my_segments.tsv   # rebuilds missing or stale evidence first
+
+`onca report` needs a model API key. The model writes only the summary and direction sections; Onca checks each line, removes the ones that fail, and writes everything else itself from the results and the evidence bundle. It sends the same summaries and findings index as a chat about one tumour (see "What leaves the machine" below), and every request is recorded: `pixi run onca egress log` lists them.
 
 ## Chat
 
@@ -113,9 +132,9 @@ Keep the `.toml` next to, not inside, the output folder. Tumours analysed on dif
 
 On a single tumour, the chat explains calls from the evidence layer: the rule, the margin from the cutoff, whether the call holds under small changes, and which chromosome or arm a finding sits on. Example questions: "why was whole-genome doubling called?", "where are the losses?", "which arms were borderline, and why?".
 
-On a comparison, tumours are shown by your labels on screen, and the chat starts by listing which letter is which tumour ("Tumours: A = left, B = right"). In questions, call them tumour A, tumour B. A question that names a label which could identify someone (anything but a single letter or a plain-vocabulary word, matched case-sensitively as a whole word) is not sent, and the message lists the letters to use instead. Answers about a pair lead with Onca-written caveat lines (baseline or genome-doubling differences first; the purity caveat after any "only in" verdict). The comparison chat never describes how one tumour evolved from another: words such as "acquired", "clonal" or "evolved" are removed from claims. A comparison of more than 6 tumours is refused for chat.
+On a comparison, tumours are shown by your labels on screen, and the chat starts by listing which letter is which tumour ("Tumours: A = left, B = right"). In questions, call them tumour A, tumour B. A question that names a label which could identify someone (anything but a single letter or a plain-vocabulary word, matched as a whole name, in any case) is not sent, and the message lists the letters to use instead. Answers about a pair lead with Onca-written caveat lines (baseline or genome-doubling differences first; the purity caveat after any "only in" verdict). The comparison chat never describes how one tumour evolved from another: words such as "acquired", "clonal" or "evolved" are removed from claims. A comparison of more than 6 tumours is refused for chat.
 
-What leaves the machine: summaries of the findings, a compact index of them, the results of evidence lookups, and the typed results of re-runs and draws. Never segments, file paths, or your tumour labels: every tumour is sent as a letter key (A, B, ...), and a label from the plain vocabulary (primary, met, relapse, baseline, ...) is added as its role. Chat never changes `results.json`, the evidence folder or a comparison folder.
+What leaves the machine: summaries of the findings, a compact index of them, the results of evidence lookups, and the typed results of re-runs and draws. The index holds each finding's ID and title, and for a region these include its chromosome, start and end position. Never the segments themselves, file paths, or your tumour labels: every tumour is sent as a letter key (A, B, ...), and a label from the plain vocabulary (primary, met, relapse, baseline, ...) is added as its role. Chat never changes `results.json`, the evidence folder or a comparison folder.
 
 Answers that rest on methods not yet validated end with a line starting "Not yet validated against a truth set:" naming them.
 

@@ -65,6 +65,16 @@ def test_cluster_of_one_snv_never_counts() -> None:
     assert answer == "no" and cf == pytest.approx(0.95)
 
 
+def test_cluster_at_exactly_the_clonal_cutoff_is_clonal() -> None:
+    assert read_fit(fit_table((4, 0.9)), 0.05) == ("no", 1.0, None)
+
+
+def test_cluster_holding_exactly_the_share_counts() -> None:
+    # 5 of 100 SNVs is exactly 5%; 4 of 100 is below it.
+    assert read_fit(fit_table((95, 1.0), (5, 0.5)), 0.05) == ("yes", 0.95, None)
+    assert read_fit(fit_table((96, 1.0), (4, 0.5)), 0.05) == ("no", 0.96, None)
+
+
 def test_collapse_guard() -> None:
     out = _run(fit_table((1000, 0.8)))
     assert out.answer == "not_enough_data"

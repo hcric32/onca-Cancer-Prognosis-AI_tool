@@ -55,6 +55,14 @@ def _amp_regions(prof, params=None):  # type: ignore[no-untyped-def]
     return [r for r in out.evidence.regions if r["type"] == "amplification"]
 
 
+@pytest.mark.parametrize(("cn", "n_regions"), [(4.0, 1), (3.99, 0)])
+def test_region_amplification_starts_at_exactly_twice_the_ploidy(cn: float, n_regions: int) -> None:
+    prof = make_profile(
+        [("11", 1000, 2000, cn, cn - 1, 1.0), ("2", 1, 240_000_000, 2.0, 1.0, 1.0)], ploidy=2.0
+    )
+    assert len(_amp_regions(prof)) == n_regions
+
+
 def test_small_unmeasured_gap_is_bridged() -> None:
     regs = _amp_regions(_amp_pair(gap=5_000))
     assert len(regs) == 1 and len(regs[0]["segment_ids"]) == 2

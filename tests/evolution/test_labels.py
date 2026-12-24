@@ -63,6 +63,17 @@ def test_loh_labels(state, label):
     assert label_loh(_state("9p", *state, "neutral", "loh"))[0] == label
 
 
+@pytest.mark.parametrize("loh_end,call", [(97_360_000, "loh"), (97_359_999, "not_called")])
+def test_arm_loh_starts_at_exactly_80_percent_of_the_covered_arm(loh_end, call):
+    # 1p is 121,700,000 bases long; 80% of it is 97,360,000.
+    specs = [
+        ("1", 1, loh_end, 2.0, 2.0, 0.0),
+        ("1", loh_end + 1, 121_700_000, 2.0, 1.0, 1.0),
+    ]
+    st = {s.arm: s for s in _states(specs, {"1p": "neutral"})}
+    assert st["1p"].loh_call == call
+
+
 def test_mixed_arm_is_ambiguous():
     a = _arm("5p")
     specs = [_seg(a, 0, 0.6, 4, 2), _seg(a, 0.6, 1, 3, 2)]

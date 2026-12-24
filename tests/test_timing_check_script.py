@@ -578,7 +578,14 @@ def test_write_outputs(tmp_path: Path) -> None:
 def test_single_class_kappa_is_null_and_json_valid(tmp_path: Path) -> None:
     ev = _events(["before"] * 5, ["before"] * 5)
     m.write_outputs(ev, {"n_labelled_doubled": 5}, _paths(), tmp_path)
-    json.loads((tmp_path / "timing_check_summary.json").read_text())  # no NaN token
+
+    def refuse(token: str) -> None:  # json.loads accepts NaN unless told otherwise
+        raise AssertionError(f"{token} is not valid JSON")
+
+    text = (tmp_path / "timing_check_summary.json").read_text()
+    s = json.loads(text, parse_constant=refuse)
+    assert s["check1"]["gain"]["n_events"] == 5
+    assert s["check1"]["gain"]["kappa"] is None
 
 
 def test_loh_with_gain_is_excluded(tmp_path: Path) -> None:

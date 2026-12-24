@@ -183,6 +183,27 @@ def test_wgd_count_excludes_ploidy_points() -> None:
     assert f.sensitivity.note is None  # not-applicable points are not "not run"
 
 
+def test_amplification_just_over_the_cutoff_changes_when_ploidy_rises() -> None:
+    # Ploidy 2.0, so the cutoff is 4.0. At ploidy 2.1 it is 4.2 and at 2.2 it is 4.4: a gene at
+    # 4.1 copies stops being amplified at both, and a gene at 9 copies at neither.
+    ccnd1 = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "CCND1")
+    erbb2 = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "ERBB2")
+    prof = make_profile(
+        [
+            ("11", ccnd1.start - 1000, ccnd1.end + 1000, 4.1, 3.1, 1.0),
+            ("17", erbb2.start - 1000, erbb2.end + 1000, 9.0, 8.0, 1.0),
+            ("2", 1, 240_000_000, 2.0, 1.0, 1.0),
+        ],
+        ploidy=2.0,
+    )
+    by_id = {f.id: f for f in _bundle(prof).findings}
+    fragile, clear = by_id["gene:CCND1"], by_id["gene:ERBB2"]
+    assert fragile.call == clear.call == "amplification"
+    assert fragile.sensitivity.status == "changes"
+    assert fragile.sensitivity.changed_at == ["ploidy +0.10 (2.1000)", "ploidy +0.20 (2.2000)"]
+    assert clear.sensitivity.status == "holds" and len(clear.sensitivity.tested) == 4
+
+
 def _deep_profile(min_cn: float):  # type: ignore[no-untyped-def]
     g = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "CDKN2A")
     return make_profile(

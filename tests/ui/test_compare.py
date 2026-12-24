@@ -69,7 +69,7 @@ def make_pair(tmp_path: Path, *, store_inputs: bool = True) -> tuple[Path, Path]
             shutil.copy2(seg, inputs / seg.name)
         # As the analysis page leaves it: every file name saved for screening.
         settings = UiSettings(data_dir=tmp_path, token="t", port=1)
-        save_client_names(settings, name, files=[seg.name], complete=True)
+        save_client_names(settings, name, files=[seg.name], all_known=True)
         out.append(folder / "results.json")
     return out[0], out[1]
 

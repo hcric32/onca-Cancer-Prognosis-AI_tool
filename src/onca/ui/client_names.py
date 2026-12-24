@@ -26,7 +26,7 @@ NAME_NOT_SAVED = (
 class SavedNames:
     files: tuple[str, ...] = ()
     samples: tuple[str, ...] = ()
-    complete: bool = False  # False: names may be missing, so a chat says that they are
+    all_known: bool = False  # False: names may be missing, so a chat says that they are
 
 
 def _path(settings: UiSettings, name: str) -> Path:
@@ -60,9 +60,9 @@ def save_client_names(
     *,
     files: Iterable[str | None] = (),
     samples: Iterable[str | None] = (),
-    complete: bool = False,
+    all_known: bool = False,
 ) -> None:
-    """Add names to those saved for an inputs folder (`name`). ``complete``: these are all the
+    """Add names to those saved for an inputs folder (`name`). ``all_known``: these are all the
     names of its inputs; otherwise names that were missing before are still missing."""
     path = _path(settings, name)
     saved = _load(path)
@@ -70,7 +70,7 @@ def save_client_names(
     data = {
         "files": list(dict.fromkeys([*saved.files, *(b for b in bases if b)])),
         "samples": list(dict.fromkeys([*saved.samples, *(s for s in samples if s)])),
-        "incomplete": not (complete or saved.complete),
+        "incomplete": not (all_known or saved.all_known),
     }
     write_files(path.parent, {path.name: json.dumps(data)})
 

@@ -343,7 +343,7 @@ def _analyse_stored(
             name,
             files=client_files,
             samples=(mutation_set.sample if mutation_set is not None else None,),
-            complete=True,
+            all_known=True,
         )
     except OSError:
         log.exception("file names not saved for %s", name)

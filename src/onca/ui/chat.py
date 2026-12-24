@@ -142,7 +142,7 @@ def names_all_saved(settings: UiSettings, name: str) -> bool:
     shows here."""
     saved = saved_names(settings, name)
     stored = stored_input(settings, name)
-    return saved.complete and (
+    return saved.all_known and (
         stored is None
         or STORED_UPLOAD.fullmatch(stored.name) is not None
         or stored.name in {_stored_name(f) for f in saved.files}

@@ -39,6 +39,8 @@ from onca.evolution.display import (
     evolution_notes,
 )
 from onca.genome import to_ucsc
+from onca.precision import Kind as PrecisionKind
+from onca.precision import display, display_difference
 from onca.qc import QUALITY_NOT_RUN_TEXT
 from onca.subclonal_display import (
     ANSWER_WORDS,
@@ -511,9 +513,25 @@ def _line(c: Comparison) -> str:
     return f"  {c.title}: {word}{tail} ({both})" + (f" - {c.reason}" if c.reason else "")
 
 
+_VALUE_KINDS: dict[str, PrecisionKind] = {
+    "ploidy": "ploidy",
+    "fga": "fraction",
+    "wgii": "wgii",
+    "loh_fraction": "fraction",
+    "homdel_fraction": "fraction",
+    "aneuploidy_score": "count",
+}
+
+
 def difference_text(v: ValuePair) -> str:
-    """A measured value's difference as the summary and the page show it."""
-    return "not available" if v.difference is None else f"{v.difference:+.4g}"
+    """A measured value's difference as the summary and the page show it, at the precision of
+    the values themselves, as the chat shows it."""
+    if v.difference is None or v.a is None or v.b is None:
+        return "not available"
+    kind = _VALUE_KINDS.get(v.key, "activity")
+    if kind == "fraction" and v.difference and display(kind, abs(v.difference)) == "0%":
+        return "less than 1%"
+    return display_difference(kind, v.a, v.b)
 
 
 def pair_quality_text(p: Pair) -> str:

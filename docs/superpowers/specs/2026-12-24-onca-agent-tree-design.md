@@ -41,6 +41,7 @@ Rules:
 - Every finding has a file and line, an example of what goes wrong, and a severity.
 - The tester has a shell, so "changes nothing" is an instruction there, not a lock; the main
   agent checks `git status` after each run.
+- The code reviewer reads finished changes, not every small edit (Harry, 2026-12-25).
 - At most two rounds of fixes; anything unresolved goes to Harry.
 - Harry alone approves designs, merges and pushes, paid runs, and changes to methods, cutoffs
   or "validated" labels. An agent's message is never approval.

@@ -36,6 +36,7 @@ CLASS_WORDS = D.CLASS_WORDS
 
 ARM_OUTLINE_NOTE = "Thick outline: borderline call (within the arm borderline margin)"
 ARM_MARK_NOTE = "Diamond: call changes under sensitivity checks"
+NO_ARMS = "No autosome arm in the chosen chromosomes"
 ALLELE_KEY = (
     "Lower track: major allele (dark line) and minor allele (light dashed line); "
     "shaded: loss of heterozygosity (chromosomes X and Y not assessed)"
@@ -354,6 +355,8 @@ def arm_map_chart(t: D.FigureTables, opts: Options) -> Chart:
         return gap_chart(t.arms, opts).properties(title=title)
     chroms = t.chromosomes
     rows = [r for r in t.arms if r["chromosome"] in chroms]
+    if not rows:
+        return gap_chart(D.Gap(NO_ARMS), opts).properties(title=title)
     order = [c for c in chroms if any(r["chromosome"] == c for r in rows)]
     size = T.ARM_TILE_SIZE
     calls = ["gain", "loss", "neutral", "not_called"]
@@ -403,6 +406,22 @@ def arm_map_chart(t: D.FigureTables, opts: Options) -> Chart:
 
 
 NO_REGIONS = "No amplified or deep-deleted regions were called"
+NO_REGIONS_DRAWN = "No amplified or deep-deleted regions on the chromosomes drawn"
+
+
+def regions_undrawn_note(t: D.FigureTables) -> str:
+    """How many called regions the figure leaves out and where they are; "" when none."""
+    n = len(t.regions_undrawn)
+    where = ", ".join(f"chr{c}" for c in dict.fromkeys(t.regions_undrawn))
+    return f"{n} region{'' if n == 1 else 's'} called but not drawn (on {where})" if n else ""
+
+
+def no_regions_text(t: D.FigureTables) -> str:
+    """Why figure 3 has nothing to draw: "none were called" only when that is so."""
+    left_out = regions_undrawn_note(t)
+    return f"{NO_REGIONS_DRAWN}; {left_out}" if left_out else NO_REGIONS
+
+
 _ROW_ORDER = ["amplification", "gain", "loss", "deep_deletion"]
 REGION_TIP = [
     alt.Tooltip("title:N", title="region"),
@@ -413,14 +432,16 @@ GENE_TIP = [alt.Tooltip("tooltip:N", title="gene")]
 
 
 def regions_chart(t: D.FigureTables, opts: Options) -> Chart:
-    title = title_block(t, opts, "Amplified and deleted regions", [t.regions_validation])
+    left_out = regions_undrawn_note(t)
+    extra = [t.regions_validation] + ([left_out] if left_out and t.regions else [])
+    title = title_block(t, opts, "Amplified and deleted regions", extra)
     regions, genes = t.regions, t.genes
     if isinstance(regions, D.Gap):
         return gap_chart(regions, opts).properties(title=title)
     if isinstance(genes, D.Gap):
         return gap_chart(genes, opts).properties(title=title)
     if not regions:
-        return gap_chart(D.Gap(NO_REGIONS), opts).properties(title=title)
+        return gap_chart(D.Gap(no_regions_text(t)), opts).properties(title=title)
     width = _f(opts, "fig.width")
     height = _f(opts, "fig.height") * T.REGIONS_HEIGHT_RATIO
     present = {r["type"] for r in regions} | {g["state"] for g in genes}
@@ -649,7 +670,6 @@ MAP_KEY = (
     "timing unlike its type; faded: timing not validated; dot: copy-neutral LOH on the arm"
 )
 NOT_VALIDATED = " (not validated)"
-NO_MAP_ARMS = "No autosome arm in the chosen chromosomes"
 _TIMING = ["before", "after", "ambiguous", "none"]
 _TIMING_WORDS = ["before doubling", "after doubling", "ambiguous", "no timed gain or loss"]
 _SIDES = ["before", "after"]
@@ -741,7 +761,7 @@ def evolution_map_body(
     assert d is not None, "evolution_map_body needs saved departures"
     rows = [x for x in evolution_map_rows(r) if x["chromosome"] in chromosomes]
     if not rows:
-        return gap_chart(D.Gap(NO_MAP_ARMS), opts)
+        return gap_chart(D.Gap(NO_ARMS), opts)
     order = [x["arm"] for x in rows]
     size = T.ARM_TILE_SIZE
     width = size * len(order)
@@ -1030,11 +1050,13 @@ def arm_bars_chart(t: D.FigureTables, opts: Options) -> Chart:
 
 def arm_bars_body(
     panel: TypePanel, opts: Options, chromosomes: Collection[str], height: float | None = None
-) -> alt.LayerChart:
+) -> alt.LayerChart | alt.Chart:
     """Figure 7 without its title (the comparison stacks one per tumour). Needs a baseline."""
     assert panel.baseline is not None
     b = panel.baseline
     rows = arm_bar_rows(panel, chromosomes)
+    if not rows:
+        return gap_chart(D.Gap(NO_ARMS), opts)
     order = [r["arm"] for r in rows]
     tip = [alt.Tooltip("tooltip:N", title="arm")]
     x = alt.X("arm:O", sort=order, title="Chromosome arm", axis=alt.Axis(labelAngle=-90))

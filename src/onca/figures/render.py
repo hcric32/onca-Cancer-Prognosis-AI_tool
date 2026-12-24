@@ -163,16 +163,20 @@ def _notes(t: D.FigureTables, opts: Options) -> str:
     lines += ["", "Figure 2 - chromosome-arm calls"]
     if isinstance(arms, D.Gap):
         lines.append(f"  {arms.message}")
+    elif not (drawn := sum(a["chromosome"] in t.chromosomes for a in arms)):
+        lines.append(f"  {C.NO_ARMS}")
     else:
-        lines += [f"  {len(arms)} arms drawn", f"  {D.ARM_TEXT_NOTE}"]
+        lines += [f"  {drawn} arms drawn", f"  {D.ARM_TEXT_NOTE}"]
     lines += ["", f"Figure 3 - amplified and deleted regions ({t.regions_validation})"]
     regions, genes = t.regions, t.genes
     if isinstance(regions, D.Gap):
         lines.append(f"  {regions.message}")
     elif not regions:
-        lines.append(f"  {C.NO_REGIONS}")
+        lines.append(f"  {C.no_regions_text(t)}")
     else:
         lines += [f"  {r['region_id']}: {r['title']}; genes: {r['genes']}" for r in regions]
+        if t.regions_undrawn:
+            lines.append(f"  {C.regions_undrawn_note(t)}")
     if isinstance(genes, D.Gap):
         lines.append(f"  {genes.message}")
     else:
@@ -216,7 +220,8 @@ def _panel_notes(t: D.FigureTables) -> list[str]:
         lines.append(f"  {C.NO_BASELINE}")
     else:
         lines += [f"  {C.arm_bars_note(panel.baseline)}", *extra]
-        lines += [f"  {r['tooltip']}" for r in C.arm_bar_rows(panel, t.chromosomes)]
+        rows = C.arm_bar_rows(panel, t.chromosomes)
+        lines += [f"  {r['tooltip']}" for r in rows] or [f"  {C.NO_ARMS}"]
     lines += ["", f"Figure 8 - {panel_heading(panel)}", *extra]
     lines += [f"  {r['text']} ({r['badge']})" for r in panel_rows(panel)]
     lines += [f"  {doubling_line(panel)}", f"  {departures_line(panel)}"]
@@ -331,6 +336,7 @@ def _comparison_notes(t: CD.ComparisonTables, opts: Options) -> str:
         lines += [
             f"  Regions not assessed in {k}: {why}" for k, why in t.regions_unassessed.items()
         ]
+        lines += [f"  {x}" for x in CC.regions_undrawn_lines(t)]
     lines += [f"  {r['tooltip']}" for r in t.regions] or [f"  {CC.regions_gap_text(t)}"]
     lines += [f"  {g['tooltip']}" for g in t.genes]
     if t.difference:

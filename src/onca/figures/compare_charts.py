@@ -36,13 +36,22 @@ REGION_STYLES = ["shared", "partial", "only_in", "mixed", "neutral"]
 def regions_gap_text(t: ComparisonTables) -> str:
     """What figure 3 says when it has no region to draw: tumours not assessed are named with
     their reason, so a missing tool is never read as "no regions"."""
-    if not t.regions_unassessed:
+    undrawn = {k: C.no_regions_text(ft) for k, ft in t.per_tumour.items() if ft.regions_undrawn}
+    if not t.regions_unassessed and not undrawn:
         return NO_REGIONS_EITHER
     parts = [f"Regions not assessed in {k}: {why}" for k, why in t.regions_unassessed.items()]
-    done = [x for x in t.labels if x not in t.regions_unassessed]
+    parts += [f"{k}: {text}" for k, text in undrawn.items()]
+    done = [x for x in t.labels if x not in t.regions_unassessed and x not in undrawn]
     if done:
         parts.append(f"no amplified or deep-deleted regions were called in {', '.join(done)}")
     return "; ".join(parts)
+
+
+def regions_undrawn_lines(t: ComparisonTables) -> list[str]:
+    """One line per tumour with called regions on chromosomes figure 3 does not draw."""
+    return [
+        f"{k}: {C.regions_undrawn_note(ft)}" for k, ft in t.per_tumour.items() if ft.regions_undrawn
+    ]
 
 
 def _row_name(t: ComparisonTables, label: str) -> str:
@@ -91,9 +100,8 @@ def arm_comparison_chart(t: ComparisonTables, opts: Options) -> Chart:
     title = _title(t, opts, "Chromosome-arm calls compared", [C.ARM_OUTLINE_NOTE, ARM_DIFFERS_NOTE])
     rows = [r for r in t.arms if r["chromosome"] in t.chromosomes]
     if not rows:
-        return C.gap_chart(Gap("arm calls not available in any tumour"), opts).properties(
-            title=title
-        )
+        why = C.NO_ARMS if t.arms else "arm calls not available in any tumour"
+        return C.gap_chart(Gap(why), opts).properties(title=title)
     order = list(dict.fromkeys(r["arm"] for r in rows))
     size = T.ARM_TILE_SIZE
     calls = ["gain", "loss", "neutral", "not_called"]
@@ -154,10 +162,15 @@ def _widen(rows: list[dict[str, Any]], total: float, width: float) -> list[dict[
 
 def regions_comparison_chart(t: ComparisonTables, opts: Options) -> Chart:
     unassessed = [f"Regions not assessed in {k}: {why}" for k, why in t.regions_unassessed.items()]
+    drawn = bool(t.regions or t.genes)
+    left_out = regions_undrawn_lines(t) if drawn else []
     title = _title(
-        t, opts, "Amplified and deleted regions compared", [REGION_STYLE_NOTE, *unassessed]
+        t,
+        opts,
+        "Amplified and deleted regions compared",
+        [REGION_STYLE_NOTE, *unassessed, *left_out],
     )
-    if not t.regions and not t.genes:
+    if not drawn:
         return C.gap_chart(Gap(regions_gap_text(t)), opts).properties(title=title)
     first = t.per_tumour[t.labels[0]]
     bands, labels, total = C._axis_layers(first, opts, 0)

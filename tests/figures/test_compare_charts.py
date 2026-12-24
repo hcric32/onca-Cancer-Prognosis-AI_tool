@@ -279,3 +279,26 @@ def test_comparison_gain_and_loss_colours_are_not_swapped(tmp_path: Path) -> Non
     for words, colour in (("m is 1 copies higher", gain), ("m is 1 copies lower", loss)):
         drawn = {m for x in lines if words in x for m in re.findall(r'stroke="(#[0-9a-f]{6})"', x)}
         assert drawn == {colour}
+
+
+def test_comparison_does_not_deny_regions_or_arms_it_leaves_out(tmp_path: Path) -> None:
+    from onca.figures.charts import NO_ARMS
+    from onca.figures.render import _comparison_notes
+
+    # Both tumours have a deep deletion on chr9; only p has the chr11 amplification.
+    path = written(tmp_path, {"p": None, "m": no_amp()}, "p")
+    for chromosomes, said in (
+        ("1,2", ["p: No amplified", "2 regions called but not drawn (on chr9, chr11)"]),
+        ("9", ["p: 1 region called but not drawn (on chr11)"]),
+    ):
+        opts = resolve_options({}, {"fig.chromosomes": chromosomes})
+        t = comparison_tables(load_comparison_input(path, opts), opts)
+        fig3 = text_of(build_comparison_charts(t, opts)["fig3"].to_dict())
+        notes = _comparison_notes(t, opts)
+        for x in said:
+            assert x in fig3 and x in notes
+        assert NO_REGIONS_EITHER not in fig3 and NO_REGIONS_EITHER not in notes
+    opts = resolve_options({}, {"fig.chromosomes": "X"})
+    t = comparison_tables(load_comparison_input(path, opts), opts)
+    fig2 = text_of(build_comparison_charts(t, opts)["fig2"].to_dict())
+    assert NO_ARMS in fig2 and "not available in any tumour" not in fig2

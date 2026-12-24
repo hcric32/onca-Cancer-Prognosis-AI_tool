@@ -452,6 +452,15 @@ def region_rows(inp: FigureInput, opts: Options) -> list[dict[str, Any]] | Gap:
     return rows
 
 
+def regions_undrawn(inp: FigureInput, opts: Options) -> tuple[str, ...]:
+    """The chromosome of each called region that figure 3 leaves out, one entry per region:
+    chromosome Y is never drawn, and fig.chromosomes can leave out others."""
+    chroms = opts["fig.chromosomes"]
+    assert isinstance(chroms, tuple)
+    called = [str(r["chromosome"]) for r in inp.bundle.tables.get("regions", [])]
+    return tuple(c for c in called if c not in chroms)
+
+
 def gene_rows(inp: FigureInput, opts: Options) -> list[dict[str, Any]] | Gap:
     gap = _gap(inp, "gene_cn", "gene calls")
     if gap:
@@ -688,6 +697,7 @@ class FigureTables:
     qc_failed: bool = False
     subclonal: SubclonalEvidence | None = None
     undrawn_segments: str = ""
+    regions_undrawn: tuple[str, ...] = ()
 
 
 STRIP_QUANTILES = 101  # faint ticks per measure in figure 8: every percentile of the type
@@ -752,4 +762,5 @@ def figure_tables(inp: FigureInput, opts: Options, window: Window | None = None)
             qc_failed=inp.results.qc is not None and inp.results.qc.verdict == "fails",
             subclonal=inp.results.subclonal,
             undrawn_segments=undrawn_segments_note(inp),
+            regions_undrawn=regions_undrawn(inp, opts),
         )

@@ -5,17 +5,19 @@ from typing import Any
 import vl_convert as vlc
 
 from onca.figures import charts as C
-from onca.figures.charts import ALLELE_KEY, NO_REGIONS, class_scale
+from onca.figures.charts import ALLELE_KEY, NO_ARMS, NO_REGIONS, class_scale
 from onca.figures.data import (
     ARM_TEXT_NOTE,
     FigureInput,
     Window,
     colour_rule,
     figure_tables,
+    load_figure_input,
     parse_zoom,
     zoom_window,
 )
 from onca.figures.options import Options, resolve_options
+from onca.figures.render import _notes
 from onca.figures.theme import (
     CAPPED_TEXT_DY,
     MINOR_ALLELE_DASH,
@@ -25,7 +27,7 @@ from onca.figures.theme import (
 from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.models import TumourProfile
 from onca.tools.base import ToolStatus
-from tests.figures.helpers import figure_input, focal_profile
+from tests.figures.helpers import figure_input, focal_profile, written
 from tests.helpers import busy_profile, make_profile
 
 DEFAULT = resolve_options({}, {})
@@ -403,3 +405,36 @@ def test_figure1_says_when_chromosome_y_is_left_out(tmp_path: Path) -> None:
     assert line in male["title"]["subtitle"]
     no_y = _spec(copy_number_chart(figure_input(tmp_path / "n", focal_profile()), DEFAULT))
     assert line not in no_y["title"]["subtitle"]
+
+
+def test_figure3_does_not_deny_regions_on_chromosomes_it_leaves_out(tmp_path: Path) -> None:
+    # chrY at 0 copies is the only region this tumour has, and chrY is never drawn.
+    t = figure_tables(figure_input(tmp_path / "y", _male(0.0)), DEFAULT)
+    said = "on the chromosomes drawn; 1 region called but not drawn (on chrY)"
+    assert t.regions == [] and t.regions_undrawn == ("Y",)
+    for text in (_text(_spec(C.regions_chart(t, DEFAULT))), _notes(t, DEFAULT)):
+        assert said in text and NO_REGIONS not in text
+    # The focal tumour has a deep deletion on chr9 and an amplification on chr11.
+    inp = figure_input(tmp_path / "f", focal_profile())
+    two = resolve_options({}, {"fig.chromosomes": "1,2"})
+    said = "2 regions called but not drawn (on chr9, chr11)"
+    assert said in _text(_spec(regions_chart(inp, two)))
+    nine = resolve_options({}, {"fig.chromosomes": "9"})
+    t = figure_tables(inp, nine)
+    said = "1 region called but not drawn (on chr11)"
+    assert said in _text(_spec(C.regions_chart(t, nine))) and said in _notes(t, nine)
+
+
+def test_arm_count_and_empty_arm_figures_follow_the_chosen_chromosomes(tmp_path: Path) -> None:
+    inp = load_figure_input(written(tmp_path, focal_profile(), "BRCA"))
+    two = resolve_options({}, {"fig.chromosomes": "1,2"})
+    assert "  4 arms drawn" in _notes(figure_tables(inp, two), two)  # 1p, 1q, 2p, 2q
+    x_only = resolve_options({}, {"fig.chromosomes": "X"})
+    t = figure_tables(inp, x_only)
+    for chart in (C.arm_map_chart, C.arm_bars_chart):
+        spec = _spec(chart(t, x_only))
+        assert NO_ARMS in _text(spec) and "layer" not in spec
+    notes = _notes(t, x_only)
+    assert "arms drawn" not in notes
+    for name in ("Figure 2", "Figure 7"):
+        assert NO_ARMS in notes.split(name)[1].split("Figure ")[0]

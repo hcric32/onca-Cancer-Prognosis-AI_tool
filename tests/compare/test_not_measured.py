@@ -369,3 +369,10 @@ def test_different_gene_panels_are_not_comparable(tmp_path: Path) -> None:
     assert gene.reason == "made with different versions of the Onca gene panel (v1.1 and v9)"
     # Regions do not depend on the gene list.
     assert {c.verdict for c in pair.comparisons if c.kind == "region"} == {"shared"}
+
+
+def test_two_samples_of_one_file_are_not_called_the_same_input(tmp_path: Path) -> None:
+    """The input hash covers a whole file, which can hold several samples."""
+    first = analysed(tmp_path, "p1", input_name="cohort")
+    second = analysed(tmp_path, "p2", without("11"), input_name="cohort")
+    assert not any(SAME_INPUT in c for c in pair_of(two(first, second)).caveats)

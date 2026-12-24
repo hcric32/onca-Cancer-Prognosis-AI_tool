@@ -106,6 +106,7 @@ DEPARTURES_MISSING = {
     "no_validated_label": (
         "not counted, because no arm event of this tumour has a validated timing label"
     ),
+    "no_arm_called": "not counted, because no chromosome arm of this tumour could be called",
 }
 
 

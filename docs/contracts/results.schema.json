@@ -1387,7 +1387,8 @@
             {
               "enum": [
                 "no_path",
-                "no_validated_label"
+                "no_validated_label",
+                "no_arm_called"
               ],
               "type": "string"
             },

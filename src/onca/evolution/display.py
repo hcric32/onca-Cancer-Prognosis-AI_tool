@@ -76,7 +76,7 @@ def evolution_line(r: EvolutionReading | None) -> str:
             f"Evolution path: placed on the TCGA {r.cancer_type} path "
             f"({k} of its {_plural(n, 'event')} {verbs[0]} {basis} and {verbs[1]})"
         )
-    why = "no events called"
+    why = "no chromosome arm could be called" if no_arm_called(r) else "no events called"
     if n:
         why = (
             f"its 1 event does not have {basis}"
@@ -154,11 +154,21 @@ def _nothing_can_count(r: EvolutionReading) -> bool:
     return bool(arm_events) and not any(label_validated(e) for e in arm_events)
 
 
+def no_arm_called(r: EvolutionReading) -> bool:
+    """The saved departures show that no arm could be called: there is no arm event, and every
+    event of the type's path is "not assessed"."""
+    d = r.departures
+    if d is None or not d.path_events or any(e.kind != "amplification" for e in r.events):
+        return False
+    return all(p.status == "not_assessed" for p in d.path_events)
+
+
 def validated_departure_counts(r: EvolutionReading) -> tuple[int, int] | None:
     """(validated timing departures, validated uncommon events); None without saved departures,
-    or when no arm event has a validated label (nothing could count, so 0 would mislead)."""
+    when no arm could be called, or when no arm event has a validated label (nothing could count,
+    so 0 would mislead)."""
     d = r.departures
-    if r.status != "placed" or d is None or _nothing_can_count(r):
+    if r.status != "placed" or d is None or no_arm_called(r) or _nothing_can_count(r):
         return None
 
     def validated(event_id: str, kind: str) -> bool:
@@ -172,6 +182,11 @@ def validated_departure_counts(r: EvolutionReading) -> tuple[int, int] | None:
 
 
 def differs_summary(r: EvolutionReading) -> str | None:
+    if r.status == "placed" and no_arm_called(r):
+        return (
+            "Timing departures and uncommon events are not counted, because no chromosome arm "
+            "could be called"
+        )
     if r.status == "placed" and r.departures is not None and _nothing_can_count(r):
         return (
             "Timing departures and uncommon events are not counted, because no arm event of this "

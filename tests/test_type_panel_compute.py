@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from onca import validation_status
+from onca.annotation import arms as genome_arms
 from onca.evidence.build import run_analysis_with_evidence
 from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.results import AnalysisResults, results_json_schema
@@ -11,6 +12,7 @@ from onca.tools.base import INPUT_OUTSIDE_VALIDATION
 from onca.tools.registry import default_tools
 from onca.type_panel import MEASURE_STATUS_KEY, MEASURES, PanelFile, load_type_panel
 from onca.type_panel_compute import ArmBar, TypePanel, amplification_count, compute_type_panel
+from onca.type_panel_display import departures_line
 from tests.evolution.test_display_departures import _reading
 from tests.helpers import busy_profile, make_profile
 from tests.test_cin_signatures import FakeBackend
@@ -284,3 +286,19 @@ def test_custom_doubling_settings_are_marked():
     tp = _compute(custom, prof, arms, amp)
     assert tp.doubling_custom is True
     assert tp.doubled is custom.tool_results["wgd"].data["wgd"]
+
+
+def test_sparse_doubled_tumour_says_no_arm_could_be_called():
+    specs = [
+        (a.chromosome, a.start, a.start + (a.end - a.start) * 4 // 10, 4.0, 2.0, 2.0)
+        for a in genome_arms(GenomeBuild.GRCH38)
+        if a.chromosome in AUTOSOMES
+    ]
+    prof = make_profile(specs)
+    results = run_analysis_with_evidence(
+        prof, default_tools(FakeBackend()), cancer_type="LUAD", sensitivity=False
+    )[0]
+    tp = results.type_panel
+    assert tp is not None and tp.doubled is True
+    assert (tp.departures, tp.departures_missing) == (None, "no_arm_called")
+    assert "no chromosome arm of this tumour could be called" in departures_line(tp)

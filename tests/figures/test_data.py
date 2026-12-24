@@ -19,6 +19,7 @@ from onca.figures.data import (
     header_facts,
     load_figure_input,
     reference_lines,
+    regions_validation,
     segment_rows,
 )
 from onca.figures.options import resolve_options
@@ -216,3 +217,11 @@ def test_segment_rows_carry_plain_state_words(tmp_path: Path) -> None:
     by = {r["cls"]: r["state_text"] for r in rows}
     assert by["deep_deletion"] == "deep deletion"
     assert by["not_assessed"] == "not assessed (X/Y, sex unknown)"
+
+
+def test_gene_status_words_are_tied_to_their_calls(tmp_path: Path) -> None:
+    """Two words side by side ("not validated, validated") say nothing: name the calls."""
+    text = regions_validation(figure_input(tmp_path, focal_profile()))
+    genes = text.partition("gene calls: ")[2]
+    assert "validated (amplification" in genes and "deep deletion" in genes
+    assert "not validated, validated" not in genes

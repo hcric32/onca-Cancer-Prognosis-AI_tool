@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict
 
 from onca import validation_status
 from onca.annotation import TAYLOR_ARMS
-from onca.evolution.display import validated_departure_counts
+from onca.evolution.display import no_arm_called, validated_departure_counts
 from onca.evolution.labels import arm_states
 from onca.evolution.registry import load_evolution_registry
 from onca.genome import AUTOSOMES
@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from onca.results import AnalysisResults
 
 CIN = "cin_signatures."
+DeparturesMissing = Literal["no_path", "no_validated_label", "no_arm_called"]
 ArmBarState = Literal["gain", "loss", "neutral", "not_called"]
 _STATES: dict[int, ArmBarState] = {1: "gain", -1: "loss", 0: "neutral"}
 
@@ -72,7 +73,7 @@ class TypePanel(BaseModel):
     doubled_n: int
     departures: int | None
     # Why departures is None in a doubled tumour, when known (not in results saved before this).
-    departures_missing: Literal["no_path", "no_validated_label"] | None = None
+    departures_missing: DeparturesMissing | None = None
     baseline: int | None
     arms: list[ArmBar]
 
@@ -199,11 +200,13 @@ def compute_type_panel(
     doubled = call if isinstance(call, bool) else None
     baseline = None if doubled is None else (4 if doubled else 2)
     counts = validated_departure_counts(results.evolution) if results.evolution else None
-    missing: Literal["no_path", "no_validated_label"] | None = None
+    missing: DeparturesMissing | None = None
     if counts is None and results.evolution is not None and doubled:
         placed = results.evolution.status == "placed"
         if placed and results.evolution.departures is not None:
-            missing = "no_validated_label"  # nothing could count, so a 0 would mislead
+            # Nothing could count, so a 0 would mislead.
+            no_arm = no_arm_called(results.evolution)
+            missing = "no_arm_called" if no_arm else "no_validated_label"
         elif results.evolution.status == "labels_only":
             missing = "no_path"
     return TypePanel(

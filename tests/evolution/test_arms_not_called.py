@@ -5,6 +5,11 @@ from __future__ import annotations
 import pytest
 
 from onca.annotation import arms
+from onca.evolution.display import (
+    differs_summary,
+    evolution_line,
+    validated_departure_counts,
+)
 from onca.evolution.paths import CancerTypePath
 from onca.evolution.reading import EvolutionReading
 from onca.genome import AUTOSOMES, GenomeBuild
@@ -108,3 +113,32 @@ def test_loh_not_said_absent_where_it_could_not_be_called(monkeypatch):
         ("17p_loh", "loh"),
     )
     assert next_ids(r) == ["17p_loh"]
+
+
+def test_no_called_arm_is_not_a_count_of_zero(monkeypatch):
+    every = tuple(ARMS)
+    # Only the first 40% of each arm has a segment, below the half an arm call needs.
+    specs = [
+        (a.chromosome, a.start, a.start + (a.end - a.start) * 4 // 10, 4.0, 2.0, 2.0)
+        for a in ARMS.values()
+        if a.chromosome in AUTOSOMES
+    ]
+    calls = {a: "not_called" for a in every}
+    path = CancerTypePath(
+        cancer_type="LUAD",
+        n_doubled=100,
+        n_total=200,
+        events=[tier("5p_gain", "gain", "after", 41, 50, 60)],
+    )
+    r = _assess(make_profile(specs), calls, monkeypatch, paths_update={"paths": {"LUAD": path}})
+    assert statuses(r) == {"5p_gain": "not_assessed"} and r.events == []
+    assert validated_departure_counts(r) is None
+    summary = differs_summary(r)
+    assert summary is not None and summary.endswith("no chromosome arm could be called")
+    assert "no chromosome arm could be called" in evolution_line(r)
+
+
+def test_a_called_arm_without_events_still_counts_zero(monkeypatch):
+    r = place_on(genome({}), monkeypatch, ("5p_gain", "gain"))
+    assert statuses(r) == {"5p_gain": "lacks"}
+    assert validated_departure_counts(r) == (0, 0)

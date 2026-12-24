@@ -668,9 +668,15 @@ def regions_validation(inp: FigureInput) -> str:
     """Validation wording for figure 3, taken from the region and gene findings."""
     parts: list[str] = []
     for prefix, label in (("region:", "Region calls"), ("gene:", "gene calls")):
-        words = sorted({validation_word(f) for f in inp.bundle.findings if f.id.startswith(prefix)})
-        if words:
-            parts.append(f"{label}: {', '.join(words)}")
+        calls: dict[str, set[str]] = {}  # validation word -> the calls it applies to
+        for f in inp.bundle.findings:
+            if f.id.startswith(prefix):
+                calls.setdefault(validation_word(f), set()).add((f.call or "").replace("_", " "))
+        if len(calls) == 1:
+            parts.append(f"{label}: {next(iter(calls))}")
+        elif calls:  # two words side by side would contradict each other: say which is which
+            said = [f"{word} ({', '.join(sorted(c))})" for word, c in sorted(calls.items())]
+            parts.append(f"{label}: {', '.join(said)}")
     return "; ".join(parts) or NOT_VALIDATED_FALLBACK
 
 

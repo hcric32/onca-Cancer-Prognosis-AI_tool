@@ -592,6 +592,15 @@ def _unmeasured_tools(a: Tumour, b: Tumour, values: Sequence[ValuePair]) -> list
     return out
 
 
+def _segment_values(t: Tumour) -> list[tuple[str, ...]]:
+    """The tumour's segments as compared values (a file can hold several samples)."""
+    columns = ("chromosome", "start", "end", "total_cn", "major_cn", "minor_cn")
+    return [
+        tuple("" if row.get(c) is None else str(row.get(c)) for c in columns)
+        for row in t.bundle.tables.get("segments", [])
+    ]
+
+
 def _same_input(a: Tumour, b: Tumour) -> str | None:
     """A caveat when the two labels stand for one results file or one input file."""
     if a.sha256 and a.sha256 == b.sha256:
@@ -599,7 +608,9 @@ def _same_input(a: Tumour, b: Tumour) -> str | None:
             f"{a.label} and {b.label} are the same results file, so their agreement is "
             f"{SAME_INPUT}. Check the paths."
         )
-    if a.results.input_sha256 and a.results.input_sha256 == b.results.input_sha256:
+    # The hash is of the whole file, which may hold several samples: the segments must match too.
+    same_file = a.results.input_sha256 and a.results.input_sha256 == b.results.input_sha256
+    if same_file and _segment_values(a) == _segment_values(b):
         return (
             f"{a.label} and {b.label} were analysed from the same input file, so their agreement "
             f"is {SAME_INPUT}; any difference comes from the analysis settings or version."

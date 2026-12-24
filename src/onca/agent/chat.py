@@ -29,6 +29,7 @@ from onca.agent.draw import (
 from onca.agent.egress import ANALYSIS_MARK, EgressGate, OutboundPayload
 from onca.agent.glossary import load_glossary
 from onca.agent.grounding import (
+    REFUSAL,
     SLOT,
     Claim,
     GroundingContext,
@@ -37,6 +38,7 @@ from onca.agent.grounding import (
     closing_line,
     fill_slots,
     ground,
+    mentions_scope,
     panel_symbols,
 )
 from onca.agent.index import build_index
@@ -857,6 +859,8 @@ class ChatSession:
                 c for c in (closing_line(rendered), self._failed_checks_line(rendered, kept)) if c
             ] + extra
             closing += self._evolution_lines(rendered, kept)
+            if any(mentions_scope(r.claim.text) for r in removed):
+                closing.insert(0, REFUSAL)  # the model's own refusal may have been removed
             return TurnResult(
                 claims=rendered,
                 removed=removed,

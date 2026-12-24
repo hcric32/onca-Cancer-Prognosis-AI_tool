@@ -91,16 +91,16 @@
 **Interfaces:**
 - Produces in `grounding.py`: `REFUSAL: str` (the exact line above); `mentions_scope(text: str) -> bool`, the existing two-variant `POLICY` search, now also used by `_check`.
 
-- [ ] **Step 1: Fixer writes failing tests.** With the `session` pattern from `test_chat.py`:
+- [x] **Step 1: Fixer writes failing tests.** With the `session` pattern from `test_chat.py`:
   - `test_out_of_scope_removal_shows_the_refusal_once`: two claims, "The outlook cannot be assessed." and "No drug can be named.", both citing `r1`; `turn.closing.count(REFUSAL) == 1` and `turn.claims == []`.
   - `test_number_word_claim_about_drugs_shows_the_refusal`: "Three drugs are listed."; `REFUSAL in turn.closing`.
   - `test_other_removals_show_no_refusal`: a claim with an unknown value slot; `REFUSAL not in turn.closing`.
   - `test_comparison_chat_shows_the_refusal`, in `test_compare_chat.py`.
-- [ ] **Step 2:** Run them. Expected: FAIL, `REFUSAL` not defined.
-- [ ] **Step 3: Implement.** In `_ask`, when `mentions_scope` is true of any removed claim's text, put `REFUSAL` first in `closing`.
-- [ ] **Step 4: Tester** runs `tests tests/agent tests/ui tests/agent_eval`, then lint. Expected: exit 0.
-- [ ] **Step 5: Both advisers** read the saved diff side by side. The main agent accepts or rejects each finding with a reason; accepted ones go back to the fixer (two rounds at most).
-- [ ] **Step 6:** Show Harry the reports and decisions; commit.
+- [x] **Step 2:** Run them. Expected: FAIL, `REFUSAL` not defined.
+- [x] **Step 3: Implement.** In `_ask`, when `mentions_scope` is true of any removed claim's text, put `REFUSAL` first in `closing`.
+- [x] **Step 4: Tester** runs `tests tests/agent tests/ui tests/agent_eval`, then lint. Expected: exit 0.
+- [x] **Step 5: Both advisers** read the saved diff side by side. The main agent accepts or rejects each finding with a reason; accepted ones go back to the fixer (two rounds at most).
+- [x] **Step 6:** Show Harry the reports and decisions; commit.
 
 ### Task 6: One rewrite for number words (run by the tree)
 

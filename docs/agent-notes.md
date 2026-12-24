@@ -31,8 +31,7 @@ method, a cutoff or a "validated" label. Keep the file under about 40 lines.
 
 ## Known faults, not fixed yet
 
-- Chat: a refusal containing a scope word such as "outlook" is removed, so the reader sees no
-  plain refusal. Source: log, "Live check, last four questions"; plan Task 5.
-- Chat: correct sentences are removed for number words such as "Three". Same source; plan Task 6.
+- Chat: correct sentences are removed for number words such as "Three". Source: log,
+  "Live check, last four questions"; plan Task 6.
 
 Last checked against the sources: 2026-12-25.

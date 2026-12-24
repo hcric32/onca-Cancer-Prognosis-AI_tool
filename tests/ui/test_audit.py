@@ -147,3 +147,14 @@ def test_the_page_says_what_the_log_does_not_count(ui_client: TestClient, tmp_pa
     kwargs = request_kwargs(ModelRequest(model="m", system="s", messages=[]))
     assert kwargs["fallbacks"] == "default"  # what the sentence on the page is about
     assert AnthropicAdapter()._get_client().max_retries == MAX_RETRIES
+
+
+def test_audit_times_and_date_filter_say_utc(ui_client: TestClient, tmp_path: Path) -> None:
+    seed(tmp_path)
+    html = ui_client.get("/audit").text
+    assert '<th scope="col">Time (UTC)</th>' in html
+    assert "Date in UTC (YYYY-MM-DD)" in html
+    entry = AuditLog(default_audit_dir()).entries()[0]
+    assert (
+        f"<dt>Time (UTC)</dt><dd>{entry.timestamp}</dd>" in ui_client.get(f"/audit/{entry.id}").text
+    )

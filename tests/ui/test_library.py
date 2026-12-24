@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -177,3 +178,26 @@ def test_folders_left_out_for_their_name_are_named(ui_client: TestClient, tmp_pa
         "Not listed because of the folder name: My tumour 1, tumeur &lt;é&gt;. Rename the folder "
         "to use only letters (A to Z), digits, dots, hyphens and underscores." in html
     )
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="cannot set the time zone here")
+def test_dates_are_the_users_own_day(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 01:08 on 24 December in Sydney (UTC+11 in summer) is 14:08 on the 23rd in UTC
+    analysis(tmp_path, "tumour-20261224T010843", "2026-12-23T14:08:43+00:00")
+    analysis(tmp_path, "no-zone", "2026-10-05")
+    analysis(tmp_path, "odd", "0001-01-01T00:00:00+14:00")  # must not break the page
+    monkeypatch.setenv("TZ", "AEST-10AEDT,M10.1.0,M4.1.0/3")
+    time.tzset()
+    try:
+        made = {e.name: e.created for e in list_analyses(settings(tmp_path))}
+        assert made == {"tumour-20261224T010843": "2026-12-24", "no-zone": "2026-10-05"} | {
+            "odd": "0001-01-01"
+        }
+        assert "<td>2026-12-24</td>" in ui_client.get("/").text
+        page = ui_client.get("/analysis/tumour-20261224T010843").text
+        assert "<dt>Date</dt><dd>2026-12-24</dd>" in page
+    finally:
+        monkeypatch.undo()
+        time.tzset()

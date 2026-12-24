@@ -5,7 +5,7 @@
 <h1>What was sent</h1>
 <p class="muted">Every request Onca made to the language model, and what came back. A request is listed once, although the connection may send the same one up to {{ times }} times when the service does not answer. Costs are approximate (US$, from a fixed price table).</p>
 <form method="get" action="/audit">
-<label>Date (YYYY-MM-DD) <input type="text" name="date" value="{{ day or '' }}" placeholder="all days" pattern="\d{4}-\d{2}-\d{2}"></label>
+<label>Date in UTC (YYYY-MM-DD) <input type="text" name="date" value="{{ day or '' }}" placeholder="all days" pattern="\d{4}-\d{2}-\d{2}"></label>
 <button type="submit">Show</button>
 </form>
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% else %}
@@ -14,7 +14,7 @@
 {% endif %}
 {% if rows %}
 <table>
-<thead><tr><th scope="col">Id</th><th scope="col">Time</th><th scope="col">Command</th><th scope="col">Outcome</th><th scope="col">Model</th><th scope="col">Tokens in</th><th scope="col">Tokens out</th><th scope="col">Cost (approximate)</th><th scope="col">Reason</th></tr></thead>
+<thead><tr><th scope="col">Id</th><th scope="col">Time (UTC)</th><th scope="col">Command</th><th scope="col">Outcome</th><th scope="col">Model</th><th scope="col">Tokens in</th><th scope="col">Tokens out</th><th scope="col">Cost (approximate)</th><th scope="col">Reason</th></tr></thead>
 <tbody>
 {% for r in rows %}<tr class="entry" data-id="{{ r.id }}" data-outcome="{{ r.outcome }}">
 <td><a href="/audit/{{ r.id }}">{{ r.id }}</a></td><td>{{ r.time }}</td><td>{{ r.command }}</td><td>{{ r.outcome }}</td><td>{{ r.model }}</td><td>{{ r.tokens_in }}</td><td>{{ r.tokens_out }}</td><td>{{ r.cost }}</td><td>{{ r.reason }}</td></tr>

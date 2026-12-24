@@ -98,6 +98,15 @@ def _stamp(created_at: str, folder: Path) -> str:
     return created_at
 
 
+def _local_day(stamp: str) -> str:
+    """The date of a saved time on this computer's clock, as in the folder names."""
+    when = datetime.fromisoformat(stamp)
+    try:
+        return (when.astimezone() if when.tzinfo else when).date().isoformat()
+    except (OverflowError, ValueError, OSError):  # a year no clock can convert
+        return stamp[:10]
+
+
 def _analysis(folder: Path) -> tuple[str, AnalysisEntry]:
     path = folder / "results.json"
     results = read_results(path)
@@ -109,7 +118,7 @@ def _analysis(folder: Path) -> tuple[str, AnalysisEntry]:
         cancer_type=results.cancer_type,
         build=str(results.build),
         onca_version=results.onca_version,
-        created=stamp[:10],
+        created=_local_day(stamp),
         has_evidence=(folder / "evidence" / "manifest.json").is_file(),
         quality=quality_badge(shown_level(results.qc)),
     )
@@ -140,7 +149,7 @@ def _comparison(folder: Path) -> tuple[str, ComparisonEntry]:
         name=folder.name,
         path=path,
         labels=[t.label for t in cf.tumours],
-        created=stamp[:10],
+        created=_local_day(stamp),
         stale=stale,
     )
     return stamp, entry

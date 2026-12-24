@@ -182,8 +182,9 @@ Write the report as claims:
 
 Formatting rules that Onca checks mechanically (a claim that breaks them is removed):
 - Each claim is a single line of plain ASCII English.
-- Put a space or ordinary punctuation (. , ; : ) between a {slot} and the text around it,
-  never letters or digits directly against it.
+- Put a space before every {slot}, or an opening bracket that follows a space, as in
+  "ploidy ({ploidy.ploidy})"; after it put a space, or closing punctuation (. , ; : ) and then
+  a space. Never put letters, digits, hyphens or slashes directly against a slot.
 - An evolution label slot ({...evolution.label.<event>}) reads only "before doubling",
   "after doubling" or "present", so put it directly after its own arm or gene name, as in
   "3q ({evolution.label.3q_gain})"; never list label slots on their own.

@@ -92,7 +92,13 @@ def test_report_renders_numbers_locally_and_records_removals(tmp_path: Path) -> 
 def test_system_prompt_carries_grounding_guidance() -> None:
     assert "plain ASCII" in REPORT_SYSTEM
     assert "single line" in REPORT_SYSTEM
-    assert "space or ordinary punctuation" in REPORT_SYSTEM
+    # the slot rule as the chat states it: what the checks accept (CHAT-09)
+    assert "Put a space before every {slot}" in REPORT_SYSTEM
+    assert "never letters or digits directly against it" not in REPORT_SYSTEM
+    from onca.agent.chat import CHAT_SYSTEM
+
+    rule = REPORT_SYSTEM[REPORT_SYSTEM.index("- Put a space before") :]
+    assert rule[: rule.index("directly against a slot.")] in CHAT_SYSTEM
     assert "treatment, sensitivity, response or resistance" in REPORT_SYSTEM
 
 

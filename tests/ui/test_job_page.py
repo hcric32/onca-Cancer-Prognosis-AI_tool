@@ -43,3 +43,30 @@ def test_a_finished_job_without_notes_opens_the_analysis() -> None:
 def test_a_file_over_the_limit_is_not_sent() -> None:
     assert play("file_too_large") == {"error": "The file is larger than 200 MB.", "calls": []}
     assert play("file_at_limit") == {"error": None, "calls": ["/analyse"]}
+
+
+def test_a_late_reply_does_not_replace_the_finding_opened_last() -> None:
+    assert play("late_evidence") == "MYC"
+    assert play("late_evidence_error") == "MYC"
+
+
+def test_the_baseline_stays_with_its_tumour_while_its_label_is_edited() -> None:
+    assert play("baseline_follows_its_tumour") == [
+        "",  # none at first
+        "two",  # chosen
+        "tw",
+        "",  # no label, so it cannot be offered for the moment
+        "m",
+        "met",
+        "",  # its tumour is not picked any more
+        "one",  # another choice
+        "",  # and none again
+    ]
+
+
+def test_a_stopped_server_is_said_and_cleared_when_it_answers_again() -> None:
+    out = play("server_gone")
+    assert out["early"] is None  # one lost reply is not a stopped server
+    assert out["during"]["error"] == "Could not reach Onca. Is it still running?"
+    assert out["during"]["back"] is None  # the job may still be running
+    assert out["after"]["error"] is None and out["after"]["status"] == "Analysing… \n7"

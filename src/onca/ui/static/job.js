@@ -116,15 +116,23 @@
     const labelOf = function (box) {
       return compare.querySelector('input[name="label:' + box.value + '"]').value.trim();
     };
+    let chosen = ""; // the baseline's analysis: its label may be edited after it was chosen
+    const choose = function () {
+      const option = baseline.selectedOptions[0];
+      chosen = (option && option.dataset.name) || "";
+    };
+    baseline.addEventListener("input", choose);
+    baseline.addEventListener("change", choose);
     const refresh = function () {
-      const keep = baseline.value;
       baseline.replaceChildren(new Option("none (compare every pair)", ""));
       boxes.forEach(function (box) {
         if (box.checked && labelOf(box) !== "") {
-          baseline.appendChild(new Option(labelOf(box), labelOf(box)));
+          const option = new Option(labelOf(box), labelOf(box));
+          option.dataset.name = box.value;
+          baseline.appendChild(option);
+          option.selected = box.value === chosen;
         }
       });
-      baseline.value = keep;
     };
     compare.addEventListener("input", refresh);
     compare.addEventListener("change", refresh);
@@ -158,6 +166,7 @@
       });
       problems.hidden = texts.length === 0;
     };
+    let failedPolls = 0; // in a row
     const poll = async function () {
       let data;
       try {
@@ -175,7 +184,15 @@
           return;
         }
         data = await response.json();
+        if (failedPolls >= 3) {
+          errorEl.hidden = true;
+        }
+        failedPolls = 0;
       } catch (err) {
+        failedPolls += 1;
+        if (failedPolls === 3) {
+          show(errorEl, "Could not reach Onca. Is it still running?");
+        }
         window.setTimeout(poll, 2000);
         return;
       }

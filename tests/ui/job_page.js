@@ -27,6 +27,12 @@ class El {
     this.raw = v;
     if (this.tagName === "select") this.children.forEach((o) => { o.selected = o.value === v; });
   }
+  // One option of a select at a time: choosing one lets go of the others.
+  get selected() { return this.on === true; }
+  set selected(v) {
+    if (v && this.parent) this.parent.children.forEach((o) => { o.on = false; });
+    this.on = v;
+  }
   get selectedOptions() { return this.children.filter((o) => o.selected); }
   appendChild(c) {
     c.parent = this;
@@ -101,7 +107,75 @@ async function sendForm(size) {
   return { error: ids["import-error"].hidden ? null : ids["import-error"].textContent, calls: page.calls };
 }
 
+// The findings table: the first finding's evidence arrives after the second's.
+async function twoFindings(first) {
+  const table = new El("table");
+  table.querySelectorAll = () => [];
+  const panel = new El("div");
+  Object.defineProperty(panel, "innerHTML", { set(v) { this.textContent = v; } });
+  const ids = {
+    "findings-table": table, "kind-filter": made("select", {}), "show-quiet": made("input", {}),
+    "evidence-panel": panel, "analysis-main": made("main", { dataset: { name: "a" } }),
+  };
+  const button = (id) => table.appendChild(made("button", { dataset: { id } }));
+  const [slow, quick] = [button("gene:CDKN2A"), button("gene:MYC")];
+  run("analysis.js", ids, (url) => (url.includes("MYC") ? { text: "MYC" } : Object.assign({ text: "CDKN2A", after: 40 }, first)));
+  slow.fire("click");
+  await wait(5);
+  quick.fire("click");
+  await wait(80);
+  return panel.textContent;
+}
+
+// The comparison form with two picked analyses, a1 (label "one") and a2 (label "two").
+function compareForm() {
+  const form = made("form", { action: "/compare" });
+  const boxes = ["a1", "a2"].map((v) => made("input", { raw: v, checked: true }));
+  const labels = { a1: made("input", { raw: "one" }), a2: made("input", { raw: "two" }) };
+  const baseline = new El("select");
+  [...boxes, labels.a1, labels.a2, baseline].forEach((el) => { el.parent = form; });
+  form.querySelectorAll = (q) => (q.includes("pick") ? boxes : []);
+  form.querySelector = (q) => labels[/label:(\w+)/.exec(q)[1]];
+  run("job.js", { "compare-form": form, "form-error": new El("p"), baseline }, () => null);
+  return {
+    boxes, baseline,
+    choose(value) { baseline.value = value; baseline.fire("input"); baseline.fire("change"); },
+    type(name, value) { labels[name].value = value; labels[name].fire("input"); },
+  };
+}
+
 const scenarios = {
+  late_evidence: () => twoFindings({}),
+  late_evidence_error: () => twoFindings({ status: 404 }),
+  // Editing the baseline tumour's label, a letter at a time and from empty.
+  async baseline_follows_its_tumour() {
+    const f = compareForm();
+    const seen = [f.baseline.value];
+    f.choose("two");
+    seen.push(f.baseline.value);
+    ["tw", "", "m", "met"].forEach((text) => { f.type("a2", text); seen.push(f.baseline.value); });
+    f.boxes[1].checked = false;
+    f.boxes[1].fire("change");
+    seen.push(f.baseline.value);
+    f.choose("one");
+    seen.push(f.baseline.value);
+    f.choose("");
+    f.type("a1", "one more");
+    seen.push(f.baseline.value);
+    return seen;
+  },
+  // Onca stops answering while a job runs, then answers again.
+  async server_gone() {
+    let gone = true;
+    const p = jobPage(() => (gone ? null : { body: { state: "running", elapsed_s: 7 } }));
+    await wait(60);
+    const early = p.state().error;
+    await wait(200);
+    const during = p.state();
+    gone = false;
+    await wait(100);
+    return { early, during, after: p.state() };
+  },
   file_too_large: () => sendForm(200000001),
   file_at_limit: () => sendForm(200000000),
   async finished_with_notes() {

@@ -638,6 +638,13 @@ def _with_pointer(verdict: str) -> str:
     return verdict + QUALITY_POINTER
 
 
+def _validation_details(results: AnalysisResults) -> str:
+    """The full validation caveat of every tool that Limits only names ("details under
+    Methods")."""
+    texts = dict.fromkeys(t for _, source, t in _caveat_items(results) if source == "validation")
+    return f" Validation: {' '.join(texts)}" if texts else ""
+
+
 def report_document(
     report: Report, results: AnalysisResults, bundle: EvidenceBundle
 ) -> ReportDocument:
@@ -671,7 +678,7 @@ def report_document(
         limits=report_limits(results, bundle),
         checks=known_biology_checks(results),
         removed_note=removed_note,
-        methods=report.methods,
+        methods=report.methods + _validation_details(results),
         footer=FOOTER,
     )
     check_report_genes(doc, bundle)

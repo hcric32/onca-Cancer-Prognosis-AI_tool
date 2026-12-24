@@ -1088,3 +1088,12 @@ def test_claims_past_the_section_limits_are_removed() -> None:
     rendered, removed = ground_report(claims, ctx)
     assert [c.section for c in rendered] == ["summary"] * 5 + ["direction"] * 4
     assert [r.reason for r in removed] == ["number not inserted by Onca"] + [OVER_LIMIT] * 3
+
+
+def test_methods_hold_the_validation_details_the_limits_point_to(tmp_path: Path) -> None:
+    ra, _ = agent(tmp_path, GOOD)
+    results, bundle = _pair()
+    doc = report_document(ra.generate(results, bundle), results, bundle)
+    assert any("details under Methods" in x for x in doc.limits)
+    title = results.tool_results["gene_cn"].title
+    assert f"{title}:{gene_cn_call_note()}" in doc.methods

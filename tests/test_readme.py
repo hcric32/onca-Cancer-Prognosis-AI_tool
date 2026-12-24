@@ -19,8 +19,8 @@ def test_every_set_example_changes_a_setting() -> None:
             assert changed != resolve_options({}, {})[key], item
             continue
         ((key, value),) = P.parse_set([item]).items()
-        assert float(str(value)) != P.PARAMS[key].default, item
         if key.startswith("compare."):
-            P.resolve_compare_params({key: value})
+            assert P.resolve_compare_params({key: value})[key] != P.COMPARE_PARAMS[key].default
         else:
             P.resolve_user_params({key: value})
+            assert float(str(value)) != P.PARAMS[key].default, item

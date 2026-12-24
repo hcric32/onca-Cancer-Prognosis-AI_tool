@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs Onca's checks safely for agents (run it inside WSL2):
-#   bash scripts/agent_check.sh tests <test paths...>
+#   bash scripts/agent_check.sh tests <test paths...>   more than six files: six groups at once
 #   bash scripts/agent_check.sh lint
 #   bash scripts/agent_check.sh full        every offline test, six groups side by side, then lint
 # A dummy API key and a dead address mean no paid model call is possible, and ONCA_DATA_DIR is
@@ -46,10 +46,10 @@ run_lint() {
   return $bad
 }
 
-run_all_tests() {
+run_groups() {  # <paths...>
   local files=() group=() pids=() bad=0 i j
   # Whole files only, largest first, dealt out in turn.
-  mapfile -t files < <(find tests -name 'test_*.py' -printf '%s %p\n' | sort -rn | cut -d' ' -f2-)
+  mapfile -t files < <(find "$@" -name 'test_*.py' -printf '%s %p\n' | sort -rn | cut -d' ' -f2-)
   for ((i = 0; i < PARTS; i++)); do
     group=()
     for ((j = i; j < ${#files[@]}; j += PARTS)); do group+=("${files[j]}"); done
@@ -69,11 +69,21 @@ run_all_tests() {
   return $bad
 }
 
+run_tests() {  # <paths...>: side by side when there are many files, else in one go
+  local p
+  for p in "$@"; do [ -e "$p" ] || { run_pytest tests "$@"; return; }; done  # file.py::test
+  if [ "$(find "$@" -name 'test_*.py' | wc -l)" -gt "$PARTS" ]; then
+    run_groups "$@"
+  else
+    run_pytest tests "$@"
+  fi
+}
+
 status=0
 case "$mode" in
-  tests) run_pytest tests "$@" || status=1 ;;
+  tests) run_tests "$@" || status=1 ;;
   lint) run_lint || status=1 ;;
-  full) run_all_tests || status=1; run_lint || status=1 ;;
+  full) run_groups tests || status=1; run_lint || status=1 ;;
 esac
 [ "$status" -eq 0 ] && echo "agent_check $mode: PASSED" || echo "agent_check $mode: FAILED"
 exit "$status"

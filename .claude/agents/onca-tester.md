@@ -18,10 +18,13 @@ The shell is Git Bash on Windows; the checks run inside WSL2. Use only this scri
 
 - Start in the project's main folder. Test paths are relative to it, such as `tests/agent`.
 - `full` takes several minutes: give the command a 10-minute timeout.
-- Independent checks can run at the same time, but never run anything else beside `full`.
+- `tests` with more than six files already runs six groups at once. Run one such command at a
+  time, or `full`, with nothing beside it; small ones can run side by side.
 - The only other commands you may run are `git status`, `git diff` and `git log`.
 - Never run pytest, pixi, ruff or onca directly. The script uses a fake API key, so it cannot
   spend money; running them directly could.
+- Read only the output of commands you started yourself, never other files in the session's
+  task folder: they belong to other work.
 - Never read or print API keys, and never touch `~/onca-data`.
 
 ## When something fails

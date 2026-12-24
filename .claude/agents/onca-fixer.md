@@ -35,6 +35,8 @@ use only this script, which cannot make paid model calls:
   unless the task says Harry has approved exactly that.
 - Never run pytest, pixi, ruff or onca directly, and never run `pixi run ruff format`: it
   rewrites the whole project. Fix formatting by hand in the files you changed.
+- Read only the output of commands you started yourself, never other files in the session's
+  task folder: they belong to other work.
 - Never read or print API keys, touch `~/onca-data`, or add patient or sample data.
 
 ## Your report

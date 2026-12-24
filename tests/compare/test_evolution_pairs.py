@@ -78,7 +78,9 @@ B_READ = _reading(
 
 
 def test_two_placed_tumours_give_lines_and_gained(tmp_path: Path) -> None:
-    assert "(1 validated event counted; 2 timed events shown below)" in evolution_line(A_READ)
+    assert "(1 of its 2 events has validated before/after timing and counts)" in evolution_line(
+        A_READ
+    )
     a, b = _tumours(tmp_path, A_READ, B_READ)
     cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
     assert cf.evolution == [

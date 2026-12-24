@@ -68,11 +68,23 @@ def evolution_line(r: EvolutionReading | None) -> str:
         if r.message.startswith(SECTION_TITLE):
             return r.message
         return f"Evolution path: {r.message}"
-    n_counted = sum(1 for e in r.events if e.counts and e.label in ("before", "after"))
+    n, k = len(r.events), sum(1 for e in r.events if e.counts and e.label in TIMED)
+    basis = "validated before/after timing"
+    if k:
+        verbs = ("has", "counts") if k == 1 else ("have", "count")
+        return (
+            f"Evolution path: placed on the TCGA {r.cancer_type} path "
+            f"({k} of its {_plural(n, 'event')} {verbs[0]} {basis} and {verbs[1]})"
+        )
+    why = "no events called"
+    if n:
+        why = (
+            f"its 1 event does not have {basis}"
+            if n == 1
+            else f"none of its {n} events has {basis}"
+        )
     return (
-        f"Evolution path: placed on the TCGA {r.cancer_type} path "
-        f"({_plural(n_counted, 'validated event')} counted; "
-        f"{_plural(len(r.events), 'timed event')} shown below)"
+        f"Evolution path: compared with the TCGA {r.cancer_type} path but not placed on it ({why})"
     )
 
 
@@ -136,10 +148,17 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
+def _nothing_can_count(r: EvolutionReading) -> bool:
+    """The tumour has arm events, and none of them has a validated label."""
+    arm_events = [e for e in r.events if e.kind != "amplification"]
+    return bool(arm_events) and not any(label_validated(e) for e in arm_events)
+
+
 def validated_departure_counts(r: EvolutionReading) -> tuple[int, int] | None:
-    """(validated timing departures, validated uncommon events); None without saved departures."""
+    """(validated timing departures, validated uncommon events); None without saved departures,
+    or when no arm event has a validated label (nothing could count, so 0 would mislead)."""
     d = r.departures
-    if r.status != "placed" or d is None:
+    if r.status != "placed" or d is None or _nothing_can_count(r):
         return None
 
     def validated(event_id: str, kind: str) -> bool:
@@ -153,6 +172,11 @@ def validated_departure_counts(r: EvolutionReading) -> tuple[int, int] | None:
 
 
 def differs_summary(r: EvolutionReading) -> str | None:
+    if r.status == "placed" and r.departures is not None and _nothing_can_count(r):
+        return (
+            "Timing departures and uncommon events are not counted, because no arm event of this "
+            "tumour has a validated timing label"
+        )
     counts = validated_departure_counts(r)
     if counts is None:
         return None
@@ -305,10 +329,11 @@ def next_event_sentence(r: EvolutionReading, row: dict[str, Any]) -> str:
 
 def next_events_heading(r: EvolutionReading) -> str:
     """Heading for the next-event rows: what the share is (prevalence among doubled TCGA
-    tumours of the type), not a forecast."""
+    tumours of the type), not a forecast. An event is listed when more of the type's timed
+    tumours have it after doubling than before, which can be a bare majority."""
     text = (
-        f"After-doubling events common in doubled TCGA {r.cancer_type} tumours "
-        "that this tumour lacks"
+        f"Events that this tumour lacks and that doubled TCGA {r.cancer_type} tumours have, "
+        "timed after doubling there more often than before, most common first"
     )
     return f"{text} ({EXPLORATORY})" if r.next_events_exploratory else text
 
@@ -386,7 +411,7 @@ def differs_cli_line(r: EvolutionReading) -> str | None:
     summary = differs_summary(r)
     if d is None or summary is None:
         return None
-    return f"Differs from TCGA {d.cancer_type}: {summary}"
+    return f"Differs from TCGA {d.cancer_type}: {summary[0].lower()}{summary[1:]}"
 
 
 def evolution_markdown(r: EvolutionReading | None) -> list[str]:

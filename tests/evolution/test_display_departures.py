@@ -24,6 +24,7 @@ from onca.evolution.display import (
     prevalence_text,
     tier_text,
     uncommon_rows,
+    validated_departure_counts,
 )
 from onca.evolution.labels import UNTESTED_STATE
 from onca.evolution.reading import EvolutionReading
@@ -139,6 +140,29 @@ def test_summary_counts_validated_events_only():
         ),
     )
     assert differs_summary(r) == "1 timing departure, 0 uncommon events (validated events only)"
+
+
+def test_summary_when_no_label_is_validated_is_not_a_count_of_zero():
+    # "0 timing departures" would read as "nothing differs" above a list of departures.
+    r = placed(
+        events=[
+            _ev("8q_gain", "gain", "before", False),
+            _ev("17p_loss", "loss", "after", False),
+            _ev("MYC_amp", "amplification", "present", True),  # has no timing to compare
+        ],
+        departures=_dep(),
+    )
+    assert len(departure_rows(r)) == 2
+    summary = (
+        "iming departures and uncommon events are not counted, because no arm event of this "
+        "tumour has a validated timing label"
+    )
+    assert differs_summary(r) == f"T{summary}"
+    assert validated_departure_counts(r) is None  # so the type panel does not show "0"
+    assert differs_cli_line(r) == f"Differs from TCGA STAD: t{summary}"
+    # validated labels but no departure: a real count of zero
+    ok = placed(events=[_ev("7p_gain", "gain", "after", True)], departures=_dep(uncommon=[]))
+    assert differs_summary(ok) == "0 timing departures, 0 uncommon events (validated events only)"
 
 
 def test_heading():

@@ -431,6 +431,10 @@ def test_refused_import_says_what_is_in_the_way(ui_client: TestClient, tmp_path:
     assert problems(_rezip(folder, "a", {"b/results.json": b"{}"})) == [
         "There is no results.json at the top of the zip."
     ]
+    # one name as a file and as a folder
+    assert problems(zip_folder(folder, {"evidence/x": b"f", "evidence/x/y": b"f"})) == [
+        "It holds both a file and a folder named evidence/x."
+    ]
     # a wrapping folder does not get round the path checks
     assert problems(_rezip(folder, "a", {"a/evidence/../../../escape.txt": b"x"}))
     assert problems(_rezip(folder, "a", {"a/figures/../../../escape.txt": b"x"}))

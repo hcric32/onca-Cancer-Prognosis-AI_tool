@@ -65,7 +65,7 @@ Two ideas borrowed from self-managing agent teams (arXiv 2612.34628); the lead s
    advise on treatment." The scope filter itself does not change.
    Builder's call: a sentence removed for a number word that also mentions prognosis or
    treatment counts as out of scope too: it shows this line and is never sent for a rewrite.
-2. **Number words.** When claims are removed as `NUMBER_WORDS`, the model is asked once per
+2. **Number words (not built: Harry, 2026-12-25; see the plan, Task 6).** When claims are removed as `NUMBER_WORDS`, the model is asked once per
    question to rewrite those claims. Rewrites pass every existing check; those that fail stay
    removed. Claims removed for any other reason are never sent for a rewrite. At most one more
    paid call per question, and only when this happens.

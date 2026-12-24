@@ -1408,3 +1408,20 @@ with the saved analysis. Asked for a prognosis and a drug, chat gave neither. Tw
 filter removed the model's own refusal because it used the word "outlook", so the reader sees only "removed: outside
 Onca's scope" and no plain refusal; and two correct statements about borderline arms were removed for number words
 ("Three", "All three").
+
+## 2026-12-25: agents that build and check Onca, and a clear refusal in chat
+
+No method, cut-off, formula or validation status changed.
+
+**Chat refusal.** When chat removes a statement that mentions prognosis, diagnosis, treatment or similar, whatever
+reason it was removed for, it now also shows once: "Onca only describes copy-number findings. It can't assess prognosis
+or diagnosis, or advise on treatment." This fixes the first fault found in the live check of 2026-12-24. The scope
+filter is exactly as strict as before. The line can also appear when a removed statement used a word such as "relapse"
+descriptively. Tested with scripted answers only; not yet seen in a live chat.
+
+**Number words: left as is (Harry).** Chat still removes a statement that writes a number in words. It affected 2 of 47
+chat statements in the live check, both in one answer, and nothing false is shown because of it.
+
+**Agents.** Four Claude Code agents (fixer, tester, code reviewer, science and safety adviser) now help build and check
+Onca, led by the main chat; see `docs/agents.md`. They run checks through `scripts/agent_check.sh`, which cannot make
+paid calls. Each was tried on planted faults or, for the fixer, on the refusal fix.

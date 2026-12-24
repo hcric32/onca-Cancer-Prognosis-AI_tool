@@ -104,6 +104,10 @@
 
 ### Task 6: One rewrite for number words (run by the tree)
 
+> **Not built (Harry, 2026-12-25).** It affected 2 of 47 chat statements in the live check, both in
+> one answer; nothing false gets through without it, and it would add paid calls and complexity to
+> the safety path. Pick it up if useful answers are often lost.
+
 **Files:**
 - Modify: `src/onca/agent/chat.py`
 - Test: `tests/agent/test_chat_removed_claims.py`, `tests/agent/test_chat_history.py`

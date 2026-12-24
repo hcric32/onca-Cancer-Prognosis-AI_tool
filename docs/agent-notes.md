@@ -29,9 +29,10 @@ method, a cutoff or a "validated" label. Keep the file under about 40 lines.
 - Onca never states or implies prognosis, diagnosis or treatment advice.
 - Agents make no paid model calls. `scripts/agent_check.sh` is the only way to run checks.
 
-## Known faults, not fixed yet
+## Known limits, left as they are
 
-- Chat: correct sentences are removed for number words such as "Three". Source: log,
-  "Live check, last four questions"; plan Task 6.
+- Chat: correct sentences are removed for number words such as "Three". Rare; Harry chose on
+  2026-12-25 not to change it for now. Source: `docs/superpowers/plans/2026-12-25-onca-agent-tree.md`,
+  Task 6.
 
 Last checked against the sources: 2026-12-25.

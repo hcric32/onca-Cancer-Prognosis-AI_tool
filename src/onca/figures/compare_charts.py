@@ -19,11 +19,21 @@ from onca.type_panel_display import PANEL_QC_NOTE, panel_source
 Chart = alt.TopLevelMixin
 DIFFERENCE_TITLE = "Difference track (visual aid, not a finding, not validated)"
 NO_REGIONS_EITHER = "No amplified or deep-deleted regions were called in any tumour"
-ARM_DIFFERS_NOTE = "Dot: this arm's call is not shared with a compared tumour"
+ARM_DIFFERS_NOTE = (
+    "Dot: this arm's call is not shared with a compared tumour; no dot also covers arms that "
+    "were not assessed or not comparable (each verdict is in the hover text)"
+)
 REGION_STYLE_NOTE = (
     "Filled: shared in every pair; dashed outline: partly overlapping or split differently; "
-    "solid outline: only in that tumour; dotted outline: the verdict differs between pairs "
-    "(each is in the hover text); grey, no outline: not assessed or not comparable"
+    "solid outline: not in any tumour it was compared with; dotted outline: the verdict differs "
+    "between pairs (each is in the hover text); grey, no outline: not assessed or not comparable"
+)
+BASELINE_ONLY_NOTE = (
+    "Each tumour is compared with the baseline {baseline} only, not with the others"
+)
+GENE_TICK_NOTE = (
+    "Gene ticks: dark and named where the gene is amplified or deep-deleted in that tumour, "
+    "faint where it is not or was not assessed"
 )
 DIFFERENCE_NOTE = (
     "Copy number of the second tumour minus the first, each relative to its own baseline, "
@@ -43,6 +53,14 @@ def regions_gap_text(t: ComparisonTables) -> str:
     if done:
         parts.append(f"no amplified or deep-deleted regions were called in {', '.join(done)}")
     return "; ".join(parts)
+
+
+def _validation_lines(t: ComparisonTables) -> list[str]:
+    """The validation status of the region and gene calls, once when the tumours agree."""
+    words = {x: t.per_tumour[x].regions_validation for x in t.labels}
+    if len(set(words.values())) == 1:
+        return [next(iter(words.values()))]
+    return [f"{label}: {word}" for label, word in words.items()]
 
 
 def _row_name(t: ComparisonTables, label: str) -> str:
@@ -154,9 +172,14 @@ def _widen(rows: list[dict[str, Any]], total: float, width: float) -> list[dict[
 
 def regions_comparison_chart(t: ComparisonTables, opts: Options) -> Chart:
     unassessed = [f"Regions not assessed in {k}: {why}" for k, why in t.regions_unassessed.items()]
-    title = _title(
-        t, opts, "Amplified and deleted regions compared", [REGION_STYLE_NOTE, *unassessed]
+    # With a baseline, tumours other than it are never compared with each other.
+    against = (
+        [BASELINE_ONLY_NOTE.format(baseline=t.baseline)]
+        if t.baseline is not None and len(t.labels) > 2
+        else []
     )
+    notes = [REGION_STYLE_NOTE, *against, GENE_TICK_NOTE, *_validation_lines(t), *unassessed]
+    title = _title(t, opts, "Amplified and deleted regions compared", notes)
     if not t.regions and not t.genes:
         return C.gap_chart(Gap(regions_gap_text(t)), opts).properties(title=title)
     first = t.per_tumour[t.labels[0]]
@@ -228,6 +251,9 @@ def regions_comparison_chart(t: ComparisonTables, opts: Options) -> Chart:
         .encode(
             x=alt.X("x:Q", scale=xscale, axis=None),
             y=y,
+            opacity=alt.condition(
+                "datum.altered", alt.value(1.0), alt.value(T.REGION_SHADE_OPACITY)
+            ),
             tooltip=[alt.Tooltip("tooltip:N", title="gene")],
         )
     )

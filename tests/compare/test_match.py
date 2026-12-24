@@ -4,6 +4,7 @@ import pytest
 
 from onca.compare.match import (
     ARM_BASELINE_CAVEAT,
+    LOH_CAVEAT,
     PURITY_CAVEAT,
     SEGMENTED_CAVEAT,
     compare_calls,
@@ -125,7 +126,7 @@ def test_pair_of_identical_tumours_shares_everything(tmp_path: Path) -> None:
     assert kinds == {"wgd", "arm", "gene", "region"}
     regions = [c for c in pair.comparisons if c.kind == "region"]
     assert len(regions) == 2 and all(c.verdict == "shared" for c in regions)
-    assert pair.caveats == [SEGMENTED_CAVEAT, PURITY_CAVEAT, ARM_BASELINE_CAVEAT]
+    assert pair.caveats == [SEGMENTED_CAVEAT, PURITY_CAVEAT, ARM_BASELINE_CAVEAT, LOH_CAVEAT]
     ploidy = next(v for v in pair.values if v.key == "ploidy")
     assert ploidy.difference == 0.0 and ploidy.a_display == ploidy.b_display
 
@@ -207,9 +208,9 @@ def test_conditional_caveats_come_before_the_standing_ones(tmp_path: Path) -> No
         [("a", analysed(tmp_path, "a")), ("dbl", analysed(tmp_path, "dbl", doubled))], None, False
     )
     pair = compare_pair(*ts.pairs()[0], 0.5)
-    standing = [SEGMENTED_CAVEAT, PURITY_CAVEAT, ARM_BASELINE_CAVEAT]
-    assert pair.caveats[-3:] == standing
-    conditional = pair.caveats[:-3]
+    standing = [SEGMENTED_CAVEAT, PURITY_CAVEAT, ARM_BASELINE_CAVEAT, LOH_CAVEAT]
+    assert pair.caveats[-4:] == standing
+    conditional = pair.caveats[:-4]
     assert any("baseline" in c for c in conditional)
     assert any("Whole-genome doubling differs" in c for c in conditional)
 

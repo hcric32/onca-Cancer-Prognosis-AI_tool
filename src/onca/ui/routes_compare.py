@@ -26,9 +26,12 @@ from onca.compare.output import (
     pair_quality_text,
     panel_table,
     read_comparison,
+    side_text,
+    status_words,
     subclonal_notes,
     subclonal_table,
     summary_text,
+    value_status_words,
     write_comparison,
 )
 from onca.compare.tumourset import MIN_TUMOURS, CompareError, TumourSet, load_tumour_set
@@ -160,8 +163,9 @@ def _pair_views(cf: ComparisonFile) -> list[dict[str, Any]]:
                     "kind": c.kind,
                     "verdict": _verdict(c.verdict, c.only_in),
                     "confidence": c.confidence or "",
-                    "a": c.a.display,
-                    "b": c.b.display,
+                    "status": status_words(c),
+                    "a": side_text(c, c.a),
+                    "b": side_text(c, c.b),
                     "reason": c.reason,
                 }
             )
@@ -180,6 +184,7 @@ def _pair_views(cf: ComparisonFile) -> list[dict[str, Any]]:
                         "a": v.a_display,
                         "b": v.b_display,
                         "difference": difference_text(v),
+                        "status": value_status_words(p, v),
                         "note": v.note,
                     }
                     for v in p.values

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 from onca.evidence.build import run_analysis_with_evidence
@@ -46,8 +47,13 @@ def analysed(
     specs: list[SegmentSpec] | None = None,
     params: dict[str, object] | None = None,
     build: GenomeBuild = GenomeBuild.GRCH38,
+    ploidy: float | None = None,
+    input_name: str | None = None,
 ) -> Path:
-    profile = make_profile(specs or base_specs(build), build=build, label=name)
+    """Each name stands for its own input file, unless `input_name` says they share one."""
+    profile = make_profile(specs or base_specs(build), build=build, label=name, ploidy=ploidy)
+    digest = hashlib.sha256((input_name or name).encode()).hexdigest()
+    profile = profile.model_copy(update={"input_sha256": digest})
     results, bundle = run_analysis_with_evidence(
         profile, default_tools(FakeBackend()), params=resolve_user_params(params or {})
     )

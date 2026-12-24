@@ -10,8 +10,12 @@ from collections.abc import Sequence
 from onca.compare.model import Comparison, Confidence, Kind, Pair, Side, ValuePair, Verdict
 from onca.compare.regions import RegionMatch, Span, match_regions, span_of
 from onca.compare.tumourset import Tumour
+from onca.evidence.explain import validation_word
 from onca.evidence.model import Finding
-from onca.genome import CHROMOSOMES
+from onca.evolution.labels import arm_states
+from onca.evolution.registry import load_evolution_registry
+from onca.genome import AUTOSOMES, CHROMOSOMES, autosomal_length
+from onca.models import CopyNumberSegment, TumourProfile
 from onca.params import PARAMS
 from onca.precision import display
 from onca.qc import (
@@ -23,6 +27,7 @@ from onca.qc import (
     worse_verdict,
 )
 from onca.tools.base import ToolStatus
+from onca.tools.genome_state import LOW_COVERAGE
 
 SEGMENTED_CAVEAT = (
     "Each tumour was segmented separately, so breakpoints are not expected to match exactly."
@@ -31,6 +36,14 @@ PURITY_CAVEAT = (
     '"Only in" can reflect lower tumour purity or sampling in the other sample, not a real absence.'
 )
 ARM_BASELINE_CAVEAT = "Arm calls are relative to each tumour's own baseline copy number."
+LOH_CAVEAT = (
+    "Arms, genes and regions are compared on total copy number only: loss of heterozygosity "
+    "without a copy change (copy-neutral LOH) is not compared by arm or gene."
+)
+# Start of the note on the two amplification cutoffs; an explanation, not a warning.
+AMP_CUTOFF_CAVEAT = "Amplification is called against each tumour's own ploidy"
+# In every caveat about two labels standing for one input.
+SAME_INPUT = "not evidence that two tumours match"
 
 # Calls that mean "nothing happened here", per kind.
 EVENT_FREE: dict[str, frozenset[str]] = {
@@ -39,6 +52,8 @@ EVENT_FREE: dict[str, frozenset[str]] = {
     "gene": frozenset({"neutral"}),
 }
 UNASSESSED = frozenset({"not_called", "not_assessed", "not_covered"})
+# Values measured over the autosomes, so they describe only the part each input covers.
+AUTOSOMAL_VALUES = frozenset({"ploidy", "fga", "wgii", "loh_fraction", "homdel_fraction"})
 VALUE_IDS = ("ploidy", "fga", "wgii", "loh_fraction", "homdel_fraction", "aneuploidy_score")
 REGION_TOOL = "gene_cn"
 TOOL_KEY = "tool:"  # key prefix of a comparison standing for a whole tool that did not run
@@ -81,6 +96,18 @@ def incomparable(fa: Finding, fb: Finding, va: str, vb: str) -> str | None:
     return None
 
 
+def panel_mismatch(a: Tumour, b: Tumour) -> str | None:
+    """Why gene calls of the two tumours cannot be compared when their gene panels (gene list
+    and gene positions) differ, or None."""
+    va, vb = (
+        str(r.data.get("panel_version")) if (r := t.results.tool_results.get(REGION_TOOL)) else None
+        for t in (a, b)
+    )
+    if va is None or vb is None or va == vb:
+        return None
+    return f"made with different versions of the Onca gene panel ({va} and {vb})"
+
+
 def _side(label: str, f: Finding | None) -> Side:
     if f is None:
         return Side(label=label)
@@ -93,6 +120,7 @@ def _side(label: str, f: Finding | None) -> Side:
         margin=f.margin,
         margin_units=f.margin_units,
         unsteady=unsteady(f) if f.status == "ok" else None,
+        validation=validation_word(f) if f.status == "ok" else "",
     )
 
 
@@ -131,6 +159,7 @@ def compare_calls(
     vb: str,
     tool_a: Finding | None = None,
     tool_b: Finding | None = None,
+    mismatch: str | None = None,
 ) -> Comparison:
     a, b = _side(la, fa), _side(lb, fb)
 
@@ -157,7 +186,7 @@ def compare_calls(
     missing = [w for w in (_why_unassessed(la, fa, tool_a), _why_unassessed(lb, fb, tool_b)) if w]
     if missing or fa is None or fb is None or fa.call is None or fb.call is None:
         return result("not_assessed", "; ".join(missing), False)
-    why = incomparable(fa, fb, va, vb)
+    why = incomparable(fa, fb, va, vb) or mismatch
     if why:
         return result("not_comparable", why, False)
     free = EVENT_FREE[kind]
@@ -170,6 +199,72 @@ def compare_calls(
     if fb.call in free:
         return result("only_in", reason, True, confidence, la)
     return result("different", reason, True, confidence)
+
+
+def _loh_in(t: Tumour, arm: str) -> bool | None:
+    """Whether the arm has LOH in t by the evolution stage's own rule, or None when it cannot be
+    told. A segment without alleles is unknown: LOH is ruled out only if it would still be
+    ruled out with every such segment in LOH."""
+    registry = load_evolution_registry()
+
+    def call(unknown_as_loh: bool) -> str:
+        segments = []
+        for r in t.bundle.tables.get("segments", []):
+            total = float(r["total_cn"])
+            known = r.get("major_cn") not in (None, "") and r.get("minor_cn") not in (None, "")
+            alleles: tuple[float | None, float | None] = (None, None)
+            if known:
+                alleles = (float(r["major_cn"]), float(r["minor_cn"]))
+            elif unknown_as_loh:
+                alleles = (total, 0.0)
+            segments.append(
+                CopyNumberSegment(
+                    chromosome=str(r["chromosome"]),
+                    start=int(float(r["start"])),
+                    end=int(float(r["end"])),
+                    total_cn=total,
+                    major_cn=alleles[0],
+                    minor_cn=alleles[1],
+                )
+            )
+        profile = TumourProfile(
+            sample_label="",
+            build=t.results.build,
+            source_format="",
+            segments=tuple(segments),
+            input_sha256="",
+        )
+        states = arm_states(
+            profile,
+            {},
+            registry.arm_state_dominant_fraction,
+            registry.loh_altered,
+            registry.loh_neutral,
+        )
+        return next((s.loh_call for s in states if s.arm == arm), "not_called")
+
+    if call(unknown_as_loh=False) == "loh":
+        return True
+    return False if call(unknown_as_loh=True) == "no_loh" else None
+
+
+_EVENT_CALLS = {"gain": "gain", "loss": "loss", "amp": "amplification"}
+
+
+def event_in(base: Tumour, t: Tumour, event_id: str) -> bool | None:
+    """Whether the baseline tumour has t's event (e.g. "8q_gain"), from its own calls. None
+    when it was not assessed there, or not under the same rules."""
+    name, _, kind = event_id.rpartition("_")
+    versions = (base.results.onca_version, t.results.onca_version)
+    if kind == "loh":
+        return _loh_in(base, name) if versions[0] == versions[1] else None
+    fid = f"gene:{name}" if kind == "amp" else f"arm:{name}"
+    fa, fb = base.findings().get(fid), t.findings().get(fid)
+    if fa is None or fb is None or _why_unassessed(base.label, fa) is not None:
+        return None
+    if incomparable(fa, fb, *versions) or (kind == "amp" and panel_mismatch(base, t)):
+        return None
+    return fa.call == _EVENT_CALLS.get(kind)
 
 
 def _arm_order(key: str) -> tuple[int, str]:
@@ -199,7 +294,34 @@ def _region_side(t: Tumour, spans: Sequence[Span]) -> Side:
         display=_where(spans),
         value=hits[0].value if len(hits) == 1 else None,
         unsteady=reasons[0] if reasons else None,
+        validation="; ".join(dict.fromkeys(validation_word(f) for f in hits)),
     )
+
+
+def _measured(t: Tumour, spans: Sequence[Span]) -> float:
+    """Share of the spans' length that the tumour's input segments cover."""
+    covered = sum(
+        max(0, min(int(float(r["end"])), s.end) - max(int(float(r["start"])), s.start) + 1)
+        for r in t.bundle.tables.get("segments", [])
+        for s in spans
+        if str(r["chromosome"]) == s.chromosome
+    )
+    return min(1.0, covered / sum(s.length for s in spans))
+
+
+def _share(share: float) -> str:
+    """A share in whole percent; a small one never reads as none."""
+    shown = display("fraction", share)
+    return "less than 1%" if shown == "0%" and share > 0 else shown
+
+
+def _part(share: float) -> str:
+    shown = _share(share)
+    return shown if shown.startswith("less") else f"only {shown}"
+
+
+def _incomplete(share: float) -> bool:
+    return display("fraction", share) != "100%"
 
 
 def _tool_problem(t: Tumour, tool: str) -> str | None:
@@ -303,21 +425,49 @@ def _region_comparison(
         return result("not_comparable", why, False)
     confidence, reason = _confidence((side_a, side_b))
     if m.verdict == "only_a" or m.verdict == "only_b":
+        other = b if m.verdict == "only_a" else a
+        measured = _measured(other, spans)
+        if measured == 0:
+            return result("not_assessed", f"{other.label}: not covered", False)
+        # With less than the overlap rule's share measured, no region there could have matched.
+        if measured < overlap:
+            return result(
+                "not_assessed",
+                f"{other.label}: {_part(measured)} of this region was measured",
+                False,
+            )
         # The absent side has no finding to test, so this can never be a clear verdict.
+        gap = (
+            f"; {_part(measured)} of this region was measured there"
+            if _incomplete(measured)
+            else ""
+        )
         if m.verdict == "only_a":
-            side_b = side_b.model_copy(update={"unsteady": ABSENT_REGION})
+            side_b = side_b.model_copy(update={"unsteady": ABSENT_REGION + gap})
         else:
-            side_a = side_a.model_copy(update={"unsteady": ABSENT_REGION})
+            side_a = side_a.model_copy(update={"unsteady": ABSENT_REGION + gap})
         confidence, reason = _confidence((side_a, side_b))
         only = a.label if m.verdict == "only_a" else b.label
         return result("only_in", reason, True, confidence, only)
     assert m.cover_a is not None and m.cover_b is not None
     cover = (
-        f"the overlap covers {display('fraction', m.cover_a)} of the {a.label} region(s) and "
-        f"{display('fraction', m.cover_b)} of the {b.label} region(s); "
+        f"the overlap covers {_share(m.cover_a)} of the {a.label} region(s) and "
+        f"{_share(m.cover_b)} of the {b.label} region(s); "
         f"{display('fraction', overlap)} of each is needed to match"
     )
-    return result(m.verdict, "; ".join(x for x in (cover, reason) if x), True, confidence)
+    notes = [cover]
+    if m.matched_elsewhere:
+        owner = b if m.a else a
+        where = _where(m.matched_elsewhere)
+        notes.append(f"the {owner.label} region(s) it overlaps ({where}) match another region")
+    if m.verdict == "partly_overlapping":
+        # A part the other tumour did not measure cannot overlap, whatever is there.
+        for mine, other, side in ((a, b, m.a), (b, a, m.b)):
+            if side and _incomplete(share := _measured(other, side)):
+                notes.append(
+                    f"{_part(share)} of the {mine.label} region(s) was measured in {other.label}"
+                )
+    return result(m.verdict, "; ".join(x for x in (*notes, reason) if x), True, confidence)
 
 
 def _number(f: Finding | None) -> float | None:
@@ -330,6 +480,48 @@ def _why_note(t: Tumour, f: Finding | None, tool: str) -> str:
     if f is not None:
         return f"{t.label}: {f.reason or f.status}"
     return _why_unassessed(t.label, None, _tool_level(t, tool)) or ""
+
+
+def _coverage(t: Tumour, *, alleles: bool = False) -> float:
+    """Share of the autosomes covered by the tumour's segments (with known alleles)."""
+    length = sum(
+        int(float(r["end"])) - int(float(r["start"])) + 1
+        for r in t.bundle.tables.get("segments", [])
+        if str(r["chromosome"]) in AUTOSOMES and not (alleles and r.get("minor_cn") in (None, ""))
+    )
+    return length / autosomal_length(t.results.build)
+
+
+def _data(t: Tumour, tool: str, key: str) -> object:
+    r = t.results.tool_results.get(tool)
+    return r.data.get(key) if r is not None else None
+
+
+PLOIDY_SOURCES = {"caller": "supplied with the input", "segments": "calculated from the segments"}
+
+
+def _measured_unalike(key: str, a: Tumour, b: Tumour) -> list[str]:
+    """Why two present values were not measured alike, so their difference need not be a
+    difference between the tumours."""
+    notes: list[str] = []
+    if key == "ploidy":
+        sa, sb = (str(_data(t, "ploidy", "ploidy_source")) for t in (a, b))
+        if sa != sb:
+            notes.append(
+                f"{a.label}: ploidy {PLOIDY_SOURCES.get(sa, sa)}; "
+                f"{b.label}: {PLOIDY_SOURCES.get(sb, sb)}"
+            )
+    if key == "aneuploidy_score":
+        na, nb = (_data(t, "aneuploidy", "arms_called") for t in (a, b))
+        if na != nb:
+            notes.append(f"the score counts called arms only: {na} in {a.label}, {nb} in {b.label}")
+    if key in AUTOSOMAL_VALUES:
+        alleles = key == "loh_fraction"
+        ca, cb = (display("fraction", _coverage(t, alleles=alleles)) for t in (a, b))
+        if ca != cb:
+            what = "segments with known alleles" if alleles else "segments"
+            notes.append(f"{what} cover {ca} of the autosomes in {a.label} and {cb} in {b.label}")
+    return notes
 
 
 def _value_pair(key: str, a: Tumour, b: Tumour) -> ValuePair | None:
@@ -351,6 +543,7 @@ def _value_pair(key: str, a: Tumour, b: Tumour) -> ValuePair | None:
         if why:
             notes.append(f"not comparable: {why}")
             difference = None
+        notes += _measured_unalike(key, a, b)
     return ValuePair(
         key=key,
         title=present.title,
@@ -360,6 +553,8 @@ def _value_pair(key: str, a: Tumour, b: Tumour) -> ValuePair | None:
         b_display=fb.display if fb and vb is not None else "not available",
         difference=difference,
         note="; ".join(notes),
+        a_validation=validation_word(fa) if fa and va is not None else "",
+        b_validation=validation_word(fb) if fb and vb is not None else "",
     )
 
 
@@ -397,8 +592,67 @@ def _unmeasured_tools(a: Tumour, b: Tumour, values: Sequence[ValuePair]) -> list
     return out
 
 
-def _caveats(a: Tumour, b: Tumour) -> list[str]:
+def _same_input(a: Tumour, b: Tumour) -> str | None:
+    """A caveat when the two labels stand for one results file or one input file."""
+    if a.sha256 and a.sha256 == b.sha256:
+        return (
+            f"{a.label} and {b.label} are the same results file, so their agreement is "
+            f"{SAME_INPUT}. Check the paths."
+        )
+    if a.results.input_sha256 and a.results.input_sha256 == b.results.input_sha256:
+        return (
+            f"{a.label} and {b.label} were analysed from the same input file, so their agreement "
+            f"is {SAME_INPUT}; any difference comes from the analysis settings or version."
+        )
+    return None
+
+
+def _amp_cutoffs(a: Tumour, b: Tumour) -> tuple[str, str] | None:
+    """Each tumour's amplification cutoff in copies when the two differ as shown, else None."""
+    shown: list[str] = []
+    for t in (a, b):
+        ploidy = _number(t.findings().get("ploidy"))
+        gene = next((f for f in t.bundle.findings if f.id.startswith("gene:")), None)
+        if ploidy is None or gene is None:
+            return None
+        key = "gene.amp_ploidy_factor"
+        factor = gene.source.params.get(key, float(PARAMS[key].default))
+        shown.append(display("copy_number", factor * ploidy))
+    return None if shown[0] == shown[1] else (shown[0], shown[1])
+
+
+def _explain_amplification(
+    a: Tumour, b: Tumour, comparisons: list[Comparison]
+) -> tuple[list[Comparison], str | None]:
+    """The comparisons, with both cutoffs added to the reason of each amplification called in
+    one tumour only, and the caveat that goes with them. Verdicts and confidence are unchanged."""
+
+    def one_sided(c: Comparison) -> bool:
+        return c.verdict in ("only_in", "different") and (c.a.call == "amplification") != (
+            c.b.call == "amplification"
+        )
+
+    cutoffs = _amp_cutoffs(a, b)
+    if cutoffs is None or not any(one_sided(c) for c in comparisons):
+        return comparisons, None
+    ca, cb = cutoffs
+    note = f"amplification needs {ca} copies in {a.label} and {cb} in {b.label}"
+    out = [
+        c.model_copy(update={"reason": "; ".join(x for x in (c.reason, note) if x)})
+        if one_sided(c)
+        else c
+        for c in comparisons
+    ]
+    return out, (
+        f"{AMP_CUTOFF_CAVEAT}: from {ca} copies in {a.label} and {cb} in {b.label}, so the same "
+        "copy number can be an amplification in one and not in the other."
+    )
+
+
+def _caveats(a: Tumour, b: Tumour, amplification: str | None = None) -> list[str]:
     out: list[str] = []
+    if (same := _same_input(a, b)) is not None:
+        out.append(same)
     base_a, base_b = a.baseline(), b.baseline()
     missing = [t.label for t, base in ((a, base_a), (b, base_b)) if base is None]
     if missing:
@@ -417,7 +671,18 @@ def _caveats(a: Tumour, b: Tumour) -> list[str]:
             f"Whole-genome doubling differs ({a.label}: {wa.call}; {b.label}: {wb.call}), "
             "so the two tumours' arm and gene calls start from different genome states."
         )
-    return [*out, SEGMENTED_CAVEAT, PURITY_CAVEAT, ARM_BASELINE_CAVEAT]
+    coverage = [(t, _coverage(t)) for t in (a, b)]
+    low = [t.label for t, share in coverage if share < LOW_COVERAGE]
+    if low:
+        shown = " and ".join(
+            f"{display('fraction', s)} of the autosomes in {t.label}" for t, s in coverage
+        )
+        out.append(
+            f"Segments cover {shown}: genome-wide calls and values describe only the measured part."
+        )
+    if amplification is not None:
+        out.append(amplification)
+    return [*out, SEGMENTED_CAVEAT, PURITY_CAVEAT, ARM_BASELINE_CAVEAT, LOH_CAVEAT]
 
 
 def _own_quality(qc: QCVerdict) -> str:
@@ -491,6 +756,7 @@ def compare_pair(a: Tumour, b: Tumour, region_overlap: float) -> Pair:
         )
     whole_genes = tool_comparison("gene", REGION_TOOL, "Genes (gene_cn tool)", a, b)
     comparisons += [whole_genes] if whole_genes is not None else []
+    panel = panel_mismatch(a, b)
     for gene in sorted(_keys(a, b, "gene:")):
         comparisons.append(
             compare_calls(
@@ -505,9 +771,11 @@ def compare_pair(a: Tumour, b: Tumour, region_overlap: float) -> Pair:
                 vb,
                 _tool_level(a, "gene_cn"),
                 _tool_level(b, "gene_cn"),
+                panel,
             )
         )
     comparisons += _region_comparisons(a, b, region_overlap)
+    comparisons, amplification = _explain_amplification(a, b, comparisons)
     cin = sorted(
         {i for t in (a, b) for i in t.findings() if i.startswith("cin:")},
         key=lambda i: (len(i), i),
@@ -517,7 +785,7 @@ def compare_pair(a: Tumour, b: Tumour, region_overlap: float) -> Pair:
     return Pair(
         a=a.label,
         b=b.label,
-        caveats=_caveats(a, b),
+        caveats=_caveats(a, b, amplification),
         comparisons=comparisons,
         values=values,
         quality=_quality(a, b),

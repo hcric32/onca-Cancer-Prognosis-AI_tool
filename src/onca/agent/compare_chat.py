@@ -80,7 +80,15 @@ from onca.agent.summaries import (
 from onca.agent.workspace import ChatWorkspace, open_in_browser
 from onca.analysis import params_from_results
 from onca.atomic import write_directory
-from onca.compare.match import ARM_BASELINE_CAVEAT, PURITY_CAVEAT, SEGMENTED_CAVEAT, UNASSESSED
+from onca.compare.match import (
+    AMP_CUTOFF_CAVEAT,
+    ARM_BASELINE_CAVEAT,
+    LOH_CAVEAT,
+    PURITY_CAVEAT,
+    SAME_INPUT,
+    SEGMENTED_CAVEAT,
+    UNASSESSED,
+)
 from onca.compare.model import Comparison, ComparisonFile, Pair, Side, ValuePair
 from onca.compare.output import (
     build_comparison,
@@ -116,11 +124,15 @@ ROLE = re.compile(
     r"(?:primary|met|metastasis|recurrence|relapse|before|after|baseline|tumour)[0-9]?"
 )
 MAX_CHAT_TUMOURS = 6
-STANDING = frozenset({SEGMENTED_CAVEAT, PURITY_CAVEAT, ARM_BASELINE_CAVEAT})
+STANDING = frozenset({SEGMENTED_CAVEAT, PURITY_CAVEAT, ARM_BASELINE_CAVEAT, LOH_CAVEAT})
 NOT_ASSESSED_LOCAL = "the reason is in the local comparison only"
 VALUE_NOTE = (
     "A value or the difference is missing or not comparable; the reason is in the local "
     "comparison only."
+)
+VALUE_UNALIKE = (
+    "The two values were not measured alike, so the difference need not be a difference "
+    "between the tumours; the details are in the local comparison only."
 )
 COMPARE_SYSTEM = """\
 This chat is about a comparison of tumours. Tumours are A, B, ... in `comparison`; refer to
@@ -477,7 +489,8 @@ class ComparisonSession(ChatSession):
             pairs.append(
                 PairIndex(
                     pair=key,
-                    caveats=[self._neutral(x) for x in p.caveats],
+                    # That two labels share one input is said to the user only (_frame).
+                    caveats=[self._neutral(x) for x in p.caveats if SAME_INPUT not in x],
                     verdicts=lines,
                     quiet_shared=quiet,
                     quality=self._neutral(pair_quality_text(p)),
@@ -630,7 +643,11 @@ class ComparisonSession(ChatSession):
         lead: list[str] = []
         for key, p in self._pairs.items():  # comparison order, not set order
             if key in pairs:
-                lead += [x for x in p.caveats if x not in STANDING and x not in lead]
+                lead += [
+                    x
+                    for x in p.caveats
+                    if x not in STANDING and x not in lead and not x.startswith(AMP_CUTOFF_CAVEAT)
+                ]
         return lead, [PURITY_CAVEAT] if only_in else []
 
     def _lookup(self, call: ToolCall) -> str | None:
@@ -854,7 +871,7 @@ class ComparisonSession(ChatSession):
             verdict=None,
             confidence=None,
             only_in=None,
-            reason=VALUE_NOTE if vp.note else "",
+            reason="" if not vp.note else VALUE_NOTE if vp.difference is None else VALUE_UNALIKE,
             a=sides[0],
             b=sides[1],
             values=diff,

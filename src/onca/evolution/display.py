@@ -5,12 +5,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from onca.evolution.departures import COMMON_PREVALENCE, Side, UncommonEvent
+from onca.evolution.departures import COMMON_PREVALENCE, PathPlacement, Side, UncommonEvent
 from onca.evolution.labels import UNTESTED_STATE
 from onca.evolution.model import PathEvent
 from onca.evolution.paths import load_evolution_paths
 from onca.evolution.reading import EvolutionReading
 from onca.evolution.registry import load_evolution_registry
+from onca.validation_status import feature_validated
 
 NOT_RUN_TEXT = "evolution path not run"
 RESEARCH_LINE = "Research inference, not treatment advice."
@@ -215,6 +216,17 @@ def matches_line(r: EvolutionReading) -> str | None:
     return f"Matches its type: {'; '.join(parts)}"
 
 
+def _arms_with(events: list[PathPlacement], *statuses: str) -> list[str]:
+    return [p.event_id.rsplit("_", 1)[0] for p in events if p.status in statuses]
+
+
+def _timing_validated(r: EvolutionReading, kind: str) -> bool:
+    """Whether the reading's timing labels of this kind are validated: as saved on its own events,
+    or today's status when it has none of the kind."""
+    own = [e.validated for e in r.events if e.kind == kind]
+    return any(own) if own else feature_validated(f"evolution.timing.{kind}")
+
+
 def placement_lines(r: EvolutionReading) -> list[str]:
     d = r.departures
     if r.status != "placed" or d is None:
@@ -230,12 +242,19 @@ def placement_lines(r: EvolutionReading) -> list[str]:
             ]
             if not common:
                 continue
-            has = [p.event_id.rsplit("_", 1)[0] for p in common if p.status == "same_side"]
-            note = " (not validated)" if kind == "loss" else ""
+            has = _arms_with(common, "same_side")
+            note = "" if _timing_validated(r, kind) else " (not validated)"
             noun = "losses" if kind == "loss" else "gains"
             line = f"Of {d.cancer_type}'s common {side}-doubling {noun}{note}"
-            line += f", this tumour has {len(has)} of {len(common)}"
-            out.append(f"{line} ({', '.join(has)})." if has else f"{line}.")
+            line += f", this tumour has {len(has)} of {len(common)} timed {side} doubling"
+            line += f" ({', '.join(has)})" if has else ""
+            if unclear := _arms_with(common, "ambiguous", "other_side"):
+                other = "before" if side == "after" else "after"
+                line += f"; {len(unclear)} present, but timed {other} doubling or unclear"
+                line += f" ({', '.join(unclear)})"
+            if unknown := _arms_with(common, "not_assessed"):
+                line += f"; {len(unknown)} not assessed, arm not called ({', '.join(unknown)})"
+            out.append(f"{line}.")
     return out
 
 

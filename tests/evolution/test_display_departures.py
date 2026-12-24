@@ -188,9 +188,57 @@ def test_matches_line_groups_by_label():
 
 def test_placement_lines():
     assert placement_lines(_reading()) == [
-        "Of STAD's common after-doubling gains, this tumour has 2 of 3 (7p, 7q).",
-        "Of STAD's common before-doubling losses (not validated), this tumour has 0 of 1.",
+        "Of STAD's common after-doubling gains, this tumour has 2 of 3 timed after doubling "
+        "(7p, 7q).",
+        "Of STAD's common before-doubling losses (not validated), this tumour has 0 of 1 timed "
+        "before doubling.",
     ]
+
+
+def _placements(kind: str, side: str, **by_arm: str) -> list[PathPlacement]:
+    return [
+        PathPlacement(
+            event_id=f"{arm.removeprefix('a')}_{kind}",
+            kind=kind,
+            type_tier=side,
+            prevalence=0.3,
+            fraction=0.8,
+            ci_low=0.7,
+            ci_high=0.9,
+            n_timed=40,
+            status=status,
+        )
+        for arm, status in by_arm.items()
+    ]
+
+
+def test_placement_line_names_gains_it_has_with_other_timing_and_arms_not_called():
+    # EVO-3: 1q and 8q are gained; saying only "has 1 of 5" reads as if they were not.
+    path_events = _placements(
+        "gain",
+        "after",
+        a7p="same_side",
+        a1q="ambiguous",
+        a8q="other_side",
+        a5p="not_assessed",
+        a20q="lacks",
+    )
+    events = [_ev("7p_gain", "gain", "after", False)]
+    assert placement_lines(placed(events=events, departures=_dep(path_events=path_events))) == [
+        "Of STAD's common after-doubling gains (not validated), this tumour has 1 of 5 timed "
+        "after doubling (7p); 2 present, but timed before doubling or unclear (1q, 8q); "
+        "1 not assessed, arm not called (5p)."
+    ]
+
+
+def test_placement_line_marks_gains_not_validated():
+    lacks = _dep(path_events=_placements("gain", "before", a7p="lacks"))
+    line = "Of STAD's common before-doubling gains{}, this tumour has 0 of 1 timed before doubling."
+    # A tumour with no gain at all: today's status of gain timing (not validated) decides.
+    assert placement_lines(placed(events=[], departures=lacks)) == [line.format(" (not validated)")]
+    # A reading saved while gain timing was validated keeps its saved status.
+    old = [_ev("8q_gain", "gain", "ambiguous", True)]
+    assert placement_lines(placed(events=old, departures=lacks)) == [line.format("")]
 
 
 def test_markdown_order_heading_before_table():

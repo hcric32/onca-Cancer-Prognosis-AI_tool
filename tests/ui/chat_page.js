@@ -23,7 +23,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // serve(url, form) returns {status, body, after} (after: ms), or null for a lost connection.
 // Page timers run 50 times faster than real ones.
-function page(serve, { kind = "analysis", saved = null } = {}) {
+function page(serve, { kind = "analysis", saved = null, form = null } = {}) {
   const ids = {};
   ["", "-form", "-text", "-ask", "-preview", "-notes", "-log", "-status", "-error", "-pending",
     "-pending-body", "-usage", "-send", "-cancel"].forEach((s) => { ids["chat" + s] = new El("div"); });
@@ -50,7 +50,7 @@ function page(serve, { kind = "analysis", saved = null } = {}) {
   const document = {
     getElementById: (id) => ids[id] || null,
     createElement: (tag) => new El(tag),
-    querySelectorAll: () => [],
+    querySelectorAll: () => (form ? [form] : []),
   };
   vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), { document, window, fetch, FormData, Promise });
   const el = (id) => ids["chat-" + id];
@@ -98,6 +98,28 @@ const scenarios = {
     await wait(120);
     return { calls: p.calls, checked: p.el("preview").checked, error: p.el("error").textContent,
       ask_disabled: p.el("ask").disabled };
+  },
+  // Ticking Preview fails (argv[4]: the status, 0 for a lost connection); then ask, twice.
+  async ask_after_failed_preview() {
+    const failure = Number(process.argv[4]);
+    const p = page((url) => {
+      if (url === "/chat/open") return { body: { chat: "c1", notes: [] } };
+      if (url.endsWith("/preview")) return failure ? { status: failure, body: {} } : null;
+      if (url.endsWith("/ask")) return { body: { job: "j" } };
+      return url.startsWith("/job/") ? done : usage;
+    });
+    p.ask("first");
+    await wait(60);
+    p.tick(process.argv[5] !== "off");
+    await wait(30);
+    const sent = p.calls.length;
+    p.ask("second");
+    await wait(60);
+    const out = { sent: p.calls.slice(sent), error: p.el("error").textContent, hidden: p.el("error").hidden,
+      text: p.el("text").value, checked: p.el("preview").checked };
+    p.ask("second");
+    await wait(60);
+    return Object.assign(out, { again: p.calls.slice(sent) });
   },
   // Tick while a question is running: the box shows ticked only once the server has it.
   async tick_during_question() {

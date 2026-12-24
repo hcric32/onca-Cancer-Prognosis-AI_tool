@@ -22,6 +22,11 @@ NODE = shutil.which("node") or shutil.which("node.exe")  # node.exe: Windows nod
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = "src/onca/ui/static/chat.js"
 
+NOT_ON = (
+    "Your question was not sent. Preview could not be turned on: requests are still sent "
+    "without it. Ask again to send it."
+)
+
 pytestmark = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 
@@ -55,8 +60,24 @@ def test_nothing_is_sent_when_preview_cannot_be_turned_on() -> None:
     out = play("tick_while_opening_fails")
     assert [url for url, _ in out["calls"]] == ["/chat/open", "/chat/c1/preview"]
     assert out["checked"] is False  # the box never shows a preview that is not in effect
-    assert out["error"] == "Preview could not be turned on: requests are still sent without it."
+    assert out["error"] == NOT_ON
     assert out["ask_disabled"] is False
+
+
+def test_a_question_held_back_by_a_failed_preview_change_says_so() -> None:
+    for failure in ("0", "500"):
+        out = play("ask_after_failed_preview", failure)
+        assert out["sent"] == [] and out["text"] == "second" and out["checked"] is False
+        assert (out["error"], out["hidden"]) == (NOT_ON, False)
+        assert out["again"] == [["/chat/c1/ask", {"text": "second", "preview": "false"}]]
+    out = play("ask_after_failed_preview", "0", "off")
+    assert out["sent"] == [] and out["checked"] is True
+    assert "Preview could not be turned off: it is still on." in out["error"]
+    assert out["again"] == [["/chat/c1/ask", {"text": "second", "preview": "true"}]]
+    out = play("ask_after_failed_preview", "403")
+    assert out["error"] == (
+        "Your question was not sent. Onca was restarted: open the new link from the terminal."
+    )
 
 
 def test_preview_ticked_during_a_question_is_sent_at_once() -> None:

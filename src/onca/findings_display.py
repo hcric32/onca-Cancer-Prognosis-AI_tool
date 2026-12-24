@@ -736,13 +736,10 @@ def _opposite_arm(kind: str, region: dict[str, Any], bundle: EvidenceBundle) -> 
         if call == "not_called":
             row = _arm_row_of(arm, bundle)
             covered = _low_coverage(row)
-            column = "gained_fraction" if same == "gain" else "lost_fraction"
-            share = _num(row.get(column)) if row else None
             if covered is not None:
                 why = f" (only {display('fraction', covered)} covered)"
-            elif share is not None:
-                word = "gained" if same == "gain" else "lost"
-                why = f" ({display('fraction', share)} {word}, between cutoffs)"
+            elif (share := _uncalled_share(row)) is not None:
+                why = f" ({share}, between cutoffs)"
             else:
                 why = ""
             text = f"on {arm}, which is not called{why}"
@@ -836,16 +833,34 @@ def _arm_phrase(arm: str, call: str, state: str, bundle: EvidenceBundle) -> str:
     if call in ("gain", "loss"):
         return f"{arm} (called {call}{borderline})"
     row = _arm_row_of(arm, bundle)
-    column = "gained_fraction" if state in ("gain", "amplification") else "lost_fraction"
-    word = "gained" if column == "gained_fraction" else "lost"
-    share = _num(row.get(column)) if row else None
-    detail = f": {display('fraction', share)} {word}" if share is not None else ""
     if call == "neutral":
+        column = "gained_fraction" if state in ("gain", "amplification") else "lost_fraction"
+        word = "gained" if column == "gained_fraction" else "lost"
+        share = _num(row.get(column)) if row else None
+        detail = f": {display('fraction', share)} {word}" if share is not None else ""
         return f"{arm} (arm called neutral{detail}{borderline})"
     covered = _low_coverage(row)
     if covered is not None:
         return f"{arm} (arm not called: only {display('fraction', covered)} covered{borderline})"
+    larger = _uncalled_share(row)
+    detail = f": {larger}" if larger is not None else ""
     return f"{arm} (arm not called{detail}, between cutoffs{borderline})"
+
+
+def _uncalled_share(row: dict[str, Any] | None) -> str | None:
+    """ "55% gained": the larger of an arm's gained and lost shares, the one its margin uses and
+    so the reason it is not called, whatever the genes named beside it did."""
+    if row is None:
+        return None
+    shares = [
+        (share, word)
+        for column, word in (("gained_fraction", "gained"), ("lost_fraction", "lost"))
+        if (share := _num(row.get(column))) is not None
+    ]
+    if not shares:
+        return None
+    share, word = max(shares, key=lambda x: x[0])
+    return f"{display('fraction', share)} {word}"
 
 
 def _arm_row_of(arm: str, bundle: EvidenceBundle) -> dict[str, Any] | None:

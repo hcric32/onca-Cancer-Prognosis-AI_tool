@@ -1401,3 +1401,32 @@ def test_region_trace_has_no_nested_brackets() -> None:
     assert g.call_text() == (
         "gain, segments differ: 74% of the gene at 2.00, the rest at 10.00 and 15.00"
     )
+
+
+# ---- review 2026-12: REP-3, the share shown is the change that left the arm uncalled ------
+
+
+def test_uncalled_arm_shows_the_larger_change_not_the_first_genes() -> None:
+    # 8% lost is below the 20% neutral cutoff; the 55% gained is why the arm is not called.
+    results, bundle = _focal_amp()
+    bundle = _with_other_genes(bundle, ["TP53"], state="loss")
+    bundle = _arm_row(
+        bundle, "17p", call="not_called", gained_fraction="0.55", lost_fraction="0.08"
+    )
+    evidence = _entry(build_findings(bundle, results), "genes_other:17").evidence
+    assert "17p (arm not called: 55% gained, between cutoffs): TP53 loss 1.00" in evidence
+    assert "8% lost" not in evidence
+
+
+def test_region_on_an_uncalled_arm_shows_the_larger_change() -> None:
+    # An amplified region on an arm left uncalled by its losses.
+    text = _region_on_arm(
+        "not_called",
+        call="not_called",
+        gained_fraction="0.03",
+        lost_fraction="0.6",
+        margin="-0.2",
+        covered_fraction="1",
+    )
+    assert "on 6p, which is not called (60% lost, between cutoffs)" in text
+    assert "3% gained" not in text

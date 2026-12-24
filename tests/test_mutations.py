@@ -332,3 +332,14 @@ def test_unreadable_mutation_files_are_plain_errors(tmp_path: Path) -> None:
 def test_infinite_read_count_is_no_count(tmp_path: Path) -> None:
     ms = read_mutations(_maf(tmp_path, _MAF_HEADER, "G\t1\t100\tA\tT\tinf\t20"), build=B37)
     assert ms.snvs == () and "Dropped 1 mutation: no usable read counts." in ms.notes
+
+
+def test_mutation_file_too_large_once_unpacked_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "#version 2.4\n" + "#" * 5000
+    path = tmp_path / "x.tsv.gz"
+    path.write_bytes(gzip.compress(text.encode()))
+    monkeypatch.setattr("onca.ingest.unpack.MAX_UNPACKED_BYTES", 4000)
+    with pytest.raises(InputError, match="larger than 1 GB once unpacked"):
+        read_mutations(path, build=B37)

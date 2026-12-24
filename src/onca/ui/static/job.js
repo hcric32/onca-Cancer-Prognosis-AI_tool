@@ -1,6 +1,7 @@
 // New-analysis form, results import and job polling. Plain JavaScript, no dependencies.
 (function () {
   "use strict";
+  const MAX_FILE_BYTES = 200000000; // as in uploads.py
 
   function show(el, text) {
     el.textContent = text;
@@ -27,6 +28,14 @@
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
       errorEl.hidden = true;
+      // Checked here too: a browser shows no reply when an upload is refused part-way.
+      const tooLarge = Array.from(form.querySelectorAll("input[type=file]")).some(function (input) {
+        return Array.from(input.files).some(function (file) { return file.size > MAX_FILE_BYTES; });
+      });
+      if (tooLarge) {
+        show(errorEl, "The file is larger than 200 MB.");
+        return;
+      }
       const body = new FormData(form);
       if (extra) {
         extra(body);

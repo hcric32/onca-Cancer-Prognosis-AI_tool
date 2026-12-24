@@ -38,3 +38,8 @@ def test_notes_are_shown_before_the_analysis_is_opened() -> None:
 
 def test_a_finished_job_without_notes_opens_the_analysis() -> None:
     assert play("finished")["at"] == "/analysis/a"
+
+
+def test_a_file_over_the_limit_is_not_sent() -> None:
+    assert play("file_too_large") == {"error": "The file is larger than 200 MB.", "calls": []}
+    assert play("file_at_limit") == {"error": None, "calls": ["/analyse"]}

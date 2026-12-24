@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from onca.errors import InputError
 from onca.formatting import ploidy_problem
 from onca.genome import GenomeBuild, is_nonstandard_contig, normalise_chromosome
+from onca.ingest.unpack import check_unpacked_size
 from onca.ingest.validate import validate_segments
 from onca.models import CopyNumberSegment, TumourProfile
 
@@ -147,6 +148,8 @@ def detect_format(columns: Iterable[str]) -> SegmentFormat:
 
 def _read_table(path: Path) -> pd.DataFrame:
     try:
+        if path.name.lower().endswith(".gz"):
+            check_unpacked_size(path)
         df = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False)
         if df.shape[1] == 1:
             df = pd.read_csv(path, sep=",", dtype=str, keep_default_na=False)

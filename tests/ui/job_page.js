@@ -90,7 +90,20 @@ function jobPage(serve) {
   });
 }
 
+// The new-analysis form with one chosen file of `size` bytes.
+async function sendForm(size) {
+  const file = made("input", { files: [{ size }] });
+  const button = new El("button");
+  const form = made("form", { action: "/analyse", querySelector: () => button, querySelectorAll: () => [file] });
+  const ids = { "import-form": form, "import-error": made("p", { hidden: true }) };
+  const page = run("job.js", ids, () => ({ body: { job: "j" } }));
+  await form.fire("submit");
+  return { error: ids["import-error"].hidden ? null : ids["import-error"].textContent, calls: page.calls };
+}
+
 const scenarios = {
+  file_too_large: () => sendForm(200000001),
+  file_at_limit: () => sendForm(200000000),
   async finished_with_notes() {
     const p = jobPage(() => ({ body: { state: "done", redirect: "/analysis/a", result: { name: "a", notes: ["one", "two"] } } }));
     await wait(30);

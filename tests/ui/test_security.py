@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 from fastapi.testclient import TestClient
 
+from onca.ui.security import MAX_REQUEST_BYTES
+from onca.ui.uploads import MAX_UPLOAD_BYTES
 from tests.ui.conftest import TOKEN
 
 
@@ -71,3 +75,21 @@ def test_forbidden_responses_carry_headers(anon_client: TestClient) -> None:
     resp = anon_client.get("/")
     assert resp.headers["x-frame-options"] == "DENY"
     assert "frame-ancestors 'none'" in resp.headers["content-security-policy"]
+
+
+def test_too_large_a_request_is_refused_before_it_is_read(ui_client: TestClient) -> None:
+    read: list[int] = []
+
+    def body() -> Iterator[bytes]:
+        read.append(1)
+        yield b"x"
+
+    url = "/analyse/samples"
+    too_large = {"Content-Length": str(MAX_REQUEST_BYTES + 1)}
+    resp = ui_client.post(url, content=body(), headers=too_large)
+    assert resp.status_code == 413
+    assert resp.json()["error"] == "The file is larger than 200 MB."
+    resp = ui_client.post(url, content=body())  # no length given: it cannot be checked
+    assert resp.status_code == 411
+    # room for the largest pair of files the form takes
+    assert MAX_REQUEST_BYTES > 2 * MAX_UPLOAD_BYTES

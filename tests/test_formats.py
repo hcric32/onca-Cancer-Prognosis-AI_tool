@@ -325,3 +325,14 @@ def test_impossible_ploidy_is_a_plain_error(tmp_path: Path, ploidy: float) -> No
 def test_unusual_but_possible_ploidy_is_accepted(tmp_path: Path) -> None:
     path = write(tmp_path, "a.txt", ASCAT)
     assert load_profile(path, GenomeBuild.GRCH38, ploidy=0.4).ploidy == 0.4
+
+
+def test_segments_file_too_large_once_unpacked_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = ASCAT + "#" * 5000
+    path = tmp_path / "x.tsv.gz"
+    path.write_bytes(gzip.compress(text.encode()))
+    monkeypatch.setattr("onca.ingest.unpack.MAX_UNPACKED_BYTES", 4000)
+    with pytest.raises(InputError, match="larger than 1 GB once unpacked"):
+        load_profile(path, GenomeBuild.GRCH38)

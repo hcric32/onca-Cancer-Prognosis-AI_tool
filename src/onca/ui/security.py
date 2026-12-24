@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 
 from onca.ui.jobs import error_text
 
@@ -25,6 +25,8 @@ COOKIE_NAME = "onca_session"
 POST_HEADER = "x-onca"
 RESTARTED = "Onca was restarted: open the new link from the terminal."
 log = logging.getLogger(__name__)
+# Two uploads at the 200 MB limit, and room for the rest of the form.
+MAX_REQUEST_BYTES = 401_000_000
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
@@ -79,6 +81,18 @@ def _same(a: str | None, b: str) -> bool:
     return a is not None and secrets.compare_digest(a.encode(), b.encode())
 
 
+def _body_problem(request: Request) -> Response | None:
+    """Refuse a request body that is too large, or of unknown size, before it is written to disk."""
+    length = request.headers.get("content-length")
+    if length is not None and length.isdecimal():
+        if int(length) <= MAX_REQUEST_BYTES:
+            return None
+        return JSONResponse({"error": "The file is larger than 200 MB."}, status_code=413)
+    if length is None and "transfer-encoding" not in request.headers:
+        return None  # no body
+    return JSONResponse({"error": "The size of the request is not stated."}, status_code=411)
+
+
 def install_security(app: FastAPI) -> None:
     @app.middleware("http")
     async def guard(
@@ -104,6 +118,8 @@ def install_security(app: FastAPI) -> None:
             )
         if request.method not in SAFE_METHODS and request.headers.get(POST_HEADER) != "1":
             return _finish(_forbidden(request, "missing X-Onca header"))
+        if (refusal := _body_problem(request)) is not None:
+            return _finish(refusal)
         try:
             response = await call_next(request)
         except Exception as exc:

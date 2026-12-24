@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 
 from onca.errors import InputError
 from onca.genome import GenomeBuild, chromosome_length
+from onca.ingest.unpack import check_unpacked_size
 
 _AUTOSOMES = frozenset(str(i) for i in range(1, 23))
 _BASES = frozenset("ACGT")
@@ -84,6 +85,7 @@ def _open_text(path: Path) -> IO[str]:
     raw = path.read_bytes()
     try:
         if raw[:2] == b"\x1f\x8b":
+            check_unpacked_size(path)
             raw = gzip.decompress(raw)
         text = raw.decode("utf-8-sig")
     except (EOFError, gzip.BadGzipFile, zlib.error, UnicodeDecodeError) as exc:

@@ -25,7 +25,7 @@ from onca.evidence.explain import (
 )
 from onca.evidence.model import EvidenceBundle, Finding, FlipPoint, Pointer, param_text
 from onca.evidence.placement import PEAK_MARGIN, _weighted_median, gene_arm
-from onca.genome import CHROMOSOMES
+from onca.genome import AUTOSOMES, CHROMOSOMES
 from onca.precision import display
 from onca.results import AnalysisResults
 
@@ -183,7 +183,8 @@ class FindingGroup(BaseModel):
 
 class FindingsView(BaseModel):
     groups: list[FindingGroup]
-    quiet_chromosomes: list[str]
+    quiet_chromosomes: list[str]  # autosomes with segments and nothing called
+    quiet_lines: list[str] = []  # what the report says about every chromosome without an entry
 
 
 # ---- table values (rows read from disk hold strings) -------------------------------------
@@ -1002,13 +1003,52 @@ def build_findings(bundle: EvidenceBundle, results: AnalysisResults) -> Findings
         )
         for c in called
     ]
-    seen = {
-        str(row["chromosome"])
-        for table in ("arms", "segments")
-        for row in bundle.tables.get(table, [])
-    }
-    quiet = sorted(seen - set(called), key=_chromosome_order)
-    return FindingsView(groups=groups, quiet_chromosomes=quiet)
+    measured = {str(s["chromosome"]) for s in bundle.tables.get("segments", [])}
+    quiet = [c for c in AUTOSOMES if c in measured and c not in called]
+    return FindingsView(
+        groups=groups,
+        quiet_chromosomes=quiet,
+        quiet_lines=_quiet_lines(quiet, measured, called, bundle),
+    )
+
+
+def _quiet_lines(
+    quiet: Sequence[str], measured: set[str], called: Sequence[str], bundle: EvidenceBundle
+) -> list[str]:
+    """What the report says about the chromosomes without an entry. Only an autosome with
+    segments can be quiet; its uncalled arms are named; a chromosome no segment covers has no
+    data; X and Y get no arm calls and no gene gain or loss calls, so they are never quiet."""
+    arms = bundle.tables.get("arms", [])
+    lines = []
+    if quiet:
+        tested = (
+            "No arm, region or named gene called on"
+            if arms
+            else "No region or named gene called (arm calls were not made) on"
+        )
+        lines.append(f"{tested}: {', '.join(quiet)}")
+    uncalled = []
+    for arm in arms:
+        if str(arm["chromosome"]) not in quiet or arm.get("call") != "not_called":
+            continue
+        if (covered := _low_coverage(arm)) is not None:
+            why = f" (only {display('fraction', covered)} covered)"
+        else:
+            share = _uncalled_share(arm)
+            why = f" ({share}, between cutoffs)" if share is not None else ""
+        uncalled.append((str(arm["arm"]), why))
+    if uncalled:
+        named = "; ".join(f"{a}{why}" for a, why in sorted(uncalled, key=lambda x: _arm_key(x[0])))
+        lines.append(f"Arms not called on these chromosomes: {named}")
+    if missing := [c for c in (*AUTOSOMES, "X") if c not in measured]:
+        lines.append(f"No data (no segment covers them): {', '.join(missing)}")
+    lines += [
+        f"{c}: no amplified or deep-deleted region or gene; arm calls and gene gain or loss "
+        "calls are not made there"
+        for c in ("X", "Y")
+        if c in measured and c not in called
+    ]
+    return lines
 
 
 # ---- calls that depend on assumptions ----------------------------------------------------

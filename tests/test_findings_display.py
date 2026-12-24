@@ -1506,3 +1506,72 @@ def test_higher_segment_without_a_panel_gene_says_so() -> None:
     text = _region_entry_of(profile).arm_scale
     assert text is not None
     assert text.endswith(", with 1 higher segment inside it, at 20.00 copies (no panel gene in it)")
+
+
+# ---- review 2026-12: REP-4, unmeasured and unassessed chromosomes are not "quiet" --------
+
+
+def _quiet_view(specs: list[SegmentSpec]) -> FindingsView:
+    results, bundle = run_analysis_with_evidence(
+        make_profile(specs), default_tools(FakeBackend()), sensitivity=False
+    )
+    return build_findings(bundle, results)
+
+
+def _flat_specs(skip: tuple[str, ...] = ()) -> list[SegmentSpec]:
+    return [
+        (c, 1, chromosome_length(GenomeBuild.GRCH38, c), 2.0, 1.0, 1.0)
+        for c in AUTOSOMES
+        if c not in skip
+    ]
+
+
+def test_chromosome_without_segments_is_no_data_not_quiet() -> None:
+    view = _quiet_view(_flat_specs(skip=("3",)))
+    assert "3" not in view.quiet_chromosomes
+    assert view.quiet_lines[0] == (
+        "No arm, region or named gene called on: 1, 2, "
+        + ", ".join(c for c in AUTOSOMES if int(c) > 3)
+    )
+    assert "No data (no segment covers them): 3, X" in view.quiet_lines
+
+
+def test_x_is_named_as_not_assessed_for_arms_and_gains_or_losses() -> None:
+    x = chromosome_length(GenomeBuild.GRCH38, "X")
+    view = _quiet_view([*_flat_specs(), ("X", 1, x, 3.0, 2.0, 1.0)])
+    assert view.quiet_chromosomes == list(AUTOSOMES)
+    assert view.quiet_lines[1:] == [
+        "X: no amplified or deep-deleted region or gene; arm calls and gene gain or loss calls "
+        "are not made there"
+    ]
+
+
+def test_uncalled_arms_of_quiet_chromosomes_are_named() -> None:
+    # 5q spans 51,400,001-181,538,259 (130,138,259 bases). Its first 58,600,000 bases have one
+    # copy: 45%. 21q (13,000,001-46,709,983) is covered over 10,000,000 of 33,709,983: 30%.
+    five = [
+        ("5", 1, 51_400_000, 2.0, 1.0, 1.0),
+        ("5", 51_400_001, 110_000_000, 1.0, 1.0, 0.0),
+        ("5", 110_000_001, 181_538_259, 2.0, 1.0, 1.0),
+    ]
+    specs = [*_flat_specs(skip=("5", "21")), *five, ("21", 30_000_001, 40_000_000, 2.0, 1.0, 1.0)]
+    results, bundle = run_analysis_with_evidence(
+        make_profile(specs), default_tools(FakeBackend()), sensitivity=False
+    )
+    # The panel's genes on 5q are lost, so they give chr5 an entry; without them it is quiet.
+    findings = [f for f in bundle.findings if f.id != "genes_other:5"]
+    view = build_findings(bundle.model_copy(update={"findings": findings}), results)
+    assert {"5", "21"} <= set(view.quiet_chromosomes)
+    assert (
+        "Arms not called on these chromosomes: 5q (45% lost, between cutoffs); "
+        "21q (only 30% covered)"
+    ) in view.quiet_lines
+
+
+def test_no_arm_calls_at_all_is_not_reported_as_no_arm_called() -> None:
+    # 5 Mb of each chromosome: the aneuploidy tool is skipped, so no arm was tested.
+    view = _quiet_view([(c, 30_000_001, 35_000_000, 2.0, 1.0, 1.0) for c in AUTOSOMES])
+    assert view.quiet_lines[0].startswith(
+        "No region or named gene called (arm calls were not made) on: 1, 2, 3"
+    )
+    assert not any("No arm, region" in x for x in view.quiet_lines)

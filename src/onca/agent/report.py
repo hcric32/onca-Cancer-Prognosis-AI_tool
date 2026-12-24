@@ -88,7 +88,6 @@ QUALITY_POINTER = " (table under Input quality)"
 # Link targets that are report sections, not finding entries (the HTML gives them these ids).
 SECTION_ANCHORS = frozenset({"typepanel", "evolution"})
 NO_BUNDLE = "No evidence bundle for this analysis."
-QUIET_PREFIX = "No arm, region or named gene called on: "
 WHOLE_NUMBER_LIMIT = (
     "Copy numbers here are whole numbers per segment, so subclonal changes are not visible at "
     "any scale, including whole arms. Subclonal evidence (if shown) comes from mutations, not "
@@ -714,8 +713,8 @@ def _findings_markdown(view: FindingsView) -> list[str]:
         for e in g.entries:
             lines += _entry_markdown(e)
         lines.append("")
-    if view.quiet_chromosomes:
-        lines += [QUIET_PREFIX + ", ".join(view.quiet_chromosomes), ""]
+    for line in view.quiet_lines:
+        lines += [line, ""]
     return lines
 
 
@@ -813,7 +812,6 @@ def render_html(
         checks_note=CHECKS_NOTE,
         no_assumptions=NO_ASSUMPTIONS,
         direction_closing=DIRECTION_CLOSING,
-        quiet_prefix=QUIET_PREFIX,
         evolution=_line_blocks(doc.evolution),
         panel=_line_blocks(doc.panel),
         quality=_line_blocks(doc.quality),

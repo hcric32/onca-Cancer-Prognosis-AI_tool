@@ -69,6 +69,8 @@ class TypePanel(BaseModel):
     doubled_k: int
     doubled_n: int
     departures: int | None
+    # Why departures is None in a doubled tumour, when known (not in results saved before this).
+    departures_missing: Literal["no_path", "no_validated_label"] | None = None
     baseline: int | None
     arms: list[ArmBar]
 
@@ -195,6 +197,13 @@ def compute_type_panel(
     doubled = call if isinstance(call, bool) else None
     baseline = None if doubled is None else (4 if doubled else 2)
     counts = validated_departure_counts(results.evolution) if results.evolution else None
+    missing: Literal["no_path", "no_validated_label"] | None = None
+    if counts is None and results.evolution is not None and doubled:
+        placed = results.evolution.status == "placed"
+        if placed and results.evolution.departures is not None:
+            missing = "no_validated_label"  # nothing could count, so a 0 would mislead
+        elif results.evolution.status == "labels_only":
+            missing = "no_path"
     return TypePanel(
         cancer_type=code,
         n=dist.n,
@@ -204,6 +213,7 @@ def compute_type_panel(
         doubled_k=dist.doubled_k,
         doubled_n=dist.doubled_n,
         departures=None if counts is None else sum(counts),
+        departures_missing=missing,
         baseline=baseline,
         arms=_arm_bars(profile, arm_rows, baseline, dist),
     )

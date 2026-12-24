@@ -327,3 +327,11 @@ def test_comparison_fig5_placed_without_departures_is_a_gap_panel() -> None:
     assert QC_NOTE in panels[1]["title"]["subtitle"]  # per-panel note
     assert QC_NOTE not in panels[0]["title"]["subtitle"]
     assert vlc.vegalite_to_svg(spec).lstrip().startswith("<svg")
+
+
+def test_map_says_the_types_gain_timing_is_not_validated(monkeypatch: pytest.MonkeyPatch) -> None:
+    d = _stad().departures
+    assert d is not None
+    for validated in (False, True):
+        monkeypatch.setattr(C, "feature_validated", lambda key, v=validated: v)
+        assert ("The type's gain timing is not validated" in C.map_caption(d)) is not validated

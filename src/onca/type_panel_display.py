@@ -93,8 +93,19 @@ def doubling_line(r: TypePanel) -> str:
     )
 
 
+# TypePanel.departures_missing -> the words every surface uses.
+DEPARTURES_MISSING = {
+    "no_path": "not available, because this cancer type has no evolution path",
+    "no_validated_label": (
+        "not counted, because no arm event of this tumour has a validated timing label"
+    ),
+}
+
+
 def departures_line(r: TypePanel) -> str:
     if r.departures is None:
+        if r.departures_missing is not None:
+            return f"Departures from the type's path: {DEPARTURES_MISSING[r.departures_missing]}"
         if r.doubled is False:
             return (
                 "Departures from the type's path: not available (no doubling detected; "
@@ -109,6 +120,8 @@ def departures_value(r: TypePanel) -> str:
     often wraps a slot in its own ("0, counting validated events only"). The panel line keeps
     its bracketed basis (departures_line)."""
     if r.departures is None:
+        if r.departures_missing is not None:
+            return DEPARTURES_MISSING[r.departures_missing]
         if r.doubled is False:
             return (
                 "not available: no doubling detected, and departures are measured against the "

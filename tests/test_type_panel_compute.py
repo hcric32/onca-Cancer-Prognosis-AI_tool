@@ -243,3 +243,20 @@ def test_arm_below_the_minimum_coverage_has_no_state_delta_or_loh():
         assert bars[arm].state == "not_called"
         assert bars[arm].delta is None and bars[arm].loh is False
     assert bars["1p"].state == "neutral" and bars["1p"].delta == 0.0
+
+
+def test_reason_for_no_departures_count(monkeypatch):
+    n = {c: chromosome_length(GenomeBuild.GRCH38, c) for c in AUTOSOMES}
+    prof = make_profile([(c, 1, n[c], 4.0, 2.0, 2.0) for c in AUTOSOMES])
+    results, arms, amp = _run(prof)
+    # None from a placed tumour means that no label of its arm events is validated.
+    monkeypatch.setattr("onca.type_panel_compute.validated_departure_counts", lambda r: None)
+    placed = _reading()
+    for reading, why in (
+        (placed, "no_validated_label"),
+        (placed.model_copy(update={"departures": None}), None),
+        (placed.model_copy(update={"status": "labels_only"}), "no_path"),
+    ):
+        tp = _compute(results.model_copy(update={"evolution": reading}), prof, arms, amp)
+        assert tp.doubled is True and tp.departures is None
+        assert tp.departures_missing == why

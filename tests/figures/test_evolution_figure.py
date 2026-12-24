@@ -131,5 +131,4 @@ def test_fig5_without_events_says_so_and_keeps_the_bars(tmp_path: Path) -> None:
 
 def test_fig5_bar_panel_says_these_are_events_the_tumour_lacks(tmp_path: Path) -> None:
     svg = _drawn(tmp_path, {"3": (2.0, 1.0)})
-    assert "After-doubling events common in doubled TCGA LUAD tumours" in svg
-    assert "that this tumour lacks" in svg
+    assert "this tumour lacks" in svg

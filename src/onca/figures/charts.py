@@ -29,6 +29,7 @@ from onca.precision import display
 from onca.subclonal_display import HISTOGRAM_CAPTION
 from onca.type_panel_compute import TypePanel
 from onca.type_panel_display import PANEL_QC_NOTE, panel_heading, panel_rows, panel_source
+from onca.validation_status import feature_validated
 
 Chart = alt.TopLevelMixin
 CLASSES = D.CLASSES
@@ -730,6 +731,9 @@ _TIMING_WORDS = ["before doubling", "after doubling", "ambiguous", "no timed gai
 _SIDES = ["before", "after"]
 
 
+TYPE_TIMING_NOTE = "The type's gain timing is not validated."
+
+
 def map_caption(d: Departures) -> str:
     """Always shown with a drawn map: what it leaves out and what the type row counts."""
     return (
@@ -737,7 +741,7 @@ def map_caption(d: Departures) -> str:
         f"doubled TCGA {d.cancer_type} tumours with the arm's gain timed before or after doubling "
         f"(n = {d.n_doubled}); LOH timing is not shown. n/a: not available, "
         f"{type_unavailable_text(d)}."
-    )
+    ) + ("" if feature_validated("evolution.timing.gain") else f" {TYPE_TIMING_NOTE}")
 
 
 def type_unavailable_text(d: Departures) -> str:
@@ -917,7 +921,10 @@ def evolution_map_body(
                 "percent:Q",
                 stack="zero",
                 scale=alt.Scale(domain=[0, 100]),
-                title=f"TCGA {d.cancer_type} (%)",
+                title=[
+                    f"TCGA {d.cancer_type} (%)",
+                    *([] if feature_validated("evolution.timing.gain") else ["not validated"]),
+                ],
             ),
             color=alt.Color(
                 "side:N",

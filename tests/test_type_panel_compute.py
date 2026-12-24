@@ -10,7 +10,7 @@ from onca.results import AnalysisResults, results_json_schema
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION
 from onca.tools.registry import default_tools
 from onca.type_panel import MEASURE_STATUS_KEY, MEASURES, PanelFile, load_type_panel
-from onca.type_panel_compute import TypePanel, amplification_count, compute_type_panel
+from onca.type_panel_compute import ArmBar, TypePanel, amplification_count, compute_type_panel
 from tests.evolution.test_display_departures import _reading
 from tests.helpers import busy_profile, make_profile
 from tests.test_cin_signatures import FakeBackend
@@ -210,3 +210,36 @@ def test_arm_loh_uses_displayed_state_not_rounded_ploidy_call():
     assert tp.baseline == 2
     bar = next(a for a in tp.arms if a.arm == "1p")
     assert bar.state == "neutral" and bar.loh is True
+
+
+def _bars_of(over: dict[str, tuple[int, float, float]]) -> dict[str, ArmBar]:
+    """Bars of a 1+1 genome where `over` gives a chromosome's (measured end, major, minor);
+    an end of 0 means the whole chromosome."""
+    specs = []
+    for c in AUTOSOMES:
+        n = chromosome_length(GenomeBuild.GRCH38, c)
+        end, ma, mi = over.get(c, (0, 1.0, 1.0))
+        specs.append((c, 1, end or n, ma + mi, ma, mi))
+    prof = make_profile(specs)
+    results, arms, amp = _run(prof)
+    tp = _compute(results, prof, arms, amp)
+    assert tp.baseline == 2
+    return {a.arm: a for a in tp.arms}
+
+
+def test_gained_arm_with_loh_is_not_copy_neutral():
+    # chr7 at 3+0: one copy above the baseline of 2, so its LOH is not copy-neutral.
+    bars = _bars_of({"7": (0, 3.0, 0.0), "17": (0, 2.0, 0.0)})
+    for arm in ("7p", "7q"):
+        assert bars[arm].state == "gain" and bars[arm].delta == 1.0
+        assert bars[arm].loh is False
+    assert bars["17p"].loh and bars["17q"].loh
+
+
+def test_arm_below_the_minimum_coverage_has_no_state_delta_or_loh():
+    # 3 Mb of chr20 (2+1) and 3 Mb of chr10 (2+0) are far below half of any arm.
+    bars = _bars_of({"20": (3_000_000, 2.0, 1.0), "10": (3_000_000, 2.0, 0.0)})
+    for arm in ("20p", "20q", "10p", "10q"):
+        assert bars[arm].state == "not_called"
+        assert bars[arm].delta is None and bars[arm].loh is False
+    assert bars["1p"].state == "neutral" and bars["1p"].delta == 0.0

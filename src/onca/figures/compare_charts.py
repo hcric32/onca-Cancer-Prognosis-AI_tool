@@ -372,7 +372,11 @@ def arm_bars_comparison_chart(t: ComparisonTables, opts: Options) -> Chart:
         if panel.baseline is None:
             left.append(f"{label}: {C.NO_BASELINE}")
             continue
-        notes = [C.arm_bars_note(panel.baseline), panel_source(panel)]
+        notes = [
+            C.arm_bars_note(panel.baseline),
+            *C.arm_bars_not_called_note(panel, ft.chromosomes),
+            panel_source(panel),
+        ]
         if ft.qc_failed:
             notes.append(PANEL_QC_NOTE)
         rows.append(

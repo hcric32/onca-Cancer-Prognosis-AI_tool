@@ -91,10 +91,11 @@ MAP_LOH_MARKER_STROKE_WIDTH = 1.0
 NOT_VALIDATED_OPACITY = 0.45  # tumour-row tile whose timing label is not validated
 MAP_LOH_MARKER_YOFFSET = ARM_TILE_SIZE / 3  # below the kind symbol, inside the tile
 MAP_TYPE_ROW_HEIGHT = 80.0  # the cancer type's before/after bars
-# "n/a" text in the type row for a gain with no stored majority side (4.5:1 on white); a mark,
-# not a bar, so it cannot be read as a percentage
-MAP_TYPE_UNAVAILABLE_COLOUR = "#767676"
-MAP_TYPE_UNAVAILABLE_TEXT = "n/a"
+# "n/a" text (4.5:1 on white) for a type-row gain with no stored majority side (figure 6) and for
+# an arm that was not called (figure 7); a mark, not a bar, so it cannot be read as a value
+NOT_AVAILABLE_COLOUR = "#767676"
+NOT_AVAILABLE_TEXT = "n/a"
+NOT_AVAILABLE_TEXT_DY = -2.0
 MAP_SYMBOL_COLOUR = "black"  # + / minus symbol on light tiles
 MAP_SYMBOL_ON_DARK_COLOUR = "white"  # on the full-strength after-doubling tile (#0072b2)
 

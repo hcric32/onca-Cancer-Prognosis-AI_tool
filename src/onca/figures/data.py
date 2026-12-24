@@ -357,6 +357,9 @@ ARM_TEXT_NOTE = (
 )
 
 
+LOW_COVERAGE_TEXT = "not called (coverage below the minimum)"
+
+
 def arm_rows(inp: FigureInput) -> list[dict[str, Any]] | Gap:
     gap = _gap(inp, "aneuploidy", "arm calls")
     if gap:
@@ -372,7 +375,7 @@ def arm_rows(inp: FigureInput) -> list[dict[str, Any]] | Gap:
         low_coverage = _num(r["margin"]) is None
         pct, tile = "", ""
         if low_coverage:
-            detail = "not called (coverage below the minimum)"
+            detail = LOW_COVERAGE_TEXT
         elif call in ("gain", "loss"):
             frac = gained if call == "gain" else lost
             detail = STATE_WORDS[call]
@@ -682,11 +685,16 @@ class FigureTables:
 STRIP_QUANTILES = 101  # faint ticks per measure in figure 8: every percentile of the type
 
 
-def panel_table(results: AnalysisResults) -> TypePanel | Gap:
-    """The saved TCGA type comparison, or a gap carrying the reason there is none."""
-    if results.type_panel is not None:
-        return results.type_panel
-    return Gap(str(panel_unavailable(results)))
+def panel_table(inp: FigureInput) -> TypePanel | Gap:
+    """The saved TCGA type comparison, or a gap carrying the reason there is none. Results saved
+    by older versions can hold a bar for an arm covered too little to call: it is dropped here."""
+    panel = inp.results.type_panel
+    if panel is None:
+        return Gap(str(panel_unavailable(inp.results)))
+    low = {str(r["arm"]) for r in inp.bundle.tables.get("arms", []) if _num(r["margin"]) is None}
+    uncalled = {"delta": None, "state": "not_called", "loh": False}
+    arms = [a.model_copy(update=uncalled) if a.arm in low else a for a in panel.arms]
+    return panel.model_copy(update={"arms": arms})
 
 
 def panel_values(panel: TypePanel | Gap) -> dict[str, list[float]]:
@@ -731,7 +739,7 @@ def figure_tables(inp: FigureInput, opts: Options, window: Window | None = None)
             evolution=inp.results.evolution or Gap(EVOLUTION_GAP),
             window=window,
             zoom=None if window is None else zoom_rows(inp, window, opts),
-            panel=(panel := panel_table(inp.results)),
+            panel=(panel := panel_table(inp)),
             panel_values=panel_values(panel),
             qc_failed=inp.results.qc is not None and inp.results.qc.verdict == "fails",
             subclonal=inp.results.subclonal,

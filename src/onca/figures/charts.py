@@ -827,7 +827,7 @@ def evolution_map_body(
         for side in _SIDES
     ]
     unknown = [
-        {"arm": x["arm"], "text": T.MAP_TYPE_UNAVAILABLE_TEXT, "tooltip": share_tip(x)}
+        {"arm": x["arm"], "text": T.NOT_AVAILABLE_TEXT, "tooltip": share_tip(x)}
         for x in rows
         if not x["type_known"]
     ]
@@ -859,10 +859,10 @@ def evolution_map_body(
             alt.Chart(_inline(unknown))
             .mark_text(
                 baseline="bottom",
-                dy=-2,
+                dy=T.NOT_AVAILABLE_TEXT_DY,
                 fontSize=_f(opts, "fig.font_size"),
                 font=T.FONT,
-                color=T.MAP_TYPE_UNAVAILABLE_COLOUR,
+                color=T.NOT_AVAILABLE_COLOUR,
             )
             .encode(
                 x=alt.X("arm:O", sort=order),
@@ -914,6 +914,9 @@ ARM_BARS_DEFAULT_TITLE = "Arm gains and losses"
 NO_BASELINE = "Doubling not called, so no baseline for the bar graph."
 NO_PANEL_ROWS = "No measure in this analysis has a TCGA comparison."
 ARM_BARS_LOH_NOTE = "Dot above the bars: copy-neutral loss of heterozygosity on the arm"
+ARM_BARS_NOT_CALLED_NOTE = (
+    f"{T.NOT_AVAILABLE_TEXT}: arm not called (coverage below the minimum), so it has no bar"
+)
 STRIPS_TITLE = "Where each measure sits in its TCGA type"
 STRIPS_KEY = (
     "Faint ticks: TCGA tumours of the type (every percentile); large mark: this tumour, dark "
@@ -960,11 +963,13 @@ def arm_bar_rows(panel: TypePanel, chromosomes: Collection[str]) -> list[dict[st
         delta = a.delta
         capped = delta is not None and abs(delta) > ARM_BARS_CLIP
         tip = f"Arm {a.arm}: " + (
-            "not called" if delta is None else f"{_signed(delta)} copies vs baseline"
+            D.LOW_COVERAGE_TEXT if delta is None else f"{_signed(delta)} copies vs baseline"
         )
         if capped:
             tip += f" (bar clipped at {ARM_BARS_CLIP:g})"
-        if a.loh:
+        # Results saved by older versions can carry the mark on a gained arm: never drawn there.
+        loh = a.loh and a.state == "neutral"
+        if loh:
             tip += "; copy-neutral LOH"
         if a.type_gain is not None and a.type_loss is not None:
             tip += (
@@ -978,13 +983,20 @@ def arm_bar_rows(panel: TypePanel, chromosomes: Collection[str]) -> list[dict[st
                 "state": a.state,
                 "shown": shown,
                 "capped": capped,
-                "loh": a.loh,
+                "loh": loh,
+                "called": delta is not None,
                 "type_up": TYPE_SHADE_SCALE * (a.type_gain or 0.0),
                 "type_down": -TYPE_SHADE_SCALE * (a.type_loss or 0.0),
                 "tooltip": tip,
             }
         )
     return rows
+
+
+def arm_bars_not_called_note(panel: TypePanel, chromosomes: Collection[str]) -> list[str]:
+    """The key to the "n/a" marks, only when one is drawn."""
+    uncalled = any(a.delta is None and a.chromosome in chromosomes for a in panel.arms)
+    return [ARM_BARS_NOT_CALLED_NOTE] if uncalled else []
 
 
 def _panel_extra(t: D.FigureTables, panel: TypePanel) -> list[str]:
@@ -1007,6 +1019,7 @@ def arm_bars_chart(t: D.FigureTables, opts: Options) -> Chart:
         arm_bars_note(b),
         type_shade_note(panel.cancer_type),
         ARM_BARS_LOH_NOTE,
+        *arm_bars_not_called_note(panel, t.chromosomes),
         *_panel_extra(t, panel),
     ]
     title = title_block(t, opts, arm_bars_title(b), extra)
@@ -1032,24 +1045,28 @@ def arm_bars_body(
         )
         for field, colour in (("type_up", gain_c), ("type_down", loss_c))
     ]
-    states = ["gain", "loss", "neutral", "not_called"]
+    states = ["gain", "loss", "neutral"]
     words = [D.STATE_WORDS[s] for s in states]
-    colours = [gain_c, loss_c, str(opts["fig.colours.neutral"]), T.NOT_CALLED_COLOUR]
-    bars = base.mark_bar(width={"band": T.ARM_BAR_BAND}).encode(
-        x=x,
-        y=alt.Y(
-            "shown:Q",
-            scale=scale,
-            title=f"Copies above or below {b} (clipped at {ARM_BARS_CLIP:g})",
-        ),
-        y2=alt.datum(0),
-        color=alt.Color(
-            "state:N",
-            scale=alt.Scale(domain=states, range=colours),
-            title="Against baseline",
-            legend=alt.Legend(labelExpr=_label_expr(states, words)),
-        ),
-        tooltip=tip,
+    colours = [gain_c, loss_c, str(opts["fig.colours.neutral"])]
+    bars = (
+        base.transform_filter("datum.called")
+        .mark_bar(width={"band": T.ARM_BAR_BAND})
+        .encode(
+            x=x,
+            y=alt.Y(
+                "shown:Q",
+                scale=scale,
+                title=f"Copies above or below {b} (clipped at {ARM_BARS_CLIP:g})",
+            ),
+            y2=alt.datum(0),
+            color=alt.Color(
+                "state:N",
+                scale=alt.Scale(domain=states, range=colours),
+                title="Against baseline",
+                legend=alt.Legend(labelExpr=_label_expr(states, words)),
+            ),
+            tooltip=tip,
+        )
     )
     zero = (
         alt.Chart(_inline([{"y": 0.0}]))
@@ -1068,10 +1085,23 @@ def arm_bars_body(
         )
         .encode(x=x, y=alt.datum(ARM_BARS_LOH_Y), tooltip=tip)
     )
-    chart: alt.LayerChart = alt.layer(*shades, bars, zero, loh).properties(
+    # An arm that was not called has no bar; without a mark it would read as an unchanged arm.
+    uncalled = (
+        base.transform_filter("!datum.called")
+        .mark_text(
+            baseline="bottom",
+            dy=T.NOT_AVAILABLE_TEXT_DY,
+            fontSize=_f(opts, "fig.font_size"),
+            font=T.FONT,
+            color=T.NOT_AVAILABLE_COLOUR,
+        )
+        .encode(x=x, y=alt.datum(0), text=alt.value(T.NOT_AVAILABLE_TEXT), tooltip=tip)
+    )
+    chart = alt.layer(*shades, bars, zero, uncalled, loh).properties(
         width=_f(opts, "fig.width"),
         height=_f(opts, "fig.height") if height is None else height,
     )
+    assert isinstance(chart, alt.LayerChart)
     return chart
 
 
@@ -1174,7 +1204,6 @@ def snv_histogram_chart(t: D.FigureTables, opts: Options) -> Chart:
         .mark_rule(color=T.CLONAL_LINE_COLOUR, strokeDash=[4, 3])
         .encode(x=alt.X("ccf:Q", scale=alt.Scale(domain=[0, 1])))
     )
-    chart: alt.LayerChart = alt.layer(bars, rule).properties(
+    return alt.layer(bars, rule).properties(
         width=_f(opts, "fig.width") * T.STRIP_WIDTH_RATIO, height=T.SNV_HEIGHT, title=title
     )
-    return chart

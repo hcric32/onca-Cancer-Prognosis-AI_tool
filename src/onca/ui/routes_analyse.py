@@ -3,25 +3,28 @@
 from __future__ import annotations
 
 import contextlib
+import json
+import logging
 import re
 import shutil
 import stat
 import threading
 import uuid
 import zipfile
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from onca.config import private_dir
 from onca.errors import InputError, ReferenceDataError
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
-from onca.formatting import purity_problem
+from onca.formatting import ploidy_problem, purity_problem
 from onca.genome import GenomeBuild, parse_build
-from onca.ingest.formats import load_profile
+from onca.ingest.formats import SampleChoiceError, load_profile
 from onca.ingest.mutations import read_mutations
 from onca.params import PARAMS, ParamError, number_text, parse_set, resolve_user_params
 from onca.reference.store import PANCAN, load_default_reference
@@ -32,10 +35,11 @@ from onca.type_panel import load_type_panel
 from onca.ui.app import UiSettings, render
 from onca.ui.client_names import save_client_names
 from onca.ui.jobs import Job
-from onca.ui.library import analyses_dir
+from onca.ui.library import IMPORTED_FILE, analyses_dir
 from onca.ui.uploads import MUTATION_EXTENSIONS, UploadError, store_upload
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 ASSAYS = {
     "wgs": "Whole genome",
@@ -48,7 +52,17 @@ CHOOSE_BUILD = "Choose a genome build."
 CHOOSE_TYPE = 'Choose a cancer type from the list, or "Not in the list (pan-cancer only)".'
 NOT_RESULTS = "This zip is not an Onca results folder."
 MAX_UNZIPPED_BYTES = 200_000_000
-SAMPLES_PREFIX = "Samples in file: "
+UNZIPPED_TOO_LARGE = "It is larger than 200 MB once unpacked."
+# Where `onca analyse` moves a report or figures that describe an earlier analysis.
+EARLIER_OUTPUT = re.compile(r"earlier-\d{8}T\d{6}(-\d+)?")
+INPUTS_NOT_KEPT = (
+    "The analysis was saved, but Onca could not keep a copy of your input files. Re-runs in the "
+    "chat are off until you attach the segments file on the analysis page."
+)
+NAMES_NOT_SAVED = (
+    "The analysis was saved, but Onca could not save the names of your files. Chat questions "
+    "will not be checked for those names before they are sent."
+)
 _CHUNK = 1 << 20
 _name_lock = threading.Lock()
 
@@ -67,14 +81,14 @@ def client_label(filename: str | None) -> str:
 def work_dir(settings: UiSettings) -> Path:
     """A fresh private folder for a job's output before it is moved into place."""
     folder = settings.data_dir / "ui" / "work" / uuid.uuid4().hex
-    folder.mkdir(parents=True)
+    private_dir(folder)
     return folder
 
 
 def place_analysis(settings: UiSettings, built: Path, label: str) -> str:
     """Move a finished output folder to analyses/<slug>-<timestamp>/; returns its name."""
     parent = analyses_dir(settings)
-    parent.mkdir(parents=True, exist_ok=True)
+    private_dir(parent, exist_ok=True)
     base = f"{slugify(label)}-{datetime.now().strftime('%Y%m%dT%H%M%S')}"
     with _name_lock:
         name, n = base, 1
@@ -161,7 +175,8 @@ def start_analysis(
         genome = parse_build(build)
         purity_value = _optional_float(purity, "Purity")
         ploidy_value = _optional_float(ploidy, "Ploidy")
-        if (problem := purity_problem(purity_value)) is not None:
+        problem = purity_problem(purity_value) or ploidy_problem(ploidy_value)
+        if problem is not None:
             raise InputError(problem)
         code = cancer_type.strip().upper()
         known = code == PANCAN or code in load_type_panel().types
@@ -279,14 +294,11 @@ def _analyse_stored(
     client_files: tuple[str | None, ...] = (),
 ) -> object:
     try:
-        profile = load_profile(stored, build, sample, purity, ploidy)
+        profile = load_profile(stored, build, sample, purity, ploidy, unnamed=label)
     except ValueError as exc:
         if isinstance(exc, InputError):
             raise
         raise InputError(str(exc)) from exc
-    if profile.sample_label == stored.name.split(".")[0]:
-        # The ingest named the sample after our stored file; use the user's own file name.
-        profile = profile.model_copy(update={"sample_label": label})
     mutation_set = None
     if stored_mutations is not None:
         mutation_set = read_mutations(stored_mutations, mutation_sample, build=build)
@@ -318,21 +330,42 @@ def _analyse_stored(
     except BaseException:
         shutil.rmtree(built, ignore_errors=True)
         raise
-    inputs = settings.data_dir / "ui" / "inputs" / name
-    inputs.mkdir(parents=True)
-    shutil.copy2(stored, inputs / stored.name)
-    if stored_mutations is not None:
-        shutil.copy2(
-            stored_mutations, inputs / stored_mutations.name.replace("input", "mutations", 1)
+    # The analysis is saved: a problem from here on is a note, not a failed job.
+    notes: list[str] = []
+    try:
+        _keep_inputs(settings, name, stored, stored_mutations)
+    except OSError:
+        log.exception("input files not kept for %s", name)
+        notes.append(INPUTS_NOT_KEPT)
+    try:
+        save_client_names(
+            settings,
+            name,
+            files=client_files,
+            samples=(mutation_set.sample if mutation_set is not None else None,),
         )
-    save_client_names(
-        settings,
-        name,
-        files=client_files,
-        samples=(mutation_set.sample if mutation_set is not None else None,),
-    )
+    except OSError:
+        log.exception("file names not saved for %s", name)
+        notes.append(NAMES_NOT_SAVED)
     job.redirect = f"/analysis/{name}"
-    return name
+    return {"name": name, "notes": notes}
+
+
+def _keep_inputs(
+    settings: UiSettings, name: str, stored: Path, stored_mutations: Path | None
+) -> None:
+    """Copy the uploads to ui/inputs/<name>/; a failure leaves no part of a copy behind."""
+    inputs = settings.data_dir / "ui" / "inputs" / name
+    try:
+        private_dir(inputs)
+        shutil.copy2(stored, inputs / stored.name)
+        if stored_mutations is not None:
+            shutil.copy2(
+                stored_mutations, inputs / stored_mutations.name.replace("input", "mutations", 1)
+            )
+    except OSError:
+        shutil.rmtree(inputs, ignore_errors=True)
+        raise
 
 
 @router.post("/analyse/samples", response_model=None)
@@ -350,61 +383,87 @@ def list_samples(
         return _bad(str(exc))
     try:
         load_profile(stored, genome, None, None, None)
-    except InputError as exc:
-        for problem in exc.problems:
-            if problem.startswith(SAMPLES_PREFIX):
-                names = problem.removeprefix(SAMPLES_PREFIX).rstrip(".").split(", ")
-                return JSONResponse({"samples": names})
-        return _bad(str(exc))
-    except ValueError as exc:
+    except SampleChoiceError as exc:
+        return JSONResponse({"samples": exc.samples})
+    except (InputError, ValueError) as exc:
         return _bad(str(exc))
     finally:
         shutil.rmtree(stored.parent, ignore_errors=True)
     return JSONResponse({"samples": []})
 
 
-def _checked_members(zf: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
-    """The members to extract, or InputError when the zip holds anything else."""
-    members: list[zipfile.ZipInfo] = []
-    total = 0
-    for info in zf.infolist():
+def _refused(problem: str) -> InputError:
+    return InputError(NOT_RESULTS, [problem])
+
+
+def _is_clutter(name: str) -> bool:
+    """Files a computer's own zip command adds; never part of a results folder."""
+    parts = name.split("/")
+    return parts[0] == "__MACOSX" or parts[-1] in (".DS_Store", "Thumbs.db", "desktop.ini")
+
+
+def _wrapping_folder(names: list[str]) -> str:
+    """ "folder/" when the zip holds one results folder rather than its contents, else ""."""
+    tops = {name.split("/")[0] for name in names}
+    if "results.json" in names or len(tops) != 1:
+        return ""
+    top = f"{tops.pop()}/"
+    return top if f"{top}results.json" in names else ""
+
+
+def _onca_extra(parts: list[str]) -> bool:
+    """What Onca itself writes beside results.json that is not imported."""
+    if len(parts) == 1:
+        return parts[0] in ("report.md", "report.json", "report.html", IMPORTED_FILE)
+    return parts[0] == "figures" or EARLIER_OUTPUT.fullmatch(parts[0]) is not None
+
+
+def _checked_members(zf: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, str]]:
+    """The members to extract, each with its path inside the results folder, or InputError when
+    the zip holds anything else."""
+    infos = zf.infolist()
+    for info in infos:
         name = info.filename
-        parts = name.split("/")
         if (
             "\\" in name
             or name.startswith("/")
             or re.match(r"^[A-Za-z]:", name)
-            or any(p in ("..", ".") for p in parts)
+            or any(p in ("..", ".") for p in name.split("/"))
             or stat.S_ISLNK(info.external_attr >> 16)
         ):
-            raise InputError(NOT_RESULTS)
-        if info.is_dir():
-            if parts[0] != "evidence":
-                raise InputError(NOT_RESULTS)
+            raise _refused("It holds a file name or link that is not allowed.")
+    infos = [i for i in infos if not i.is_dir() and not _is_clutter(i.filename)]
+    top = _wrapping_folder([i.filename for i in infos])
+    members: list[tuple[zipfile.ZipInfo, str]] = []
+    if not any(i.filename == f"{top}results.json" for i in infos):
+        raise _refused("There is no results.json at the top of the zip.")
+    total = 0
+    for info in infos:
+        name = info.filename.removeprefix(top)
+        parts = name.split("/")
+        if _onca_extra(parts):
             continue
-        if name != "results.json" and not (parts[0] == "evidence" and len(parts) > 1):
-            raise InputError(NOT_RESULTS)
-        if "" in parts:
-            raise InputError(NOT_RESULTS)
+        if "" in parts or not (name == "results.json" or (parts[0] == "evidence" and parts[1:])):
+            raise _refused(
+                f"It also holds {info.filename}. Zip only results.json and its evidence folder."
+            )
         total += info.file_size
         if total > MAX_UNZIPPED_BYTES:
-            raise InputError(NOT_RESULTS)
-        members.append(info)
-    if not any(m.filename == "results.json" for m in members):
-        raise InputError(NOT_RESULTS)
+            raise _refused(UNZIPPED_TOO_LARGE)
+        members.append((info, name))
     return members
 
 
-def _extract(zf: zipfile.ZipFile, members: list[zipfile.ZipInfo], dest: Path) -> None:
+def _extract(zf: zipfile.ZipFile, members: list[tuple[zipfile.ZipInfo, str]], dest: Path) -> None:
     written = 0
-    for info in members:
-        target = dest.joinpath(*info.filename.split("/"))
+    for info, name in members:
+        target = dest.joinpath(*name.split("/"))
         target.parent.mkdir(parents=True, exist_ok=True)
         with zf.open(info) as src, target.open("wb") as out:
             while chunk := src.read(_CHUNK):
                 written += len(chunk)
                 if written > MAX_UNZIPPED_BYTES:  # headers can lie about sizes
-                    raise InputError(NOT_RESULTS)
+                    raise _refused(UNZIPPED_TOO_LARGE)
                 out.write(chunk)
 
 
@@ -436,6 +495,8 @@ def _import_stored(settings: UiSettings, job: Job, stored: Path) -> object:
             problem = (
                 "This results folder has no evidence bundle." if exc.kind == "missing" else str(exc)
             )
+        stamp = datetime.now(UTC).isoformat(timespec="seconds")
+        (built / IMPORTED_FILE).write_text(json.dumps({"imported_at": stamp}), encoding="utf-8")
         name = place_analysis(settings, built, results.sample_label)
     except BaseException:
         shutil.rmtree(built, ignore_errors=True)

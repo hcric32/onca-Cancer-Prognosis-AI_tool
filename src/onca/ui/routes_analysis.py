@@ -13,7 +13,7 @@ from onca.evidence.model import EvidenceBundle, Finding
 from onca.figures.render import EMBED_ACTIONS
 from onca.ui.app import render
 from onca.ui.chat import NO_KEY, key_missing, stored_input
-from onca.ui.library import analysis_by_name
+from onca.ui.library import IMPORTED_NOTE, analysis_by_name, was_imported
 from onca.ui.routes_report import list_reports
 from onca.ui.views import KINDS, analysis_view, load_bundle
 
@@ -61,6 +61,7 @@ def analysis_page(request: Request, name: str) -> HTMLResponse:
         embed_actions=EMBED_ACTIONS,
         chat_blocked=NO_KEY if key_missing() else None,
         reports=list_reports(request.app.state.settings, entry.name),
+        imported=IMPORTED_NOTE.format(what="analysis was") if was_imported(entry.path) else None,
         has_input=stored_input(request.app.state.settings, entry.name) is not None,
     )
 

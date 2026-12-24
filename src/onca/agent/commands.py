@@ -291,7 +291,7 @@ def egress_log(
 def egress_show(
     entry_id: Annotated[str, typer.Argument(help="Entry id from `onca egress log`")],
 ) -> None:
-    """Print one audit entry in full: the exact request sent and the response received."""
+    """Print one audit entry in full: the content of the request and the response received."""
     entry = AuditLog(default_audit_dir()).get(entry_id)
     if entry is None:
         typer.echo(f"No audit entry {entry_id}.", err=True)

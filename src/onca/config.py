@@ -27,6 +27,27 @@ def data_dir() -> Path:
     return Path(os.environ.get("ONCA_DATA_DIR", str(Path.home() / "onca-data"))).expanduser()
 
 
+# Folders of the data directory that hold tumour data (the reference cohort is public data).
+_PRIVATE = frozenset({"analyses", "comparisons", "chat", "ui"})
+
+
+def private_dir(path: Path, *, exist_ok: bool = False) -> None:
+    """Make a folder and its missing parents. Those that will hold tumour data in the data
+    directory are readable by this account only; existing folders, and other places, keep the
+    usual permissions."""
+    base = data_dir().resolve()
+    target = path.resolve()
+    top = target.relative_to(base).parts[:1] if target.is_relative_to(base) else ()
+    if not _PRIVATE.intersection(top):
+        path.mkdir(parents=True, exist_ok=exist_ok)
+        return
+    base.mkdir(parents=True, exist_ok=True)
+    for parent in reversed(target.parents):
+        if parent.is_relative_to(base):
+            parent.mkdir(mode=0o700, exist_ok=True)
+    path.mkdir(mode=0o700, exist_ok=exist_ok)
+
+
 def approx_usd(model: str, tokens_in: int, tokens_out: int) -> float | None:
     """Approximate cost in US$ from the price table; None for a model not in it."""
     price = MODEL_PRICES_USD_PER_MTOK.get(model)

@@ -12,6 +12,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from onca.agent.egress import EgressGate
+from onca.config import private_dir
 from onca.ui.app import UiSettings
 
 
@@ -40,7 +41,7 @@ def save_client_names(
     saved["files"] = list(dict.fromkeys([*saved["files"], *(b for b in bases if b)]))
     saved["samples"] = list(dict.fromkeys([*saved["samples"], *(s for s in samples if s)]))
     path = _path(settings, name)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    private_dir(path.parent, exist_ok=True)
     path.write_text(json.dumps(saved), encoding="utf-8")
 
 

@@ -11,6 +11,7 @@ from typing import Any, Literal, Protocol
 import anthropic
 from pydantic import BaseModel, Field, ValidationError
 
+MAX_RETRIES = 2  # by the SDK, after no answer or a server error; the audit page says so
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 Effort = Literal["low", "medium", "high"]
 KEY_REJECTED = (
@@ -178,7 +179,7 @@ class AnthropicAdapter:
 
     def _get_client(self) -> Any:
         if self._client is None:
-            self._client = anthropic.Anthropic(timeout=self._timeout_s, max_retries=2)
+            self._client = anthropic.Anthropic(timeout=self._timeout_s, max_retries=MAX_RETRIES)
         return self._client
 
     def complete(self, request: ModelRequest) -> ModelResponse:

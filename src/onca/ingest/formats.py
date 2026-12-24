@@ -16,12 +16,25 @@ import pandas as pd
 from pydantic import ValidationError
 
 from onca.errors import InputError
+from onca.formatting import ploidy_problem
 from onca.genome import GenomeBuild, is_nonstandard_contig, normalise_chromosome
+from onca.ingest.unpack import check_unpacked_size
 from onca.ingest.validate import validate_segments
 from onca.models import CopyNumberSegment, TumourProfile
 
 NEGATIVE_CLAMP_LIMIT = -0.5
 MAX_LISTED_CONTIGS = 10
+
+
+class SampleChoiceError(InputError):
+    """The file holds several samples and none was named; ``samples`` lists them."""
+
+    def __init__(self, samples: list[str]) -> None:
+        super().__init__(
+            "This file contains more than one sample; choose which one to analyse.",
+            [f"Samples in file: {', '.join(samples)}."],
+        )
+        self.samples = samples
 
 
 class SegmentFormat(StrEnum):
@@ -146,6 +159,8 @@ def detect_format(columns: Iterable[str]) -> SegmentFormat:
 
 def _read_table(path: Path) -> pd.DataFrame:
     try:
+        if path.name.lower().endswith(".gz"):
+            check_unpacked_size(path)
         df = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False)
         if df.shape[1] == 1:
             df = pd.read_csv(path, sep=",", dtype=str, keep_default_na=False)
@@ -261,10 +276,7 @@ def _select_sample(
         raise InputError("The file contains no copy-number segments.")
     if sample is None:
         if len(names) > 1:
-            raise InputError(
-                "This file contains more than one sample; choose which one to analyse.",
-                [f"Samples in file: {', '.join(names)}."],
-            )
+            raise SampleChoiceError(names)
         return df, names[0]
     if sample not in names:
         raise InputError(
@@ -314,9 +326,13 @@ def load_profile(
     sample: str | None = None,
     purity: float | None = None,
     ploidy: float | None = None,
+    *,
+    unnamed: str | None = None,
 ) -> TumourProfile:
-    if ploidy is not None and not (math.isfinite(ploidy) and ploidy > 0):
-        raise InputError(f"ploidy must be a number above 0 (got {ploidy:g}).")
+    """Read a segments file. ``unnamed`` labels the sample when the file does not name it
+    (default: the file name up to its first dot)."""
+    if (problem := ploidy_problem(ploidy)) is not None:
+        raise InputError(problem)
     raw = path.read_bytes()
     df = _read_table(path)
     fmt = detect_format(df.columns)
@@ -367,7 +383,7 @@ def load_profile(
     if fmt is SegmentFormat.FACETS and _has_partial_cell_fraction(df):
         notes.append(FACETS_CELL_FRACTION_NOTE)
     return TumourProfile(
-        sample_label=chosen or path.name.split(".")[0],
+        sample_label=chosen or unnamed or path.name.split(".")[0],
         build=build,
         source_format=fmt.value,
         segments=validate_segments(segments, build),

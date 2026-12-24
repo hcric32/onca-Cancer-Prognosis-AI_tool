@@ -267,3 +267,20 @@ def test_reason_for_no_departures_count(monkeypatch):
         tp = _compute(results.model_copy(update={"evolution": reading}), prof, arms, amp)
         assert tp.doubled is True and tp.departures is None
         assert tp.departures_missing == why
+
+
+def test_custom_doubling_settings_are_marked():
+    # REF-6: as for the percentiles, a tool run with custom settings is not set beside TCGA
+    prof = busy_profile()
+    results, arms, amp = _run(prof)
+    assert _compute(results, prof, arms, amp).doubling_custom is False
+    custom = run_analysis_with_evidence(
+        prof,
+        default_tools(FakeBackend()),
+        cancer_type="BRCA",
+        sensitivity=False,
+        params={"wgd": {"wgd.fraction": 0.1}},
+    )[0]
+    tp = _compute(custom, prof, arms, amp)
+    assert tp.doubling_custom is True
+    assert tp.doubled is custom.tool_results["wgd"].data["wgd"]

@@ -66,6 +66,8 @@ class TypePanel(BaseModel):
     panel_version: str
     rows: list[PanelRow]
     doubled: bool | None
+    # The doubling call used custom settings; the TCGA share always uses the standard ones.
+    doubling_custom: bool = False
     doubled_k: int
     doubled_n: int
     departures: int | None
@@ -210,6 +212,7 @@ def compute_type_panel(
         panel_version=panel.version,
         rows=rows,
         doubled=doubled,
+        doubling_custom=wgd is not None and bool(wgd.provenance.params),
         doubled_k=dist.doubled_k,
         doubled_n=dist.doubled_n,
         departures=None if counts is None else sum(counts),

@@ -18,7 +18,7 @@ import typer
 from onca import __version__
 from onca.agent.commands import chat_command, egress_app, report_command
 from onca.compare.cli import compare_command
-from onca.config import data_dir, location_warnings
+from onca.config import data_dir, location_warnings, private_dir
 from onca.demo import demo_profile
 from onca.errors import InputError, ReferenceDataError
 from onca.evidence.build import run_analysis_with_evidence
@@ -205,7 +205,7 @@ def _set_aside_earlier_output(out: Path) -> None:
 
 
 def _finish(results: AnalysisResults, out: Path, bundle: EvidenceBundle) -> None:
-    out.mkdir(parents=True, exist_ok=True)
+    private_dir(out, exist_ok=True)
     _set_aside_earlier_output(out)
     write_results(results, out / "results.json")
     typer.echo(f"Results written to {out / 'results.json'}")

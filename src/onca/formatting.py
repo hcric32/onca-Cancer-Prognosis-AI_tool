@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
@@ -39,6 +40,13 @@ def purity_problem(purity: float | None) -> str | None:
     if 1 < purity <= PERCENT_SCALE:
         return message + f"; did you mean {purity / PERCENT_SCALE:g}?"
     return message + f" (got {purity:g})."
+
+
+def ploidy_problem(ploidy: float | None) -> str | None:
+    """Why a supplied ploidy is unusable, or None when it is fine."""
+    if ploidy is None or (math.isfinite(ploidy) and ploidy > 0):
+        return None
+    return f"ploidy must be a number above 0 (got {ploidy:g})."
 
 
 def _param_text(value: Param) -> str:

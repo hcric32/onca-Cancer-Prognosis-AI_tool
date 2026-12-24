@@ -56,12 +56,14 @@ def panel_source(r: TypePanel) -> str:
 
 
 def _percentile_text(row: PanelRow, cancer_type: str) -> str:
-    group = f"{row.n} TCGA {cancer_type} tumours"
+    group, the = f"{row.n} TCGA {cancer_type} tumours", ""
+    if row.measure.startswith(CIN):  # tumours too quiet for signatures have no value to rank
+        group, the = f"{group} with enough copy-number events for CIN signatures", "the "
     if row.percentile is None or row.lo is None or row.hi is None:
         return f"no percentile (all {group} have the same value)"
     return (
         f"{ordinal(_whole(row.percentile))} percentile "
-        f"({ordinal(_whole(row.lo))}-{ordinal(_whole(row.hi))}) of {group}"
+        f"({ordinal(_whole(row.lo))}-{ordinal(_whole(row.hi))}) of {the}{group}"
     )
 
 
@@ -86,6 +88,11 @@ def panel_rows(r: TypePanel) -> list[dict[str, str]]:
 
 def doubling_line(r: TypePanel) -> str:
     said = {True: "yes", False: "no", None: "unknown"}[r.doubled]
+    if r.doubling_custom and r.doubled is not None:
+        return (
+            f"Doubled: {said}, by custom genome-doubling settings; not compared with the TCGA "
+            f"{r.cancer_type} tumours, which were called with the standard ones"
+        )
     pct, lo, hi = share_with_range(r.doubled_k, r.doubled_n)
     return (
         f"Doubled: {said} — {r.doubled_k} of {r.doubled_n} TCGA {r.cancer_type} tumours are "

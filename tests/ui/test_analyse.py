@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import time
 import zipfile
 from pathlib import Path
@@ -16,6 +17,7 @@ from onca.evidence.bundle import write_bundle
 from onca.results import write_results
 from onca.tools.registry import default_tools
 from onca.ui.jobs import Job, JobStore
+from onca.ui.routes_analyse import INPUTS_NOT_KEPT, NAMES_NOT_SAVED
 from tests.helpers import busy_profile
 from tests.test_cli import write_segments
 
@@ -340,3 +342,150 @@ def test_samples_listed_before_a_build_is_chosen(ui_client: TestClient) -> None:
         "/analyse/samples", data={"build": ""}, files={"file": ("m.tsv", text.encode())}
     )
     assert resp.json() == {"samples": ["A1", "B2"]}
+
+
+def test_analysis_saved_when_its_input_copy_fails(ui_client: TestClient, tmp_path: Path) -> None:
+    (tmp_path / "ui").mkdir()
+    (tmp_path / "ui" / "inputs").write_text("in the way")
+    (tmp_path / "ui" / "input_names").write_text("in the way")
+    job = finish(ui_client, post_analysis(ui_client, segments_bytes(tmp_path)).json()["job"])
+    assert job.state == "done", job.error
+    [folder] = (tmp_path / "analyses").iterdir()
+    assert job.redirect == f"/analysis/{folder.name}"
+    assert job.result == {"name": folder.name, "notes": [INPUTS_NOT_KEPT, NAMES_NOT_SAVED]}
+
+
+def test_a_half_made_input_copy_is_removed(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def disk_full(src: Path, dst: Path) -> None:
+        Path(dst).write_bytes(Path(src).read_bytes()[:10])
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr("onca.ui.routes_analyse.shutil.copy2", disk_full)
+    job = finish(ui_client, post_analysis(ui_client, segments_bytes(tmp_path)).json()["job"])
+    assert job.state == "done" and job.result["notes"] == [INPUTS_NOT_KEPT]  # type: ignore[index]
+    assert list((tmp_path / "ui" / "inputs").iterdir()) == []
+
+
+def _rezip(folder: Path, top: str, extra: dict[str, bytes]) -> bytes:
+    """The folder as a zip whose members all sit under `top`, folder entries included."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(f"{top}/", b"")
+        zf.writestr(f"{top}/evidence/", b"")
+        for path in sorted(folder.rglob("*")):
+            if path.is_file():
+                zf.write(path, f"{top}/{path.relative_to(folder).as_posix()}")
+        for name, data in extra.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+ONCA_EXTRAS = {
+    "report.md": b"r",
+    "report.json": b"r",
+    "report.html": b"r",
+    "figures/fig1.svg": b"f",
+    "figures/tables/fig1.csv": b"f",
+    "earlier-20261224T010843/report.md": b"r",
+    "earlier-20261224T010843-2/figures/fig1.svg": b"r",
+}
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_import_zip_as_people_make_it(ui_client: TestClient, tmp_path: Path, wrapped: bool) -> None:
+    folder = results_folder(tmp_path)
+    if wrapped:
+        mac = {"__MACOSX/My tumour/._results.json": b"m", "My tumour/.DS_Store": b"m"}
+        extras = {f"My tumour/{k}": v for k, v in ONCA_EXTRAS.items()}
+        content = _rezip(folder, "My tumour", mac | extras)
+    else:
+        content = zip_folder(folder, ONCA_EXTRAS)
+    job = finish(ui_client, post_import(ui_client, content).json()["job"])
+    assert job.state == "done", job.error
+    dest = tmp_path / "analyses" / (job.redirect or "").removeprefix("/analysis/")
+    assert (dest / "results.json").read_bytes() == (folder / "results.json").read_bytes()
+    assert job.result["evidence_problem"] is None  # type: ignore[index]
+    assert {p.name for p in dest.iterdir()} == {"results.json", "evidence", "imported.json"}
+
+
+def test_refused_import_says_what_is_in_the_way(ui_client: TestClient, tmp_path: Path) -> None:
+    folder = results_folder(tmp_path)
+    (folder / "report.md").write_text("r")
+
+    def problems(content: bytes) -> list[str]:
+        job = finish(ui_client, post_import(ui_client, content).json()["job"])
+        assert job.state == "failed" and job.error == NOT_RESULTS
+        return job.problems
+
+    only = "Zip only results.json and its evidence folder."
+    assert problems(zip_folder(folder, {"notes.txt": b"hi"})) == [
+        f"It also holds notes.txt. {only}"
+    ]
+    assert problems(_rezip(folder, "a", {"a/notes.txt": b"hi"})) == [
+        f"It also holds a/notes.txt. {only}"
+    ]
+    # two results folders in one zip: neither is picked for the user
+    assert problems(_rezip(folder, "a", {"b/results.json": b"{}"})) == [
+        "There is no results.json at the top of the zip."
+    ]
+    # a wrapping folder does not get round the path checks
+    assert problems(_rezip(folder, "a", {"a/evidence/../../../escape.txt": b"x"}))
+    assert problems(_rezip(folder, "a", {"a/figures/../../../escape.txt": b"x"}))
+    assert list(tmp_path.rglob("escape*")) == []
+
+
+def test_import_page_says_reports_and_figures_are_left_out(ui_client: TestClient) -> None:
+    assert "Reports and figures in it are not imported." in ui_client.get("/analyse").text
+
+
+@pytest.mark.parametrize("ploidy", ["0", "-1", "nan", "inf"])
+def test_impossible_ploidy_refused_on_the_form(
+    ui_client: TestClient, tmp_path: Path, ploidy: str
+) -> None:
+    resp = post_analysis(ui_client, segments_bytes(tmp_path), ploidy=ploidy)
+    assert resp.status_code == 400  # before a job starts, so the form is still there
+    assert resp.json()["error"] == f"ploidy must be a number above 0 (got {ploidy})."
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs Unix file permissions")
+def test_folders_made_by_an_analysis_are_private(ui_client: TestClient, tmp_path: Path) -> None:
+    old = os.umask(0o022)
+    try:
+        resp = post_analysis(ui_client, segments_bytes(tmp_path))
+        assert finish(ui_client, resp.json()["job"]).state == "done"
+    finally:
+        os.umask(old)
+    tops = [p for top in ("analyses", "ui") for p in (tmp_path / top).rglob("*") if p.is_dir()]
+    made = {p.relative_to(tmp_path).parts[:2] for p in tops}
+    assert made >= {("ui", "inputs"), ("ui", "input_names"), ("ui", "uploads"), ("ui", "work")}
+    assert [p for p in tops if p.stat().st_mode & 0o077] == []
+
+
+def _with_samples(tmp_path: Path, *names: str) -> bytes:
+    """The test segments once for each sample name, with a sample column."""
+    header, *rows = segments_bytes(tmp_path).decode().splitlines()
+    columns = header.split("\t")
+    if "sample" in columns:
+        at = columns.index("sample")
+        rows = ["\t".join(c for i, c in enumerate(r.split("\t")) if i != at) for r in rows]
+        header = "\t".join(c for c in columns if c != "sample")
+    lines = [f"sample\t{header}", *(f"{name}\t{row}" for name in names for row in rows)]
+    return ("\n".join(lines) + "\n").encode()
+
+
+def test_sample_picker_keeps_names_whole(ui_client: TestClient, tmp_path: Path) -> None:
+    content = _with_samples(tmp_path, "S, one", "B.")
+    resp = ui_client.post("/analyse/samples", files={"file": ("m.tsv", content)})
+    assert resp.json() == {"samples": ["B.", "S, one"]}
+    for name in resp.json()["samples"]:  # each name offered can be analysed
+        done = post_analysis(ui_client, content, sample=name).json()["job"]
+        job = finish(ui_client, done)
+        assert job.state == "done", job.error
+
+
+def test_sample_called_input_keeps_its_name(ui_client: TestClient, tmp_path: Path) -> None:
+    content = _with_samples(tmp_path, "input")
+    job = finish(ui_client, post_analysis(ui_client, content, "cohort.tsv").json()["job"])
+    assert (job.redirect or "").startswith("/analysis/input-"), job.error

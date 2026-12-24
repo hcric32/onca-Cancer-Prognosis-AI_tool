@@ -1,6 +1,6 @@
 """Guards for the local server: Host check, session cookie, POST header, response headers.
 
-Every request, including static files, needs the ``onca_session`` cookie. The cookie is set by
+Every request, including static files, needs the session cookie. The cookie is set by
 visiting the start URL ``/?token=<token>`` once. Every state-changing request is a POST that
 also carries ``X-Onca: 1``. No CORS headers are ever sent.
 """
@@ -21,7 +21,6 @@ from onca.ui.jobs import error_text
 if TYPE_CHECKING:
     from onca.ui.app import UiSettings
 
-COOKIE_NAME = "onca_session"
 POST_HEADER = "x-onca"
 RESTARTED = "Onca was restarted: open the new link from the terminal."
 log = logging.getLogger(__name__)
@@ -45,6 +44,11 @@ def content_security_policy(nonce: str, *, charts: bool = False) -> str:
             "frame-ancestors 'none'",
         ]
     )
+
+
+def cookie_name(port: int) -> str:
+    """Browsers share cookies between ports, so two running Oncas need two names."""
+    return f"onca_session_{port}"
 
 
 def _wants_html(request: Request) -> bool:
@@ -111,11 +115,15 @@ def install_security(app: FastAPI) -> None:
                 return _finish(_forbidden(request, "bad start link"))
             redirect = RedirectResponse("/", status_code=303)
             redirect.set_cookie(
-                COOKIE_NAME, settings.token, httponly=True, samesite="strict", path="/"
+                cookie_name(settings.port),
+                settings.token,
+                httponly=True,
+                samesite="strict",
+                path="/",
             )
             return _finish(redirect)
 
-        if not _same(request.cookies.get(COOKIE_NAME), settings.token):
+        if not _same(request.cookies.get(cookie_name(settings.port)), settings.token):
             return _finish(
                 _forbidden(request, "open Onca with the link printed by `onca ui`", page=RESTARTED)
             )

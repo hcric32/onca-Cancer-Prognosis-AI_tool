@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from onca.ui.app import UiSettings, create_app
 from onca.ui.security import MAX_REQUEST_BYTES
 from onca.ui.uploads import MAX_UPLOAD_BYTES
 from tests.ui.conftest import TOKEN
@@ -14,7 +16,7 @@ def test_start_url_sets_cookie_and_redirects(anon_client: TestClient) -> None:
     assert resp.status_code in (303, 307)
     assert resp.headers["location"] == "/"
     cookie = resp.headers["set-cookie"]
-    assert "onca_session=" in cookie
+    assert cookie.startswith("onca_session_8765=")
     assert "HttpOnly" in cookie
     assert "SameSite=strict" in cookie or "SameSite=Strict" in cookie
     assert "Path=/" in cookie
@@ -101,3 +103,22 @@ def test_pages_are_not_kept_by_the_browser(ui_client: TestClient, anon_client: T
         assert resp.headers["x-content-type-options"] == "nosniff"
     # the page's own scripts and styles hold no data
     assert "cache-control" not in ui_client.get("/static/onca.css").headers
+
+
+def test_two_running_oncas_do_not_replace_each_others_session(tmp_path: Path) -> None:
+    # a browser sends every 127.0.0.1 cookie to every port
+    first, second = (
+        TestClient(
+            create_app(UiSettings(data_dir=tmp_path, token=token, port=port)),
+            base_url=f"http://127.0.0.1:{port}",
+            follow_redirects=False,
+        )
+        for token, port in (("a" * 43, 8765), ("b" * 43, 8766))
+    )
+    cookies = {}
+    for client, token in ((first, "a" * 43), (second, "b" * 43)):
+        cookies.update(client.get("/", params={"token": token}).cookies)
+    header = "; ".join(f"{k}={v}" for k, v in cookies.items())
+    for client in (first, second):
+        client.cookies.clear()
+        assert client.get("/", headers={"Cookie": header}).status_code == 200

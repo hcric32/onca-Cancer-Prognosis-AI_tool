@@ -30,7 +30,7 @@ if (anyNA(snv$contig)) stop("SNV with a pool_id absent from pools.tsv")
 # set, so the Python side can apply the fallback per pool, not per tumour. NOTE n_clonal_snv:
 # with a single cluster at purity, MutationTimeR calls an SNV "clonal" when its posterior is
 # defined; it is the number of SNVs that entered the timing, not a verified clonal count
-# (subclonal SNVs are forced to multiplicity 1, which biases times late).
+# (subclonal SNVs are forced to multiplicity 1, which biases times early).
 na_row <- function(pool_id, err) {
   data.frame(
     pool_id = pool_id, n_snv = NA_integer_, n_clonal_snv = NA_integer_, n_early = NA_integer_,

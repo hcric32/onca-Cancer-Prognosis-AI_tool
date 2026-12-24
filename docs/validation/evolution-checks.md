@@ -1,5 +1,33 @@
 # Evolution path validation
 
+## Correction — 2026-12-24: gain timing is not validated
+
+**Harry's decision (2026-12-24): `evolution.timing.gain` true → false.** The rule B owner exception
+of 2026-12-02 is withdrawn. The results, marks and pre-registered wording below are kept as
+recorded; where they differ from this section, this section applies.
+
+- **Why:** check 1w met its marks, but it cannot show that a label's history is wrong.
+  MutationTimeR assumes the same order of events as Onca, and gains it finds ambiguous leave the
+  denominator. In simulated arms with a known history (1,728 arms, clean copy number and purity)
+  it contradicted 2 of 864 wrong labels; simulated cohorts with 50% or 70% wrong labels passed
+  every time. It does catch flipped or shuffled labels.
+- **Weakest state, 3:2:** for gain → doubling → loss of one copy, the timing column used reads
+  "after" although the gain came before. 225 of the 398 confirmations are at 3:2.
+- **Full counts for 1w:** of 987 gains timed and clearly labelled by Onca, 398 supported (40%),
+  578 ambiguous (59%), 11 contradicted (1%). The 0.97 agreement covers only the 409 clear ones.
+  GRITIC, which weighs other histories, agreed on 67% of 348 gains (kappa 0.33).
+- **Bias direction corrected:** the text below says that forcing subclonal SNVs to multiplicity 1
+  biases times late. It is the reverse. Time is the share of mutations acquired before the
+  duplication, so extra single-copy mutations lower it: times read **early**. With 20% subclonal
+  SNVs the simulated doubling time moved by -0.08. The doubling time and the gain times move
+  together, so the effect on before/after labels is small.
+- **In the product:** gain labels are still shown, marked not validated, and no longer count toward
+  placement or "what comes next". Analyses saved earlier keep their old status until re-run.
+- **The verdict script** (`evolution_verdicts.py`) still applies the pre-registered rule B and
+  will still suggest "validated". Do not copy that suggestion into `validation_status.json`.
+- The simulation was run after the results were known and was not pre-registered. It supports
+  withdrawing the claim, not a new validation claim.
+
 ## Data gate
 
 Run 2026-11-20 with `scripts/validation/pcawg_gate.py` against the open bucket

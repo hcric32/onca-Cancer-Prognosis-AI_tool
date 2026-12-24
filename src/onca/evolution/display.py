@@ -17,10 +17,11 @@ RESEARCH_LINE = "Research inference, not treatment advice."
 DRAFT_NOTE = "draft, awaiting approval"
 QC_NOTE = "Not reliable for evolution conclusions (input quality fails)."
 DRIVERS_NOTE = "Driver amplifications are not yet added to the evolution path."
-# Harry's wording (2026-12-03). Check 1w validated which side of doubling a gain falls on, but
-# its truth (MutationTimeR) shares Onca's simplest-route assumption; GRITIC, which weighs other
-# routes, agreed with Onca only at kappa 0.34. Harry's scope: one note under the evolution
-# table (report, browser page) and one chat closing line when an answer cites a gain's timing.
+# Harry's wording (2026-12-03). Gain timing is not validated (2026-12-24): check 1w's truth
+# (MutationTimeR) shares Onca's simplest-route assumption, so it cannot show a wrong history;
+# GRITIC, which weighs other routes, agreed with Onca only at kappa 0.33.
+# Harry's scope: one note under the evolution table (report, browser page) and one chat closing
+# line when an answer cites a gain's timing.
 GAIN_TIMING_CAVEAT = (
     "Gain timing assumes the simplest order of events; it shows which side of doubling a "
     "gain most likely falls on, not that this history is certain."

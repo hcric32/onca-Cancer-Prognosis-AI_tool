@@ -106,6 +106,7 @@ def load_matching_profile(
 
 def _protect_path(gate: EgressGate, path: Path) -> None:
     gate.protect(str(path), str(path.resolve()), path.name)
+    gate.withhold_imported(path)
 
 
 def single_session(

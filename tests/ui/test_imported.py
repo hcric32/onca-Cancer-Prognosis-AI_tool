@@ -36,7 +36,7 @@ def test_imported_analysis_is_marked_beside_report_and_chat(
     chat = html[html.index('id="chat-details"') :]
     for part in (report, chat):
         assert NOTICE in part
-        assert "sent to the model word for word" in part
+        assert "sentences are not sent to the model" in part
 
 
 def test_comparison_with_an_imported_tumour_is_marked(

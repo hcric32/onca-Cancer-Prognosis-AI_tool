@@ -126,9 +126,9 @@ def test_placed_with_path(monkeypatch):
                 event_id="8q_gain",
                 kind="gain",
                 tier="after",
-                fraction_in_tier=0.5,
-                ci_low=wilson(10, 20)[0],
-                ci_high=wilson(10, 20)[1],
+                fraction_in_tier=0.8,
+                ci_low=wilson(16, 20)[0],
+                ci_high=wilson(16, 20)[1],
                 prevalence=0.4,
                 n_with_event=20,
             )

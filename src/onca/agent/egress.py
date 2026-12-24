@@ -8,11 +8,13 @@ screened separately.
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from functools import cache
 from itertools import permutations
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -26,6 +28,7 @@ from onca.agent.summaries import TCGA_CODES, AnalysisSummary
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
 from onca.results import AnalysisResults
+from onca.tools.registry import default_tools
 
 MAX_USER_CHARS = 4000
 _TCGA_BARCODE = re.compile(r"(?<![A-Za-z0-9])TCGA[-._][A-Z0-9]{2}[-._][A-Z0-9]{4}", re.I)
@@ -363,6 +366,37 @@ def _strings(node: Any) -> Iterator[str]:
         yield str(node)
 
 
+WITHHELD = "[text withheld: this analysis was opened from a results file]"
+ANALYSIS_MARK = "\n<analysis>\n"  # what follows it in the instructions is the analysis
+IMPORTED_FILE = "imported.json"  # beside results.json when it was opened from a results file
+_LABEL_WORDS_MAX = 3
+_SENTENCE_END = re.compile(r"(?<=[.;:!?])\s+|\n+")
+
+
+def imported_texts(results_path: Path) -> set[str]:
+    """The written text in an imported analysis (results.json and its evidence): every string of
+    more than three words, whole and by sentence. Onca's own tool titles are not included."""
+    folder = results_path.parent
+    if not (folder / IMPORTED_FILE).is_file():
+        return set()
+    found: set[str] = set()
+    for path in [results_path, *sorted((folder / "evidence").glob("*.json"))]:
+        for text in _strings(json.loads(path.read_text(encoding="utf-8"))):
+            found.update(p.strip() for p in (text, *_SENTENCE_END.split(text)))
+    titles = {tool.title for tool in default_tools()}
+    return {t for t in found if len(t.split()) > _LABEL_WORDS_MAX and t not in titles}
+
+
+def _withhold(node: Any, texts: Sequence[str]) -> Any:
+    if isinstance(node, str):
+        for text in texts:
+            node = node.replace(text, WITHHELD)
+        return node
+    if isinstance(node, dict):
+        return {_withhold(k, texts): _withhold(v, texts) for k, v in node.items()}
+    return [_withhold(v, texts) for v in node] if isinstance(node, list) else node
+
+
 class EgressGate:
     def __init__(
         self,
@@ -387,6 +421,7 @@ class EgressGate:
         self._tumour_labels: set[str] = set()
         self._tumour_keys: list[str] = []
         self._request_identifiers: set[str] = set()
+        self._withheld: list[str] = []  # an imported analysis's text, taken out of requests
 
     def protect(self, *values: str) -> None:
         """Register values that must never leave. Purely alphabetic values are plain words
@@ -435,6 +470,14 @@ class EgressGate:
             self._typed_labels.add(label)
         self.protect(*(r.result_id for r in results.tool_results.values()))
         self.protect(*(c.source_result_id for c in results.reference_comparisons))
+
+    def withhold_imported(self, results_path: Path) -> None:
+        """Take an imported analysis's written text out of every request: anyone may have written
+        it. Its numbers and calls are still sent."""
+        texts = {*self._withheld, *imported_texts(results_path)}
+        for _ in range(2):  # as it also appears inside JSON text, and JSON within that
+            texts |= {json.dumps(t, ensure_ascii=a)[1:-1] for t in texts for a in (True, False)}
+        self._withheld = sorted(texts, key=lambda t: (-len(t), t))
 
     def protect_client_names(self, files: Sequence[str], samples: Sequence[str]) -> None:
         """Screen user text for the user's own file names and other sample names (a mutation
@@ -505,6 +548,15 @@ class EgressGate:
 
     def send(self, command: Command, request: ModelRequest) -> Sent:
         body = request.model_dump(mode="json")
+        if self._withheld:
+            # Only the analysis part of the instructions, so a file cannot delete Onca's rules;
+            # the model's own turns must go back unchanged.
+            rules, mark, analysis = body["system"].partition(ANALYSIS_MARK)
+            body["system"] = rules + mark + _withhold(analysis, self._withheld)
+            body["messages"] = [
+                _withhold(m, self._withheld) if m.get("role") == "user" else m
+                for m in body["messages"]
+            ]
         # The request that is scanned, previewed, audited and sent is this one snapshot.
         outbound = ModelRequest.model_validate(body)
         patterns = self._patterns() + [_id_pattern(i) for i in self._request_identifiers]

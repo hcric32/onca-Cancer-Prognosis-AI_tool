@@ -26,7 +26,7 @@ from onca.agent.draw import (
     require_zoom_for_fig4,
     style_options,
 )
-from onca.agent.egress import EgressGate, OutboundPayload
+from onca.agent.egress import ANALYSIS_MARK, EgressGate, OutboundPayload
 from onca.agent.glossary import load_glossary
 from onca.agent.grounding import (
     SLOT,
@@ -64,7 +64,7 @@ from onca.evolution.reading import EvolutionReading
 from onca.genome import AUTOSOMES
 from onca.models import TumourProfile
 from onca.precision import display
-from onca.reference.store import PANCAN, ReferenceStore, comparable_features
+from onca.reference.store import PANCAN, ReferenceStore, comparable_features, percentile_withheld
 from onca.results import AnalysisResults
 from onca.tools.base import Param, Tool
 from onca.tools.genome_state import ploidy_and_baseline
@@ -581,7 +581,7 @@ class ChatSession:
             glossary=self.glossary,
             index=[build_index(bundle, unavailable=evidence_unavailable)],
         )
-        self.system = CHAT_SYSTEM + "\n<analysis>\n" + payload.model_dump_json() + "\n</analysis>"
+        self.system = CHAT_SYSTEM + ANALYSIS_MARK + payload.model_dump_json() + "\n</analysis>"
         gate.refuse_colliding_labels(self.system)
         self.messages: list[dict[str, Any]] = []
         self.tokens_used = 0
@@ -1122,7 +1122,11 @@ class ChatSession:
         if not self.reference.has_cancer_type(code):
             raise ChatToolError(f"{code} is not in the reference cohort.")
         shown: dict[str, str] = {}
+        withheld: list[str] = []
         for feature, (value, result_id) in comparable_features(self.results).items():
+            if percentile_withheld(self.results, feature):
+                withheld.append(feature)
+                continue
             comparison = self.reference.percentile(feature, value, code, result_id)
             if comparison is None:
                 continue
@@ -1136,5 +1140,6 @@ class ChatSession:
                 "cancer_type": code,
                 "values": shown,
                 "not_validated": [k for k in shown if not self.values[k].validated],
+                "not_ranked_coverage_too_low": withheld,
             }
         )

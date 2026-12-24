@@ -10,13 +10,15 @@ from onca.evolution.paths import CancerTypePath, EvolutionPaths, TierEvent, wils
 
 def patch_luad_path(monkeypatch: pytest.MonkeyPatch) -> None:
     def tier(event_id: str, kind: str, which: str) -> TierEvent:
-        low, high = wilson(10, 20)  # a real timed n, so departures can recover it
+        # Real timed counts, so departures can recover them; "after" is clearly after.
+        k = 16 if which == "after" else 10
+        low, high = wilson(k, 20)
         return TierEvent.model_validate(
             {
                 "event_id": event_id,
                 "kind": kind,
                 "tier": which,
-                "fraction_in_tier": 0.5,
+                "fraction_in_tier": k / 20,
                 "ci_low": low,
                 "ci_high": high,
                 "prevalence": 0.4,

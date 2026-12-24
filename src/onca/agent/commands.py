@@ -99,6 +99,7 @@ def report_command(
         raise typer.Exit(code=1) from exc
     gate = make_gate(preview)
     gate.protect(str(results_path), str(results_path.resolve()), results_path.name)
+    gate.withhold_imported(results_path)
     snap = _Snapshot(gate)
     target = out or results_path.parent
     own = [n for n in REPORT_FILES if (p := target / n).exists() and not is_onca_report(p)]

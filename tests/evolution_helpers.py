@@ -20,7 +20,7 @@ def tier(event_id: str, kind: str, which: str, prevalence: float) -> TierEvent:
             "kind": kind,
             "tier": which,
             "fraction_in_tier": 0.5,
-            "ci_low": 0.3,
+            "ci_low": 0.51,
             "ci_high": 0.7,
             "prevalence": prevalence,
             "n_with_event": 20,

@@ -391,6 +391,11 @@
           ],
           "title": "Percentile"
         },
+        "percentile_withheld": {
+          "default": false,
+          "title": "Percentile Withheld",
+          "type": "boolean"
+        },
         "reason": {
           "anyOf": [
             {

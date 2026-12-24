@@ -11,9 +11,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from onca.evolution.model import EventKind, PathEvent
-from onca.evolution.paths import CancerTypePath, TierEvent, timed_votes
+from onca.evolution.paths import CancerTypePath, TierEvent, confident_timing, timed_votes
 
-CONFIDENT_CI_LOW = 0.5
 UNCOMMON_PREVALENCE = 0.10
 COMMON_PREVALENCE = 0.20
 
@@ -84,10 +83,6 @@ class Departures(BaseModel):
     type_gain_timing: list[TypeGainTiming]
 
 
-def _confident(t: TierEvent) -> bool:
-    return t.ci_low > CONFIDENT_CI_LOW
-
-
 def _gain_timing(t: TierEvent, n_doubled: int) -> TypeGainTiming:
     n_timed = timed_votes(t)
     on_tier = round(t.fraction_in_tier * n_timed)
@@ -114,7 +109,7 @@ def compute_departures(
     matches: list[str] = []
     for e in timed:
         t = by_id.get(e.event_id)
-        if t is None or t.kind != e.kind or not _confident(t) or e.label == "ambiguous":
+        if t is None or t.kind != e.kind or not confident_timing(t) or e.label == "ambiguous":
             continue
         if e.label == t.tier:
             matches.append(e.event_id)
@@ -153,7 +148,7 @@ def compute_departures(
     for t in path.events:
         if t.kind == "gain":
             gain_timing.append(_gain_timing(t, path.n_doubled))
-        if t.kind not in TIMED_KINDS or not _confident(t):
+        if t.kind not in TIMED_KINDS or not confident_timing(t):
             continue
         mine = have.get(t.event_id)
         status: PlacementStatus

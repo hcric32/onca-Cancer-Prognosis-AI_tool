@@ -285,8 +285,8 @@ def _stray_digits(text: str, genes: frozenset[str]) -> bool:
     rest = SLOT.sub(" ", text)
     for pattern in _ALLOWED_TOKENS:
         rest = pattern.sub(" ", rest)
-    if (pattern := _gene_pattern(genes)) is not None:
-        rest = pattern.sub(" ", rest)
+    if (symbols := _gene_pattern(genes)) is not None:
+        rest = symbols.sub(" ", rest)
     return re.search(r"[0-9]", rest) is not None
 
 

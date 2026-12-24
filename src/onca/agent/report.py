@@ -570,8 +570,9 @@ def claim_links(
     for target in order:
         label = labels[target]
         if target in genes:
-            title, _, fig = label.partition(", Fig ")
-            label = f"{', '.join(genes[target])} ({title})" + (f", Fig {fig}" if fig else "")
+            title, _, number = label.partition(", Fig ")
+            label = f"{', '.join(genes[target])} ({title})"
+            label += f", Fig {number}" if number else ""
         links.append(RenderedLink(finding_id=target, label=label))
     return links
 

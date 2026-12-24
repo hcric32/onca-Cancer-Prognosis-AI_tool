@@ -611,8 +611,8 @@ def _named_level(
     levels = sorted({display("copy_number", x) for x in lows}, key=float)
     level = levels[0] if len(levels) == 1 else f"{levels[0]}-{levels[-1]}"
     cutoff = display("copy_number", min(cutoffs) if kind == "amplification" else max(cutoffs))
-    margin = margin_text(min(margins), "copies", signed=True)
-    return level, cutoff, margin, borderline
+    smallest = margin_text(min(margins), "copies", signed=True)
+    return level, cutoff, smallest, borderline
 
 
 def _arm_scale(

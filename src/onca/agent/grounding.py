@@ -164,6 +164,11 @@ REMOVAL_REASONS = frozenset(
         MISPLACED_VALUE,
     }
 )
+# Shown once in a chat answer when a removed claim mentioned prognosis, treatment or similar.
+REFUSAL = (
+    "Onca only describes copy-number findings. It can't assess prognosis or diagnosis, "
+    "or advise on treatment."
+)
 # A small set of typographic characters is mapped to ASCII; anything else outside printable
 # ASCII makes the claim unsupported (claims are English prose; this closes every Unicode
 # disguise for digits, spaces, separators and invisible marks at once).
@@ -344,6 +349,21 @@ def _detached_label(text: str) -> str | None:
     return None
 
 
+def _scope_word(t: str) -> str | None:
+    """The first policy word or phrase in the text, or in the text with the punctuation inside
+    words removed."""
+    for variant in (t, _INTRAWORD_PUNCT.sub("", t)):
+        if (m := POLICY.search(variant)) is not None:
+            return m.group(0)
+    return None
+
+
+def mentions_scope(text: str) -> bool:
+    """Whether the text mentions prognosis, diagnosis, treatment or similar: the search the
+    out-of-scope check makes, whatever else is wrong with the text."""
+    return _scope_word(text.translate(_TYPOGRAPHIC)) is not None
+
+
 def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None:
     """(fixed reason, model-derived detail) when the claim must be removed, else None."""
     t = _ascii_text(claim.text)
@@ -367,9 +387,8 @@ def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None
         return NUMBER_WORDS, None
     if (label := _detached_label(t)) is not None:
         return DETACHED_LABEL, label
-    for variant in (t, _INTRAWORD_PUNCT.sub("", t)):
-        if (m := POLICY.search(variant)) is not None:
-            return OUT_OF_SCOPE, m.group(0)
+    if (word := _scope_word(t)) is not None:
+        return OUT_OF_SCOPE, word
     if ctx.evolution_words:
         for variant in (t, _INTRAWORD_PUNCT.sub("", t)):
             if (m := EVOLUTION.search(SLOT.sub(" ", variant))) is not None:

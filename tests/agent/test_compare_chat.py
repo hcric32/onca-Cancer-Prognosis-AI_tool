@@ -16,7 +16,7 @@ from onca.agent.compare_chat import (
     load_chat_comparison,
 )
 from onca.agent.egress import EgressBlocked, EgressGate
-from onca.agent.grounding import SLOT, has_model_number
+from onca.agent.grounding import REFUSAL, SLOT, has_model_number
 from onca.agent.model import (
     FakeModel,
     ModelRequest,
@@ -99,6 +99,13 @@ def test_evolution_words_removed(tmp_path: Path) -> None:
     s, _ = _session(_comparison(tmp_path), [final])
     turn = s.ask("Did the met acquire 8q?")
     assert turn.claims == [] and turn.removed[0].reason == "evolutionary claim"
+
+
+def test_comparison_chat_shows_the_refusal(tmp_path: Path) -> None:
+    final = text_response(answer_json(claim("The outlook cannot be assessed.", ["r1"])))
+    s, _ = _session(_comparison(tmp_path), [final])
+    turn = s.ask("Which tumour has the better outlook?")
+    assert turn.claims == [] and turn.closing.count(REFUSAL) == 1
 
 
 def _cite_tool_ref(text: str) -> Callable[[ModelRequest], ModelResponse]:

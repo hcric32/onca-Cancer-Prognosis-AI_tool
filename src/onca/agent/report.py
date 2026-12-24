@@ -407,6 +407,7 @@ def report_context(
         labels="closing_line",
         finding_ids=frozenset(f.id for f in bundle.findings),
         require_link=True,
+        builds=frozenset({str(results.build)}),
     )
     return summary, glossary, ctx
 
@@ -447,7 +448,8 @@ def methods_paragraph(results: AnalysisResults, model: str) -> str:
         f"{results.build}. Tools: {tools}.{ref}{params_text} The narrative was drafted by "
         f"{model}; every "
         "number was inserted by Onca from results.json and every statement was checked by "
-        f"Onca's grounding rules (version {RULESET_VERSION})."
+        f"Onca's grounding rules (version {RULESET_VERSION}). These rules remove many kinds of "
+        "error, not every one: check a statement against the finding it links to."
     )
 
 

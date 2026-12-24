@@ -609,6 +609,7 @@ class ChatSession:
             gene_symbols=panel_symbols(),
             ref_status=dict(self.ref_status),
             labels="closing_line",
+            builds=frozenset({str(self.results.build)}),
         )
 
     def _tools_of(self, cited: str) -> tuple[str, ...]:

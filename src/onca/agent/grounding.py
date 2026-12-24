@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from onca.agent.consistency import contradiction, misplaced_value
 from onca.agent.summaries import RefStatus, Value
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
@@ -121,6 +122,8 @@ OUT_OF_SCOPE = "outside Onca's scope"
 EVOLUTIONARY = "evolutionary claim"
 DETACHED_LABEL = "timing label not next to its event"
 NO_LINK = "no link to a finding"
+CONTRADICTS = "contradicts the analysis"
+MISPLACED_VALUE = "value beside another item's name"
 LINK_VALUE_PREFIXES = ("typepanel:", "subclonal:", "evolution.")
 REMOVAL_REASONS = frozenset(
     {
@@ -135,6 +138,8 @@ REMOVAL_REASONS = frozenset(
         EVOLUTIONARY,
         DETACHED_LABEL,
         NO_LINK,
+        CONTRADICTS,
+        MISPLACED_VALUE,
     }
 )
 # A small set of typographic characters is mapped to ASCII; anything else outside printable
@@ -213,6 +218,8 @@ class GroundingContext:
     evolution_words: bool = False
     finding_ids: frozenset[str] = frozenset()
     require_link: bool = False
+    # The genome builds of the analyses the claims are about; empty: not checked.
+    builds: frozenset[str] = frozenset()
 
     @property
     def citable(self) -> frozenset[str]:
@@ -343,6 +350,10 @@ def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None
         for variant in (t, _INTRAWORD_PUNCT.sub("", t)):
             if (m := EVOLUTION.search(SLOT.sub(" ", variant))) is not None:
                 return EVOLUTIONARY, m.group(0)
+    if (vid := misplaced_value(t, ctx.gene_symbols)) is not None:
+        return MISPLACED_VALUE, vid
+    if (what := contradiction(t, ctx.values, ctx.gene_symbols, ctx.builds)) is not None:
+        return CONTRADICTS, what
     return None
 
 

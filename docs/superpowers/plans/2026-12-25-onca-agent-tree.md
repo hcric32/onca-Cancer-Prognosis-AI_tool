@@ -57,9 +57,9 @@
 - Consumes: a request, and the path of a saved diff.
 - Produces: findings, each `severity (important/minor) | file:line | what goes wrong, with an example input | suggested change`; or "No findings" plus what was read.
 
-- [ ] **Step 1:** Write the file. `tools: Read, Grep, Glob`; `model: inherit`. It reviews only the change, reads the surrounding code before claiming a fault, and says which findings it could not confirm.
-- [ ] **Step 2: Trial.** Give it a scratch diff with two planted bugs and one harmless oddity. Expected: both bugs found with correct lines; the oddity not marked important.
-- [ ] **Step 3:** Show Harry; commit.
+- [x] **Step 1:** Write the file. `tools: Read, Grep, Glob`; `model: inherit`. It reviews only the change, reads the surrounding code before claiming a fault, and says which findings it could not confirm.
+- [x] **Step 2: Trial.** Give it a scratch diff with two planted bugs and one harmless oddity. Expected: both bugs found with correct lines; the oddity not marked important.
+- [x] **Step 3:** Show Harry; commit.
 
 ### Task 3: The science and safety adviser
 

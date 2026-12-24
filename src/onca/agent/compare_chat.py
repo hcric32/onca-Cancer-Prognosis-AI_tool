@@ -598,7 +598,8 @@ class ComparisonSession(ChatSession):
         ).model_dump_json()
 
     def _context(self) -> GroundingContext:
-        return replace(super()._context(), evolution_words=True)
+        builds = frozenset(str(t.results.build) for t in self.tumours)
+        return replace(super()._context(), evolution_words=True, builds=builds)
 
     def _evolution_reading(self, vid: str) -> EvolutionReading | None:
         """The reading of the tumour a value id belongs to (`B:evolution.label.8q_gain` is

@@ -14,11 +14,12 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from onca.agent.consistency import contradiction, misplaced_value
 from onca.agent.summaries import RefStatus, Value
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
 
-RULESET_VERSION = "6"
+RULESET_VERSION = "7"
 SLOT = re.compile(r"\{([A-Za-z0-9_.:\-]+)\}")
 # "genome_state", "reference_comparison" and "caveats" stay so older report.json files load.
 Section = Literal[
@@ -29,24 +30,29 @@ Kind = Literal["observation", "interpretation"]
 _CHR = r"(?:[1-9]|1[0-9]|2[0-2]|X)"
 # A chromosome number may not be followed by another number or a percentage.
 _CHR_N = _CHR + r"(?!\s*(?:[%.,]?[0-9]|%|per\s*cent|percent))\b"
+# Between two chromosome numbers: ",", "and", "or", "to", "-", or a comma before "and" / "or".
+_CHR_JOIN = r"(?:\s*,\s*(?:and|or)\s+|\s*(?:,|and|or|to|-)\s*)"
 _ALLOWED_TOKENS = (
     re.compile(r"\bCX[0-9]{1,2}\b", re.ASCII),
     re.compile(r"\b" + _CHR + r"[pq]\b", re.ASCII),
     re.compile(
-        r"\bchromosomes?\s+" + _CHR_N + r"(?:\s*(?:,|and|or|to|-)\s*" + _CHR_N + r")*",
+        r"\bchromosomes?\s+" + _CHR_N + r"(?:" + _CHR_JOIN + _CHR_N + r")*",
         re.ASCII | re.I,
     ),
     re.compile(r"\b(?:GRCh3[78]|hg19|hg38)\b", re.ASCII),
     # Figure names (fig1 to fig4) that chat's draw tool reports.
     re.compile(r"\bfig[1-4]\b", re.ASCII),
 )
-_GENE_LIKE = re.compile(r"\b[A-Z][A-Z0-9-]*[0-9][A-Z0-9-]*\b", re.ASCII)
 _NUMBER_WORDS = re.compile(
     r"\b(?:(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|"
     r"fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|"
     r"eighty|ninety|hundred|thousand|million|billion|zero|dozen)(?:s|th|ths|fold)?|"
     r"fifth|fifths|eighth|eighths|ninth|ninths|twelfth|twelfths|twentieth|"
-    r"percent|per\s+cent|half|halves|quarters?|thirds?|twice|thrice|\w+fold)\b",
+    r"percent|per\s+cent|half|halves|quarters?|thirds?|twice|thrice|\w+fold|"
+    # Counts and multiples without a number word. "One", "both", "single" and "most" stay
+    # allowed: they also carry definitions ("one parental copy", "most of the arm").
+    r"couple\s+of|handful|pairs?\s+of\s+(?:arms?|genes?|regions?|segments?|signatures?|events?)|"
+    r"tripl(?:ed|es|ing)|trebl(?:ed?|es|ing)|quadrupl(?:ed?|es|ing))\b",
     re.I,
 )
 # Between the words of a multi-word policy phrase: any run of non-alphanumerics, or none.
@@ -67,7 +73,32 @@ POLICY = re.compile(
     r"malignan\w*|benign|metasta\w*|syndrome|pathogenic|"
     r"(?:high|low|poor|favou?rable)" + _SEP + r"risk\w*|"
     # Prognosis by another name (Harry, 2026-12-09): outlook, aggression, danger, lethality.
-    r"outlook\w*|aggressiv\w*|\w*danger\w*|lethal\w*|deadl\w*|fatal\w*)\b",
+    r"outlook\w*|aggressiv\w*|\w*danger\w*|lethal\w*|deadl\w*|fatal\w*|"
+    # The same in plain paraphrase (review REP-7): how long or well people live, how a cancer
+    # grows, spreads, comes back or runs its course, its grade or stage.
+    r"(?:bad|poor|good|better|worse|grim|(?:un)?favou?rable)" + _SEP + r"(?:prospects?|course)|"
+    r"(?:clinical|disease)" + _SEP + r"course|"
+    r"(?:short|long)\w*" + _SEP + r"(?:lives|life|lifespans?)|lifespans?|life" + _SEP + r"spans?|"
+    r"li(?:ve[sd]?|ving)" + _SEP + r"(?:\w+" + _SEP + r")?(?:short|long)(?:er)?|"
+    r"deaths?(?<!cell death)(?<!cell-death)|dying|die[sd]?|fare[sd]?|incurabl\w*|remission\w*|"
+    r"palliat\w*|(?:chances?|odds)" + _SEP + r"of" + _SEP + r"(?:recover\w*|living)|"
+    r"(?:high|low|intermediate)" + _SEP + r"grade|"
+    r"(?:advanced|late|early)" + _SEP + r"stage" + _SEP + r"(?:cancers?|tumou?rs?|diseases?)|"
+    r"sever\w*" + _SEP + r"(?:cancers?|diseases?|illness\w*)|"
+    r"(?:fast\w*|rapid\w*|quick\w*|slow\w*)" + _SEP + r"grow\w*|"
+    r"grow\w*" + _SEP + r"(?:\w+" + _SEP + r")?(?:fast\w*|rapid\w*|quick\w*|slow\w*)|"
+    r"(?:may|might|will|could|likely" + _SEP + r"to|tends?" + _SEP + r"to)" + _SEP + r"(?:recur|"
+    r"spread|progress|come" + _SEP + r"back|worsen)|"
+    r"(?:early|late|risk" + _SEP + r"of|likely|(?:cancer|tumou?r|disease))" + _SEP + r"recurrence|"
+    r"disease" + _SEP + r"progression|progression" + _SEP + r"free|disease" + _SEP + r"free|"
+    r"time" + _SEP + r"to" + _SEP + r"(?:progression|recurrence)|"
+    # Treatment in plain paraphrase.
+    r"target(?:ed|ing)"
+    + _SEP
+    + r"(?:agents?|medicines?|approach\w*|options?)|blockades?|blockers?|"
+    r"antagonists?|agonists?|antibod\w*|vaccin\w*|vulnerabilit\w*|vulnerable" + _SEP + r"to|"
+    r"patients?" + _SEP + r"(?:\w+" + _SEP + r")?benefit\w*|"
+    r"predict\w*" + _SEP + r"(?:\w+" + _SEP + r")?benefit\w*)\b",
     re.I,
 )
 # Words that assert how a change arose or when; the comparison chat removes them (spec §5).
@@ -91,6 +122,8 @@ OUT_OF_SCOPE = "outside Onca's scope"
 EVOLUTIONARY = "evolutionary claim"
 DETACHED_LABEL = "timing label not next to its event"
 NO_LINK = "no link to a finding"
+CONTRADICTS = "contradicts the analysis"
+MISPLACED_VALUE = "value beside another item's name"
 LINK_VALUE_PREFIXES = ("typepanel:", "subclonal:", "evolution.")
 REMOVAL_REASONS = frozenset(
     {
@@ -105,6 +138,8 @@ REMOVAL_REASONS = frozenset(
         EVOLUTIONARY,
         DETACHED_LABEL,
         NO_LINK,
+        CONTRADICTS,
+        MISPLACED_VALUE,
     }
 )
 # A small set of typographic characters is mapped to ASCII; anything else outside printable
@@ -183,6 +218,8 @@ class GroundingContext:
     evolution_words: bool = False
     finding_ids: frozenset[str] = frozenset()
     require_link: bool = False
+    # The genome builds of the analyses the claims are about; empty: not checked.
+    builds: frozenset[str] = frozenset()
 
     @property
     def citable(self) -> frozenset[str]:
@@ -232,11 +269,24 @@ def _slot_boundaries_ok(text: str) -> bool:
     return True
 
 
+@cache
+def _gene_pattern(genes: frozenset[str]) -> re.Pattern[str] | None:
+    """The known gene symbols that hold a digit, longest first ("NKX2-1" before any part of
+    it), each standing alone: a hyphen may follow ("CDK4-amplified"), a letter or digit not."""
+    names = sorted((g for g in genes if re.search(r"[0-9]", g)), key=lambda g: (-len(g), g))
+    if not names:
+        return None
+    return re.compile(
+        r"(?<![A-Za-z0-9])(?:" + "|".join(map(re.escape, names)) + r")(?![A-Za-z0-9])"
+    )
+
+
 def _stray_digits(text: str, genes: frozenset[str]) -> bool:
     rest = SLOT.sub(" ", text)
     for pattern in _ALLOWED_TOKENS:
         rest = pattern.sub(" ", rest)
-    rest = _GENE_LIKE.sub(lambda m: " " if m.group(0) in genes else m.group(0), rest)
+    if (symbols := _gene_pattern(genes)) is not None:
+        rest = symbols.sub(" ", rest)
     return re.search(r"[0-9]", rest) is not None
 
 
@@ -300,6 +350,10 @@ def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None
         for variant in (t, _INTRAWORD_PUNCT.sub("", t)):
             if (m := EVOLUTION.search(SLOT.sub(" ", variant))) is not None:
                 return EVOLUTIONARY, m.group(0)
+    if (vid := misplaced_value(t, ctx.gene_symbols)) is not None:
+        return MISPLACED_VALUE, vid
+    if (what := contradiction(t, ctx.values, ctx.gene_symbols, ctx.builds)) is not None:
+        return CONTRADICTS, what
     return None
 
 

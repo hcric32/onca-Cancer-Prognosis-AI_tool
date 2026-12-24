@@ -6,6 +6,8 @@ import re
 from functools import cache
 from pathlib import Path
 
+import pytest
+
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.model import EvidenceBundle, Finding, Sensitivity
 from onca.findings_display import (
@@ -312,6 +314,9 @@ def test_status_word_replaces_inline_tags() -> None:
     for results, bundle in (_busy(), _focal_amp(), _arm_amp()):
         for e in _entries(build_findings(bundle, results)):
             if e.finding_id == "genes_unchanged":
+                continue
+            if e.evidence.startswith("skipped — "):
+                assert e.status == ""  # no result, so nothing to call validated (REP-12)
                 continue
             assert "(not validated)" not in e.evidence
             assert e.status.startswith(
@@ -1401,3 +1406,274 @@ def test_region_trace_has_no_nested_brackets() -> None:
     assert g.call_text() == (
         "gain, segments differ: 74% of the gene at 2.00, the rest at 10.00 and 15.00"
     )
+
+
+# ---- review 2026-12: REP-3, the share shown is the change that left the arm uncalled ------
+
+
+def test_uncalled_arm_shows_the_larger_change_not_the_first_genes() -> None:
+    # 8% lost is below the 20% neutral cutoff; the 55% gained is why the arm is not called.
+    results, bundle = _focal_amp()
+    bundle = _with_other_genes(bundle, ["TP53"], state="loss")
+    bundle = _arm_row(
+        bundle, "17p", call="not_called", gained_fraction="0.55", lost_fraction="0.08"
+    )
+    evidence = _entry(build_findings(bundle, results), "genes_other:17").evidence
+    assert "17p (arm not called: 55% gained, between cutoffs): TP53 loss 1.00" in evidence
+    assert "8% lost" not in evidence
+
+
+def test_region_on_an_uncalled_arm_shows_the_larger_change() -> None:
+    # An amplified region on an arm left uncalled by its losses.
+    text = _region_on_arm(
+        "not_called",
+        call="not_called",
+        gained_fraction="0.03",
+        lost_fraction="0.6",
+        margin="-0.2",
+        covered_fraction="1",
+    )
+    assert "on 6p, which is not called (60% lost, between cutoffs)" in text
+    assert "3% gained" not in text
+
+
+# ---- review 2026-12: REP-1, a whole-arm region that holds a true focal peak --------------
+
+
+def _whole_arm(*arms: tuple[str, float], peak: tuple[str, float] | None = None) -> TumourProfile:
+    """Autosomes at 1+1, each named arm at a copy number, and `peak` (gene, copies) 200 kb
+    either side of the gene."""
+    from onca.annotation import arms as arm_table
+    from onca.annotation import gene_panel
+
+    build = GenomeBuild.GRCH38
+    spans = {a.name: a for a in arm_table(build)}
+    pieces: dict[str, list[tuple[int, int, float]]] = {}
+    for name, cn in arms:
+        a = spans[name]
+        end = chromosome_length(build, a.chromosome) if name.endswith("q") else a.end
+        cuts = [(a.start, end, cn)]
+        if peak is not None:
+            g = next(x for x in gene_panel(build) if x.gene == peak[0])
+            lo, hi = g.start - 200_000, g.end + 200_000
+            if g.chromosome == a.chromosome and a.start < lo and hi < end:
+                cuts = [(a.start, lo - 1, cn), (lo, hi, peak[1]), (hi + 1, end, cn)]
+        pieces.setdefault(a.chromosome, []).extend(cuts)
+    return _with_pieces(pieces)
+
+
+def _region_entry_of(profile: TumourProfile) -> FindingEntry:
+    results, bundle = run_analysis_with_evidence(
+        profile, default_tools(FakeBackend()), sensitivity=False
+    )
+    regions = [e for e in _entries(build_findings(bundle, results)) if e.arm_scale is not None]
+    assert len(regions) == 1
+    return regions[0]
+
+
+def test_whole_arm_region_with_a_focal_peak_names_the_peak_and_its_genes() -> None:
+    entry = _region_entry_of(_whole_arm(("17q", 5.0), peak=("ERBB2", 40.0)))
+    text = entry.arm_scale
+    assert text is not None and "not a focal amplification" not in text
+    assert text.startswith("spans 100% of 17q: an arm-level gain to 5.00 copies at this ploidy")
+    # CDK12 starts below the 40-copy segment; the other three lie wholly inside it.
+    assert text.endswith(
+        ", with 1 higher segment inside it, at 40.00 copies: CDK12 (partly), ERBB2, GRB7, IKZF3"
+    )
+    assert "5.00-40.00" not in text
+
+
+def test_whole_chromosome_region_gives_each_arm_its_own_level() -> None:
+    # Both arms are one region across the centromere, at 5 and 12 copies: neither is focal.
+    profile = _with_pieces({"17": [(1, 27_400_000, 5.0), (27_400_001, 83_257_441, 12.0)]})
+    text = _region_entry_of(profile).arm_scale
+    assert text is not None
+    assert "of 17p and 100% of 17q: arm-level gains to 5.00 and 12.00 copies" in text
+    assert text.endswith(", not a focal amplification")
+
+
+def test_focal_peak_on_the_other_arm_of_a_whole_chromosome_region_is_not_hidden() -> None:
+    from onca.annotation import gene_panel
+
+    g = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "ERBB2")
+    lo, hi = g.start - 200_000, g.end + 200_000
+    profile = _with_pieces({"17": [(1, lo - 1, 5.0), (lo, hi, 40.0), (hi + 1, 83_257_441, 5.0)]})
+    text = _region_entry_of(profile).arm_scale
+    assert text is not None and "not a focal amplification" not in text
+    assert "at 40.00 copies: CDK12 (partly), ERBB2" in text
+
+
+def test_higher_segment_without_a_panel_gene_says_so() -> None:
+    # 6p at 8 copies with 100 kb at 20 copies in a stretch of 6p that holds no panel gene.
+    profile = _with_pieces(
+        {"6": [(1, 50_000_000, 8.0), (50_000_001, 50_100_000, 20.0), (50_100_001, ARM_6P_END, 8.0)]}
+    )
+    text = _region_entry_of(profile).arm_scale
+    assert text is not None
+    assert text.endswith(", with 1 higher segment inside it, at 20.00 copies (no panel gene in it)")
+
+
+# ---- review 2026-12: REP-4, unmeasured and unassessed chromosomes are not "quiet" --------
+
+
+def _quiet_view(specs: list[SegmentSpec]) -> FindingsView:
+    results, bundle = run_analysis_with_evidence(
+        make_profile(specs), default_tools(FakeBackend()), sensitivity=False
+    )
+    return build_findings(bundle, results)
+
+
+def _flat_specs(skip: tuple[str, ...] = ()) -> list[SegmentSpec]:
+    return [
+        (c, 1, chromosome_length(GenomeBuild.GRCH38, c), 2.0, 1.0, 1.0)
+        for c in AUTOSOMES
+        if c not in skip
+    ]
+
+
+def test_chromosome_without_segments_is_no_data_not_quiet() -> None:
+    view = _quiet_view(_flat_specs(skip=("3",)))
+    assert "3" not in view.quiet_chromosomes
+    assert view.quiet_lines[0] == (
+        "No arm, region or named gene called on: 1, 2, "
+        + ", ".join(c for c in AUTOSOMES if int(c) > 3)
+    )
+    assert "No data (no segment covers them): 3, X" in view.quiet_lines
+
+
+def test_x_is_named_as_not_assessed_for_arms_and_gains_or_losses() -> None:
+    x = chromosome_length(GenomeBuild.GRCH38, "X")
+    view = _quiet_view([*_flat_specs(), ("X", 1, x, 3.0, 2.0, 1.0)])
+    assert view.quiet_chromosomes == list(AUTOSOMES)
+    assert view.quiet_lines[1:] == [
+        "X: no amplified or deep-deleted region or gene; arm calls and gene gain or loss calls "
+        "are not made there"
+    ]
+
+
+def test_uncalled_arms_of_quiet_chromosomes_are_named() -> None:
+    # 5q spans 51,400,001-181,538,259 (130,138,259 bases). Its first 58,600,000 bases have one
+    # copy: 45%. 21q (13,000,001-46,709,983) is covered over 10,000,000 of 33,709,983: 30%.
+    five = [
+        ("5", 1, 51_400_000, 2.0, 1.0, 1.0),
+        ("5", 51_400_001, 110_000_000, 1.0, 1.0, 0.0),
+        ("5", 110_000_001, 181_538_259, 2.0, 1.0, 1.0),
+    ]
+    specs = [*_flat_specs(skip=("5", "21")), *five, ("21", 30_000_001, 40_000_000, 2.0, 1.0, 1.0)]
+    results, bundle = run_analysis_with_evidence(
+        make_profile(specs), default_tools(FakeBackend()), sensitivity=False
+    )
+    # The panel's genes on 5q are lost, so they give chr5 an entry; without them it is quiet.
+    findings = [f for f in bundle.findings if f.id != "genes_other:5"]
+    view = build_findings(bundle.model_copy(update={"findings": findings}), results)
+    assert {"5", "21"} <= set(view.quiet_chromosomes)
+    assert (
+        "Arms not called on these chromosomes: 5q (45% lost, between cutoffs); "
+        "21q (only 30% covered)"
+    ) in view.quiet_lines
+
+
+def test_no_arm_calls_at_all_is_not_reported_as_no_arm_called() -> None:
+    # 5 Mb of each chromosome: the aneuploidy tool is skipped, so no arm was tested.
+    view = _quiet_view([(c, 30_000_001, 35_000_000, 2.0, 1.0, 1.0) for c in AUTOSOMES])
+    assert view.quiet_lines[0].startswith(
+        "No region or named gene called (arm calls were not made) on: 1, 2, 3"
+    )
+    assert not any("No arm, region" in x for x in view.quiet_lines)
+
+
+# ---- review 2026-12: TOOL-3 display and REP-12, skipped tools and low coverage -----------
+
+
+def _five_mb() -> list[SegmentSpec]:
+    """5 Mb of every autosome at 1+1: 110 Mb of the 2,875 Mb of autosomes, 4%."""
+    return [(c, 30_000_001, 35_000_000, 2.0, 1.0, 1.0) for c in AUTOSOMES]
+
+
+def test_skipped_aneuploidy_has_an_entry_with_its_reason() -> None:
+    entry = _entry(_quiet_view(_five_mb()), "aneuploidy")
+    assert entry.title == "Arm-level aneuploidy"
+    assert entry.evidence.startswith("skipped — No chromosome arm could be called")
+    assert entry.status == "" and entry.figures == [] and entry.detail == []
+
+
+def test_skipped_tools_show_the_local_reason_and_no_status() -> None:
+    specs: list[SegmentSpec] = [
+        (c, 1, chromosome_length(GenomeBuild.GRCH38, c), 2.0, None, None) for c in AUTOSOMES
+    ]
+    view = _quiet_view(specs)
+    genome = [e.finding_id for e in view.groups[0].entries]
+    # Each skipped tool stands where its result would: LOH after wGII, signatures after arms.
+    assert genome == [
+        "ploidy",
+        "wgd",
+        "fga",
+        "wgii",
+        "loh",
+        "aneuploidy_score",
+        "cin_signatures",
+        "genes_unchanged",
+    ]
+    for finding_id in ("wgd", "loh", "cin_signatures"):
+        entry = _entry(view, finding_id)
+        assert entry.status == ""
+        assert entry.evidence.startswith("skipped — ")
+        assert "Local reason" not in entry.evidence and "local results only" not in entry.evidence
+    assert _entry(view, "wgd").evidence.startswith("skipped — Requires allele-specific copy number")
+
+
+def test_low_coverage_is_stated_beside_each_genome_wide_value() -> None:
+    view = _quiet_view(_five_mb())
+    for finding_id in ("ploidy", "fga", "wgii", "homdel_fraction"):
+        assert _entry(view, finding_id).evidence.endswith(
+            "; low coverage: segments cover 4% of the autosomal genome"
+        ), finding_id
+    for finding_id in ("wgd", "loh_fraction"):
+        assert _entry(view, finding_id).evidence.endswith(
+            "; low coverage: segments with known alleles cover 4% of the autosomal genome"
+        ), finding_id
+    assert not any("low coverage" in e.evidence for e in _entries(_quiet_view(_flat_specs())))
+
+
+def test_low_allele_coverage_is_not_said_of_homozygous_deletions() -> None:
+    # Chromosomes 19-22 are not measured (221 of 2,875 Mb) and 1 and 2 have total copy number
+    # only (491 Mb): segments cover 92%, segments with known alleles 75%.
+    specs: list[SegmentSpec] = [
+        (c, s, e, t, None, None) if c in ("1", "2") else (c, s, e, t, a, b)
+        for c, s, e, t, a, b in _flat_specs(skip=("19", "20", "21", "22"))
+    ]
+    view = _quiet_view(specs)
+    assert _entry(view, "loh_fraction").evidence == (
+        "0%; low coverage: segments with known alleles cover 75% of the autosomal genome"
+    )
+    assert _entry(view, "homdel_fraction").evidence == "0%"
+
+
+def test_a_score_from_few_arms_says_how_many_were_called() -> None:
+    # Only chromosomes 1 and 2 are measured: 4 of the 39 arms.
+    specs = [x for x in _flat_specs() if x[0] in ("1", "2")]
+    entry = _entry(_quiet_view(specs), "aneuploidy_score")
+    assert entry.evidence == "0; only 4 of 39 arms could be called"
+
+
+@pytest.mark.parametrize(
+    ("point", "sign", "words"),
+    [
+        # "or below" may never name a value above the point, nor "or above" one below it.
+        (2.41669, -1, "at ploidy 2.4166 or below"),
+        (2.41661, 1, "at ploidy 2.4167 or above"),
+        (2.499996, -1, "at ploidy 2.4999 or below"),
+        (2.500004, 1, "at ploidy 2.5001 or above"),
+        (2.50003, -1, "at ploidy 2.5 or below"),
+        # exact values and points tested just past a cutoff read as before
+        (2.5, -1, "at ploidy 2.50 or below"),
+        (2.415, 1, "at ploidy 2.415 or above"),
+        (1.4999, -1, "just below ploidy 1.50"),
+        (2.5001, 1, "just above ploidy 2.50"),
+        (0.1 + 0.2, 1, "at ploidy 0.30 or above"),
+    ],
+)
+def test_flip_words_never_round_past_the_point(point: float, sign: int, words: str) -> None:
+    from onca.findings_display import flip_words
+
+    assert flip_words(point, sign, "ploidy ") == words

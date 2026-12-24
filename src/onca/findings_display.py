@@ -7,6 +7,7 @@ checks whether a figure file exists; figures are named by number only ("Figure 3
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Sequence
 from typing import Any
@@ -24,10 +25,11 @@ from onca.evidence.explain import (
     status_text,
 )
 from onca.evidence.model import EvidenceBundle, Finding, FlipPoint, Pointer, param_text
-from onca.evidence.placement import gene_arm
-from onca.genome import CHROMOSOMES
+from onca.evidence.placement import PEAK_MARGIN, _weighted_median, gene_arm
+from onca.genome import AUTOSOMES, CHROMOSOMES, autosomal_length
 from onca.precision import display
 from onca.results import AnalysisResults
+from onca.tools.genome_state import LOW_COVERAGE
 
 FIGURE_NAMES: dict[int, str] = {
     1: "genome-wide copy number",
@@ -59,6 +61,9 @@ _GENOME_IDS = (
     "homdel_fraction",
     "aneuploidy_score",
 )
+# A skipped or failed tool has one finding, named by the tool: it stands where its first
+# result would, so a reader sees that the measure is missing and why.
+_SKIPPED_IDS = {"loh_fraction": "loh", "aneuploidy_score": "aneuploidy"}
 _FIGURES_BY_ID: dict[str, list[int]] = {
     "ploidy": [1],
     "fga": [1],
@@ -183,7 +188,8 @@ class FindingGroup(BaseModel):
 
 class FindingsView(BaseModel):
     groups: list[FindingGroup]
-    quiet_chromosomes: list[str]
+    quiet_chromosomes: list[str]  # autosomes with segments and nothing called
+    quiet_lines: list[str] = []  # what the report says about every chromosome without an entry
 
 
 # ---- table values (rows read from disk hold strings) -------------------------------------
@@ -267,6 +273,13 @@ def _detail(f: Finding, extra: Sequence[str] = ()) -> list[str]:
     return [*lines, *extra, f"finding id: {f.id}"]
 
 
+def _local_reason(f: Finding) -> str:
+    """Why a finding has no result: the tool's own reason, without the sentence that stands in
+    for it where the reason may not leave the machine."""
+    reason = f.reason or "no reason recorded"
+    return reason.partition("Local reason: ")[2] or reason
+
+
 def _entry(
     f: Finding,
     *,
@@ -285,8 +298,8 @@ def _entry(
             title=title,
             location=location,
             figures=[],
-            evidence=f"{f.status} — {f.reason or 'no reason recorded'}",
-            status=status_text(f),
+            evidence=f"{f.status} — {_local_reason(f)}",
+            status="",  # there is no result, so there is nothing to call validated
             detail=[],
             genes=[],
         )
@@ -307,7 +320,34 @@ def _entry(
 # ---- genome-wide -------------------------------------------------------------------------
 
 
-def _genome_entry(f: Finding, bundle: EvidenceBundle) -> FindingEntry:
+def _coverage_note(f: Finding, bundle: EvidenceBundle, results: AnalysisResults) -> str:
+    """How little a genome-wide value rests on, when its tool flagged it: the autosomal share
+    the segments cover (for WGD and LOH, the segments with known alleles), or for the
+    aneuploidy score how many arms were called."""
+    tool = next((r for r in results.tool_results.values() if r.tool_name == f.tool), None)
+    if tool is None:
+        return ""
+    if f.id == "aneuploidy_score" and "few_arms_called" in tool.qc_flags:
+        arms = bundle.tables.get("arms", [])
+        n = sum(1 for a in arms if a.get("call") != "not_called")
+        return f"; only {n} of {len(arms)} arms could be called"
+    if "low_genome_coverage" not in tool.qc_flags:
+        return ""
+    alleles = f.id in ("wgd", "loh_fraction")
+    covered = sum(
+        _int(s["end"]) - _int(s["start"]) + 1
+        for s in bundle.tables.get("segments", [])
+        if str(s["chromosome"]) in AUTOSOMES
+        and (not alleles or _num(s.get("minor_cn")) is not None)
+    )
+    share = covered / autosomal_length(results.build)
+    if f.id == "homdel_fraction" and share >= LOW_COVERAGE:
+        return ""  # the flag is about known alleles, which this share does not use
+    what = "segments with known alleles" if alleles else "segments"
+    return f"; low coverage: {what} cover {display('fraction', share)} of the autosomal genome"
+
+
+def _genome_entry(f: Finding, bundle: EvidenceBundle, results: AnalysisResults) -> FindingEntry:
     measured = compact_measured(f, bundle)
     call = (f.call or "").replace("_", " ")
     text = f.display or call
@@ -317,7 +357,7 @@ def _genome_entry(f: Finding, bundle: EvidenceBundle) -> FindingEntry:
         f,
         title=f.title,
         location=GENOME_LOCATION,
-        evidence=text + _cutoff_text(f),
+        evidence=text + _cutoff_text(f) + _coverage_note(f, bundle, results),
         detail=_detail(f),
         bundle=bundle,
     )
@@ -369,8 +409,10 @@ def _subclonal_entry(results: AnalysisResults) -> FindingEntry | None:
 
 def _genome_group(bundle: EvidenceBundle, results: AnalysisResults) -> FindingGroup:
     by_id = {f.id: f for f in bundle.findings}
-    chosen = [by_id[i] for i in _GENOME_IDS if i in by_id] + top_cin(bundle.findings)
-    entries = [_genome_entry(f, bundle) for f in chosen]
+    ids = [i if i in by_id else _SKIPPED_IDS.get(i, i) for i in _GENOME_IDS]
+    chosen = [by_id[i] for i in ids if i in by_id] + top_cin(bundle.findings)
+    chosen += [by_id[i] for i in ("cin_signatures", "gene_cn") if i in by_id]  # not run
+    entries = [_genome_entry(f, bundle, results) for f in chosen]
     if (sub := _subclonal_entry(results)) is not None:
         entries.append(sub)
     if (unchanged := by_id.get("genes_unchanged")) is not None:
@@ -569,34 +611,75 @@ def _named_level(
     levels = sorted({display("copy_number", x) for x in lows}, key=float)
     level = levels[0] if len(levels) == 1 else f"{levels[0]}-{levels[-1]}"
     cutoff = display("copy_number", min(cutoffs) if kind == "amplification" else max(cutoffs))
-    margin = margin_text(min(margins), "copies", signed=True)
-    return level, cutoff, margin, borderline
+    smallest = margin_text(min(margins), "copies", signed=True)
+    return level, cutoff, smallest, borderline
 
 
 def _arm_scale(
-    region: dict[str, Any], level: tuple[str, str, str, bool] | None, bundle: EvidenceBundle
+    region: dict[str, Any],
+    level: tuple[str, str, str, bool] | None,
+    genes: Sequence[GeneTrace],
+    elsewhere: int,
+    bundle: EvidenceBundle,
 ) -> str | None:
-    """The arm-scale flag for an amplification region covering most of one arm."""
+    """The arm-scale flag for an amplification region covering most of an arm: each such arm
+    with its own copy level. A region that also holds segments at least PEAK_MARGIN copies above
+    their arm's level (the rule of the "Contains higher segments" line) names them and their
+    genes; only a region without any is "not a focal amplification". `elsewhere` counts genes the
+    region overlaps that another entry names."""
     chromosome = str(region["chromosome"])
     start, end = _int(region["start"]), _int(region["end"])
-    best: tuple[float, str] | None = None
+    ids = set(_names(region.get("segment_ids")))
+    segments = [
+        (str(s["segment_id"]), _int(s["start"]), _int(s["end"]), cn)
+        for s in bundle.tables.get("segments", [])
+        if str(s["segment_id"]) in ids and (cn := _num(s.get("total_cn"))) is not None
+    ]
+    # (arm, share covered, first base, last base, copy level) of each arm the region covers
+    covered: list[tuple[str, float, int, int, float]] = []
     for arm in bundle.tables.get("arms", []):
-        if str(arm["chromosome"]) != chromosome:
-            continue
         lo, hi = _int(arm["start"]), _int(arm["end"])
-        overlap = min(end, hi) - max(start, lo) + 1
-        share = overlap / (hi - lo + 1)
-        if overlap > 0 and (best is None or share > best[0]):
-            best = (share, str(arm["arm"]))
-    if best is None or best[0] < ARM_SCALE_SHARE:
+        share = (min(end, hi) - max(start, lo) + 1) / (hi - lo + 1)
+        if str(arm["chromosome"]) != chromosome or share < ARM_SCALE_SHARE:
+            continue
+        on_arm = [
+            (cn, float(min(e, hi) - max(s, lo) + 1))
+            for _, s, e, cn in segments
+            if s <= hi and lo <= e
+        ]
+        if on_arm:
+            covered.append((str(arm["arm"]), min(share, 1.0), lo, hi, _weighted_median(on_arm)))
+    if not covered:
         return None
-    spans = f"spans {display('fraction', min(best[0], 1.0))} of {best[1]}"
-    if level is None:
-        return f"{spans}: an arm-level gain at this ploidy, not a focal amplification"
-    copies, cutoff = level[0], level[1]
-    return (
-        f"{spans}: an arm-level gain to {copies} copies at this ploidy (cutoff {cutoff}), "
-        "not a focal amplification"
+    spans = " and ".join(f"{display('fraction', share)} of {arm}" for arm, share, *_ in covered)
+    copies = " and ".join(dict.fromkeys(display("copy_number", x[4]) for x in covered))
+    cutoff = f" (cutoff {level[1]})" if level is not None else ""
+    what = "an arm-level gain" if len(covered) == 1 else "arm-level gains"
+    text = f"spans {spans}: {what} to {copies} copies at this ploidy{cutoff}"
+
+    def level_at(s: int, e: int) -> float:
+        """The copy level of the covered arm the segment lies on (most of it), else the lowest."""
+        overlap, base = max((min(e, hi) - max(s, lo) + 1, cn) for _, _, lo, hi, cn in covered)
+        return base if overlap > 0 else min(x[4] for x in covered)
+
+    higher = {i: cn for i, s, e, cn in segments if cn >= level_at(s, e) + PEAK_MARGIN}
+    if not higher:
+        return f"{text}, not a focal amplification"
+    inside = [
+        g.symbol + ("" if set(g.segment_ids) <= set(higher) else " (partly)")
+        for g in sorted(genes, key=lambda g: (g.start, g.end))
+        if set(g.segment_ids) & set(higher)
+    ]
+    n = len(higher)
+    text += f", with {n} higher {_plural(n, 'segment')} inside it, {'at' if n == 1 else 'up to'} "
+    text += f"{display('copy_number', max(higher.values()))} copies"
+    if not inside:
+        if elsewhere:  # one of those genes may reach in, so do not say there is none
+            return text
+        return f"{text} (no panel gene in {_plural(n, 'it', 'them')})"
+    more = len(inside) - MAX_NAMED_GENES
+    return f"{text}: {', '.join(inside[:MAX_NAMED_GENES])}" + (
+        f" and {more} more (all in Detail)" if more > 0 else ""
     )
 
 
@@ -664,7 +747,9 @@ def _region_entry(f: Finding, bundle: EvidenceBundle) -> tuple[str, FindingEntry
             f"; also overlaps {elsewhere} changed {_plural(elsewhere, 'gene')} named in "
             f"another entry"
         )
-    arm_scale = _arm_scale(region, level, bundle) if kind == "amplification" else None
+    arm_scale = (
+        _arm_scale(region, level, genes, elsewhere, bundle) if kind == "amplification" else None
+    )
     entry = _entry(
         f,
         title=title,
@@ -736,13 +821,10 @@ def _opposite_arm(kind: str, region: dict[str, Any], bundle: EvidenceBundle) -> 
         if call == "not_called":
             row = _arm_row_of(arm, bundle)
             covered = _low_coverage(row)
-            column = "gained_fraction" if same == "gain" else "lost_fraction"
-            share = _num(row.get(column)) if row else None
             if covered is not None:
                 why = f" (only {display('fraction', covered)} covered)"
-            elif share is not None:
-                word = "gained" if same == "gain" else "lost"
-                why = f" ({display('fraction', share)} {word}, between cutoffs)"
+            elif (share := _uncalled_share(row)) is not None:
+                why = f" ({share}, between cutoffs)"
             else:
                 why = ""
             text = f"on {arm}, which is not called{why}"
@@ -836,16 +918,34 @@ def _arm_phrase(arm: str, call: str, state: str, bundle: EvidenceBundle) -> str:
     if call in ("gain", "loss"):
         return f"{arm} (called {call}{borderline})"
     row = _arm_row_of(arm, bundle)
-    column = "gained_fraction" if state in ("gain", "amplification") else "lost_fraction"
-    word = "gained" if column == "gained_fraction" else "lost"
-    share = _num(row.get(column)) if row else None
-    detail = f": {display('fraction', share)} {word}" if share is not None else ""
     if call == "neutral":
+        column = "gained_fraction" if state in ("gain", "amplification") else "lost_fraction"
+        word = "gained" if column == "gained_fraction" else "lost"
+        share = _num(row.get(column)) if row else None
+        detail = f": {display('fraction', share)} {word}" if share is not None else ""
         return f"{arm} (arm called neutral{detail}{borderline})"
     covered = _low_coverage(row)
     if covered is not None:
         return f"{arm} (arm not called: only {display('fraction', covered)} covered{borderline})"
+    larger = _uncalled_share(row)
+    detail = f": {larger}" if larger is not None else ""
     return f"{arm} (arm not called{detail}, between cutoffs{borderline})"
+
+
+def _uncalled_share(row: dict[str, Any] | None) -> str | None:
+    """ "55% gained": the larger of an arm's gained and lost shares, the one its margin uses and
+    so the reason it is not called, whatever the genes named beside it did."""
+    if row is None:
+        return None
+    shares = [
+        (share, word)
+        for column, word in (("gained_fraction", "gained"), ("lost_fraction", "lost"))
+        if (share := _num(row.get(column))) is not None
+    ]
+    if not shares:
+        return None
+    share, word = max(shares, key=lambda x: x[0])
+    return f"{display('fraction', share)} {word}"
 
 
 def _arm_row_of(arm: str, bundle: EvidenceBundle) -> dict[str, Any] | None:
@@ -944,13 +1044,52 @@ def build_findings(bundle: EvidenceBundle, results: AnalysisResults) -> Findings
         )
         for c in called
     ]
-    seen = {
-        str(row["chromosome"])
-        for table in ("arms", "segments")
-        for row in bundle.tables.get(table, [])
-    }
-    quiet = sorted(seen - set(called), key=_chromosome_order)
-    return FindingsView(groups=groups, quiet_chromosomes=quiet)
+    measured = {str(s["chromosome"]) for s in bundle.tables.get("segments", [])}
+    quiet = [c for c in AUTOSOMES if c in measured and c not in called]
+    return FindingsView(
+        groups=groups,
+        quiet_chromosomes=quiet,
+        quiet_lines=_quiet_lines(quiet, measured, called, bundle),
+    )
+
+
+def _quiet_lines(
+    quiet: Sequence[str], measured: set[str], called: Sequence[str], bundle: EvidenceBundle
+) -> list[str]:
+    """What the report says about the chromosomes without an entry. Only an autosome with
+    segments can be quiet; its uncalled arms are named; a chromosome no segment covers has no
+    data; X and Y get no arm calls and no gene gain or loss calls, so they are never quiet."""
+    arms = bundle.tables.get("arms", [])
+    lines = []
+    if quiet:
+        tested = (
+            "No arm, region or named gene called on"
+            if arms
+            else "No region or named gene called (arm calls were not made) on"
+        )
+        lines.append(f"{tested}: {', '.join(quiet)}")
+    uncalled = []
+    for arm in arms:
+        if str(arm["chromosome"]) not in quiet or arm.get("call") != "not_called":
+            continue
+        if (covered := _low_coverage(arm)) is not None:
+            why = f" (only {display('fraction', covered)} covered)"
+        else:
+            share = _uncalled_share(arm)
+            why = f" ({share}, between cutoffs)" if share is not None else ""
+        uncalled.append((str(arm["arm"]), why))
+    if uncalled:
+        named = "; ".join(f"{a}{why}" for a, why in sorted(uncalled, key=lambda x: _arm_key(x[0])))
+        lines.append(f"Arms not called on these chromosomes: {named}")
+    if missing := [c for c in (*AUTOSOMES, "X") if c not in measured]:
+        lines.append(f"No data (no segment covers them): {', '.join(missing)}")
+    lines += [
+        f"{c}: no amplified or deep-deleted region or gene; arm calls and gene gain or loss "
+        "calls are not made there"
+        for c in ("X", "Y")
+        if c in measured and c not in called
+    ]
+    return lines
 
 
 # ---- calls that depend on assumptions ----------------------------------------------------
@@ -1125,7 +1264,7 @@ def _conditions(
 
 def _on_grid(x: float) -> bool:
     """Whether `x` is a two-decimal value (2.50), not one tested just past it (2.5001)."""
-    return abs(x - round(x, 2)) < EPS_TEST / 10
+    return abs(x - round(x, 2)) < 1e-8
 
 
 def flip_words(point: float, sign: int, prefix: str = "") -> str:
@@ -1137,7 +1276,12 @@ def flip_words(point: float, sign: int, prefix: str = "") -> str:
     edge = point - sign * EPS_TEST
     if not _on_grid(point) and _on_grid(edge):
         return f"just {side} {prefix}{edge:.2f}"
-    shown = f"{point:.2f}" if _on_grid(point) else f"{point:.4f}".rstrip("0")
+    if _on_grid(point):
+        return f"at {prefix}{point:.2f} or {side}"
+    # Rounded away from the estimate: every value the words name lies past the flip point.
+    steps = point / EPS_TEST
+    outward = math.ceil(steps - 1e-6) if sign > 0 else math.floor(steps + 1e-6)
+    shown = f"{outward * EPS_TEST:.4f}".rstrip("0")
     return f"at {prefix}{shown} or {side}"
 
 

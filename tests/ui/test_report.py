@@ -207,3 +207,26 @@ def test_report_page_says_when_the_analysis_changed(
     assert '<pre class="report">' in page and CHANGED not in page and UNCHECKED not in page
     (folder / "report.json").unlink()
     assert UNCHECKED in ui_client.get(redirect).text
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_browser_report_that_cannot_be_built_says_so(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    from onca.agent import report as report_mod
+    from onca.ui import routes_report
+
+    def broken(*_: object) -> None:
+        raise report_mod.ReportError("Changed genes missing from the report: MYC")
+
+    make_analysis(tmp_path)
+    fake = use_fake(monkeypatch, [text_response(DRAFT)])
+    if when == "before":  # found while building the fixed part: nothing is sent
+        monkeypatch.setattr(report_mod, "check_report_genes", broken)
+    else:
+        monkeypatch.setattr(routes_report, "write_report", broken)
+    r = ui_client.post(f"/analysis/{NAME}/report")
+    body = poll(ui_client, r.json()["job"], {"done", "failed"})
+    assert body["state"] == "failed" and "MYC" in str(body["error"])
+    assert len(fake.requests) == (0 if when == "before" else 1)
+    assert ("The model call was made" in str(body["error"])) == (when == "after")

@@ -92,7 +92,13 @@ def test_report_renders_numbers_locally_and_records_removals(tmp_path: Path) -> 
 def test_system_prompt_carries_grounding_guidance() -> None:
     assert "plain ASCII" in REPORT_SYSTEM
     assert "single line" in REPORT_SYSTEM
-    assert "space or ordinary punctuation" in REPORT_SYSTEM
+    # the slot rule as the chat states it: what the checks accept (CHAT-09)
+    assert "Put a space before every {slot}" in REPORT_SYSTEM
+    assert "never letters or digits directly against it" not in REPORT_SYSTEM
+    from onca.agent.chat import CHAT_SYSTEM
+
+    rule = REPORT_SYSTEM[REPORT_SYSTEM.index("- Put a space before") :]
+    assert rule[: rule.index("directly against a slot.")] in CHAT_SYSTEM
     assert "treatment, sensitivity, response or resistance" in REPORT_SYSTEM
 
 
@@ -1058,3 +1064,36 @@ def test_first_report_write_that_fails_leaves_nothing(tmp_path: Path) -> None:
     with pytest.raises(OSError):
         write_report(_fake_report(), results, tmp_path, bundle)
     assert [p.name for p in tmp_path.iterdir()] == ["report.html"]
+
+
+def test_prompt_does_not_promise_finding_titles_that_are_not_sent(tmp_path: Path) -> None:
+    ra, fake = agent(tmp_path, GOOD)
+    ra.generate(*_pair())
+    sent = json.dumps(fake.requests[0].messages)
+    assert "Whole-genome doubling: no" not in sent
+    assert "with their titles" not in REPORT_SYSTEM
+
+
+def test_claims_past_the_section_limits_are_removed() -> None:
+    from onca.agent.report import OVER_LIMIT
+
+    _, _, ctx = report_context(*_pair())
+    good = "Ploidy is {ploidy.ploidy}."
+
+    def make(section: str, text: str = good) -> Claim:
+        return Claim(section=section, kind="observation", text=text, citations=["r1", "ploidy"])
+
+    # A claim removed for another reason does not use up a place.
+    claims = [make("summary", "Ploidy is 9."), *[make("summary")] * 7, *[make("direction")] * 5]
+    rendered, removed = ground_report(claims, ctx)
+    assert [c.section for c in rendered] == ["summary"] * 5 + ["direction"] * 4
+    assert [r.reason for r in removed] == ["number not inserted by Onca"] + [OVER_LIMIT] * 3
+
+
+def test_methods_hold_the_validation_details_the_limits_point_to(tmp_path: Path) -> None:
+    ra, _ = agent(tmp_path, GOOD)
+    results, bundle = _pair()
+    doc = report_document(ra.generate(results, bundle), results, bundle)
+    assert any("details under Methods" in x for x in doc.limits)
+    title = results.tool_results["gene_cn"].title
+    assert f"{title}:{gene_cn_call_note()}" in doc.methods

@@ -483,3 +483,38 @@ def test_rerun_profile_keeps_the_exact_supplied_ploidy(env: Path) -> None:
     assert profile.ploidy == 2.00004
     again = run_analysis(profile, default_tools(FakeBackend()))
     assert again.tool_results["gene_cn"].data == results.tool_results["gene_cn"].data
+
+
+def test_report_render_failure_after_the_call_is_a_plain_message(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from onca.agent.report import ReportError
+
+    def broken(*_: object) -> None:
+        raise ReportError("Changed genes missing from the report: MYC")
+
+    results_path = env / "results.json"
+    write_with_bundle(results_path)
+    use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"])))
+    monkeypatch.setattr(commands, "write_report", broken)
+    out = runner.invoke(app, ["report", str(results_path)])
+    assert out.exit_code == 1 and isinstance(out.exception, SystemExit)
+    assert "Report not written" in out.output and "MYC" in out.output
+    assert "The model call was made" in out.output
+
+
+def test_a_report_that_cannot_be_built_is_refused_before_anything_is_sent(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from onca.agent import report as report_mod
+
+    def broken(*_: object) -> None:
+        raise report_mod.ReportError("Changed genes missing from the report: MYC")
+
+    results_path = env / "results.json"
+    write_with_bundle(results_path)
+    fake = use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"])))
+    monkeypatch.setattr(report_mod, "check_report_genes", broken)
+    out = runner.invoke(app, ["report", str(results_path)])
+    assert out.exit_code == 1 and "Report not written" in out.output and "MYC" in out.output
+    assert fake.requests == [] and audit(env).entries() == []

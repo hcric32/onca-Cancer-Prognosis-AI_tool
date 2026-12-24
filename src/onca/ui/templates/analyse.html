@@ -47,6 +47,7 @@
     <input type="text" id="sample" name="sample" value="{{ form.sample }}">
     <select id="sample-picker" hidden aria-label="Samples found in the file"></select>
   </p>
+  <p id="sample-changed" class="banner" role="alert" hidden></p>
   <p>
     <label for="purity">Purity (fraction, 0 to 1; optional)</label><br>
     <input type="text" id="purity" name="purity" value="{{ form.purity }}" inputmode="decimal">

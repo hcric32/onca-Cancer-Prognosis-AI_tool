@@ -332,6 +332,7 @@ def test_failed_analysis_keeps_the_form(ui_client: TestClient) -> None:
         assert f'name="{name}" value="{value}"' in html
     assert 'data-param="arm.gain_offset" value="0.6"' in html
     assert "Choose the file again" in html
+    assert 'id="sample-changed"' in html  # where job.js says that the sample was changed
     # An unknown job gives the empty form.
     assert "selected>GRCh37" not in ui_client.get("/analyse?from=nope").text
 

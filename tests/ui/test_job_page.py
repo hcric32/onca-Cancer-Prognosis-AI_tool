@@ -70,3 +70,14 @@ def test_a_stopped_server_is_said_and_cleared_when_it_answers_again() -> None:
     assert out["during"]["error"] == "Could not reach Onca. Is it still running?"
     assert out["during"]["back"] is None  # the job may still be running
     assert out["after"]["error"] is None and out["after"]["status"] == "Analysing… \n7"
+
+
+def test_choosing_the_file_again_keeps_the_sample_entered() -> None:
+    kept, other, empty = play("kept_sample")
+    assert kept == {"sample": "T2", "picker": "T2", "said": None}
+    assert (other["sample"], other["picker"]) == ("T1", "T1")
+    assert other["said"] == (
+        "This file has no sample named T9. The sample is now T1: check it, and the purity and "
+        "ploidy, before you analyse."
+    )
+    assert empty == {"sample": "T1", "picker": "T1", "said": None}

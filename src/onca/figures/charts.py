@@ -679,7 +679,7 @@ def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
         )
     ]
     height = T.EVOLUTION_ROW_HEIGHT * len(rows) * lines
-    table: alt.LayerChart | alt.Chart = (
+    table: alt.LayerChart | alt.FacetChart | alt.Chart = (
         alt.layer(*layers).properties(width=T.EVOLUTION_TABLE_WIDTH, height=height)
         if body
         else gap_chart(D.Gap(NO_TIMED_EVENTS), opts).properties(width=T.EVOLUTION_TABLE_WIDTH)

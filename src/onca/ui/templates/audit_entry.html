@@ -7,12 +7,14 @@
 <dt>Time</dt><dd>{{ entry.timestamp }}</dd>
 <dt>Command</dt><dd>{{ entry.command }}</dd>
 <dt>Outcome</dt><dd>{{ entry.outcome }}</dd>
-<dt>Model</dt><dd>{{ entry.model }}</dd>
-<dt>Tokens in / out</dt><dd>{{ entry.input_tokens }} / {{ entry.output_tokens }}</dd>
-<dt>Cost (approximate)</dt><dd>{{ cost }}</dd>
+<dt>Model requested</dt><dd>{{ entry.model }}</dd>
+{% if answered %}<dt>Model that answered</dt><dd>{{ answered }}</dd>{% endif %}
+<dt>Tokens in / out</dt><dd>{{ usage.tokens_in }} / {{ usage.tokens_out }}</dd>
+<dt>Cost (approximate)</dt><dd>{{ usage.cost }}</dd>
 {% if entry.reason %}<dt>Reason</dt><dd>{{ entry.reason }}</dd>{% endif %}
 </dl>
-<h2>Request (exactly what was sent)</h2>
+<h2>Request (the content that was sent)</h2>
+{% if request_json is not none %}<p class="muted">All the text that left this computer in this request: instructions, messages and tools. Two things are not shown. The connection may send this same request up to {{ times }} times when the service does not answer. Each request also lets the service answer with another Claude model; the entry for the response names the model that answered.</p>{% endif %}
 {% if request_json is not none %}<pre class="audit-json">{{ request_json }}</pre>{% else %}<p class="muted">No request body is stored for this entry.</p>{% endif %}
 <h2>Response</h2>
 {% if response_json is not none %}<pre class="audit-json">{{ response_json }}</pre>{% else %}<p class="muted">No response is stored for this entry.</p>{% endif %}

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from onca.compare.model import Comparison, ComparisonFile
-from onca.compare.output import VERDICT_WORDS, pair_quality_text, read_comparison
+from onca.compare.output import VERDICT_WORDS, pair_quality_text, read_comparison, status_note
 from onca.compare.tumourset import CompareError
 from onca.figures.data import (
     REBUILD_HINT,
@@ -135,7 +135,7 @@ class ComparisonTables:
 
 def _verdict_text(c: Comparison) -> str:
     word = VERDICT_WORDS[c.verdict] + (f" {c.only_in}" if c.only_in else "")
-    return word + (f", {c.confidence}" if c.confidence else "")
+    return ", ".join(x for x in (word, c.confidence, status_note(c)) if x)
 
 
 def _arm_rows(cf: ComparisonFile, per: dict[str, FigureTables]) -> list[dict[str, Any]]:
@@ -275,6 +275,7 @@ def _gene_rows(
                     "show_name": False,
                     "x": a.offset + mid,
                     "state": side.call,
+                    "altered": side.call in ALTERED,
                     "verdicts": [c.verdict],
                     "pairs": [f"{p.a} and {p.b}: {_verdict_text(c)}"],
                     "head": f"{side.label} - {c.key}: "
@@ -285,14 +286,15 @@ def _gene_rows(
     for g in rows:
         g["verdict"] = _agreed(g.pop("verdicts"))
         g["tooltip"] = "; ".join([g.pop("head"), *g.pop("pairs")])
-    # Names are thinned per tumour and chromosome, altered genes first, as in the
-    # single-tumour figure; the rest stay in the hover text and notes.
+    # Only a gene altered in that tumour is named in its row. Names are thinned per tumour and
+    # chromosome, as in the single-tumour figure; the rest stay in the hover text and notes.
     limit = int(opts["fig.max_gene_labels"])  # type: ignore[call-overload]
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for g in rows:
-        groups.setdefault((g["label"], g["chromosome"]), []).append(g)
+        if g["altered"]:
+            groups.setdefault((g["label"], g["chromosome"]), []).append(g)
     for genes in groups.values():
-        genes.sort(key=lambda g: (g["state"] not in ALTERED, g["symbol"]))
+        genes.sort(key=lambda g: g["symbol"])
         for g in genes[:limit]:
             g["show_name"] = True
     return rows

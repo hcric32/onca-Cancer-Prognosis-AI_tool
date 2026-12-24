@@ -252,3 +252,26 @@ def test_a_differing_arm_gets_its_dot(tmp_path: Path) -> None:
     assert any(r["differs"] and r["arm"] == "17p" for r in rows)
     assert "datum.differs" in text_of(spec)
     vlc.vegalite_to_svg(spec)
+
+
+def test_exported_region_figure_is_true_for_three_tumours(tmp_path: Path) -> None:
+    """CMP-3: m and n share the amplification p lacks; the note is printed on the figure, so it
+    may not say that either has it alone. CMP-6: the calls' status is on the figure too."""
+    text = text_of(specs(tmp_path, {"p": no_amp(), "m": None, "n": None})["fig3"])
+    assert "only in that tumour" not in text
+    assert "solid outline: not in any tumour it was compared with" in text
+    assert "Each tumour is compared with the baseline p only" in text
+    assert "Region calls: not validated" in text
+    pair = text_of(specs(tmp_path / "two", {"p": no_amp(), "m": None})["fig3"])
+    assert "Each tumour is compared with the baseline" not in pair
+
+
+def test_a_gene_is_named_only_where_it_is_altered(tmp_path: Path) -> None:
+    """CMP-10: CCND1 is amplified in p and neutral in m."""
+    spec = specs(tmp_path, {"p": None, "m": no_amp()})["fig3"]
+    genes = {r["label"]: r for r in with_key(spec, "symbol")[0] if r["symbol"] == "CCND1"}
+    assert (genes["p"]["show_name"], genes["p"]["altered"]) == (True, True)
+    assert (genes["m"]["show_name"], genes["m"]["altered"]) == (False, False)
+    (tick,) = [lay for lay in layers_of(spec) if lay["mark"]["type"] == "tick"]
+    assert tick["encoding"]["opacity"]["condition"]["test"] == "datum.altered"
+    assert "faint where it is not" in text_of(spec)

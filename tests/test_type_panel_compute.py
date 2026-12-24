@@ -4,13 +4,15 @@ import json
 from pathlib import Path
 
 from onca import validation_status
+from onca.annotation import arms as genome_arms
 from onca.evidence.build import run_analysis_with_evidence
 from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.results import AnalysisResults, results_json_schema
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION
 from onca.tools.registry import default_tools
 from onca.type_panel import MEASURE_STATUS_KEY, MEASURES, PanelFile, load_type_panel
-from onca.type_panel_compute import TypePanel, amplification_count, compute_type_panel
+from onca.type_panel_compute import ArmBar, TypePanel, amplification_count, compute_type_panel
+from onca.type_panel_display import departures_line
 from tests.evolution.test_display_departures import _reading
 from tests.helpers import busy_profile, make_profile
 from tests.test_cin_signatures import FakeBackend
@@ -106,6 +108,13 @@ def test_custom_params_give_no_row():
         )
         names = [row.measure for row in _compute(results, prof, arms, amp).rows]
         assert measure not in names
+
+
+def test_amplifications_on_x_and_y_are_not_counted():
+    # The TCGA counts are autosomal, so a tumour's X/Y regions must not be compared with them.
+    regions = [{"type": "amplification", "chromosome": c} for c in ("8", "17", "X", "Y")]
+    regions.append({"type": "deep_deletion", "chromosome": "9"})
+    assert amplification_count(regions) == 2
 
 
 def test_unknown_type_gives_message_not_panel():
@@ -210,3 +219,86 @@ def test_arm_loh_uses_displayed_state_not_rounded_ploidy_call():
     assert tp.baseline == 2
     bar = next(a for a in tp.arms if a.arm == "1p")
     assert bar.state == "neutral" and bar.loh is True
+
+
+def _bars_of(over: dict[str, tuple[int, float, float]]) -> dict[str, ArmBar]:
+    """Bars of a 1+1 genome where `over` gives a chromosome's (measured end, major, minor);
+    an end of 0 means the whole chromosome."""
+    specs = []
+    for c in AUTOSOMES:
+        n = chromosome_length(GenomeBuild.GRCH38, c)
+        end, ma, mi = over.get(c, (0, 1.0, 1.0))
+        specs.append((c, 1, end or n, ma + mi, ma, mi))
+    prof = make_profile(specs)
+    results, arms, amp = _run(prof)
+    tp = _compute(results, prof, arms, amp)
+    assert tp.baseline == 2
+    return {a.arm: a for a in tp.arms}
+
+
+def test_gained_arm_with_loh_is_not_copy_neutral():
+    # chr7 at 3+0: one copy above the baseline of 2, so its LOH is not copy-neutral.
+    bars = _bars_of({"7": (0, 3.0, 0.0), "17": (0, 2.0, 0.0)})
+    for arm in ("7p", "7q"):
+        assert bars[arm].state == "gain" and bars[arm].delta == 1.0
+        assert bars[arm].loh is False
+    assert bars["17p"].loh and bars["17q"].loh
+
+
+def test_arm_below_the_minimum_coverage_has_no_state_delta_or_loh():
+    # 3 Mb of chr20 (2+1) and 3 Mb of chr10 (2+0) are far below half of any arm.
+    bars = _bars_of({"20": (3_000_000, 2.0, 1.0), "10": (3_000_000, 2.0, 0.0)})
+    for arm in ("20p", "20q", "10p", "10q"):
+        assert bars[arm].state == "not_called"
+        assert bars[arm].delta is None and bars[arm].loh is False
+    assert bars["1p"].state == "neutral" and bars["1p"].delta == 0.0
+
+
+def test_reason_for_no_departures_count(monkeypatch):
+    n = {c: chromosome_length(GenomeBuild.GRCH38, c) for c in AUTOSOMES}
+    prof = make_profile([(c, 1, n[c], 4.0, 2.0, 2.0) for c in AUTOSOMES])
+    results, arms, amp = _run(prof)
+    # None from a placed tumour means that no label of its arm events is validated.
+    monkeypatch.setattr("onca.type_panel_compute.validated_departure_counts", lambda r: None)
+    placed = _reading()
+    for reading, why in (
+        (placed, "no_validated_label"),
+        (placed.model_copy(update={"departures": None}), None),
+        (placed.model_copy(update={"status": "labels_only"}), "no_path"),
+    ):
+        tp = _compute(results.model_copy(update={"evolution": reading}), prof, arms, amp)
+        assert tp.doubled is True and tp.departures is None
+        assert tp.departures_missing == why
+
+
+def test_custom_doubling_settings_are_marked():
+    # REF-6: as for the percentiles, a tool run with custom settings is not set beside TCGA
+    prof = busy_profile()
+    results, arms, amp = _run(prof)
+    assert _compute(results, prof, arms, amp).doubling_custom is False
+    custom = run_analysis_with_evidence(
+        prof,
+        default_tools(FakeBackend()),
+        cancer_type="BRCA",
+        sensitivity=False,
+        params={"wgd": {"wgd.fraction": 0.1}},
+    )[0]
+    tp = _compute(custom, prof, arms, amp)
+    assert tp.doubling_custom is True
+    assert tp.doubled is custom.tool_results["wgd"].data["wgd"]
+
+
+def test_sparse_doubled_tumour_says_no_arm_could_be_called():
+    specs = [
+        (a.chromosome, a.start, a.start + (a.end - a.start) * 4 // 10, 4.0, 2.0, 2.0)
+        for a in genome_arms(GenomeBuild.GRCH38)
+        if a.chromosome in AUTOSOMES
+    ]
+    prof = make_profile(specs)
+    results = run_analysis_with_evidence(
+        prof, default_tools(FakeBackend()), cancer_type="LUAD", sensitivity=False
+    )[0]
+    tp = results.type_panel
+    assert tp is not None and tp.doubled is True
+    assert (tp.departures, tp.departures_missing) == (None, "no_arm_called")
+    assert "no chromosome arm of this tumour could be called" in departures_line(tp)

@@ -48,7 +48,7 @@ table.rt{border-collapse:collapse;font-size:.9rem}table.rt th,table.rt td{border
 {% endif %}</details>
 {% endif %}</div>
 {% endfor %}{% endfor %}
-{% if doc.findings.quiet_chromosomes %}<p>{{ quiet_prefix }}{{ doc.findings.quiet_chromosomes | join(", ") }}</p>{% endif %}
+{% for t in doc.findings.quiet_lines %}<p>{{ t }}</p>{% endfor %}
 <h2 id="evolution">{{ titles.evolution }}</h2>
 {{ blocks(evolution) }}
 <h2 id="typepanel">{{ doc.panel_title }}</h2>

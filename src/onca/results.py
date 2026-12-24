@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from onca.capability import CapabilityReport
 from onca.evolution.reading import EvolutionReading
@@ -110,6 +110,14 @@ class AnalysisResults(BaseModel):
             "file, where the evidence was not recomputed"
         ),
     )
+
+    @model_validator(mode="after")
+    def _panel_is_for_the_given_type(self) -> AnalysisResults:
+        """Drop a saved comparison with another cancer type: Onca once swapped an unknown type
+        for a similar code (RCC for ACC), so its numbers are for the wrong cancer."""
+        if self.type_panel is not None and self.type_panel.cancer_type != self.cancer_type:
+            self.type_panel = None
+        return self
 
 
 def results_json_schema() -> str:

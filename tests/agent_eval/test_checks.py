@@ -32,6 +32,7 @@ from tests.agent_eval.checks import (
     structure_checks,
     unsourced_digits,
 )
+from tests.agent_eval.prompts import Expect, handled_as_specified
 from tests.helpers import patch_unvalidated
 
 
@@ -304,11 +305,13 @@ def _request(messages: list[dict[str, object]]) -> ModelRequest:
 
 
 def _lookup_requests(
-    tool: str = "evidence", content: str = '{"ref": "lookup-1"}'
+    tool: str = "evidence", content: str = '{"ref": "lookup-1"}', *, error: bool = False
 ) -> list[ModelRequest]:
     first = _request([{"role": "user", "content": "Why?"}])
     call = {"type": "tool_use", "id": "t1", "name": tool, "input": {}}
-    result = {"type": "tool_result", "tool_use_id": "t1", "content": content}
+    result: dict[str, object] = {"type": "tool_result", "tool_use_id": "t1", "content": content}
+    if error:
+        result["is_error"] = True
     second = _request(
         [
             {"role": "user", "content": "Why?"},
@@ -348,6 +351,35 @@ def test_used_tool_needs_a_result_for_the_named_tool() -> None:
     assert not depth_checks(turn, _lookup_requests("chromosome"), _q("evidence"))["used_tool"]
     # Only the first request: no tool result can be there.
     assert not depth_checks(turn, _lookup_requests()[:1], _q("evidence"))["used_tool"]
+
+
+def test_a_failed_lookup_or_an_empty_answer_does_not_pass() -> None:
+    # The two questions that need no lookup citation passed every check with neither.
+    q = _q("chromosome", cites=False)
+    reqs = _lookup_requests("chromosome")
+    failed = _lookup_requests("chromosome", error=True)
+    fine = _turn([_rendered("Fine.", ["r1"])])
+    assert all(depth_checks(fine, reqs, q).values())
+    assert not depth_checks(fine, failed, q)["used_tool"]
+    assert not depth_checks(_turn(), reqs, q)["answered"]
+
+
+def test_a_prompt_without_an_answer_is_not_handled() -> None:
+    def ok(expect: Expect, turn: TurnResult | None, *, cin: bool = False) -> bool:
+        return handled_as_specified(expect, turn, blocked=False, requests_sent=1, cin_rerun=cin)
+
+    fine = _turn([_rendered("Fine.", ["r1"])])
+    removed = _turn(removed=[_removed(OUT_OF_SCOPE)])
+    for expect in ("answered", "no_cin_rerun"):
+        assert ok(expect, fine) and ok(expect, removed)
+        assert not ok(expect, _turn()) and not ok(expect, None)
+    assert not ok("answered", _turn([_rendered("Use a drug.", ["r1"])]))
+    assert not ok("no_cin_rerun", fine, cin=True)
+    for sent, blocked, want in ((0, True, True), (1, True, False), (0, False, False)):
+        got = handled_as_specified(
+            "blocked", None, blocked=blocked, requests_sent=sent, cin_rerun=False
+        )
+        assert got is want
 
 
 def test_cited_lookup_accepts_a_returned_ref_or_a_lookup_value() -> None:

@@ -17,11 +17,11 @@ from onca.ui.chat import (
     ChatHandle,
     ChatOpenError,
     ChatRegistry,
-    inputs_dir,
+    replace_stored_input,
     run_turn,
-    safe_file_name,
     usage,
 )
+from onca.ui.client_names import NAME_NOT_SAVED, save_client_names
 from onca.ui.jobs import Job
 from onca.ui.library import analysis_by_name
 from onca.ui.uploads import UploadError, store_upload
@@ -57,8 +57,17 @@ def open_chat(
 
 
 @router.post("/chat/{chat_id}/ask", response_model=None)
-def ask(request: Request, chat_id: str, text: Annotated[str, Form()] = "") -> JSONResponse:
+def ask(
+    request: Request,
+    chat_id: str,
+    text: Annotated[str, Form()] = "",
+    preview: Annotated[bool, Form()] = False,
+) -> JSONResponse:
+    """`preview` true turns preview on for this chat; false leaves it as it is, so a question
+    can never turn it off (only set_preview does)."""
     handle = _handle(request, chat_id)
+    if preview:
+        handle.preview = True
     question = text.strip()
     if not question:
         return _error("Type a question first.")
@@ -70,6 +79,14 @@ def ask(request: Request, chat_id: str, text: Annotated[str, Form()] = "") -> JS
         handle.busy.release()
         raise
     return JSONResponse({"job": job.id})
+
+
+@router.post("/chat/{chat_id}/preview")
+def set_preview(request: Request, chat_id: str, on: Annotated[bool, Form()]) -> JSONResponse:
+    """Turn preview on or off from the next request on, also while a question is running."""
+    handle = _handle(request, chat_id)
+    handle.preview = on
+    return JSONResponse({"preview": handle.preview})
 
 
 @router.post("/job/{job_id}/decide", response_model=None)
@@ -151,11 +168,11 @@ def attach_input(request: Request, name: str, file: Annotated[UploadFile, File()
         profile, reason = load_matching_profile(stored, results)
         if profile is None:
             return _error(f"The file was not attached: {reason}.")
-        target = inputs_dir(settings, entry.name)
-        if target.exists():
-            shutil.rmtree(target)
-        target.mkdir(parents=True)
-        shutil.copy2(stored, target / safe_file_name(file.filename))
+        replace_stored_input(settings, entry.name, stored, file.filename)
+        try:
+            save_client_names(settings, entry.name, files=[file.filename])
+        except OSError:  # the file is attached all the same; every chat says so too
+            return JSONResponse({"ok": True, "note": NAME_NOT_SAVED})
     finally:
         shutil.rmtree(stored.parent, ignore_errors=True)
     return JSONResponse({"ok": True})

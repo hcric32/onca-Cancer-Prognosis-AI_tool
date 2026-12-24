@@ -6,7 +6,12 @@ Exit codes: 0 success (skipped tools are fine), 1 a tool FAILED or a command cou
 
 from __future__ import annotations
 
+import json
 import logging
+import os
+import shutil
+import uuid
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -15,8 +20,9 @@ import typer
 
 from onca import __version__
 from onca.agent.commands import chat_command, egress_app, report_command
+from onca.agent.report import REPORT_FILES, is_onca_report
 from onca.compare.cli import compare_command
-from onca.config import data_dir, location_warnings
+from onca.config import data_dir, location_warnings, private_dir
 from onca.demo import demo_profile
 from onca.errors import InputError, ReferenceDataError
 from onca.evidence.build import run_analysis_with_evidence
@@ -30,6 +36,7 @@ from onca.evolution.display import (
     evolution_notes,
 )
 from onca.figures.cli import figures_app, plot_command
+from onca.figures.render import made_by_onca
 from onca.formatting import (
     custom_params_note,
     licence_line,
@@ -168,9 +175,68 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
         typer.echo("  " + reference_line(c, " (see caveat above)"))
 
 
+def _only_onca_figures(folder: Path) -> bool:
+    """Whether a figures folder made by Onca holds nothing but the files its manifest lists."""
+    try:
+        listed = json.loads((folder / "figures.json").read_text(encoding="utf-8"))["files"]
+        return all(p.name in listed for p in folder.iterdir())
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def _set_aside_earlier_output(out: Path) -> None:
+    """Onca's own report or figures already in the output folder describe an earlier analysis:
+    move them into a subfolder and say so, or name them when they are not moved. Files Onca did
+    not write stay where they are, and nothing is deleted."""
+    stale = [p for n in REPORT_FILES if (p := out / n).is_file() and is_onca_report(p)]
+    left: list[str] = []
+    if made_by_onca(out / "figures"):
+        if _only_onca_figures(out / "figures"):
+            stale.append(out / "figures")
+        else:
+            left.append("figures")
+    stamp = f"earlier-{datetime.now():%Y%m%dT%H%M%S}"
+    aside, n = out / stamp, 1
+    while aside.exists():
+        n += 1
+        aside = out / f"{stamp}-{n}"
+    moved = []
+    for path in stale:
+        try:
+            aside.mkdir(exist_ok=True)
+            shutil.move(path, aside / path.name)
+            moved.append(path.name)
+        except OSError:
+            left.append(path.name)
+    if moved:
+        typer.echo(f"Moved from an earlier analysis to {aside}: {', '.join(moved)}")
+    elif aside.exists():
+        aside.rmdir()
+    if left:
+        typer.echo(
+            f"WARNING: {', '.join(left)} in {out} came from an earlier analysis and could not be "
+            "moved, or also holds other files; what Onca wrote there does not describe the new "
+            "results.",
+            err=True,
+        )
+
+
+def _write_results_safely(results: AnalysisResults, path: Path) -> None:
+    """Write under a temporary name first, so that a failure leaves the earlier results whole."""
+    final = path.resolve()
+    tmp = final.with_name(f".{final.name}.tmp-{uuid.uuid4().hex}")
+    try:
+        write_results(results, tmp)
+        os.replace(tmp, final)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def _finish(results: AnalysisResults, out: Path, bundle: EvidenceBundle) -> None:
-    out.mkdir(parents=True, exist_ok=True)
-    write_results(results, out / "results.json")
+    private_dir(out, exist_ok=True)
+    _write_results_safely(results, out / "results.json")
+    _set_aside_earlier_output(out)  # only now: a failed write must leave the folder as it was
     typer.echo(f"Results written to {out / 'results.json'}")
     try:
         path = write_bundle(bundle, out, out / "results.json")

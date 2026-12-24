@@ -8,13 +8,14 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from onca.evolution.departures import Departures, compute_departures
-from onca.evolution.labels import arm_events, arm_states
+from onca.evolution.labels import arm_events, arm_states, not_absent
 from onca.evolution.model import ArmState, PathEvent
 from onca.evolution.paths import NextEvent, load_evolution_paths, place
 from onca.evolution.registry import load_evolution_registry
 from onca.models import TumourProfile
 from onca.qc import QCVerdict
 from onca.tools.base import ToolResult, ToolStatus
+from onca.tools.genome_state import ploidy_and_baseline
 from onca.validation_status import feature_validated
 
 EvolutionStatus = Literal["placed", "labels_only", "no_doubling", "no_allele_data", "not_run"]
@@ -24,12 +25,21 @@ NO_ALLELES = "Evolution path not available: needs allele-specific (major/minor) 
 NOT_RUN = "Evolution path not available: the doubling call did not run."
 NO_TYPE = "Cancer-type path not available: no cancer type given."
 
+PAN_CANCER = "Cancer-type path not available: pan-cancer only (no TCGA cancer type chosen)."
+
 
 def _no_path(cancer_type: str) -> str:
     return (
         f"Cancer-type path not available: too few doubled tumours in TCGA {cancer_type}, "
         "or no TCGA cohort for this cancer type."
     )
+
+
+# _no_path without the type's name, for copies that leave the machine.
+NO_PATH_UNNAMED = (
+    "Cancer-type path not available: too few doubled tumours, or no TCGA cohort, "
+    "for this cancer type."
+)
 
 
 class EvolutionReading(BaseModel):
@@ -119,8 +129,7 @@ def assess_evolution(
         return finish("no_doubling", NO_DOUBLING)
 
     aneuploidy = _data(tool_results, "aneuploidy") or {}
-    ploidy_data = _data(tool_results, "ploidy") or {}
-    ploidy = float(ploidy_data.get("ploidy", profile.ploidy or 2.0))
+    ploidy, _ = ploidy_and_baseline(profile)  # not the results' value, which is rounded
     states = arm_states(
         profile,
         aneuploidy.get("calls", {}),
@@ -154,10 +163,16 @@ def assess_evolution(
     ]
     if not cancer_type:
         return finish("labels_only", NO_TYPE, events=events, context=context)
+    # Imported here: onca.reference.store imports onca.results, which imports this module.
+    from onca.reference.store import PANCAN
+
+    if cancer_type == PANCAN:
+        return finish("labels_only", PAN_CANCER, events=events, context=context)
     path = paths.paths.get(cancer_type)
     if path is None:
         return finish("labels_only", _no_path(cancer_type), events=events, context=context)
-    before, after, nxt = place(events, path)
+    unknown = not_absent(states)
+    before, after, nxt = place(events, path, unknown)
     return finish(
         "placed",
         "",
@@ -166,5 +181,5 @@ def assess_evolution(
         before_tier=before,
         after_tier=after,
         next_events=nxt,
-        departures=compute_departures(events, path, paths.version),
+        departures=compute_departures(events, path, paths.version, unknown),
     )

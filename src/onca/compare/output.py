@@ -17,12 +17,13 @@ from pydantic import ValidationError
 from onca import __version__
 from onca.atomic import write_directory
 from onca.compare.difference import DIFFERENCE_COLUMNS, difference_rows
-from onca.compare.match import TOOL_KEY, compare_pair
+from onca.compare.match import TOOL_KEY, compare_pair, event_in
 from onca.compare.model import (
     Comparison,
     ComparisonFile,
     Pair,
     PanelSide,
+    Side,
     SubclonalSide,
     TumourRef,
     ValuePair,
@@ -39,6 +40,8 @@ from onca.evolution.display import (
     evolution_notes,
 )
 from onca.genome import to_ucsc
+from onca.precision import Kind as PrecisionKind
+from onca.precision import display, display_difference
 from onca.qc import QUALITY_NOT_RUN_TEXT
 from onca.subclonal_display import (
     ANSWER_WORDS,
@@ -46,6 +49,7 @@ from onca.subclonal_display import (
     CREDIT_LINE,
     STATUS_LABEL,
     badge,
+    cautions,
     clonal_fraction_label,
     clonal_fraction_text,
     subclonal_lines,
@@ -88,25 +92,31 @@ _CALLS = {
     "a_margin": "a's signed distance from its deciding cutoff",
     "b_margin": "b's signed distance from its deciding cutoff",
 }
+_STATUS = {
+    "a_validation": "validation status of a's call; empty when a has no call",
+    "b_validation": "validation status of b's call; empty when b has no call",
+}
 _VERDICT = {
     "verdict": "shared, only_in, different, partly_overlapping, shared_split, not_comparable "
     "or not_assessed",
     "only_in": "label of the tumour that has the call, for an only_in verdict",
     "confidence": "clear, or borderline when either call is near its cutoff or unstable; "
     "empty for not_comparable and not_assessed",
-    "reason": "why the verdict is borderline, not comparable or not assessed",
+    "reason": "why the verdict is borderline, not comparable or not assessed, and what else "
+    "bears on it (region overlap, unmeasured parts, differing amplification cutoffs)",
 }
 TABLE_COLUMNS: dict[str, dict[str, str]] = {
-    "arms": {**_PAIR, "arm": "chromosome arm", **_CALLS, **_VERDICT},
-    "genes": {**_PAIR, "gene": "gene symbol (Onca panel)", **_CALLS, **_VERDICT},
+    "arms": {**_PAIR, "arm": "chromosome arm", **_CALLS, **_VERDICT, **_STATUS},
+    "genes": {**_PAIR, "gene": "gene symbol (Onca panel)", **_CALLS, **_VERDICT, **_STATUS},
     "regions": {
         **_PAIR,
         "region": "type and span of the matched regions",
         "a_regions": "a's region ids in this match, separated by ;",
         "b_regions": "b's region ids in this match, separated by ;",
-        "a_where": "a's region coordinates",
-        "b_where": "b's region coordinates",
+        "a_where": "a's region coordinates, empty when a has no region here",
+        "b_where": "b's region coordinates, empty when b has no region here",
         **_VERDICT,
+        **_STATUS,
     },
     "values": {
         **_PAIR,
@@ -115,7 +125,8 @@ TABLE_COLUMNS: dict[str, dict[str, str]] = {
         "a_value": "value in a (full precision)",
         "b_value": "value in b (full precision)",
         "difference": "b_value - a_value; no same/different label is given",
-        "note": "why a value or the difference is missing",
+        "note": "why a value or the difference is missing, or how the two were not measured alike",
+        **_STATUS,
     },
     "difference": DIFFERENCE_COLUMNS,
 }
@@ -157,7 +168,7 @@ def _shared_lines(placed: list[Tumour]) -> list[str]:
     """Events timed the same way, and departures, in two or more placed tumours (display only).
     Groups are listed in order of first appearance; ambiguous labels never count."""
     timed: dict[tuple[str, str], dict[str, str]] = {}  # (event, side) -> label -> badge
-    unlike: dict[str, list[tuple[str, str]]] = {}
+    unlike: dict[str, list[tuple[str, str, str]]] = {}  # event -> (label, type, badge)
     for t in placed:
         r = t.results.evolution
         assert r is not None
@@ -165,17 +176,20 @@ def _shared_lines(placed: list[Tumour]) -> list[str]:
             if e.label in ("before", "after"):
                 timed.setdefault((e.event_id, e.label), {}).setdefault(t.label, event_badge(e))
         if r.departures is not None:
+            own = {e.event_id: event_badge(e) for e in r.events}
             for x in r.departures.timing_unlike:
                 pairs = unlike.setdefault(x.event_id, [])
-                if all(lab != t.label for lab, _ in pairs):
-                    pairs.append((t.label, r.departures.cancer_type))
+                if all(lab != t.label for lab, _, _ in pairs):
+                    badge = own.get(x.event_id, "not validated")
+                    pairs.append((t.label, r.departures.cancer_type, badge))
     events = [
         f"{event_name(i)} {VS_DOUBLING[side]} ({', '.join(badges)}){_shared_badge(badges)}"
         for (i, side), badges in timed.items()
         if len(badges) >= 2
     ]
     departures = [
-        f"{event_name(i)} ({', '.join(f'{lab}: {ct}' for lab, ct in pairs)})"
+        f"{event_name(i)} ({', '.join(f'{lab}: {ct}' for lab, ct, _ in pairs)})"
+        f"{_shared_badge({lab: b for lab, _, b in pairs})}"
         for i, pairs in unlike.items()
         if len(pairs) >= 2
     ]
@@ -188,15 +202,40 @@ def _shared_lines(placed: list[Tumour]) -> list[str]:
     ]
 
 
-def evolution_lines(ts: TumourSet) -> list[str]:
-    """Each tumour's evolution-path line and notes, what each later tumour gained since the
-    baseline (display, never a verdict) and the research line.
+COUNTED_EVENTS = "Validated timed events"
 
-    "Gained since" is shown only for tumours declared related, and only between a baseline and
-    a tumour that both have timing labels (placed or labels only). A gained event is a counted
-    event of the later tumour that the baseline lacks among all its events, ambiguous ones
-    included (as ``place`` treats "have"). If the later tumour has no counted events at all the
-    line says "not assessed" rather than "none", so an empty list is never read as a finding."""
+
+def _not_in_baseline(base: Tumour, t: Tumour, have: set[str]) -> str:
+    """The counted events of t that the baseline does not have, and those it was not assessed
+    for."""
+    counted = _counted(t)
+    if not counted:
+        return f"not assessed (no timed event in {t.label} is validated yet)"
+    absent: list[str] = []
+    unknown: list[str] = []
+    for e in counted:
+        found = True if e in have else event_in(base, t, e)
+        if found is None:
+            unknown.append(event_name(e))
+        elif not found:
+            absent.append(event_name(e))
+    text = ", ".join(absent) or "none"
+    if unknown:
+        text += f"; not assessed or not comparable in {base.label}: {', '.join(unknown)}"
+    return text
+
+
+def evolution_lines(ts: TumourSet) -> list[str]:
+    """Each tumour's evolution-path line and notes, the events of each other tumour that the
+    baseline does not have (display, never a verdict) and the research line.
+
+    That line is shown only for tumours declared related, and only between a baseline and a
+    tumour that both have timing labels (placed or labels only). It names a counted event of
+    the other tumour only when the baseline was assessed there under the same rules and does
+    not have it; ambiguous events of the baseline count as had (as ``place`` treats "have").
+    Events the baseline was not assessed for are listed as such. If the other tumour has no
+    counted events at all the line says "not assessed" rather than "none", so an empty list is
+    never read as a finding. It never says when an event arose (comparison spec §4)."""
     lines: list[str] = []
     for t in ts.tumours:
         lines.append(f"{t.label}: {evolution_line(t.results.evolution)}")
@@ -214,14 +253,10 @@ def evolution_lines(ts: TumourSet) -> list[str]:
         for t in others:
             if not _has_labels(t):
                 continue
-            counted = _counted(t)
-            new = [e for e in counted if e not in have]
-            where = f" in {t.label}" if len(others) > 1 else ""
-            if not counted:
-                names = f"not assessed (no event in {t.label} is validated to count yet)"
-            else:
-                names = ", ".join(event_name(e) for e in new) or "none"
-            lines.append(f"Gained since {base.label}{where}: {names}")
+            lines.append(
+                f"{COUNTED_EVENTS} in {t.label} and not in {base.label}: "
+                f"{_not_in_baseline(base, t, have)}"
+            )
     if len(placed := _placed(ts)) >= 2:
         lines += _shared_lines(placed)
     if any(t.results.evolution is not None for t in ts.tumours):
@@ -316,7 +351,7 @@ def subclonal_side(t: Tumour) -> SubclonalSide:
         n_snvs=str(ev.n_snvs),
         # A refusal has no badge, as in the report and on the analysis page.
         badge="" if refused else badge(ev),
-        reasons=list(ev.reasons),
+        reasons=[*ev.reasons, *cautions(ev)],
     )
 
 
@@ -406,6 +441,8 @@ def _call_row(p: Pair, c: Comparison, name: str) -> dict[str, Any]:
         "only_in": c.only_in,
         "confidence": c.confidence,
         "reason": c.reason,
+        "a_validation": c.a.validation,
+        "b_validation": c.b.validation,
     }
 
 
@@ -422,6 +459,8 @@ def _region_row(p: Pair, c: Comparison) -> dict[str, Any]:
         "only_in": c.only_in,
         "confidence": c.confidence,
         "reason": c.reason,
+        "a_validation": c.a.validation,
+        "b_validation": c.b.validation,
     }
 
 
@@ -447,15 +486,74 @@ def comparison_tables(cf: ComparisonFile, ts: TumourSet) -> dict[str, list[dict[
                     "b_value": v.b,
                     "difference": v.difference,
                     "note": v.note,
+                    "a_validation": v.a_validation,
+                    "b_validation": v.b_validation,
                 }
             )
         out["difference"] += difference_rows(by_label[p.a], by_label[p.b])
     return out
 
 
+# Arms and genes are compared on total copy number, so an empty list says nothing about LOH.
+NO_EVENTS = {
+    "wgd": "no doubling in either tumour",
+    "arm": "no gain or loss in either tumour; copy-neutral LOH is not compared by arm",
+    "gene": "no copy-number change in either tumour; copy-neutral LOH is not compared by gene",
+    "region": "no amplified or deep-deleted region called in either tumour",
+}
+NOT_RECORDED = "validation not recorded"  # comparison files made before it was
+
+
+def _status_words(sides: list[tuple[str, bool, str]]) -> str:
+    """One status for the sides (label, whether it has a call, status words) that have a call:
+    the words when they agree, else each with its label."""
+    words = {label: word or NOT_RECORDED for label, called, word in sides if called}
+    if len(set(words.values())) <= 1:
+        return next(iter(words.values()), "")
+    return "; ".join(f"{label}: {word}" for label, word in words.items())
+
+
+def status_words(c: Comparison) -> str:
+    """The validation status of the calls behind a verdict; "" when no verdict was made."""
+    if c.verdict == "not_assessed":
+        return ""
+    return _status_words([(s.label, bool(s.finding_ids), s.validation) for s in (c.a, c.b)])
+
+
+def value_status_words(p: Pair, v: ValuePair) -> str:
+    return _status_words(
+        [(p.a, v.a is not None, v.a_validation), (p.b, v.b is not None, v.b_validation)]
+    )
+
+
+def _unless_validated(words: str, *sides: str) -> str:
+    """The status for running text: said only when some call is not validated."""
+    return "" if sides and all(x.startswith("validated") for x in sides) else words
+
+
+def status_note(c: Comparison) -> str:
+    """``status_words`` for running text and hover text: "" when every call is validated."""
+    return _unless_validated(status_words(c), *(s.validation for s in (c.a, c.b) if s.finding_ids))
+
+
+def side_text(c: Comparison, side: Side) -> str:
+    """What one tumour's side shows. A region missing from a measured tumour says so, so it is
+    not read as a missing measurement, nor the other way round."""
+    if side.display:
+        return side.display
+    if c.kind == "region" and not c.key.startswith(TOOL_KEY):
+        if c.verdict == "only_in":
+            return "no matching region"
+        if c.verdict == "not_assessed":
+            return "not assessed here"
+        if c.verdict == "partly_overlapping":
+            return "matches another region"
+    return "not available"
+
+
 def _counts(items: list[Comparison]) -> str:
     """Verdict counts. A tool that did not run or failed is named first ("not assessed in m"),
-    so its absence is never read as "no events"."""
+    so its absence is never read as "no events". Calls that are not validated are counted apart."""
     whole = [c for c in items if c.key.startswith(TOOL_KEY)]
     unassessed = [s.label for c in whole for s in (c.a, c.b) if s.call == "not_assessed"]
     events = [
@@ -463,32 +561,49 @@ def _counts(items: list[Comparison]) -> str:
         for c in items
         if c not in whole and (c.event or c.verdict in ("not_comparable", "not_assessed"))
     ]
-    tally = Counter((c.verdict, c.only_in, c.confidence) for c in events)
+    tally = Counter((c.verdict, c.only_in, c.confidence, status_note(c)) for c in events)
     parts: list[str] = []
     for verdict in VERDICT_WORDS:
-        for (v, only_in, confidence), n in sorted(tally.items(), key=str):
+        for (v, only_in, confidence, status), n in sorted(tally.items(), key=str):
             if v != verdict:
                 continue
             word = VERDICT_WORDS[v] + (f" {only_in}" if only_in else "")
-            parts.append(f"{n} {word}" + (f" ({confidence})" if confidence else ""))
+            marks = "; ".join(x for x in (confidence, status) if x)
+            parts.append(f"{n} {word}" + (f" ({marks})" if marks else ""))
     counted = ", ".join(parts)
     if unassessed:
         named = " and ".join(dict.fromkeys(unassessed))
         return f"not assessed in {named}" + (f"; {counted}" if counted else "")
-    return counted or "no events in either tumour"
+    return counted or NO_EVENTS[items[0].kind if items else "region"]
 
 
 def _line(c: Comparison) -> str:
     word = VERDICT_WORDS[c.verdict] + (f" {c.only_in}" if c.only_in else "")
-    na = "not available"
-    both = f"{c.a.label}: {c.a.display or na}; {c.b.label}: {c.b.display or na}"
-    tail = f" [{c.confidence}]" if c.confidence else ""
+    both = f"{c.a.label}: {side_text(c, c.a)}; {c.b.label}: {side_text(c, c.b)}"
+    marks = "; ".join(x for x in (c.confidence, status_note(c)) if x)
+    tail = f" [{marks}]" if marks else ""
     return f"  {c.title}: {word}{tail} ({both})" + (f" - {c.reason}" if c.reason else "")
 
 
+_VALUE_KINDS: dict[str, PrecisionKind] = {
+    "ploidy": "ploidy",
+    "fga": "fraction",
+    "wgii": "wgii",
+    "loh_fraction": "fraction",
+    "homdel_fraction": "fraction",
+    "aneuploidy_score": "count",
+}
+
+
 def difference_text(v: ValuePair) -> str:
-    """A measured value's difference as the summary and the page show it."""
-    return "not available" if v.difference is None else f"{v.difference:+.4g}"
+    """A measured value's difference as the summary and the page show it, at the precision of
+    the values themselves, as the chat shows it."""
+    if v.difference is None or v.a is None or v.b is None:
+        return "not available"
+    kind = _VALUE_KINDS.get(v.key, "activity")
+    if kind == "fraction" and v.difference and display(kind, abs(v.difference)) == "0%":
+        return "less than 1%"
+    return display_difference(kind, v.a, v.b)
 
 
 def pair_quality_text(p: Pair) -> str:
@@ -520,8 +635,13 @@ def _pair_text(p: Pair, baseline: str | None) -> list[str]:
     for v in p.values:
         diff = difference_text(v)
         note = f" ({v.note})" if v.note else ""
+        status = _unless_validated(
+            value_status_words(p, v),
+            *(x for n, x in ((v.a, v.a_validation), (v.b, v.b_validation)) if n is not None),
+        )
+        mark = f" [{status}]" if status else ""
         lines.append(
-            f"  {v.title}: {p.a} {v.a_display}; {p.b} {v.b_display}; difference {diff}{note}"
+            f"  {v.title}{mark}: {p.a} {v.a_display}; {p.b} {v.b_display}; difference {diff}{note}"
         )
     return lines
 

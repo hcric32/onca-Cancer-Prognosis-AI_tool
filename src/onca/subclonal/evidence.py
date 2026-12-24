@@ -27,6 +27,10 @@ FIT_CAP = 10_000
 
 REASON_QC = "Input quality fails, so this cannot be judged."
 REASON_NO_PURITY = "No tumour purity was given or found, so allele fractions cannot be converted."
+REASON_NO_ALLELES = (
+    "Major and minor copy number are missing for too much of the genome, so allele fractions "
+    "cannot be converted."
+)
 REASON_COLLAPSE = "The fit could not separate a clonal group."
 REASON_NOT_INSTALLED = "PyClone-VI is not installed, so this was not run."
 
@@ -200,6 +204,9 @@ def subclonal_with_table(
     n_snvs = len(table)
     if overlap is not None and overlap < LOW_OVERLAP_FRACTION:
         flags.append("low_snv_overlap")
+    # The rule of every allele-dependent output: checks S1 and S2 used allele-specific input.
+    if not profile.has_allele_specific:
+        return done("not_enough_data", [REASON_NO_ALLELES])
     if len(table) < min_snvs:
         return done("not_enough_data", [reason_few_snvs(n_snvs, min_snvs)])
     used_ploidy = profile.ploidy if profile.ploidy is not None else ploidy

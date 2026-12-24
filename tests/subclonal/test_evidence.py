@@ -9,7 +9,7 @@ from onca.qc import QCVerdict
 from onca.subclonal import evidence as ev
 from onca.subclonal.evidence import SubclonalEvidence, compute_subclonal, read_fit
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION
-from tests.helpers import patch_validated
+from tests.helpers import make_profile, patch_validated
 from tests.subclonal.helpers import fit_table, mutations, profile
 
 
@@ -63,6 +63,16 @@ def test_small_cluster_below_share_ignored() -> None:
 def test_cluster_of_one_snv_never_counts() -> None:
     answer, cf, _ = read_fit(fit_table((19, 1.0), (1, 0.4)), 0.01)
     assert answer == "no" and cf == pytest.approx(0.95)
+
+
+def test_cluster_at_exactly_the_clonal_cutoff_is_clonal() -> None:
+    assert read_fit(fit_table((4, 0.9)), 0.05) == ("no", 1.0, None)
+
+
+def test_cluster_holding_exactly_the_share_counts() -> None:
+    # 5 of 100 SNVs is exactly 5%; 4 of 100 is below it.
+    assert read_fit(fit_table((95, 1.0), (5, 0.5)), 0.05) == ("yes", 0.95, None)
+    assert read_fit(fit_table((96, 1.0), (4, 0.5)), 0.05) == ("no", 0.96, None)
 
 
 def test_collapse_guard() -> None:
@@ -200,3 +210,44 @@ def test_old_evidence_without_the_flag_loads() -> None:
     data = out.model_dump()
     del data["clonal_fraction_validated"]
     assert SubclonalEvidence.model_validate(data).clonal_fraction_validated is False
+
+
+def test_total_only_copy_number_is_refused_not_read_as_loh() -> None:
+    # EVO-1: without major/minor copy number a clonal tumour could be answered "yes".
+    fake = Fake(fit_table((700, 1.0), (300, 0.5)))
+    prof = make_profile([("1", 1, 200_000_000, 2.0, None, None)], purity=0.5, ploidy=2.0)
+    out = compute_subclonal(prof, mutations(150), 2.0, None, "wgs", run=fake)
+    _refused(out, fake, ev.REASON_NO_ALLELES)
+    assert ev.REASON_NO_ALLELES == (
+        "Major and minor copy number are missing for too much of the genome, so allele "
+        "fractions cannot be converted."
+    )
+    assert out.n_snvs == 0
+    assert out.notes == ["Dropped 150 SNVs: their segment has no major and minor copy number."]
+
+
+def test_mostly_total_only_copy_number_is_refused() -> None:
+    # Alleles known over 60% of the covered genome (Onca's allele-specific tools need 80%),
+    # with enough SNVs left in that part to have been fitted.
+    fake = Fake(fit_table((700, 1.0), (300, 0.5)))
+    prof = make_profile(
+        [("1", 1, 60_000, 2.0, 1.0, 1.0), ("1", 60_001, 100_000, 2.0, None, None)],
+        purity=0.5,
+        ploidy=2.0,
+    )
+    out = compute_subclonal(prof, mutations(150), 2.0, None, "wgs", run=fake)
+    _refused(out, fake, ev.REASON_NO_ALLELES)
+
+
+def test_small_share_without_alleles_still_answers_and_is_counted() -> None:
+    fake = Fake(fit_table((100, 1.0)))
+    prof = make_profile(
+        [("1", 1, 90_000, 2.0, 1.0, 1.0), ("1", 90_001, 100_000, 2.0, None, None)],
+        purity=0.5,
+        ploidy=2.0,
+    )
+    both = mutations(150)
+    both = both.model_copy(update={"snvs": both.snvs + mutations(20, start=95_000).snvs})
+    out = compute_subclonal(prof, both, 2.0, None, "wgs", run=fake)
+    assert out.answer == "no" and out.n_snvs == 150 and len(fake.calls[0]) == 150
+    assert out.notes == ["Dropped 20 SNVs: their segment has no major and minor copy number."]

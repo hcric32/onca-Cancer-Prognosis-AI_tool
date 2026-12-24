@@ -122,6 +122,11 @@ Tools are deterministic: identical inputs and versions produce identical outputs
 | Clonal timing | MutationTimeR | VCF with read counts + allele-specific CN + purity | clonal/subclonal fractions; early/late relative to gains; WGD timing |
 | Driver annotation | IntOGen driver lists + CIViC | VCF and/or CN | driver alterations with CIViC evidence links |
 
+**Definitions added 2026-12-24** (in the code from the start, missing from the table above; nothing in the code changes):
+
+- **Fraction genome altered:** the share of the autosomal length covered by segments where the rounded copy number differs from the baseline, `round(ploidy)`. Exact halves round to the even number (2.5 to 2, 3.5 to 4), for both the copy number and the ploidy.
+- **WGD, "major CN ≥2":** a segment counts when its major copy number is 1.5 or more (`wgd.counted_major_cn`), which is 2 or more after rounding. For whole-number input the two are the same. For fractional input they are not, and Onca's WGD call has only been validated on whole-number copy number. The share is taken over the autosomal length with known alleles.
+
 v1 uses **open** resources. **OncoKB** and the **COSMIC Cancer Gene Census** are to be added when commercial licences are feasible (OncoKB: annual fee based on company size/use or report volume; free for registered academic research).
 
 ### 6.4 Reference cohorts

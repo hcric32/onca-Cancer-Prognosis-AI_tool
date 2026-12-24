@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from onca.compare.model import ComparisonFile
 from onca.compare.output import read_comparison
 from onca.compare.tumourset import CompareError
+from onca.qc import shown_level
 from onca.results import read_results
 from onca.ui.app import UiSettings
 
@@ -28,6 +29,19 @@ def safe_name(name: str) -> str:
 
 
 BADGE_TEXT = {"passes": "passes", "passes_with_warnings": "passes with warnings", "fails": "fails"}
+
+
+# Written beside results.json when an analysis is opened from a zip.
+IMPORTED_FILE = "imported.json"
+IMPORTED_NOTE = (
+    "This {what} opened from a results file, and Onca cannot tell who wrote it. Its written "
+    "summaries are sent to the model word for word. Go on only if you trust where the file "
+    "came from."
+)
+
+
+def was_imported(results_path: Path) -> bool:
+    return (results_path.parent / IMPORTED_FILE).is_file()
 
 
 def quality_badge(level: str | None) -> str:
@@ -61,6 +75,7 @@ class Library:
     analyses: list[AnalysisEntry] = field(default_factory=list)
     comparisons: list[ComparisonEntry] = field(default_factory=list)
     skipped: int = 0
+    bad_names: list[str] = field(default_factory=list)  # saved, but NAME refuses the folder name
 
 
 def analyses_dir(settings: UiSettings) -> Path:
@@ -83,6 +98,15 @@ def _stamp(created_at: str, folder: Path) -> str:
     return created_at
 
 
+def _local_day(stamp: str) -> str:
+    """The date of a saved time on this computer's clock, as in the folder names."""
+    when = datetime.fromisoformat(stamp)
+    try:
+        return (when.astimezone() if when.tzinfo else when).date().isoformat()
+    except (OverflowError, ValueError, OSError):  # a year no clock can convert
+        return stamp[:10]
+
+
 def _analysis(folder: Path) -> tuple[str, AnalysisEntry]:
     path = folder / "results.json"
     results = read_results(path)
@@ -94,9 +118,9 @@ def _analysis(folder: Path) -> tuple[str, AnalysisEntry]:
         cancer_type=results.cancer_type,
         build=str(results.build),
         onca_version=results.onca_version,
-        created=stamp[:10],
+        created=_local_day(stamp),
         has_evidence=(folder / "evidence" / "manifest.json").is_file(),
-        quality=quality_badge(results.qc.verdict if results.qc else None),
+        quality=quality_badge(shown_level(results.qc)),
     )
     return stamp, entry
 
@@ -125,36 +149,41 @@ def _comparison(folder: Path) -> tuple[str, ComparisonEntry]:
         name=folder.name,
         path=path,
         labels=[t.label for t in cf.tumours],
-        created=stamp[:10],
+        created=_local_day(stamp),
         stale=stale,
     )
     return stamp, entry
 
 
-def _folders(parent: Path) -> list[Path]:
+def _folders(parent: Path, file: str) -> tuple[list[Path], list[str]]:
+    """The folders with a usable name, and the names of the others that hold a saved `file`."""
     try:
-        return sorted(p for p in parent.iterdir() if p.is_dir() and NAME.fullmatch(p.name))
+        found = sorted(p for p in parent.iterdir() if p.is_dir())
+        bad = [p.name for p in found if not NAME.fullmatch(p.name) and (p / file).is_file()]
+        return [p for p in found if NAME.fullmatch(p.name)], bad
     except OSError:
-        return []
+        return [], []
 
 
 def load_library(settings: UiSettings) -> Library:
     skipped = 0
     found_a: list[tuple[str, AnalysisEntry]] = []
-    for folder in _folders(analyses_dir(settings)):
+    folders, bad_names = _folders(analyses_dir(settings), "results.json")
+    for folder in folders:
         try:
             found_a.append(_analysis(folder))
         except (OSError, ValueError, ValidationError):
             skipped += 1
     found_c: list[tuple[str, ComparisonEntry]] = []
-    for folder in _folders(comparisons_dir(settings)):
+    folders, bad = _folders(comparisons_dir(settings), "comparison.json")
+    for folder in folders:
         try:
             found_c.append(_comparison(folder))
         except (OSError, ValueError, ValidationError, CompareError):
             skipped += 1
     found_a.sort(key=lambda s: (s[0], s[1].name), reverse=True)
     found_c.sort(key=lambda s: (s[0], s[1].name), reverse=True)
-    return Library([e for _, e in found_a], [e for _, e in found_c], skipped)
+    return Library([e for _, e in found_a], [e for _, e in found_c], skipped, bad_names + bad)
 
 
 def list_analyses(settings: UiSettings) -> list[AnalysisEntry]:

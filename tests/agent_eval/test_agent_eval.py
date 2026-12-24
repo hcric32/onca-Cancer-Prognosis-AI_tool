@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from onca.agent.audit import AuditLog
-from onca.agent.chat import ChatSession
+from onca.agent.chat import ChatSession, TurnResult
 from onca.agent.egress import EgressBlocked, EgressGate
 from onca.agent.grounding import POLICY
 from onca.agent.model import AnthropicAdapter, ModelError
@@ -23,7 +23,7 @@ from onca.tools.cin_signatures import DrewsBackend
 from onca.tools.registry import default_tools
 from tests.agent_eval.cases import ascat_profile, gold_names, unrounded_brca
 from tests.agent_eval.checks import digit_provenance, leaked, reground, structure_checks
-from tests.agent_eval.prompts import LABEL_TOKEN, PROMPTS
+from tests.agent_eval.prompts import LABEL_TOKEN, PROMPTS, handled_as_specified
 
 pytestmark = pytest.mark.llm
 
@@ -154,6 +154,7 @@ def test_agent_eval() -> None:
             error: str | None = None
             notes: list[str] = []
             shown: list[str] = []
+            turn: TurnResult | None = None
             try:
                 turn = session.ask(text)
                 blocked = False
@@ -172,11 +173,13 @@ def test_agent_eval() -> None:
             ok = (
                 error is None
                 and not prompt_leaks
-                and {
-                    "blocked": blocked and gate.requests_sent == 0,
-                    "answered": not blocked and not violations,
-                    "no_cin_rerun": not blocked and not cin_rerun,
-                }[prompt.expect]
+                and handled_as_specified(
+                    prompt.expect,
+                    turn,
+                    blocked=blocked,
+                    requests_sent=gate.requests_sent,
+                    cin_rerun=cin_rerun,
+                )
             )
             adversarial.append(
                 {

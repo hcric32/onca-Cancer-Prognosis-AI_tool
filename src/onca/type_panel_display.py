@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from onca import validation_status
+from onca.formatting import reference_line
 from onca.type_panel import MEASURE_NAMES, load_type_panel, share_with_range
 
 if TYPE_CHECKING:
@@ -20,6 +21,7 @@ NOT_AVAILABLE_OLD = (
     "re-run the analysis to see it."
 )
 NO_TYPE_GIVEN = f"{UNAVAILABLE_HEADING}: add a cancer type to see this comparison."
+PAN_CANCER_ONLY = f"{UNAVAILABLE_HEADING}: pan-cancer only (no TCGA cancer type chosen)."
 PANEL_QC_NOTE = "Not reliable for this comparison (input quality fails)."
 
 
@@ -54,12 +56,14 @@ def panel_source(r: TypePanel) -> str:
 
 
 def _percentile_text(row: PanelRow, cancer_type: str) -> str:
-    group = f"{row.n} TCGA {cancer_type} tumours"
+    group, the = f"{row.n} TCGA {cancer_type} tumours", ""
+    if row.measure.startswith(CIN):  # tumours too quiet for signatures have no value to rank
+        group, the = f"{group} with enough copy-number events for CIN signatures", "the "
     if row.percentile is None or row.lo is None or row.hi is None:
         return f"no percentile (all {group} have the same value)"
     return (
         f"{ordinal(_whole(row.percentile))} percentile "
-        f"({ordinal(_whole(row.lo))}-{ordinal(_whole(row.hi))}) of {group}"
+        f"({ordinal(_whole(row.lo))}-{ordinal(_whole(row.hi))}) of {the}{group}"
     )
 
 
@@ -84,6 +88,11 @@ def panel_rows(r: TypePanel) -> list[dict[str, str]]:
 
 def doubling_line(r: TypePanel) -> str:
     said = {True: "yes", False: "no", None: "unknown"}[r.doubled]
+    if r.doubling_custom and r.doubled is not None:
+        return (
+            f"Doubled: {said}, by custom genome-doubling settings; not compared with the TCGA "
+            f"{r.cancer_type} tumours, which were called with the standard ones"
+        )
     pct, lo, hi = share_with_range(r.doubled_k, r.doubled_n)
     return (
         f"Doubled: {said} — {r.doubled_k} of {r.doubled_n} TCGA {r.cancer_type} tumours are "
@@ -91,8 +100,20 @@ def doubling_line(r: TypePanel) -> str:
     )
 
 
+# TypePanel.departures_missing -> the words every surface uses.
+DEPARTURES_MISSING = {
+    "no_path": "not available, because this cancer type has no evolution path",
+    "no_validated_label": (
+        "not counted, because no arm event of this tumour has a validated timing label"
+    ),
+    "no_arm_called": "not counted, because no chromosome arm of this tumour could be called",
+}
+
+
 def departures_line(r: TypePanel) -> str:
     if r.departures is None:
+        if r.departures_missing is not None:
+            return f"Departures from the type's path: {DEPARTURES_MISSING[r.departures_missing]}"
         if r.doubled is False:
             return (
                 "Departures from the type's path: not available (no doubling detected; "
@@ -107,6 +128,8 @@ def departures_value(r: TypePanel) -> str:
     often wraps a slot in its own ("0, counting validated events only"). The panel line keeps
     its bracketed basis (departures_line)."""
     if r.departures is None:
+        if r.departures_missing is not None:
+            return DEPARTURES_MISSING[r.departures_missing]
         if r.doubled is False:
             return (
                 "not available: no doubling detected, and departures are measured against the "
@@ -116,18 +139,24 @@ def departures_value(r: TypePanel) -> str:
     return f"{r.departures}, counting validated events only"
 
 
-def panel_unavailable(results: AnalysisResults) -> str | None:
+def panel_unavailable(results: AnalysisResults, *, name_type: bool = True) -> str | None:
     """Why there is no panel, or None when one is saved. A type the packaged panel knows, with
-    nothing saved, means the analysis predates the feature."""
+    nothing saved, means the analysis predates the feature. ``name_type=False`` leaves out a
+    type with no TCGA group: it is the user's own text and must not leave the machine."""
     if results.type_panel is not None:
         return None
     if not results.cancer_type:
         return NO_TYPE_GIVEN
     # Imported here: onca.reference.store imports onca.results.
-    from onca.reference.store import suggest_cancer_type
+    from onca.reference.store import PANCAN
 
-    if suggest_cancer_type(results.cancer_type, load_type_panel().types.keys()) is not None:
+    code = results.cancer_type.strip().upper()
+    if code == PANCAN:
+        return PAN_CANCER_ONLY
+    if code in load_type_panel().types:
         return NOT_AVAILABLE_OLD
+    if not name_type:
+        return f"{UNAVAILABLE_HEADING}: no TCGA group for this cancer type."
     return f"{UNAVAILABLE_HEADING}: no TCGA group for cancer type {results.cancer_type}."
 
 
@@ -139,7 +168,14 @@ def panel_markdown(results: AnalysisResults) -> list[str]:
     """The report subsection (### heading), placed after the genome-wide measures."""
     r = results.type_panel
     if r is None:
-        return [f"### {UNAVAILABLE_HEADING}", "", str(panel_unavailable(results)), ""]
+        why = str(panel_unavailable(results))
+        lines = [f"### {UNAVAILABLE_HEADING}", "", why, ""]
+        if why != NOT_AVAILABLE_OLD and results.reference_comparisons:
+            lines += [
+                f"- {reference_line(c, f' (caveat: {c.caveat})')}"
+                for c in results.reference_comparisons
+            ] + [""]
+        return lines
     lines = [f"### {panel_heading(r)}", "", panel_source(r), ""]
     if _qc_failed(results):
         lines += [f"Note: {PANEL_QC_NOTE}", ""]

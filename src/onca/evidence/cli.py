@@ -9,9 +9,10 @@ import typer
 
 from onca.agent.commands import _load_results, load_matching_profile
 from onca.evidence.build import rebuild_evidence
-from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
+from onca.evidence.bundle import EvidenceError, read_bundle, write_rebuilt_bundle
 from onca.evidence.explain import format_finding, format_list, resolve_finding_id
 from onca.params import COMPARE_PARAMS, PARAMS, number_text
+from onca.subclonal.evidence import REASON_QC
 from onca.tools.registry import default_tools
 
 params_app = typer.Typer(help="Analysis parameters and their standard defaults.")
@@ -54,14 +55,22 @@ def evidence_build(
         raise typer.Exit(code=1)
     try:
         bundle = rebuild_evidence(results, profile, default_tools())
-        path = write_bundle(bundle, results_path.parent, results_path)
+        bundle = write_rebuilt_bundle(bundle, results_path, results)
     except EvidenceError as exc:
         typer.echo(f"Evidence not built: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     except OSError as exc:
         typer.echo(f"Evidence not written: {exc}", err=True)
         raise typer.Exit(code=1) from exc
-    typer.echo(f"Evidence written to {path}")
+    typer.echo(f"Evidence written to {results_path.parent / 'evidence'}")
+    s = results.subclonal
+    joined = s is not None and s.purity_used is not None and REASON_QC not in s.reasons
+    if s is not None and joined and s.n_snvs and not bundle.tables["snvs"]:
+        typer.echo(
+            "Note: snvs.csv is empty. This analysis used a mutations file, but its per-mutation "
+            "rows were no longer in the evidence folder and a rebuild cannot recreate them. "
+            "Re-run `onca analyse` with the mutations file to get them back."
+        )
 
 
 def explain_command(

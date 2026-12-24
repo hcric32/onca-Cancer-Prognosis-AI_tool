@@ -60,7 +60,9 @@ def test_an_added_arm_loss_is_the_only_arm_change(tmp_path: Path) -> None:
         for r in edit.bundle.tables["genes"]
         if r["chromosome"] == "17" and int(float(r["end"])) <= p17.end
     }
-    assert {key for key, _, _ in changed(pair, "gene")} <= on_17p
+    genes = changed(pair, "gene")
+    assert ("TP53", "only_in", "edit") in genes  # an empty set would pass the line below
+    assert {key for key, _, _ in genes} <= on_17p
 
 
 def test_a_removed_amplification_is_only_in_the_original(tmp_path: Path) -> None:

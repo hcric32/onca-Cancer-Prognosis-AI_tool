@@ -11,6 +11,7 @@ from typing import Any, Literal, Protocol
 import anthropic
 from pydantic import BaseModel, Field, ValidationError
 
+MAX_RETRIES = 2  # by the SDK, after no answer or a server error; the audit page says so
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 Effort = Literal["low", "medium", "high"]
 KEY_REJECTED = (
@@ -161,7 +162,11 @@ def parse_message(message: Any) -> ModelResponse:
         request_id=getattr(message, "_request_id", None),
         input_tokens=int(usage.input_tokens or 0) + cached,
         output_tokens=int(usage.output_tokens or 0),
-        assistant_content=[b.model_dump(mode="json", exclude_none=True) for b in content],
+        # Sent back on later turns, so exactly as received: the API's field names (a fallback
+        # block's `from` is `from_` in Python) and only the fields that were present.
+        assistant_content=[
+            b.model_dump(mode="json", by_alias=True, exclude_unset=True) for b in content
+        ],
     )
 
 
@@ -174,7 +179,7 @@ class AnthropicAdapter:
 
     def _get_client(self) -> Any:
         if self._client is None:
-            self._client = anthropic.Anthropic(timeout=self._timeout_s, max_retries=2)
+            self._client = anthropic.Anthropic(timeout=self._timeout_s, max_retries=MAX_RETRIES)
         return self._client
 
     def complete(self, request: ModelRequest) -> ModelResponse:

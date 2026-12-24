@@ -5,6 +5,8 @@ import pytest
 
 from onca import validation_status as vs
 from onca.analysis import run_analysis
+from onca.evolution.model import PathEvent
+from onca.evolution.reading import _validated_events
 from onca.evolution.registry import load_evolution_registry, load_wgs_addendum
 from onca.independent_reference import active_ir_checks, load_ir_checks
 from onca.known_biology import CheckOutcome
@@ -90,9 +92,8 @@ VALIDATED_2026_11_10 = {"wgii", "ploidy.fraction_genome_altered", "wgd.fraction_
 # evolution.timing.gain was validated on 2026-11-21 (check 1 pass at n 100) and withdrawn on
 # 2026-11-28: after the doubled-genome label correction check 1 has 89 clear events (< 100).
 VALIDATED_2026_11_21 = {"evolution.arm_loh"}
-# Validated under rule B (Harry 2026-12-02; addendum approval 5818048): check 1w passed on
-# PCAWG whole genomes and check 1 (TCGA, still not enough data 89/100) did not fail.
-VALIDATED_2026_12_03 = {"evolution.timing.gain"}
+# It was validated again on 2026-12-03 under rule B and withdrawn on 2026-12-24: check 1w cannot
+# show a wrong history (docs/validation/evolution-checks.md, correction of 2026-12-24).
 VALIDATED_2026_12_09 = {"subclonal.presence"}  # check S2 (presence only) passed
 
 
@@ -108,7 +109,6 @@ def test_shipped_status_matches_owner_decision_2026_10_01() -> None:
         "gene_cn.amplification",
         *VALIDATED_2026_11_10,
         *VALIDATED_2026_11_21,
-        *VALIDATED_2026_12_03,
         *VALIDATED_2026_12_09,
     }
     assert {"gene_cn", "wgii", "cin_signatures"} <= set(status)
@@ -378,7 +378,6 @@ def test_packaged_validated_set_unchanged_and_nothing_blocks() -> None:
         "gene_cn.amplification",
         *VALIDATED_2026_11_10,
         *VALIDATED_2026_11_21,
-        *VALIDATED_2026_12_03,
         *VALIDATED_2026_12_09,
     }
     assert all(not vs.blocking_checks(e) for e in s.values() if e.validated)
@@ -422,18 +421,26 @@ def test_wgii_carries_doubling_caveat_owner_decision_2026_11_10() -> None:
     assert "method_not_validated" not in res.qc_flags
 
 
-def test_timing_gain_validated_under_rule_b_2026_12_03() -> None:
-    # Withdrawn 2026-11-28 (check 1 fell to 89 clear events); validated again 2026-12-03 under
-    # rule B: check 1w passed on PCAWG and check 1 stays "not enough data (89/100)".
+def test_timing_gain_not_validated_2026_12_24() -> None:
+    # The rule B exception was withdrawn: check 1w cannot show that a label's history is wrong.
+    # The recorded results themselves are unchanged.
     entry = vs.load_validation_status()["evolution.timing.gain"]
-    assert entry.validated is True
-    assert entry.date == "2026-12-03"
-    assert "check 1w PASS" in entry.evidence
-    assert "check 1 NOT ENOUGH DATA" in entry.evidence and "89" in entry.evidence
-    assert "validated under rule B" in entry.evidence
+    assert entry.validated is False and entry.date == "2026-12-24"
+    assert not vs.feature_method_validated("evolution.timing.gain")
+    for part in ("supported 398", "unclear for 578", "disagreed with 11", "kappa 0.33"):
+        assert part in entry.evidence
+    assert "biased early" in entry.evidence and "late" not in entry.evidence.split()
     by_id = {c.id: c for c in entry.checks}
     for cid in ("timing_gain_agreement", "timing_gain_kappa"):
         assert by_id[cid].status == "not checked" and by_id[cid].n == 89
-        assert by_id[cid].owner_exception and "rule B" in by_id[cid].owner_exception
+        assert by_id[cid].owner_exception is None
     for cid in ("wgs_timing_gain_agreement", "wgs_timing_gain_kappa"):
-        assert by_id[cid].status == "passed" and by_id[cid].owner_exception is None
+        assert by_id[cid].status == "passed" and by_id[cid].n == 409
+
+
+def test_a_shipped_gain_label_neither_counts_nor_reads_as_validated() -> None:
+    event = PathEvent(
+        event_id="8q_gain", kind="gain", label="before", validated=True, counts=True, reason=""
+    )
+    (marked,) = _validated_events([event], [])
+    assert marked.validated is False and marked.counts is False

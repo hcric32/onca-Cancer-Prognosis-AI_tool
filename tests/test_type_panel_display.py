@@ -11,6 +11,7 @@ from onca.type_panel_display import (
     PANEL_QC_NOTE,
     cli_line,
     departures_line,
+    departures_value,
     doubling_line,
     old_reference_comparisons,
     ordinal,
@@ -283,3 +284,30 @@ def test_report_panel_lists_only_strongest_cin_signatures(results):
     assert any("CX1" in s for s in shown) and any("CX3" in s for s in shown)
     assert any("CX2" in s for s in shown)
     assert "3 other CIN signatures" in md
+
+
+def test_doubled_tumour_without_a_departures_count_says_why():
+    tp = _tp(departures=None, departures_missing="no_validated_label")
+    why = "not counted, because no arm event of this tumour has a validated timing label"
+    assert departures_line(tp) == f"Departures from the type's path: {why}"
+    assert departures_value(tp) == why
+    tp = _tp(departures=None, departures_missing="no_path")
+    assert "this cancer type has no evolution path" in departures_line(tp)
+
+
+def test_signature_rows_say_which_tumours_the_group_leaves_out():
+    # 12 of the 264 THCA tumours have signature values: the quiet ones have none (REF-8)
+    (row,) = panel_rows(_tp(rows=[_row(measure="cin_signatures.CX3")]))
+    group = "12 TCGA UVM tumours with enough copy-number events for CIN signatures"
+    assert row["percentile"] == f"82nd percentile (55th-96th) of the {group}"
+    (row,) = panel_rows(_tp(rows=[_row(measure="cin_signatures.CX3", pct=None, lo=None, hi=None)]))
+    assert row["percentile"] == f"no percentile (all {group} have the same value)"
+
+
+def test_doubling_with_custom_settings_is_not_set_beside_the_type():
+    for doubled, word in ((True, "yes"), (False, "no")):
+        assert doubling_line(_tp(doubled=doubled, doubling_custom=True)) == (
+            f"Doubled: {word}, by custom genome-doubling settings; not compared with the TCGA UVM "
+            "tumours, which were called with the standard ones"
+        )
+    assert doubling_line(_tp(doubled=None, doubling_custom=True)).startswith("Doubled: unknown — 3")

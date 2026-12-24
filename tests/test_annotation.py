@@ -1,3 +1,5 @@
+import hashlib
+
 import pytest
 
 from onca.annotation import TAYLOR_ARMS, arms, gene_panel, gistic_symbol_matches, panel_version
@@ -85,3 +87,30 @@ def test_gistic_symbol_matches_map_panel_genes_to_gistic_rows() -> None:
     assert matches["EMSY"] == "C11orf30"
     assert len(set(matches.values())) == len(matches)  # one GISTIC row per panel gene
     assert sum(g in matches for g in panel) == 22  # final review I2: 22 panel genes renamed
+
+
+@pytest.mark.parametrize(
+    ("build", "p_end", "q_start", "q_end"),
+    [
+        # UCSC cytoBand: p ends where the 8p11.1 centromere band starts, q starts after 8q11.1.
+        (GenomeBuild.GRCH37, 43_100_000, 48_100_001, 146_364_022),
+        (GenomeBuild.GRCH38, 43_200_000, 47_200_001, 145_138_636),
+    ],
+)
+def test_chr8_arms_match_ucsc(build: GenomeBuild, p_end: int, q_start: int, q_end: int) -> None:
+    by = {a.name: a for a in arms(build)}
+    assert (by["8p"].start, by["8p"].end) == (1, p_end)
+    assert (by["8q"].start, by["8q"].end) == (q_start, q_end)
+
+
+@pytest.mark.parametrize(
+    ("build", "digest"),
+    [
+        (GenomeBuild.GRCH37, "c2caf070d3dfefeaac1b8a8bd072537c022059f9fdc6d53bd6fe351c04267088"),
+        (GenomeBuild.GRCH38, "f552a04968069d3d2752d971f64a6e74f97191242c2f7e4b0fc4908fe27f6b77"),
+    ],
+)
+def test_arm_table_is_unchanged(build: GenomeBuild, digest: str) -> None:
+    """Any moved boundary changes arm calls: change this only with a new, checked arm table."""
+    text = "\n".join(f"{a.name} {a.chromosome} {a.start} {a.end}" for a in arms(build))
+    assert hashlib.sha256(text.encode()).hexdigest() == digest

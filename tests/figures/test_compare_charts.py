@@ -224,16 +224,14 @@ def test_short_differences_get_a_minimum_mark(tmp_path: Path) -> None:
 def test_state_legend_is_shown_once_in_the_stacked_figure(tmp_path: Path) -> None:
     rows = specs(tmp_path, {"p": None, "m": no_amp()})["fig1"]["vconcat"]
 
-    def class_legend(row: dict) -> object:  # type: ignore[type-arg]
-        (lay,) = [
-            x
-            for x in layers_of(row)
-            if x.get("encoding", {}).get("color", {}).get("field") == "cls"
-        ]
-        return lay["encoding"]["color"].get("legend", "absent")
+    def class_legends(row: dict) -> list[object]:  # type: ignore[type-arg]
+        """The legend of each layer coloured by state: the segments, then the square marks."""
+        colours = [x.get("encoding", {}).get("color", {}) for x in layers_of(row)]
+        return [c.get("legend", "absent") for c in colours if c.get("field") == "cls"]
 
-    assert class_legend(rows[0]) not in (None, "absent")
-    assert class_legend(rows[1]) is None
+    segments, squares = class_legends(rows[0])
+    assert segments not in (None, "absent") and squares is None
+    assert class_legends(rows[1]) == [None, None]
 
 
 def test_a_differing_arm_gets_its_dot(tmp_path: Path) -> None:
@@ -252,3 +250,76 @@ def test_a_differing_arm_gets_its_dot(tmp_path: Path) -> None:
     assert any(r["differs"] and r["arm"] == "17p" for r in rows)
     assert "datum.differs" in text_of(spec)
     vlc.vegalite_to_svg(spec)
+
+
+def test_exported_region_figure_is_true_for_three_tumours(tmp_path: Path) -> None:
+    """CMP-3: m and n share the amplification p lacks; the note is printed on the figure, so it
+    may not say that either has it alone. CMP-6: the calls' status is on the figure too."""
+    text = text_of(specs(tmp_path, {"p": no_amp(), "m": None, "n": None})["fig3"])
+    assert "only in that tumour" not in text
+    assert "solid outline: not in any tumour it was compared with" in text
+    assert "Each tumour is compared with the baseline p only" in text
+    assert "Region calls: not validated" in text
+    pair = text_of(specs(tmp_path / "two", {"p": no_amp(), "m": None})["fig3"])
+    assert "Each tumour is compared with the baseline" not in pair
+
+
+def test_a_gene_is_named_only_where_it_is_altered(tmp_path: Path) -> None:
+    """CMP-10: CCND1 is amplified in p and neutral in m."""
+    spec = specs(tmp_path, {"p": None, "m": no_amp()})["fig3"]
+    genes = {r["label"]: r for r in with_key(spec, "symbol")[0] if r["symbol"] == "CCND1"}
+    assert (genes["p"]["show_name"], genes["p"]["altered"]) == (True, True)
+    assert (genes["m"]["show_name"], genes["m"]["altered"]) == (False, False)
+    (tick,) = [lay for lay in layers_of(spec) if lay["mark"]["type"] == "tick"]
+    assert tick["encoding"]["opacity"]["condition"]["test"] == "datum.altered"
+    assert "faint where it is not" in text_of(spec)
+
+
+def test_comparison_gain_and_loss_colours_are_not_swapped(tmp_path: Path) -> None:
+    """The colours are written out here, so swapping them anywhere in the code fails."""
+    import re
+
+    from onca.genome import GenomeBuild, chromosome_length
+    from tests.compare.helpers import base_specs
+
+    gain, loss = "#d55e00", "#56b4e9"
+    changed = [s for s in base_specs() if s[0] not in ("2", "3")] + [
+        (c, 1, chromosome_length(GenomeBuild.GRCH38, c), cn, cn - 1.0, 1.0)
+        for c, cn in (("2", 3.0), ("3", 1.0))
+    ]
+    s = specs(tmp_path, {"p": None, "m": changed})
+    (tiles,) = [
+        x
+        for x in layers_of(s["fig2"])
+        if x.get("encoding", {}).get("color", {}).get("field") == "call"
+    ]
+    scale = tiles["encoding"]["color"]["scale"]
+    named = dict(zip(scale["domain"], scale["range"], strict=True))
+    assert (named["gain"], named["loss"]) == (gain, loss)
+    lines = re.findall(r"<line [^>]*>", vlc.vegalite_to_svg(s["fig4"]))
+    for words, colour in (("m is 1 copies higher", gain), ("m is 1 copies lower", loss)):
+        drawn = {m for x in lines if words in x for m in re.findall(r'stroke="(#[0-9a-f]{6})"', x)}
+        assert drawn == {colour}
+
+
+def test_comparison_does_not_deny_regions_or_arms_it_leaves_out(tmp_path: Path) -> None:
+    from onca.figures.charts import NO_ARMS
+    from onca.figures.render import _comparison_notes
+
+    # Both tumours have a deep deletion on chr9; only p has the chr11 amplification.
+    path = written(tmp_path, {"p": None, "m": no_amp()}, "p")
+    for chromosomes, said in (
+        ("1,2", ["p: No amplified", "2 regions called but not drawn (on chr9, chr11)"]),
+        ("9", ["p: 1 region called but not drawn (on chr11)"]),
+    ):
+        opts = resolve_options({}, {"fig.chromosomes": chromosomes})
+        t = comparison_tables(load_comparison_input(path, opts), opts)
+        fig3 = text_of(build_comparison_charts(t, opts)["fig3"].to_dict())
+        notes = _comparison_notes(t, opts)
+        for x in said:
+            assert x in fig3 and x in notes
+        assert NO_REGIONS_EITHER not in fig3 and NO_REGIONS_EITHER not in notes
+    opts = resolve_options({}, {"fig.chromosomes": "X"})
+    t = comparison_tables(load_comparison_input(path, opts), opts)
+    fig2 = text_of(build_comparison_charts(t, opts)["fig2"].to_dict())
+    assert NO_ARMS in fig2 and "not available in any tumour" not in fig2

@@ -338,6 +338,51 @@ def test_run_all_skips_low_reads_resumes_and_cleans_stale(
     assert not (out_dir / "TCGA-AA-0009.tsv.part").exists()
 
 
+def test_run_all_reruns_a_tumour_whose_inputs_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = ["TCGA-AA-0001", "TCGA-AA-0002", "TCGA-AA-0003", "TCGA-AA-0004", "TCGA-AA-0005"]
+    selected, snvs, seg_dir = _run_inputs(tmp_path, dict.fromkeys(names, 60))
+    calls: list[str] = []
+
+    def fake_r(
+        snv: Path, pools: Path, purity: float, sex: str, out: Path, n_boot: int = mp.N_BOOT
+    ) -> None:
+        calls.append(out.name.split(".")[0])
+        p = pd.read_csv(pools, sep="\t")
+        pd.DataFrame({"pool_id": p["pool_id"], "time": purity}).to_csv(out, sep="\t", index=False)
+
+    monkeypatch.setattr(mp, "run_r", fake_r)
+    out_dir = tmp_path / "out"
+    assert mp.run_all(selected, snvs, seg_dir, out_dir)["run"] == 5
+    calls.clear()
+
+    # 0001 purity, 0002 one SNV's reads, 0003 segments; 0004 unchanged; 0005 has no record
+    selected.loc[selected["name"] == names[0], "purity"] = 0.6
+    snvs = snvs.reset_index(drop=True)
+    first = snvs.index[snvs["barcode16"] == f"{names[1]}-01A"][0]
+    snvs.loc[first, "t_alt_count"] += 1
+    seg = seg_dir / f"{names[2]}.segments.txt"
+    seg.write_text(seg.read_text().replace("\t2\t2\n", "\t3\t2\n"))
+    (out_dir / f"{names[4]}.inputs").unlink()
+    s = mp.run_all(selected, snvs, seg_dir, out_dir)
+    assert sorted(calls) == names[:3]
+    assert s["rerun_inputs_changed"] == names[:3]
+    assert s["kept_without_input_record"] == [names[4]]
+    assert s["skipped_existing"] == 2 and s["result_files"] == 5
+    new = pd.read_csv(out_dir / f"{names[0]}.tsv", sep="\t")["time"].dropna()
+    old = pd.read_csv(out_dir / f"{names[0]}.tsv.old", sep="\t")["time"].dropna()
+    assert set(new) == {0.6} and set(old) == {0.8}
+
+    # A changed cut-off reruns every recorded tumour; one now under it leaves no old result behind.
+    calls.clear()
+    reg = REG.model_copy(update={"timing_min_reads_per_clonal_copy": 1000.0})
+    monkeypatch.setattr(mp, "load_evolution_registry", lambda: reg)
+    s = mp.run_all(selected, snvs, seg_dir, out_dir)
+    assert s["rerun_inputs_changed"] == names[:4] and calls == []
+    assert [p.name for p in out_dir.glob("*.tsv")] == [f"{names[4]}.tsv"]
+
+
 def test_run_all_writes_status_table_without_r_when_no_pool_is_ok(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

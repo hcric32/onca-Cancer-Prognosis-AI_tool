@@ -26,21 +26,29 @@ from onca.agent.sessions import SessionError, _Snapshot, comparison_session, sin
 from onca.agent.workspace import ChatWorkspace
 from onca.compare.output import read_comparison
 from onca.compare.tumourset import CompareError
-from onca.config import approx_usd
+from onca.config import approx_usd, private_dir
 from onca.errors import ReferenceDataError
 from onca.reference.store import load_default_reference
 from onca.ui.app import UiSettings
+from onca.ui.client_names import protect_client_names, saved_names
 from onca.ui.jobs import Job
 from onca.ui.library import analyses_dir, analysis_by_name, comparison_by_name
 from onca.ui.routes_analyse import reference_dir
+from onca.ui.uploads import STORED_UPLOAD
 
 PREVIEW_TIMEOUT_S = 600.0
 NO_KEY = (
     "Chat needs an Anthropic API key. Set ANTHROPIC_API_KEY in the environment that runs "
     "`onca ui`, then restart it."
 )
+NAMES_NOT_SCREENED = (
+    "Onca may not have the names of all your input files, so it may not stop a question that "
+    "holds one. Do not type file names, or sample names from those files, in a question."
+)
 BUSY = "A question is still being answered."
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
+# The copy of the mutation file, kept beside the segments file in the same inputs folder.
+_STORED_MUTATIONS = re.compile(r"mutations\.([a-z0-9]{1,8}\.)?(maf|vcf|gz)")
 
 
 def make_adapter() -> ModelAdapter:
@@ -94,7 +102,7 @@ class ChatHandle:
     name: str
     session: ChatSession
     audit: AuditLog
-    preview: bool
+    preview: bool  # read before every request: ChatHandle.preview may change mid-question
     rerun_off: str | None
     notes: list[str]
     busy: threading.Lock = field(default_factory=threading.Lock)
@@ -108,13 +116,51 @@ def inputs_dir(settings: UiSettings, name: str) -> Path:
     return settings.data_dir / "ui" / "inputs" / name
 
 
-def stored_input(settings: UiSettings, name: str) -> Path | None:
-    """The input file stored for an analysis folder, if any."""
-    folder = inputs_dir(settings, name)
+def _segments_files(folder: Path) -> list[Path]:
     if not folder.is_dir():
-        return None
-    files = sorted(p for p in folder.iterdir() if p.is_file())
+        return []
+    return sorted(
+        p for p in folder.iterdir() if p.is_file() and not _STORED_MUTATIONS.fullmatch(p.name)
+    )
+
+
+def stored_input(settings: UiSettings, name: str) -> Path | None:
+    """The segments file stored for an analysis folder, if any."""
+    files = _segments_files(inputs_dir(settings, name))
     return files[0] if files else None
+
+
+def _stored_name(filename: str | None) -> str:
+    """The name an attached segments file is stored under."""
+    name = safe_file_name(filename)
+    return f"input-{name}" if _STORED_MUTATIONS.fullmatch(name) else name
+
+
+def names_all_saved(settings: UiSettings, name: str) -> bool:
+    """Whether chat questions are screened for the user's name of every file in an inputs
+    folder. An attached file is stored under its own name, so one whose name could not be saved
+    shows here."""
+    saved = saved_names(settings, name)
+    stored = stored_input(settings, name)
+    return saved.all_known and (
+        stored is None
+        or STORED_UPLOAD.fullmatch(stored.name) is not None
+        or stored.name in {_stored_name(f) for f in saved.files}
+    )
+
+
+def replace_stored_input(
+    settings: UiSettings, name: str, upload: Path, filename: str | None
+) -> None:
+    """Move an uploaded segments file into an inputs folder, in place of the segments file kept
+    there. Everything else in the folder (the mutation file) stays."""
+    folder = inputs_dir(settings, name)
+    private_dir(folder, exist_ok=True)
+    target = folder / _stored_name(filename)
+    earlier = [p for p in _segments_files(folder) if p != target]
+    os.replace(upload, target)
+    for path in earlier:
+        path.unlink()
 
 
 def tumour_input_name(settings: UiSettings, comparison: str, results: str, label: str) -> str:
@@ -167,15 +213,19 @@ class ChatRegistry:
         with self._lock:
             return self._chats[chat_id]
 
-    def _gate(self, preview: bool, holder: list[ChatHandle]) -> tuple[EgressGate, AuditLog]:
+    def _gate(self, holder: list[ChatHandle]) -> tuple[EgressGate, AuditLog]:
         def confirm(request: ModelRequest) -> bool:
-            job = holder[0].job if holder else None
+            if not holder:
+                return False
+            if not holder[0].preview:
+                return True
+            job = holder[0].job
             if job is None:
                 return False
             return job.wait_for_decision(request.model_dump(mode="json"), PREVIEW_TIMEOUT_S)
 
         audit = AuditLog(default_audit_dir())
-        return EgressGate(make_adapter(), audit, confirm=confirm if preview else None), audit
+        return EgressGate(make_adapter(), audit, confirm=confirm), audit
 
     def _register(self, handle: ChatHandle, holder: list[ChatHandle]) -> ChatHandle:
         holder.append(handle)
@@ -194,7 +244,8 @@ class ChatRegistry:
         except ReferenceDataError as exc:
             raise ChatOpenError(f"Reference problem: {exc}") from exc
         holder: list[ChatHandle] = []
-        gate, audit = self._gate(preview, holder)
+        gate, audit = self._gate(holder)
+        protect_client_names(self.settings, entry.name, gate)
         try:
             setup = single_session(
                 entry.path,
@@ -213,6 +264,9 @@ class ChatRegistry:
                 "attach the segments file this analysis was made from to enable them"
             )
             notes.append(f"Re-runs are off: {why}.")
+        rerun_off = None if setup.session.can_rerun else notes[-1]
+        if not names_all_saved(self.settings, entry.name):
+            notes.append(NAMES_NOT_SCREENED)
         handle = ChatHandle(
             id=uuid.uuid4().hex,
             kind=kind,
@@ -220,7 +274,7 @@ class ChatRegistry:
             session=setup.session,
             audit=audit,
             preview=preview,
-            rerun_off=None if setup.session.can_rerun else notes[-1],
+            rerun_off=rerun_off,
             notes=notes,
         )
         return self._register(handle, holder)
@@ -236,14 +290,16 @@ class ChatRegistry:
         except CompareError as exc:
             raise ChatOpenError(str(exc)) from exc
         inputs: dict[str, Path] = {}
+        names_known = True
+        holder: list[ChatHandle] = []
+        gate, audit = self._gate(holder)
         for ref in cf.tumours:
-            stored = stored_input(
-                self.settings, tumour_input_name(self.settings, entry.name, ref.results, ref.label)
-            )
+            folder = tumour_input_name(self.settings, entry.name, ref.results, ref.label)
+            protect_client_names(self.settings, folder, gate)
+            names_known = names_known and names_all_saved(self.settings, folder)
+            stored = stored_input(self.settings, folder)
             if stored is not None:
                 inputs[ref.label] = stored
-        holder: list[ChatHandle] = []
-        gate, audit = self._gate(preview, holder)
         try:
             setup = comparison_session(
                 entry.path,
@@ -265,7 +321,7 @@ class ChatRegistry:
             audit=audit,
             preview=preview,
             rerun_off="; ".join(notes) or None,
-            notes=notes,
+            notes=notes if names_known else [*notes, NAMES_NOT_SCREENED],
             key_line=setup.key_line,
         )
         return self._register(handle, holder)
@@ -318,6 +374,9 @@ def run_turn(handle: ChatHandle, question: str, job: Job) -> dict[str, Any]:
             view = TurnView(question=question, problem=f"Audit problem: {snap.audit_failure(exc)}")
         else:
             view = _view(handle, question, turn)
+        if view.problem is not None:  # what was used and made before the problem still counts
+            view.tokens_in, view.tokens_out = handle.session.last_tokens
+            view.notes = list(handle.session.last_local.files)
         handle.history.append(view)
         return view.model_dump(mode="json")
     finally:

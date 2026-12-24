@@ -21,9 +21,10 @@
 <section id="report">
 <h2>Report</h2>
 {% if chat_blocked %}<p class="muted">{{ chat_blocked }}</p>{% else %}
+{% if imported %}<p class="banner" id="report-imported">{{ imported }}</p>{% endif %}
 <form id="report-form" action="/analysis/{{ name }}/report" method="post" class="report-actions">
 <button type="submit">Write report</button>
-<span class="muted">One model call; saved under Onca's data folder, not in this analysis.</span>
+<span class="muted">A summary of the findings is sent over the internet to Anthropic's Claude model, including the genome positions of called regions. Your segments file, file names and sample name are not sent. The report is saved under Onca's data folder, not in this analysis.</span>
 </form>
 <p id="report-error" class="error" role="alert" hidden></p>
 {% endif %}
@@ -74,12 +75,13 @@
 {% if view.subclonal.heading %}
 <h2>{{ view.subclonal.heading }}{% if not view.subclonal.refused %} <span class="badge">{{ view.subclonal.badge }}</span>{% endif %}</h2>
 {% if view.subclonal.refused %}
-<ul class="subclonal-reasons">{% for r in view.subclonal.reasons %}<li>{{ r }}</li>
+<ul class="subclonal-reasons">{% for r in view.subclonal.reasons + view.subclonal.cautions %}<li>{{ r }}</li>
 {% endfor %}</ul>
 {% else %}
 <p class="subclonal-answer">{{ view.subclonal.answer }}</p>
 {% if view.subclonal.clonal_fraction %}<p class="subclonal-fraction">{{ view.subclonal.clonal_fraction }}</p>{% endif %}
 {% for n in view.subclonal.clonal_fraction_notes %}<p class="muted subclonal-fraction-note">{{ n }}</p>{% endfor %}
+{% for c in view.subclonal.cautions %}<p class="subclonal-caution">{{ c }}</p>{% endfor %}
 {% if view.subclonal.has_figure %}<p class="muted">Figure 9 below draws each SNV's cancer-cell fraction.</p>{% endif %}
 <p class="muted subclonal-footer">{{ view.subclonal.footer }}</p>
 {% endif %}

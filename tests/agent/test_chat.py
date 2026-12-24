@@ -7,8 +7,9 @@ import pytest
 
 from onca.agent import chat as chat_mod
 from onca.agent.audit import AuditLog
-from onca.agent.chat import MAX_TOOL_CALLS_PER_TURN, ChatSession, derive_profile
+from onca.agent.chat import CHAT_SYSTEM, MAX_TOOL_CALLS_PER_TURN, ChatSession, derive_profile
 from onca.agent.egress import EgressBlocked, EgressGate
+from onca.agent.grounding import MODEL_NUMBER, Claim, check_claim
 from onca.agent.model import (
     FakeModel,
     ModelError,
@@ -65,8 +66,29 @@ def test_answer_is_grounded_and_rendered(tmp_path: Path) -> None:
         "rerun_analysis",
         "compare_reference",
         "evolution_path",
+        "evidence",  # these three can look at or draw a re-run, so they are there from the start
+        "chromosome",
+        "draw",
     }
     assert "CANARY-CHAT-1" not in json.dumps(request.model_dump(mode="json"))
+
+
+def test_the_prompt_states_the_slot_rule_the_check_applies(tmp_path: Path) -> None:
+    s, _ = session(tmp_path, [])
+    slot = "{ploidy.ploidy}"
+    ctx = s._context()
+
+    def removed(text: str) -> str | None:
+        return check_claim(Claim(**claim(text, ["r1"], "answer")), ctx)
+
+    for text in (f"Ploidy ({slot}) is high.", f"It is {slot}, so high.", f"It is {slot}: high."):
+        assert removed(text) is None, text
+    # "ordinary punctuation" before a slot was allowed by the prompt and removed by the check.
+    for text in (f"Cutoff,{slot} here.", f"Cutoff:{slot} here.", f"It is {slot},high."):
+        assert removed(text) == MODEL_NUMBER, text
+    rule = " ".join(CHAT_SYSTEM.split())
+    assert "Put a space before every {slot}, or an opening bracket that follows a space" in rule
+    assert "space or ordinary punctuation" not in rule
 
 
 def test_blocked_user_text_sends_nothing(tmp_path: Path) -> None:

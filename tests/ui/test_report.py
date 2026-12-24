@@ -175,3 +175,58 @@ def test_browser_report_without_stored_input_fails_with_page_message(
     assert fake.requests == []
     assert not (tmp_path / "ui" / "reports").exists()
     assert AuditLog(default_audit_dir()).entries() == []
+
+
+# REP-5: the page says when the saved report no longer matches the analysis, or when it
+# cannot tell.
+CHANGED = (
+    "The evidence of this analysis has changed since this report was written, so the report may "
+    "not match the current results. Write a new report to update it."
+)
+UNCHECKED = "Onca could not check this report against the current analysis; it is shown as saved."
+
+
+def test_report_page_says_when_the_analysis_changed(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_analysis(tmp_path)
+    use_fake(monkeypatch, [text_response(DRAFT)])
+    redirect = str(write(ui_client)["redirect"])
+    current = ui_client.get(redirect).text
+    assert CHANGED not in current and UNCHECKED not in current
+    folder = tmp_path / "ui" / "reports" / NAME / redirect.rsplit("/", 1)[1]
+    saved = (folder / "report.json").read_text(encoding="utf-8")
+    data = json.loads(saved)
+    data["evidence_sha256"] = "0" * 64
+    (folder / "report.json").write_text(json.dumps(data), encoding="utf-8")
+    assert CHANGED in ui_client.get(redirect).text
+    (folder / "report.html").unlink()  # a report from before report.html is checked too
+    assert CHANGED in ui_client.get(redirect).text
+    (folder / "report.json").write_text(saved, encoding="utf-8")
+    page = ui_client.get(redirect).text
+    assert '<pre class="report">' in page and CHANGED not in page and UNCHECKED not in page
+    (folder / "report.json").unlink()
+    assert UNCHECKED in ui_client.get(redirect).text
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_browser_report_that_cannot_be_built_says_so(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    from onca.agent import report as report_mod
+    from onca.ui import routes_report
+
+    def broken(*_: object) -> None:
+        raise report_mod.ReportError("Changed genes missing from the report: MYC")
+
+    make_analysis(tmp_path)
+    fake = use_fake(monkeypatch, [text_response(DRAFT)])
+    if when == "before":  # found while building the fixed part: nothing is sent
+        monkeypatch.setattr(report_mod, "check_report_genes", broken)
+    else:
+        monkeypatch.setattr(routes_report, "write_report", broken)
+    r = ui_client.post(f"/analysis/{NAME}/report")
+    body = poll(ui_client, r.json()["job"], {"done", "failed"})
+    assert body["state"] == "failed" and "MYC" in str(body["error"])
+    assert len(fake.requests) == (0 if when == "before" else 1)
+    assert ("The model call was made" in str(body["error"])) == (when == "after")

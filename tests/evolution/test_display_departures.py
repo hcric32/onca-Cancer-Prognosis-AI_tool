@@ -24,6 +24,7 @@ from onca.evolution.display import (
     prevalence_text,
     tier_text,
     uncommon_rows,
+    validated_departure_counts,
 )
 from onca.evolution.labels import UNTESTED_STATE
 from onca.evolution.reading import EvolutionReading
@@ -141,6 +142,29 @@ def test_summary_counts_validated_events_only():
     assert differs_summary(r) == "1 timing departure, 0 uncommon events (validated events only)"
 
 
+def test_summary_when_no_label_is_validated_is_not_a_count_of_zero():
+    # "0 timing departures" would read as "nothing differs" above a list of departures.
+    r = placed(
+        events=[
+            _ev("8q_gain", "gain", "before", False),
+            _ev("17p_loss", "loss", "after", False),
+            _ev("MYC_amp", "amplification", "present", True),  # has no timing to compare
+        ],
+        departures=_dep(),
+    )
+    assert len(departure_rows(r)) == 2
+    summary = (
+        "iming departures and uncommon events are not counted, because no arm event of this "
+        "tumour has a validated timing label"
+    )
+    assert differs_summary(r) == f"T{summary}"
+    assert validated_departure_counts(r) is None  # so the type panel does not show "0"
+    assert differs_cli_line(r) == f"Differs from TCGA STAD: t{summary}"
+    # validated labels but no departure: a real count of zero
+    ok = placed(events=[_ev("7p_gain", "gain", "after", True)], departures=_dep(uncommon=[]))
+    assert differs_summary(ok) == "0 timing departures, 0 uncommon events (validated events only)"
+
+
 def test_heading():
     assert differs_heading(_reading()) == (
         "How this tumour differs from doubled TCGA STAD (n = 219)"
@@ -188,9 +212,57 @@ def test_matches_line_groups_by_label():
 
 def test_placement_lines():
     assert placement_lines(_reading()) == [
-        "Of STAD's common after-doubling gains, this tumour has 2 of 3 (7p, 7q).",
-        "Of STAD's common before-doubling losses (not validated), this tumour has 0 of 1.",
+        "Of STAD's common after-doubling gains, this tumour has 2 of 3 timed after doubling "
+        "(7p, 7q).",
+        "Of STAD's common before-doubling losses (not validated), this tumour has 0 of 1 timed "
+        "before doubling.",
     ]
+
+
+def _placements(kind: str, side: str, **by_arm: str) -> list[PathPlacement]:
+    return [
+        PathPlacement(
+            event_id=f"{arm.removeprefix('a')}_{kind}",
+            kind=kind,
+            type_tier=side,
+            prevalence=0.3,
+            fraction=0.8,
+            ci_low=0.7,
+            ci_high=0.9,
+            n_timed=40,
+            status=status,
+        )
+        for arm, status in by_arm.items()
+    ]
+
+
+def test_placement_line_names_gains_it_has_with_other_timing_and_arms_not_called():
+    # EVO-3: 1q and 8q are gained; saying only "has 1 of 5" reads as if they were not.
+    path_events = _placements(
+        "gain",
+        "after",
+        a7p="same_side",
+        a1q="ambiguous",
+        a8q="other_side",
+        a5p="not_assessed",
+        a20q="lacks",
+    )
+    events = [_ev("7p_gain", "gain", "after", False)]
+    assert placement_lines(placed(events=events, departures=_dep(path_events=path_events))) == [
+        "Of STAD's common after-doubling gains (not validated), this tumour has 1 of 5 timed "
+        "after doubling (7p); 2 present, but timed before doubling or unclear (1q, 8q); "
+        "1 not assessed, arm not called (5p)."
+    ]
+
+
+def test_placement_line_marks_gains_not_validated():
+    lacks = _dep(path_events=_placements("gain", "before", a7p="lacks"))
+    line = "Of STAD's common before-doubling gains{}, this tumour has 0 of 1 timed before doubling."
+    # A tumour with no gain at all: today's status of gain timing (not validated) decides.
+    assert placement_lines(placed(events=[], departures=lacks)) == [line.format(" (not validated)")]
+    # A reading saved while gain timing was validated keeps its saved status.
+    old = [_ev("8q_gain", "gain", "ambiguous", True)]
+    assert placement_lines(placed(events=old, departures=lacks)) == [line.format("")]
 
 
 def test_markdown_order_heading_before_table():

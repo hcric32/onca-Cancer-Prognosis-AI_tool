@@ -157,6 +157,8 @@ def add_flip_points(
         if min_cn is None:
             return sides
         point = round(float(min_cn) / factor, 10)
+        if float(min_cn) < factor * point:  # rounded up past the cutoff: next 0.0001 step below
+            point = (math.ceil(round(point * 10_000, 6)) - 1) / 10_000
         up, down = sides
         if LOW <= point < base_ploidy and point not in down:
             down = sorted([*down, point], key=lambda p: abs(p - base_ploidy))

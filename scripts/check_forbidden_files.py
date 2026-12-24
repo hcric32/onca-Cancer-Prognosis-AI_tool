@@ -2,23 +2,23 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
 from collections.abc import Iterable
 
+# Each ending is also refused with .gz after it.
 FORBIDDEN_SUFFIXES: tuple[str, ...] = (
     ".vcf",
-    ".vcf.gz",
+    ".vcf.gz.tbi",
     ".bcf",
     ".bam",
     ".bai",
     ".cram",
     ".crai",
     ".fastq",
-    ".fastq.gz",
     ".fq",
-    ".fq.gz",
     ".seg",
     ".bedpe",
     ".maf",
@@ -31,6 +31,7 @@ FORBIDDEN_SUFFIXES: tuple[str, ...] = (
     ".cnv.somatic.tsv",
     "results.json",
     "comparison.json",
+    ".parquet",
 )
 
 
@@ -41,6 +42,7 @@ EVIDENCE_FILES = frozenset(
         "genes.csv",
         "regions.csv",
         "sensitivity.csv",
+        "snvs.csv",
         "findings.json",
         "manifest.json",
     }
@@ -70,11 +72,22 @@ def _is_figure_output(p: str) -> bool:
     return len(parts) >= 2 and parts[-2] == "figures" and bool(FIGURE_FILE.match(parts[-1]))
 
 
+# Onca's written reports (they name the sample), and the one tracked file with such a name.
+REPORT_FILES = frozenset({"report.md", "report.json", "report.html"})
+REPORT_TEMPLATE = "src/onca/ui/templates/report.html"
+
+
+def _is_report(p: str) -> bool:
+    path = p.replace("\\", "/")
+    return path != REPORT_TEMPLATE and path.lower().split("/")[-1] in REPORT_FILES
+
+
 def find_forbidden(paths: Iterable[str]) -> list[str]:
     return [
         p
         for p in paths
-        if p.lower().endswith(FORBIDDEN_SUFFIXES)
+        if p.lower().removesuffix(".gz").endswith(FORBIDDEN_SUFFIXES)
+        or _is_report(p)
         or _is_evidence(p)
         or _is_figure_output(p)
         or _is_comparison_table(p)
@@ -82,12 +95,12 @@ def find_forbidden(paths: Iterable[str]) -> list[str]:
 
 
 def main() -> int:
-    tracked = subprocess.run(
-        ["git", "ls-files"], capture_output=True, text=True, check=True
-    ).stdout.splitlines()
+    # -z: without it git quotes names that are not plain ASCII, and no ending would match.
+    listed = subprocess.run(["git", "ls-files", "-z"], capture_output=True, check=True).stdout
+    tracked = [os.fsdecode(name) for name in listed.split(b"\0") if name]
     bad = find_forbidden(tracked)
     for path in bad:
-        print(f"FORBIDDEN: genomic data file is tracked by git: {path}", file=sys.stderr)
+        print(f"FORBIDDEN: genomic data file is tracked by git: {path!r}", file=sys.stderr)
     return 1 if bad else 0
 
 

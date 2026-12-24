@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from onca.agent.model import FakeModel, text_response, tool_response
-from onca.compare.output import read_comparison
+from onca.compare.output import read_comparison, status_words
 from onca.compare.tumourset import LABEL_RULE
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import write_bundle
@@ -23,7 +23,9 @@ from onca.ingest.formats import load_profile
 from onca.results import write_results
 from onca.tools.registry import default_tools
 from onca.ui import chat as chat_mod
-from onca.ui.chat import NO_KEY
+from onca.ui.app import UiSettings
+from onca.ui.chat import NAMES_NOT_SCREENED, NO_KEY
+from onca.ui.client_names import NAME_NOT_SAVED, save_client_names
 from onca.ui.library import AnalysisEntry
 from onca.ui.routes_compare import unique_labels
 from tests.agent.support import answer_json, claim
@@ -65,6 +67,9 @@ def make_pair(tmp_path: Path, *, store_inputs: bool = True) -> tuple[Path, Path]
             inputs = tmp_path / "ui" / "inputs" / name
             inputs.mkdir(parents=True)
             shutil.copy2(seg, inputs / seg.name)
+        # As the analysis page leaves it: every file name saved for screening.
+        settings = UiSettings(data_dir=tmp_path, token="t", port=1)
+        save_client_names(settings, name, files=[seg.name], all_known=True)
         out.append(folder / "results.json")
     return out[0], out[1]
 
@@ -175,10 +180,15 @@ def test_comparison_page_shows_keys_and_verdicts(ui_client: TestClient, tmp_path
         word = words.get(c.verdict, c.verdict) + (f" {c.only_in}" if c.only_in else "")
         row = (
             f"<td>{c.title}</td><td>{word}</td><td>{c.confidence or ''}</td>"
-            f"<td>{c.a.display}</td><td>{c.b.display}</td>"
+            f"<td>{status_words(c)}</td><td>{c.a.display}</td><td>{c.b.display}</td>"
         )
         assert row in page.replace("&#39;", "'").replace("&amp;", "&"), row
     assert any(c.verdict == "only_in" for c in shown)  # the planted 8q gain
+    # The status of every call is in its row, and the rows left out are not called "no event".
+    assert '<th scope="col">Validation</th>' in page
+    assert {"validated", "not validated"} <= {status_words(c) for c in shown}
+    assert "no copy-number gain or loss in either tumour are not listed" in page
+    assert "Copy-neutral LOH is not compared by arm or gene." in page
     assert 'id="chat-form"' in page and 'data-base="/comparison/' in page
     assert f'<p class="pair-quality">{html.escape(pair.quality)}</p>' in page
     assert ui_client.get(f"/comparison/{name}/charts").status_code == 200
@@ -294,6 +304,28 @@ def test_missing_input_turns_reruns_off_for_that_tumour(
     assert list((tmp_path / "ui" / "uploads").iterdir()) == []  # uploads removed after use
     _, again = open_cmp_chat(ui_client, monkeypatch, name, FakeModel([]))
     assert again["notes"] == []
+
+
+def test_comparison_chat_says_when_a_file_name_is_not_known(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_pair(tmp_path)
+    name = make_comparison(ui_client)
+    folder = tmp_path / "ui" / "input_names"
+    (folder / f"{NAME_B}.json").write_text("")  # damaged
+    _, body = open_cmp_chat(ui_client, monkeypatch, name, FakeModel([]))
+    assert body["notes"] == [NAMES_NOT_SCREENED]
+
+    def disk_full(*a: object, **k: object) -> None:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr("onca.ui.client_names.write_files", disk_full)
+    seg_a = (tmp_path / "src" / f"{LABEL_A}.tsv").read_bytes()
+    resp = ui_client.post(
+        f"/comparison/{name}/input/{LABEL_A}", files={"file": ("Roe Ann.tsv", seg_a)}
+    )
+    assert resp.status_code == 200 and resp.json() == {"ok": True, "note": NAME_NOT_SAVED}
+    assert (tmp_path / "ui" / "inputs" / NAME_A / "Roe_Ann.tsv").read_bytes() == seg_a
 
 
 def test_comparison_no_touch(

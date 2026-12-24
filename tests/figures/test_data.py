@@ -19,6 +19,7 @@ from onca.figures.data import (
     header_facts,
     load_figure_input,
     reference_lines,
+    regions_validation,
     segment_rows,
 )
 from onca.figures.options import resolve_options
@@ -193,7 +194,7 @@ def test_chromosome_y_is_not_assessed_like_x() -> None:
 def test_colour_rule_names_the_dashed_lines_only_when_drawn() -> None:
     assert "(the dashed lines)" in colour_rule(True)
     assert "dashed" not in colour_rule(False)
-    assert "X and Y not assessed" in colour_rule(False)
+    assert "gain and loss not assessed on chromosomes X and Y" in colour_rule(False)
 
 
 def test_figure_tables_reports_an_unconvertible_cell_as_damaged(tmp_path: Path) -> None:
@@ -216,3 +217,11 @@ def test_segment_rows_carry_plain_state_words(tmp_path: Path) -> None:
     by = {r["cls"]: r["state_text"] for r in rows}
     assert by["deep_deletion"] == "deep deletion"
     assert by["not_assessed"] == "not assessed (X/Y, sex unknown)"
+
+
+def test_gene_status_words_are_tied_to_their_calls(tmp_path: Path) -> None:
+    """Two words side by side ("not validated, validated") say nothing: name the calls."""
+    text = regions_validation(figure_input(tmp_path, focal_profile()))
+    genes = text.partition("gene calls: ")[2]
+    assert "validated (amplification" in genes and "deep deletion" in genes
+    assert "not validated, validated" not in genes

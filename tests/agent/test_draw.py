@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -339,7 +340,7 @@ def test_comparison_partial_export_lists_only_written_charts(
 
 def test_draw_turn_has_drawing_card_with_spec_paths(tmp_path: Path) -> None:
     style = [{"option": "fig.colours.deep_deletion", "value": "#FF0000"}]
-    s, _ = amp6_session(
+    s, fake = amp6_session(
         tmp_path,
         [tool_response([draw(zoom="chr8", style=style)]), text_response(answer_json())],
     )
@@ -348,7 +349,11 @@ def test_draw_turn_has_drawing_card_with_spec_paths(tmp_path: Path) -> None:
     [card] = turn.drawings
     folder = figures_dir(tmp_path) / "1"
     assert card.folder == folder
-    assert card.figures == ["fig1", "fig2", "fig3", "fig4"]
+    # every figure on the page it links to, not only the four the tool names to the model
+    page = (folder / "index.html").read_text(encoding="utf-8")
+    assert card.figures == ["fig1", "fig2", "fig3", "fig4", "fig5", "fig6", "fig7", "fig8"]
+    assert card.figures == sorted(re.findall(r'<div id="(fig\d)" class="figure">', page))
+    assert note_of(fake)["figures"] == ["fig1", "fig2", "fig3", "fig4"]
     assert card.specs == {f: folder / f"{f}.vl.json" for f in card.figures}
     assert all(p.is_file() for p in card.specs.values())
     assert card.run is None and card.zoom == "chr8"

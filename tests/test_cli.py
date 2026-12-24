@@ -7,6 +7,7 @@ from typer.testing import CliRunner
 
 from onca import __version__, cli
 from onca import validation_status as vs
+from onca.agent.report import write_report
 from onca.cli import app
 from onca.formatting import percentile_ordinal
 from onca.models import InputField, TumourProfile
@@ -14,6 +15,7 @@ from onca.reference.manifest import ReferenceManifest
 from onca.tools.base import Param, Tool, ToolOutput
 from onca.tools.cin_signatures import CinSignatureTool
 from onca.tools.genome_state import PloidyTool, WgdTool
+from tests.agent.test_report import _fake_report, _pair
 from tests.helpers import busy_profile
 from tests.test_cin_signatures import FakeBackend
 
@@ -287,3 +289,155 @@ def test_caveat_is_printed_with_summary_and_percentiles(
 )
 def test_percentile_ordinal(value: float, expected: str) -> None:
     assert percentile_ordinal(value) == expected
+
+
+# --- ING-07 / REP-5: what an earlier analysis left in the output folder -------------------
+
+
+def _analyse_into(out: Path, tmp_path: Path, cn: int) -> str:
+    seg = tmp_path / f"t{cn}.tsv"
+    seg.write_text(f"chromosome\tstart\tend\ttotal_cn\n1\t1\t248956422\t{cn}\n")
+    result = runner.invoke(
+        app, ["analyse", str(seg), "--build", "hg38", "--cancer-type", "BRCA", "--out", str(out)]
+    )
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+def test_the_report_files_onca_writes_are_recognised(tmp_path: Path) -> None:
+    results, bundle = _pair()
+    paths = write_report(_fake_report(), results, tmp_path, bundle)
+    assert [p.name for p in paths if not cli.is_onca_report(p)] == []
+
+
+# The start of each file as Onca writes it.
+ONCA_REPORT = {
+    "report.md": "# Onca report \u2014 t2\n\nold\n",
+    "report.json": json.dumps(
+        {
+            "claims": [],
+            "removed": [],
+            "caveats": [],
+            "methods": "m",
+            "model": "x",
+            "audit_ids": [],
+            "ruleset_version": "1",
+            "generated_at": "2026-01-01T00:00:00",
+        }
+    ),
+    "report.html": '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
+    "<title>Onca report \u2014 t2</title>",
+}
+
+
+def test_reports_onca_did_not_write_stay_where_they_are(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    out = tmp_path / "out"
+    out.mkdir()
+    mine = {
+        "report.md": b"# My thesis\n\nAbout the Onca report \xe2\x80\x94 t2\n",
+        "report.json": b'{"claims": 3}',
+        "report.html": b"<html><title>R Markdown</title>\xff",
+    }
+    for name, data in mine.items():
+        (out / name).write_bytes(data)
+    output = _analyse_into(out, tmp_path, 2)
+    assert {n: (out / n).read_bytes() for n in mine} == mine
+    assert "earlier analysis" not in output
+    assert not list(out.glob("earlier-*"))
+
+
+def test_figures_folder_holding_the_users_own_file_is_left_and_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    out = tmp_path / "out"
+    _analyse_into(out, tmp_path, 2)
+    plotted = runner.invoke(app, ["plot", str(out / "results.json"), "--format", "none"])
+    assert plotted.exit_code == 0, plotted.output
+    (out / "figures" / "for-the-paper.svg").write_text("mine")
+    output = _analyse_into(out, tmp_path, 3)
+    assert (out / "figures" / "for-the-paper.svg").read_text() == "mine"
+    assert not list(out.glob("earlier-*"))
+    assert "WARNING: figures in" in output and "does not describe the new" in output
+
+
+def test_nothing_changes_when_the_new_results_cannot_be_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    out = tmp_path / "out"
+    _analyse_into(out, tmp_path, 2)
+    (out / "report.md").write_text(ONCA_REPORT["report.md"], encoding="utf-8")
+    before = {p: p.read_bytes() for p in out.rglob("*") if p.is_file()}
+
+    def disk_full(results: object, path: Path) -> None:
+        path.write_text("{")
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(cli, "write_results", disk_full)
+    seg = tmp_path / "t2.tsv"
+    args = ["analyse", str(seg), "--build", "hg38", "--cancer-type", "BRCA", "--out", str(out)]
+    assert runner.invoke(app, args).exit_code == 1
+    assert {p: p.read_bytes() for p in out.rglob("*") if p.is_file()} == before
+
+
+def test_earlier_report_and_figures_are_moved_aside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    out = tmp_path / "out"
+    assert "earlier analysis" not in _analyse_into(out, tmp_path, 2)
+    for name, text in ONCA_REPORT.items():
+        (out / name).write_text(text, encoding="utf-8")
+    plotted = runner.invoke(app, ["plot", str(out / "results.json"), "--format", "none"])
+    assert plotted.exit_code == 0, plotted.output
+    (out / "notes.txt").write_text("mine")
+    output = _analyse_into(out, tmp_path, 3)
+    kept = [p for p in out.iterdir() if p.name.startswith("earlier-")]
+    assert len(kept) == 1
+    assert sorted(p.name for p in kept[0].iterdir()) == [
+        "figures",
+        "report.html",
+        "report.json",
+        "report.md",
+    ]
+    for name, text in ONCA_REPORT.items():  # moved, never deleted
+        assert (kept[0] / name).read_text(encoding="utf-8") == text
+    assert sorted(p.name for p in out.iterdir() if p != kept[0]) == [
+        "evidence",
+        "notes.txt",
+        "results.json",
+    ]
+    assert "earlier analysis" in output and str(kept[0]) in output
+
+
+def test_figures_folder_onca_did_not_make_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    out = tmp_path / "out"
+    (out / "figures").mkdir(parents=True)
+    (out / "figures" / "mine.png").write_text("x")
+    _analyse_into(out, tmp_path, 2)
+    assert (out / "figures" / "mine.png").is_file()
+
+
+def test_earlier_report_that_cannot_be_moved_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "report.md").write_text(ONCA_REPORT["report.md"], encoding="utf-8")
+
+    def locked(*a: object, **k: object) -> None:
+        raise PermissionError("file is open")
+
+    monkeypatch.setattr(cli.shutil, "move", locked)
+    output = _analyse_into(out, tmp_path, 2)
+    assert (out / "report.md").read_text(encoding="utf-8") == ONCA_REPORT["report.md"]
+    assert not [p for p in out.iterdir() if p.name.startswith("earlier-")]
+    assert "WARNING" in output and "report.md" in output and "earlier analysis" in output

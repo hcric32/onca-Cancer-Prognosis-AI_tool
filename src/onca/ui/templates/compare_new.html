@@ -3,7 +3,7 @@
 {% block content %}
 <p><a href="/">Back to the library</a></p>
 <h1>New comparison</h1>
-<p class="help">Research use only. Pick between 2 and 6 analyses. Tumour labels stay on this computer; a chat about the comparison only ever sees tumours as letters.</p>
+<p class="help">Research use only. Pick between 2 and 6 analyses. In a chat about the comparison, tumours are sent to the model as letters (A, B). A label is sent only when it is a plain role word: primary, met, metastasis, recurrence, relapse, before, after, baseline or tumour, with or without one digit.</p>
 
 {% if rows %}
 <form id="compare-form" method="post" action="/compare">

@@ -24,6 +24,8 @@ from onca.agent.chat import (
     CHAT_MODEL,
     CHAT_SYSTEM,
     DEFAULT_TOKEN_BUDGET,
+    EVOLUTION_PROMPT,
+    PLOIDY_HELD,
     ChatSession,
     ChatToolError,
     LookupArgs,
@@ -34,8 +36,10 @@ from onca.agent.chat import (
     derive_profile,
     drawing_card,
     evidence_tool_spec,
+    held_ploidy,
     rerun_tool_spec,
 )
+from onca.agent.consistency import source_calls
 from onca.agent.draw import (
     DrawArgs,
     DrawOut,
@@ -65,15 +69,32 @@ from onca.agent.reruns import (
     settings_params,
     verdict_changes,
 )
-from onca.agent.summaries import AnalysisSummary, RefStatus, Value, build_summary, ref_statuses
+from onca.agent.summaries import (
+    AnalysisSummary,
+    RefStatus,
+    Value,
+    build_summary,
+    outbound_reading,
+    ref_statuses,
+    sendable_cancer_type,
+)
 from onca.agent.workspace import ChatWorkspace, open_in_browser
 from onca.analysis import params_from_results
 from onca.atomic import write_directory
-from onca.compare.match import ARM_BASELINE_CAVEAT, PURITY_CAVEAT, SEGMENTED_CAVEAT, UNASSESSED
+from onca.compare.match import (
+    AMP_CUTOFF_CAVEAT,
+    ARM_BASELINE_CAVEAT,
+    LOH_CAVEAT,
+    PURITY_CAVEAT,
+    SAME_INPUT,
+    SEGMENTED_CAVEAT,
+    UNASSESSED,
+)
 from onca.compare.model import Comparison, ComparisonFile, Pair, Side, ValuePair
 from onca.compare.output import (
     build_comparison,
     comparison_tables,
+    evolution_lines,
     pair_quality_text,
     read_comparison,
     write_comparison,
@@ -83,6 +104,7 @@ from onca.evidence.bundle import write_bundle
 from onca.evidence.explain import margin_kind
 from onca.evidence.model import EvidenceBundle
 from onca.evolution.reading import EvolutionReading
+from onca.genome import AUTOSOMES
 from onca.models import TumourProfile
 from onca.precision import Kind, display, display_difference, kind_of_basis
 from onca.results import AnalysisResults, write_results
@@ -103,11 +125,15 @@ ROLE = re.compile(
     r"(?:primary|met|metastasis|recurrence|relapse|before|after|baseline|tumour)[0-9]?"
 )
 MAX_CHAT_TUMOURS = 6
-STANDING = frozenset({SEGMENTED_CAVEAT, PURITY_CAVEAT, ARM_BASELINE_CAVEAT})
+STANDING = frozenset({SEGMENTED_CAVEAT, PURITY_CAVEAT, ARM_BASELINE_CAVEAT, LOH_CAVEAT})
 NOT_ASSESSED_LOCAL = "the reason is in the local comparison only"
 VALUE_NOTE = (
     "A value or the difference is missing or not comparable; the reason is in the local "
     "comparison only."
+)
+VALUE_UNALIKE = (
+    "The two values were not measured alike, so the difference need not be a difference "
+    "between the tumours; the details are in the local comparison only."
 )
 COMPARE_SYSTEM = """\
 This chat is about a comparison of tumours. Tumours are A, B, ... in `comparison`; refer to
@@ -117,6 +143,16 @@ borderline. compare_finding(finding, pair) gives one finding's verdict and both 
 evidence; evidence() and chromosome() take a tumour key. Say what differs, never how or when
 it arose: no evolution, clonality, acquisition or origin wording. Measured values have a
 difference, never a verdict.
+"""
+COMPARE_EVOLUTION = """\
+Each tumour's summary has an `evolution` list: timing labels against genome doubling
+({...evolution.label.<event>}), and how the tumour differs from doubled TCGA tumours of its type:
+timing unlike the type ({...evolution.departure.<event>}), events whose timing matches the type
+({...evolution.tier.<event>}) and events uncommon in the type ({...evolution.prevalence.<event>}).
+Insert each of these slots directly after its own arm or gene name, as in
+"8q ({A:evolution.departure.8q_gain})", say which labels are not validated, and never interpret
+what a difference means for the tumour. Call them timing labels: a claim that uses the word
+evolution is removed in this chat. Never give treatment advice.
 """
 
 
@@ -340,6 +376,8 @@ class ComparisonSession(ChatSession):
         self.model = model
         self.token_budget = token_budget
         self.bundle = None
+        # The calls of each tumour (by key) and of each re-run tumour ("x1:A").
+        self.calls = {t.key: source_calls(t.results) for t in self.tumours}
         self.runs: dict[str, RunRecord] = {}
         self.evidence_unavailable = None
         keys = [t.key for t in self.tumours]
@@ -408,12 +446,13 @@ class ComparisonSession(ChatSession):
             glossary=self.glossary,
         )
         self.system = (
-            CHAT_SYSTEM
+            CHAT_SYSTEM.replace(EVOLUTION_PROMPT, COMPARE_EVOLUTION)
             + COMPARE_SYSTEM
             + "\n<analysis>\n"
             + payload.model_dump_json()
             + "\n</analysis>"
         )
+        gate.refuse_colliding_labels(self.system)
         self.messages: list[dict[str, Any]] = []
         self.tokens_used = 0
         self._reruns = 0
@@ -453,7 +492,8 @@ class ComparisonSession(ChatSession):
             pairs.append(
                 PairIndex(
                     pair=key,
-                    caveats=[self._neutral(x) for x in p.caveats],
+                    # That two labels share one input is said to the user only (_frame).
+                    caveats=[self._neutral(x) for x in p.caveats if SAME_INPUT not in x],
                     verdicts=lines,
                     quiet_shared=quiet,
                     quality=self._neutral(pair_quality_text(p)),
@@ -465,8 +505,25 @@ class ComparisonSession(ChatSession):
             baseline=baseline,
             tumours={t.key: t.role for t in self.tumours},
             pairs=pairs,
-            evolution=[self._neutral(x) for x in self.cf.evolution],
+            evolution=[self._neutral(x) for x in self._evolution_index_lines()],
         )
+
+    def _evolution_index_lines(self) -> list[str]:
+        """The comparison's evolution lines, rebuilt from readings that may be sent: the saved
+        lines can name a cancer type the user typed, which must not leave the machine."""
+        if all(sendable_cancer_type(t.results.cancer_type) for t in self.tumours):
+            return list(self.cf.evolution)
+        tumours = tuple(
+            Tumour(
+                t.label,
+                t.results_path or Path(),
+                t.results.model_copy(update={"evolution": outbound_reading(t.results.evolution)}),
+                t.bundle,
+                t.sha256,
+            )
+            for t in self.tumours
+        )
+        return evolution_lines(TumourSet(tumours, self.cf.baseline, self.cf.related))
 
     # --- hooks ---------------------------------------------------------------------------
 
@@ -477,14 +534,14 @@ class ComparisonSession(ChatSession):
     def _tool_specs(self) -> list[ToolSpec]:
         keys = [t.key for t in self.tumours]
         specs = [
-            evidence_tool_spec(keys, list(self.runs)),
-            chromosome_tool_spec(keys, list(self.runs)),
+            evidence_tool_spec(keys, self.can_rerun),
+            chromosome_tool_spec(keys, self.can_rerun),
             compare_tool_spec(list(self._pairs)),
         ]
         if self.can_rerun:
             specs.append(compare_rerun_tool_spec(keys, self._tool_names))
-        if self.comparison_path is not None or self.runs:
-            specs.append(draw_tool_spec(keys, list(self.runs)))
+        if self.comparison_path is not None or self.can_rerun:
+            specs.append(draw_tool_spec(keys, self.can_rerun))
         return specs
 
     def _draw(self, args: DrawArgs, notes: list[str], local: TurnLocal) -> str:
@@ -532,7 +589,7 @@ class ComparisonSession(ChatSession):
             validated=True, exploratory=args.run is not None, name=f"Figure {', '.join(figures)}"
         )
         options = {k: option_text(v) for k, v in style.items()}
-        local.drawings.append(drawing_card(index, figures, args, options))
+        local.drawings.append(drawing_card(index, args, options))
         return DrawOut(
             ref=ref,
             figures=figures,
@@ -544,7 +601,8 @@ class ComparisonSession(ChatSession):
         ).model_dump_json()
 
     def _context(self) -> GroundingContext:
-        return replace(super()._context(), evolution_words=True)
+        builds = frozenset(str(t.results.build) for t in self.tumours)
+        return replace(super()._context(), evolution_words=True, builds=builds)
 
     def _evolution_reading(self, vid: str) -> EvolutionReading | None:
         """The reading of the tumour a value id belongs to (`B:evolution.label.8q_gain` is
@@ -589,7 +647,11 @@ class ComparisonSession(ChatSession):
         lead: list[str] = []
         for key, p in self._pairs.items():  # comparison order, not set order
             if key in pairs:
-                lead += [x for x in p.caveats if x not in STANDING and x not in lead]
+                lead += [
+                    x
+                    for x in p.caveats
+                    if x not in STANDING and x not in lead and not x.startswith(AMP_CUTOFF_CAVEAT)
+                ]
         return lead, [PURITY_CAVEAT] if only_in else []
 
     def _lookup(self, call: ToolCall) -> str | None:
@@ -813,7 +875,7 @@ class ComparisonSession(ChatSession):
             verdict=None,
             confidence=None,
             only_in=None,
-            reason=VALUE_NOTE if vp.note else "",
+            reason="" if not vp.note else VALUE_NOTE if vp.difference is None else VALUE_UNALIKE,
             a=sides[0],
             b=sides[1],
             values=diff,
@@ -856,6 +918,9 @@ class ComparisonSession(ChatSession):
             for k in keys
         }
         chromosomes, whole_genome, tools, notes_for_model = self._rerun_tools(args)
+        held = {k: held_ploidy(self._profiles[k], chromosomes, args.ploidy) for k in keys}
+        if any(p is not None for p in held.values()):
+            notes_for_model.append(PLOIDY_HELD)
         made: dict[str, tuple[AnalysisResults, EvidenceBundle]] = {}
         for k in keys:
             t = self._by_key[k]
@@ -867,6 +932,7 @@ class ComparisonSession(ChatSession):
                 params[k],
                 cancer_type=t.results.cancer_type,
                 original=t.results,
+                keep_quality=not set(AUTOSOMES) <= set(chromosomes),
             )
         name = f"x{self._reruns + 1}"
         run_dir = self.workspace.run_dir(name)
@@ -895,8 +961,9 @@ class ComparisonSession(ChatSession):
             write_directory(run_dir, fill)
         except (OSError, CompareError) as exc:  # their text can carry paths: never forwarded
             raise ChatToolError(f"The re-run could not be saved ({type(exc).__name__}).") from exc
-        for results, _ in made.values():
+        for k, (results, _) in made.items():
             self.gate.protect_results(results)
+            self.calls[f"{name}:{k}"] = source_calls(results)
         self._reruns += 1
         self.runs[name] = RunRecord(
             name=name,
@@ -953,6 +1020,9 @@ class ComparisonSession(ChatSession):
             )
         scope = "whole genome" if whole_genome else "chromosomes " + ", ".join(chromosomes)
         ploidy = "" if args.ploidy is None else f", ploidy set to {args.ploidy:g}"
+        at = [f"{k} {display('ploidy', p)}" for k, p in held.items() if p is not None]
+        if at:
+            ploidy = f", ploidy held at the original ({', '.join(at)})"
         changed = f", {len(shown)} setting(s) changed" if shown else ""
         notes.append(
             f"Ran an exploratory re-analysis of tumour {', '.join(keys)} "
@@ -987,6 +1057,7 @@ class ComparisonSession(ChatSession):
                 settings=fill_slots(shown, self.values),
                 diff=fill_slots(out.model_dump(mode="json"), self.values),
                 tumours=list(keys),
+                note=out.note,
             )
         )
         return out.model_dump_json()

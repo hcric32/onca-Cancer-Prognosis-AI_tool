@@ -15,7 +15,14 @@ from onca.agent.chat import ChatSession, TurnResult
 from onca.agent.compare_chat import CompareError, is_comparison, load_chat_comparison
 from onca.agent.egress import EgressBlocked, EgressGate
 from onca.agent.model import AnthropicAdapter, ModelError, ModelRequest
-from onca.agent.report import ReportAgent, ReportError, write_report
+from onca.agent.report import (
+    REPORT_FILES,
+    ReportAgent,
+    ReportError,
+    check_report_builds,
+    is_onca_report,
+    write_report,
+)
 from onca.agent.sessions import (
     SessionError,
     _Snapshot,
@@ -93,9 +100,19 @@ def report_command(
     gate = make_gate(preview)
     gate.protect(str(results_path), str(results_path.resolve()), results_path.name)
     snap = _Snapshot(gate)
+    target = out or results_path.parent
+    own = [n for n in REPORT_FILES if (p := target / n).exists() and not is_onca_report(p)]
+    if own:  # checked before the model call, so nothing is paid for or overwritten
+        typer.echo(
+            f"Report not written: {', '.join(own)} in {target} was not written by Onca. Move it, "
+            "or choose another folder with --out.",
+            err=True,
+        )
+        raise typer.Exit(1)
     # The bundle is local data: only its finding index is sent (as the chat sends it), and
     # the report's findings are built from it.
     try:
+        check_report_builds(results, evidence)
         report = ReportAgent(gate).generate(results, evidence)
     except (ModelError, ReportError, EgressBlocked) as exc:
         typer.echo(f"Report not written: {exc}", err=True)
@@ -103,10 +120,9 @@ def report_command(
     except OSError as exc:
         typer.echo(f"Report not written: {snap.audit_failure(exc)}", err=True)
         raise typer.Exit(code=1) from exc
-    target = out or results_path.parent
     try:
         md, js, html = write_report(report, results, target, evidence)
-    except OSError as exc:
+    except (OSError, ReportError) as exc:
         typer.echo(
             f"Report not written to {target}: {exc}. The model call was made and is in the "
             "audit log.",
@@ -252,6 +268,10 @@ def _chat_loop(session: ChatSession, intro: str) -> None:
             typer.echo(f"Model problem: {exc}", err=True)
         except OSError as exc:
             typer.echo(f"Audit problem: {snap.audit_failure(exc)}", err=True)
+        else:
+            continue
+        for line in session.last_local.files:  # made before the question failed
+            typer.echo(line)
 
 
 @egress_app.command("log")
@@ -286,7 +306,7 @@ def egress_log(
 def egress_show(
     entry_id: Annotated[str, typer.Argument(help="Entry id from `onca egress log`")],
 ) -> None:
-    """Print one audit entry in full: the exact request sent and the response received."""
+    """Print one audit entry in full: the content of the request and the response received."""
     entry = AuditLog(default_audit_dir()).get(entry_id)
     if entry is None:
         typer.echo(f"No audit entry {entry_id}.", err=True)

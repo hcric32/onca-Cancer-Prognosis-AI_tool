@@ -4,8 +4,8 @@ Independent of Onca's copy-number-only before/after-doubling labels. For every A
 tumour that Onca calls doubled and that has SNVs in the open MC3 public MAF, run MutationTimeR
 (Gerstung et al., Nature 2020) on the tumour's PASS SNVs with its ASCAT allele-specific segments and
 purity, one tumour at a time in a subprocess. Writes ONCA_DATA_DIR/validation/mutation_timing/
-<case>.tsv per tumour and mutation_timing_summary.json. Resumable: tumours with a result file are
-skipped, so a stopped run continues where it ended.
+<case>.tsv per tumour and mutation_timing_summary.json. Resumable: a tumour with a result file is
+skipped if its inputs are unchanged, so a stopped run continues where it ended (`split_todo`).
 
 SNV rule: MC3 rows with Variant_Type == "SNP", FILTER == "PASS" and both t_ref_count and
 t_alt_count present. Barcodes match on the first 16 characters (TCGA-XX-XXXX-01A).
@@ -14,13 +14,14 @@ t_alt_count present. Barcodes match on the first 16 characters (TCGA-XX-XXXX-01A
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import os
 import sys
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
@@ -47,10 +48,13 @@ MAF_COLUMNS = [
     "t_alt_count",
     "FILTER",
 ]
+SNV_COLUMNS = ["chr", "pos", "ref", "alt", "t_ref_count", "t_alt_count"]
 R_SCRIPT = Path(__file__).with_name("mutation_timing.R")
 R_TIMEOUT_S = 1800
 CHUNK_ROWS = 250_000
 LOG_EVERY = 25
+# Summary entries that name tumours: written to the summary file, not printed.
+NAME_LISTS = ("failures", "rerun_inputs_changed", "kept_without_input_record")
 SEX = {"XX": "female", "XY": "male"}
 
 
@@ -140,6 +144,60 @@ def run_r(snv: Path, seg: Path, purity: float, sex: str, out: Path) -> None:
     run_rscript(R_SCRIPT, [str(snv), str(seg), f"{purity}", sex, str(out)], timeout_s=R_TIMEOUT_S)
 
 
+def inputs_hash(rec: Any, t: pd.DataFrame | None, seg_file: Path, settings: Any) -> str:
+    """SHA-256 of everything one tumour's timing depends on: its SNVs, segments file, purity,
+    ploidy, sex, the settings and the R script (given in `settings`)."""
+    h = hashlib.sha256()
+    fields = {k: str(rec.get(k)) for k in ("name", "purity", "ploidy", "sex")}
+    h.update(json.dumps([fields, settings], sort_keys=True).encode())
+    h.update(seg_file.read_bytes() if seg_file.exists() else b"no segments file")
+    if t is not None:
+        h.update(t[SNV_COLUMNS].astype(str).to_csv(index=False).encode())
+    return h.hexdigest()
+
+
+def split_todo(
+    selected: pd.DataFrame,
+    groups: Mapping[str, pd.DataFrame],
+    seg_dir: Path,
+    out_dir: Path,
+    settings: Any,
+) -> tuple[list[Any], dict[str, Any]]:
+    """(tumours to run, counts for the summary). A saved result is kept when the inputs recorded
+    beside it (<case>.inputs) are today's. If they changed, it is set aside as <case>.tsv.old and
+    the tumour is run again. A result with no record (made before 2026-12-24) cannot be checked:
+    it is kept, and named in the summary."""
+    todo: list[Any] = []
+    kept = 0
+    changed: list[str] = []
+    unrecorded: list[str] = []
+    for _, rec in selected.iterrows():
+        name = str(rec["name"])
+        out, record = out_dir / f"{name}.tsv", out_dir / f"{name}.inputs"
+        if out.exists() and not record.exists():
+            unrecorded.append(name)
+            continue
+        now = inputs_hash(
+            rec, groups.get(str(rec["barcode16"])), seg_dir / f"{name}.segments.txt", settings
+        )
+        if out.exists():
+            if record.read_text().strip() == now:
+                kept += 1
+                continue
+            changed.append(name)
+            out.replace(out_dir / f"{name}.tsv.old")
+        # Recorded before the run: no result file can then exist without the inputs it was made of.
+        record.write_text(now + "\n")
+        todo.append(rec)
+    if unrecorded:
+        log.warning("%d saved results have no record of their inputs; kept", len(unrecorded))
+    return todo, {
+        "skipped_existing": kept + len(unrecorded),
+        "rerun_inputs_changed": changed,
+        "kept_without_input_record": unrecorded,
+    }
+
+
 def _segments_for_r(seg_file: Path, dest: Path) -> int:
     seg = pd.read_csv(seg_file, sep="\t")
     seg = seg[(seg["nMajor"] + seg["nMinor"]) > 0]  # homozygous deletions carry no SNVs
@@ -194,23 +252,18 @@ def run_all(
     out_dir: Path,
     workers: int = 1,
 ) -> dict[str, Any]:
-    """Run MutationTimeR for each selected tumour that has no result file yet."""
+    """Run MutationTimeR for each selected tumour without an up-to-date result file."""
     out_dir.mkdir(parents=True, exist_ok=True)
     # an interrupted run can leave empty or partial files; they are not results
     for stale in [*out_dir.glob("*.tsv.part"), *out_dir.glob("*.tsv")]:
         if stale.suffix == ".part" or stale.stat().st_size == 0:
             stale.unlink()
     started = time.time()
-    todo: list[Any] = []
-    skipped = 0
-    for _, rec in selected.iterrows():
-        if (out_dir / f"{rec['name']}.tsv").exists():
-            skipped += 1
-        else:
-            todo.append(rec)
-    wanted = {str(r["barcode16"]) for r in todo}
-    keyed = snvs[snvs["barcode16"].astype(str).isin(wanted)]
+    keyed = snvs[snvs["barcode16"].astype(str).isin(set(selected["barcode16"].astype(str)))]
     groups = {str(k): g for k, g in keyed.groupby("barcode16", observed=True)}
+    todo, resumed = split_todo(
+        selected, groups, seg_dir, out_dir, {"r_script": R_SCRIPT.read_text()}
+    )
     failures: dict[str, str] = {}
     done = 0
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(max_workers=workers) as pool:
@@ -251,7 +304,7 @@ def run_all(
         "selected": len(selected),
         "run": done,
         "failed": len(failures),
-        "skipped_existing": skipped,
+        **resumed,
         "with_timing": with_timing,
         "result_files": len(existing),
         "elapsed_s": round(elapsed, 1),
@@ -294,7 +347,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         selected = selected.head(args.limit)
     print(f"selected {len(selected)} tumours", flush=True)
     result = run_all(selected, snvs, raw_dir() / "segments", args.out, workers=args.workers)
-    print(json.dumps({k: v for k, v in result.items() if k != "failures"}), flush=True)
+    print(json.dumps({k: v for k, v in result.items() if k not in NAME_LISTS}), flush=True)
     return 0
 
 

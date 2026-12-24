@@ -51,6 +51,11 @@ def test_gene_arm_by_midpoint() -> None:
     assert gene_arm(_gene("A", "1", 3000, 3100, "gain"), ARMS) is None
 
 
+def test_gene_across_the_arm_boundary_follows_its_midpoint_not_its_start() -> None:
+    # 1p ends at 1000. The gene starts on 1p (980), but its midpoint (1005) is on 1q.
+    assert gene_arm(_gene("A", "1", 980, 1030, "gain"), ARMS) == "1q"
+
+
 def test_gene_on_called_arm_goes_to_arm() -> None:
     (row,) = _place([_gene("A", "1", 100, 200, "gain")])
     assert row["arm"] == "1p" and row["arm_call"] == "gain" and row["shown_in"] == "arm:1p"

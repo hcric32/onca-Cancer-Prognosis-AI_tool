@@ -13,7 +13,7 @@ SNVs are POOLED before timing, as PCAWG does (gerstung-lab/PCAWG-11, computeWgdP
     (GRITIC, Baker 2024); smaller pools are written with a status and not timed.
 NOTE n_clonal_snv: with a single cluster at purity this is the number of SNVs with a defined
 posterior (the SNVs that entered the timing), not a verified clonal count; subclonal SNVs are
-forced to multiplicity 1, which biases times late. Sex chromosomes: the synthetic contigs bypass
+forced to multiplicity 1, which biases times early. Sex chromosomes: the synthetic contigs bypass
 MutationTimeR's X/Y handling, so chrY SNVs are never pooled and chrX SNVs only for female tumours
 (unknown sex excludes X; X arms get status "sex_chr_excluded").
 Each pool is timed in its own tryCatch (R side): a failed pool gets NA times and r_error set.
@@ -22,7 +22,7 @@ median MC3 depth x purity / (purity x ploidy + 2 x (1 - purity))) are skipped an
 
 Writes ONCA_DATA_DIR/validation/mutation_timing_pooled/<case>.tsv (one row per pool, with a status
 column) and mutation_timing_pooled_summary.json. Resumable, like mutation_timing.py: a tumour with
-a non-empty result file is skipped; empty and .part files are re-run.
+a non-empty result file is skipped if its inputs are unchanged; empty and .part files are re-run.
 """
 
 from __future__ import annotations
@@ -51,11 +51,14 @@ from onca.tools.r_runner import run_rscript
 from scripts.validation._common import raw_dir
 from scripts.validation.mutation_timing import (
     LOG_EVERY,
+    NAME_LISTS,
     R_TIMEOUT_S,
     SEX,
+    SNV_COLUMNS,
     mc3_dir,
     read_mc3,
     select_tumours,
+    split_todo,
     wgd_calls_from_labels,
 )
 
@@ -73,7 +76,7 @@ FIELD_NOTES = {
     "n_clonal_snv": (
         "SNVs with a defined posterior in MutationTimeR's single-cluster model (cluster at "
         "purity), i.e. the SNVs that entered the timing. NOT a verified clonal count: subclonal "
-        "SNVs are forced to multiplicity 1, which biases times late."
+        "SNVs are forced to multiplicity 1, which biases times early."
     ),
     "r_error": "non-empty when MutationTimeR failed for this pool (time columns are then NA)",
     "sex_chr_excluded": (
@@ -84,7 +87,16 @@ FIELD_NOTES = {
 UNIT_COLUMNS = ["pool_id", "kind", "arm", "major", "minor", "status", "n_snv_input"]
 OUT_COLUMNS = [*UNIT_COLUMNS, *RESULT_COLUMNS, "tumour_n_snv", "reads_per_clonal_copy"]
 POOLED_SNV_COLUMNS = ["pool_id", "pos", "ref", "alt", "t_ref_count", "t_alt_count"]
-SNV_COLUMNS = ["chr", "pos", "ref", "alt", "t_ref_count", "t_alt_count"]
+# The registry values a tumour's pooled result depends on.
+TIMING_SETTINGS = (
+    "arm_state_dominant_fraction",
+    "timing_min_arm_coverage",
+    "timing_gain_column_by_major",
+    "timing_min_clonal_snv_per_arm",
+    "timing_min_clonal_snv_wgd_time",
+    "timing_min_reads_per_clonal_copy",
+    "timing_wgd_state",
+)
 
 
 def pooled_dir() -> Path:
@@ -275,23 +287,21 @@ def run_all(
     out_dir: Path,
     workers: int = 1,
 ) -> dict[str, Any]:
-    """Pooled timing of each selected tumour that has no result file yet."""
+    """Pooled timing of each selected tumour without an up-to-date result file."""
     reg = load_evolution_registry()
     out_dir.mkdir(parents=True, exist_ok=True)
     for stale in [*out_dir.glob("*.tsv.part"), *out_dir.glob("*.tsv")]:
         if stale.suffix == ".part" or stale.stat().st_size == 0:
             stale.unlink()
     started = time.time()
-    todo: list[Any] = []
-    skipped = 0
-    for _, rec in selected.iterrows():
-        if (out_dir / f"{rec['name']}.tsv").exists():
-            skipped += 1
-        else:
-            todo.append(rec)
-    wanted = {str(r["barcode16"]) for r in todo}
-    keyed = snvs[snvs["barcode16"].astype(str).isin(wanted)]
+    keyed = snvs[snvs["barcode16"].astype(str).isin(set(selected["barcode16"].astype(str)))]
     groups = {str(k): g for k, g in keyed.groupby("barcode16", observed=True)}
+    settings = {
+        "r_script": R_SCRIPT.read_text(),
+        "n_boot": N_BOOT,
+        "registry": reg.model_dump(mode="json", include=set(TIMING_SETTINGS)),
+    }
+    todo, resumed = split_todo(selected, groups, seg_dir, out_dir, settings)
     failures: dict[str, str] = {}
     low_reads: dict[str, float] = {}
     done = 0
@@ -322,7 +332,7 @@ def run_all(
         "selected": len(selected),
         "run": done,
         "failed": len(failures),
-        "skipped_existing": skipped,
+        **resumed,
         "skipped_low_reads_per_clonal_copy": low_reads,
         "min_reads_per_clonal_copy": reg.timing_min_reads_per_clonal_copy,
         "n_boot": N_BOOT,
@@ -368,7 +378,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             {
                 k: v
                 for k, v in result.items()
-                if k not in ("failures", "skipped_low_reads_per_clonal_copy")
+                if k not in (*NAME_LISTS, "skipped_low_reads_per_clonal_copy")
             }
             | {"n_low_reads": len(result["skipped_low_reads_per_clonal_copy"])}
         ),

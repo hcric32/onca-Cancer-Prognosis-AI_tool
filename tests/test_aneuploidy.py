@@ -62,7 +62,7 @@ def test_low_coverage_arm_is_not_called_and_flagged() -> None:
     ]
     r = execute_tool(AneuploidyTool(), make_profile(specs))
     assert r.data["calls"]["1p"] == "not_called" and r.data["calls"]["1q"] == "not_called"
-    only_chr1 = make_profile([("1", 1, 50_000_000, 3.0, None, None)])
+    only_chr1 = make_profile([("1", 1, 100_000_000, 3.0, None, None)])  # most of 1p, no 1q
     r2 = execute_tool(AneuploidyTool(), only_chr1)
     assert "few_arms_called" in r2.qc_flags
 
@@ -114,3 +114,74 @@ def test_arm_call_boundaries(numerator: int, denominator: int, expected: str) ->
     calls, gained, length = _partly_gained_5p(numerator, denominator)
     assert gained / length == numerator / denominator
     assert calls["5p"] == expected
+
+
+# TOOL-3: nothing measured is not a real zero
+def test_no_arm_with_enough_coverage_is_skipped_not_scored_zero() -> None:
+    sparse = make_profile([(c, 30_000_001, 32_000_000, 2.0, 1.0, 1.0) for c in AUTOSOMES])
+    r = execute_tool(AneuploidyTool(), sparse)
+    assert r.status is ToolStatus.SKIPPED and r.data == {}
+    assert r.reason is not None
+    assert "No chromosome arm could be called" in r.reason
+    assert "0 of 39 arms have segments over at least 50% of their length" in r.reason
+
+
+def test_one_callable_arm_is_still_scored() -> None:
+    a = next(x for x in arms(B) if x.name == "8q")
+    r = execute_tool(AneuploidyTool(), make_profile([("8", a.start, a.end, 2.0, None, None)]))
+    assert r.status is ToolStatus.OK
+    assert r.data["score"] == 0 and r.data["arms_called"] == 1
+    assert "0 of 1 callable chromosome arms" in r.summary
+
+
+# TST-02. Pins today's rule: shares are of the FULL arm length, not of its covered part.
+def test_arm_shares_use_the_full_arm_length() -> None:
+    a = next(x for x in arms(B) if x.name == "8q")
+    covered = a.length * 6 // 10
+    r = execute_tool(
+        AneuploidyTool(),
+        make_profile(
+            [("8", a.start, a.start + covered - 1, 3.0, None, None), *_others("8q")], ploidy=2.0
+        ),
+    )
+    # Every covered base is gained, but that is only 60% of the arm (80% is needed).
+    assert r.data["calls"]["8q"] == "not_called"
+    assert r.data["score"] == 0
+
+
+def _others(skip: str) -> list[SegmentSpec]:
+    return [(x.chromosome, x.start, x.end, 2.0, None, None) for x in arms(B) if x.name != skip]
+
+
+def test_arm_covered_over_exactly_half_can_be_called() -> None:
+    a = next(x for x in arms(B) if x.name == "8q")
+    assert a.length == 97_938_636  # even, so half is exact
+    half = 48_969_318
+
+    def call(length: int) -> str:
+        specs: list[SegmentSpec] = [("8", a.start, a.start + length - 1, 2.0, None, None)]
+        r = execute_tool(AneuploidyTool(), make_profile(specs + _others("8q")))
+        return str(r.data["calls"]["8q"])
+
+    assert call(half) == "neutral"
+    assert call(half - 1) == "not_called"
+
+
+def test_segment_exactly_half_a_copy_from_baseline_counts() -> None:
+    r = execute_tool(AneuploidyTool(), arm_profile({"8q": 2.5, "13q": 1.5}, ploidy=2.0))
+    assert r.data["calls"]["8q"] == "gain" and r.data["calls"]["13q"] == "loss"
+
+
+def test_well_covered_arms_all_altered_in_part_keep_their_score() -> None:
+    """Every arm half gained, half unaltered: measured, so the score of 0 stands."""
+    specs: list[SegmentSpec] = []
+    for a in arms(B):
+        mid = a.start + a.length // 2
+        specs += [
+            (a.chromosome, a.start, mid, 3.0, None, None),
+            (a.chromosome, mid + 1, a.end, 2.0, None, None),
+        ]
+    r = execute_tool(AneuploidyTool(), make_profile(specs, ploidy=2.0))
+    assert r.status is ToolStatus.OK
+    assert r.data["score"] == 0 and r.data["arms_called"] == 0
+    assert "few_arms_called" in r.qc_flags

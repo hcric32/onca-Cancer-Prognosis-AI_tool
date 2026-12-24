@@ -1,6 +1,7 @@
 // New-analysis form, results import and job polling. Plain JavaScript, no dependencies.
 (function () {
   "use strict";
+  const MAX_FILE_BYTES = 200000000; // as in uploads.py
 
   function show(el, text) {
     el.textContent = text;
@@ -27,6 +28,14 @@
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
       errorEl.hidden = true;
+      // Checked here too: a browser shows no reply when an upload is refused part-way.
+      const tooLarge = Array.from(form.querySelectorAll("input[type=file]")).some(function (input) {
+        return Array.from(input.files).some(function (file) { return file.size > MAX_FILE_BYTES; });
+      });
+      if (tooLarge) {
+        show(errorEl, "The file is larger than 200 MB.");
+        return;
+      }
       const body = new FormData(form);
       if (extra) {
         extra(body);
@@ -60,11 +69,14 @@
 
     const picker = document.getElementById("sample-picker");
     const sample = document.getElementById("sample");
+    const changed = document.getElementById("sample-changed");
     picker.addEventListener("change", function () {
       sample.value = picker.value;
+      changed.hidden = true;
     });
     document.getElementById("file").addEventListener("change", async function (event) {
       picker.hidden = true;
+      changed.hidden = true;
       const file = event.target.files[0];
       if (!file) {
         return;
@@ -82,7 +94,17 @@
             option.textContent = name;
             picker.appendChild(option);
           });
-          sample.value = picker.value;
+          // Keep the sample already entered; say so when this file does not have it.
+          const entered = sample.value.trim();
+          if (result.data.samples.includes(entered)) {
+            picker.value = entered;
+          } else {
+            sample.value = picker.value;
+            if (entered !== "") {
+              show(changed, "This file has no sample named " + entered + ". The sample is now " +
+                picker.value + ": check it, and the purity and ploidy, before you analyse.");
+            }
+          }
           picker.hidden = false;
         }
       } catch (err) {
@@ -107,15 +129,23 @@
     const labelOf = function (box) {
       return compare.querySelector('input[name="label:' + box.value + '"]').value.trim();
     };
+    let chosen = ""; // the baseline's analysis: its label may be edited after it was chosen
+    const choose = function () {
+      const option = baseline.selectedOptions[0];
+      chosen = (option && option.dataset.name) || "";
+    };
+    baseline.addEventListener("input", choose);
+    baseline.addEventListener("change", choose);
     const refresh = function () {
-      const keep = baseline.value;
       baseline.replaceChildren(new Option("none (compare every pair)", ""));
       boxes.forEach(function (box) {
         if (box.checked && labelOf(box) !== "") {
-          baseline.appendChild(new Option(labelOf(box), labelOf(box)));
+          const option = new Option(labelOf(box), labelOf(box));
+          option.dataset.name = box.value;
+          baseline.appendChild(option);
+          option.selected = box.value === chosen;
         }
       });
-      baseline.value = keep;
     };
     compare.addEventListener("input", refresh);
     compare.addEventListener("change", refresh);
@@ -134,12 +164,22 @@
     const kind = { import: "Importing", compare: "Comparing", report: "Writing the report" }[status.dataset.kind] || "Analysing";
     const waiting = document.getElementById("job-waiting");
     const problems = document.getElementById("job-problems");
+    const back = document.getElementById("job-back");
     const stop = function (text) {
       status.hidden = true;
       waiting.hidden = true;
       show(errorEl, text);
-      document.getElementById("job-back").hidden = false;
+      back.hidden = false;
     };
+    const list = function (texts) {
+      texts.forEach(function (text) {
+        const item = document.createElement("li");
+        item.textContent = text;
+        problems.appendChild(item);
+      });
+      problems.hidden = texts.length === 0;
+    };
+    let failedPolls = 0; // in a row
     const poll = async function () {
       let data;
       try {
@@ -157,12 +197,28 @@
           return;
         }
         data = await response.json();
+        if (failedPolls >= 3) {
+          errorEl.hidden = true;
+        }
+        failedPolls = 0;
       } catch (err) {
+        failedPolls += 1;
+        if (failedPolls === 3) {
+          show(errorEl, "Could not reach Onca. Is it still running?");
+        }
         window.setTimeout(poll, 2000);
         return;
       }
       if (data.state === "done") {
-        if (data.redirect) {
+        const notes = (data.result && data.result.notes) || [];
+        if (data.redirect && notes.length) {
+          // Something the user must read before the page moves on.
+          status.textContent = "Finished.";
+          list(notes);
+          back.firstElementChild.href = data.redirect;
+          back.firstElementChild.textContent = "Open the analysis";
+          back.hidden = false;
+        } else if (data.redirect) {
           window.location.href = data.redirect;
         } else {
           status.textContent = "Finished.";
@@ -171,12 +227,7 @@
       }
       if (data.state === "failed" || data.state === "cancelled") {
         stop(data.error || "The job did not finish.");
-        (data.problems || []).forEach(function (text) {
-          const item = document.createElement("li");
-          item.textContent = text;
-          problems.appendChild(item);
-        });
-        problems.hidden = !(data.problems && data.problems.length);
+        list(data.problems || []);
         return;
       }
       waiting.hidden = data.state !== "waiting";

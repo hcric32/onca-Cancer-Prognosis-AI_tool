@@ -176,6 +176,13 @@ at the S2 cut-offs, reported as agreement, never accuracy.
 
 ## S2 results (2026-12-09)
 
+> **Note, 2026-12-24: Onca ships a higher depth minimum than the one tested here.** The results
+> below are for the tuned cut-off, nrpcc 6. On 2026-12-10 Harry raised the shipped minimum to
+> **nrpcc 10** as a deliberate, more cautious choice (commit a4367cf;
+> `src/onca/data/subclonal_cutoffs.json`). So Onca answers "not enough data" for a tumour with
+> nrpcc from 6 to below 10, although S2 included such cases. The other cut-offs are as tested
+> (100 SNVs, cluster share 5%). No result or mark below is changed.
+
 **Verdict: PASS.** All four marks were met and the minimum data was reached. Under the approved
 outcome, `subclonal.presence` becomes validated (WGS-like input only). `subclonal.clonal_fraction`
 stays not validated. This verdict goes to Harry before any status change is committed.

@@ -111,7 +111,7 @@ def test_evolution_lines():
     # only validated events that count are tallied: 9p LOH (after) here
     assert evolution_line(placed()) == (
         "Evolution path: placed on the TCGA LUAD path "
-        "(1 validated event counted; 4 timed events shown below)"
+        "(1 of its 4 events has validated before/after timing and counts)"
     )
     r = placed(status="no_doubling", message="no doubling detected.")
     assert evolution_line(r) == "Evolution path: no doubling detected."
@@ -124,9 +124,27 @@ def test_unavailable_message_not_prefixed_twice():
     assert "Evolution path: Evolution path" not in " ".join(evolution_markdown(r))
 
 
-def test_placed_line_names_count_basis():
-    r = placed(events=[_ev("17p_loss", "loss", "before", False)] * 3)
-    assert evolution_line(r).endswith("(0 validated events counted; 3 timed events shown below)")
+def test_line_says_not_placed_when_no_event_counts():
+    # EVO-7 and the 2026-12-24 decision: nothing counts, so the tumour has no place on the path;
+    # ambiguous events are not "timed events", and the command line shows no events "below".
+    unvalidated = _ev("17p_loss", "loss", "before", False)
+    ambiguous = _ev("1q_gain", "gain", "ambiguous", False)
+    start = "Evolution path: compared with the TCGA LUAD path but not placed on it "
+    assert evolution_line(placed(events=[unvalidated, ambiguous])) == (
+        start + "(none of its 2 events has validated before/after timing)"
+    )
+    assert evolution_line(placed(events=[ambiguous])) == (
+        start + "(its 1 event does not have validated before/after timing)"
+    )
+    assert evolution_line(placed(events=[])) == start + "(no events called)"
+
+
+def test_line_counts_more_than_one_event():
+    r = placed(events=[_ev(f"{a}_loh", "loh", "before", True) for a in ("3p", "9p", "17p")])
+    assert evolution_line(r) == (
+        "Evolution path: placed on the TCGA LUAD path "
+        "(3 of its 3 events have validated before/after timing and count)"
+    )
 
 
 def test_table_rows_badges_and_note():
@@ -271,12 +289,12 @@ def test_ambiguous_unvalidated_badge_says_not_validated():
 def test_next_events_wording_is_prevalence_not_prediction():
     md = "\n".join(evolution_markdown(placed()))
     assert "Likely next" not in md and "comparable" not in md
+    # EVO-5: a type's tier can be a bare majority, so the heading says what it rests on.
     assert (
-        "After-doubling events common in doubled TCGA LUAD tumours that this tumour lacks "
-        "(exploratory):"
+        "Events that this tumour lacks and that doubled TCGA LUAD tumours have, timed after "
+        "doubling there more often than before, most common first (exploratory):"
     ) in md
     assert "- 9p LOH: 42% of 17 doubled TCGA LUAD tumours (exploratory)" in md
-    assert "shown below)" in evolution_line(placed())
 
 
 def test_gain_timing_caveat_sits_under_the_table_only():

@@ -183,6 +183,27 @@ def test_wgd_count_excludes_ploidy_points() -> None:
     assert f.sensitivity.note is None  # not-applicable points are not "not run"
 
 
+def test_amplification_just_over_the_cutoff_changes_when_ploidy_rises() -> None:
+    # Ploidy 2.0, so the cutoff is 4.0. At ploidy 2.1 it is 4.2 and at 2.2 it is 4.4: a gene at
+    # 4.1 copies stops being amplified at both, and a gene at 9 copies at neither.
+    ccnd1 = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "CCND1")
+    erbb2 = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "ERBB2")
+    prof = make_profile(
+        [
+            ("11", ccnd1.start - 1000, ccnd1.end + 1000, 4.1, 3.1, 1.0),
+            ("17", erbb2.start - 1000, erbb2.end + 1000, 9.0, 8.0, 1.0),
+            ("2", 1, 240_000_000, 2.0, 1.0, 1.0),
+        ],
+        ploidy=2.0,
+    )
+    by_id = {f.id: f for f in _bundle(prof).findings}
+    fragile, clear = by_id["gene:CCND1"], by_id["gene:ERBB2"]
+    assert fragile.call == clear.call == "amplification"
+    assert fragile.sensitivity.status == "changes"
+    assert fragile.sensitivity.changed_at == ["ploidy +0.10 (2.1000)", "ploidy +0.20 (2.2000)"]
+    assert clear.sensitivity.status == "holds" and len(clear.sensitivity.tested) == 4
+
+
 def _deep_profile(min_cn: float):  # type: ignore[no-untyped-def]
     g = next(x for x in gene_panel(GenomeBuild.GRCH38) if x.gene == "CDKN2A")
     return make_profile(
@@ -265,3 +286,18 @@ def test_ploidy_point_that_moves_the_baseline_says_so() -> None:
     assert rows and all(r["note"].startswith("baseline becomes 2 copies") for r in rows)
     wgd = next(f for f in b.findings if f.id == "wgd")
     assert not (wgd.sensitivity.note or "").count("baseline")
+
+
+def test_zero_borderline_margin_is_not_a_test() -> None:
+    # A margin of 0 leaves the cutoff where it was, so re-running it proves nothing.
+    params = {"wgd": {"wgd.borderline": 0.0}, "gene_cn": {"gene.borderline": 0.0}}
+    b = _bundle(wgd_profile(0.7), params)
+    f = next(f for f in b.findings if f.id == "wgd")
+    assert f.sensitivity.status == "not_checked" and f.sensitivity.tested == []
+    assert "margin" in (f.sensitivity.note or "")
+    rows = [r for r in b.tables["sensitivity"] if r["finding_id"] == "wgd"]
+    assert len(rows) == 2
+    assert all(r["holds"] == "not_checked" and "margin" in r["note"] for r in rows)
+    genes = [f for f in b.findings if f.tool == "gene_cn" and f.sensitivity.tested]
+    assert genes  # the ploidy points still run, and only those
+    assert all(t.startswith("ploidy") for f in genes for t in f.sensitivity.tested)

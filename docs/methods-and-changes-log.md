@@ -1234,3 +1234,124 @@ main and pushed (`a7a9555`).
   - shares from 0.0001 to 0.01 show "<1%";
   - shares and the "inclusive or below" wording share keying.
 - A paid re-run would restore the model's summary lines against the schema-2 evidence.
+
+## 2026-12-24 — Whole-project code review and fixes (branch `review-fixes`; not merged or pushed)
+
+Fifteen agents reviewed the whole project at `8a7d449`; ten fixers then worked on separate branches, each with a
+failing test first. Every branch was read before it was combined. No cut-off, formula or default was changed. One
+validation status was changed, by Harry (below). Questions about method or validation are listed at the end for Harry.
+
+**Gain timing is no longer marked validated (decision: Harry, 2026-12-24).** The recorded checks do not support it: of
+987 gains, 398 were supported, 578 unclear and 11 disagreed; only 2 of 864 deliberately wrong labels were
+contradicted, so the check could hardly fail; agreement with GRITIC was 67% of 348 (kappa 0.33). The recorded results
+stand as they were; `docs/validation/evolution-checks.md` carries a dated correction. Analyses saved earlier keep the
+old label until they are re-run.
+
+**Input and privacy.** An unknown cancer type is no longer swapped for a similar TCGA code in the type comparison (RCC
+had been compared with ACC, PANCAN with PAAD); only an exact code is used, and anything else gets the pan-cancer
+percentiles. Saved analyses with a swapped comparison no longer show it and should be re-run. The browser form no
+longer preselects GRCh38 and ACC. A typed cancer type that is not a TCGA code is never sent to the model. Chat
+questions are screened for the sample name as people type it and, in the browser, for uploaded file names and the
+mutation sample. No method, cut-off or validation result changed.
+
+**Reading input files.** Subclonal evidence no longer treats segments without major/minor copy number as LOH: those
+SNVs are dropped and counted, and the test answers "not enough data" when alleles are known for under 80% of the
+covered autosomal genome. Before this, a clonal tumour given with total copy number only could be answered "yes" and
+shown as validated (reviewer's simulation: 2 of 6; after the fix 0 of 6, all "not enough data"). Checks S1 and S2 used
+allele-specific input and are unaffected. MAF files may start with comment lines, and their FILTER column is applied
+as for a VCF, with a count. A minor copy number above the major is ordered, with a note. A supplied ploidy is stored
+unrounded, so re-runs and evidence rebuilds use the same value. Notes from reading the files now appear in the report.
+Re-using an output folder moves the earlier report and figures into an `earlier-<time>` subfolder. No cut-off, formula
+or validation result was changed.
+
+**Coverage, input quality and CIN hand-over.** Sparse input no longer reads as a quiet genome: aneuploidy is skipped
+when no arm has segments over half its length, wGII and LOH use the existing low-coverage flag (below 80% of the
+autosomes) and state their coverage, and the gene summary says how many panel genes are covered. The input-quality
+line names every check that did not run. CIN signatures: R receives neutral sample ids; a tumour left quiet by
+smoothing is skipped, not failed; input with more than 10% of altered segments at whole numbers (0 and 2 ignored) is
+outside validation and CX7/CX14 are withheld (0 of the 6,335 validation tumours affected). Reference downloads and
+builds are replaced only when complete, and the manifest records missing cases, --limit and --skip-cin. On 200+ TCGA
+tumours all values, calls, flags and percentiles were unchanged.
+
+**Evidence bundle.** A rebuild now keeps the per-mutation table (`snvs.csv`) when it belongs to the same results.json,
+and refuses rather than delete rows it cannot match; before, it emptied the table silently. Two writers to one folder
+no longer mix files. A rebuild stops if results.json changes meanwhile. The manifest records a SHA-256 for each table
+and for findings.json, so edited files are refused; older bundles still read. The gain/neutral to amplification flip
+point was missing when the cutoff rounded up at the tenth decimal; it is now found, and flip points found before are
+unchanged. A borderline margin of 0 is recorded as "not checked", not "holds". The LOH and homozygous-deletion
+pointers say "autosomal segments". Open for Harry: the centromere split of touching segments (entry of 2026-10-22),
+and a mutations input for `onca evidence build`.
+
+**Evolution path.** Evolution path wording and "lacks" list (EVO-2, 3, 5, 7): an arm that could not be called, or that
+is called gained but read as LOH, is no longer listed as an event the tumour lacks (in 150 real doubled TCGA tumours,
+229 of 750 listed events before, 0 after). The common-gains line now names gains present with other or unclear timing,
+and arms not assessed. Because gain timing is not validated, no arm event counts: the report, page, command line and
+chat summary now say the tumour is compared with, but not placed on, its type's path, and that departures are not
+counted, instead of showing 0. No call, label, cut-off or recorded validation result changed. Check 3's predictions
+would differ if it were re-run.
+
+**Comparisons.** Comparisons no longer say a tumour lacks something that was not measured there. Regions the other
+tumour did not measure are "not assessed"; "Gained since" became "Validated timed events in B and not in A", with
+unassessed events listed apart; every surface shows each call's validation status; and notes say when values were not
+measured alike, when amplification cutoffs differ, when two labels share one input, and that copy-neutral LOH is not
+compared by arm or gene. Region matching settles one-to-one matches before pooling. No cut-off, call or validation
+result changed; in the 12 real GDC pairs none of 8,551 verdicts changed.
+
+**Figures.** Figures (FIG-1 to FIG-14, REF-4, TST-05, TST-06, TST-10, UI-06): figure 7 marked gained arms as
+copy-neutral LOH and drew bars for arms with almost no data; it now uses the same arm-LOH rule as figure 6 and the arm
+tool's coverage minimum, and marks uncalled arms "n/a". Figure 1 no longer shades X or Y as LOH, shows the true value
+of capped segments, and marks amplified or deep-deleted segments too short to see. Figures no longer say that no
+regions were called when regions lie on chromosomes that are not drawn. Figure 5 carries the quality notes and says
+its bars are events the tumour lacks; figure 6 says the cancer type's gain timing is not validated; figure 8 has no
+gridlines, which looked like tumours. A doubled tumour with no departures count now says why. Exporting figures no
+longer blocks the local server. No call, cut-off or recorded validation result changed; figure 7's bars are not the
+validated arm calls.
+
+**Report and grounding.** Report and grounding fixes. Findings: uncalled arms show the change that left them uncalled;
+a whole-arm region names any focal peak inside it; chromosomes without data are no longer called quiet; skipped tools
+stand in place with their reason; values resting on little of the genome say so. Grounding rules version 7: more
+paraphrases of prognosis and treatment are removed, true gene and chromosome wording is kept, and plain statements
+that contradict the calls, or put a value beside another item's name, are removed. The rules do not catch every wrong
+statement, and Methods now says so. On 4,027 past model claims the new rules changed no verdict. The report keeps to
+five summary and four direction lines, and is checked for completeness before anything is sent. No analysis result,
+cutoff or validation status changed.
+
+**Chat.** A chat re-run on some chromosomes now keeps the whole tumour's ploidy and baseline; before, a wholly gained
+or lost chromosome became its own baseline and read as neutral. WGD is not re-run on a subset, and X alone is refused.
+Preview applies from the next request whenever it is ticked. The comparison re-run card lists what changed. Requests
+now follow the API's history rules: the model's turns go back unchanged, the tools stay the same for a whole chat, and
+a declined, cut-off or unreadable turn leaves the history (one retry for the last two). Failed questions show their
+tokens and saved re-runs, failed re-runs are shown, and the page says when Onca cannot be reached. The live-eval
+checks now fail when there is no answer; stored results are unchanged and no live run was made. Open: whether number
+words count as a rule breach in the depth eval.
+
+**Browser page.** Local app fixes. Attaching a segments file no longer deletes the stored mutation file. A saved
+analysis is no longer reported as failed when the copy of its inputs fails. Results opened from a file are marked, and
+the page says their text goes to the model as written. Upload limits apply before a file is stored or unpacked (1 GB
+unpacked for gzip). New tumour-data folders are private to the user. The audit page states retries and the model that
+answered. Uploads left by a crash are cleared at the next start, and the browser opens only once Onca is listening. In
+the TCGA panel, a doubling call made with custom settings is no longer set beside the TCGA share, and signature
+percentiles name their group as the tumours with enough copy-number events. No method, cut-off or default changed.
+
+**Checks, tests and documents.** The GitHub checks no longer hide each other: file check, lint, types, tests and the R
+job each run and report. The R install failed with HTTP 401 because the `remotes` package falls back to a built-in
+token in CI; it now gets the run's own read-only token (to be proven at the next push). New tests catch eight
+deliberate errors that none caught before. Resumed timing runs record their inputs and re-run a tumour whose inputs
+changed; older results are kept and named. Corrected with dated notes: 6, not 24, doubled PCAWG tumours were excluded;
+one relapse pair's recurrence was in the cohort; the shipped subclonal depth minimum is nrpcc 10, tested at 6. The WGD
+text now says a major copy number of 1.5 or more counts and that only whole-number input was validated.
+
+**Review of the combined changes.** Three fresh reviewers and a real-browser check (made-up tumours, no model reached)
+found problems that the separate branches had not shown. The new "contradicts the analysis" rule removed many true
+sentences ("CCND1 on 11q is gained", or a call that holds only in a re-run). It now compares a statement with the
+calls of every tumour and re-run and judges only a few plain forms: 70 true test sentences all stay and 22 false ones
+all go. It catches slips, not every error. Ordinary questions are no longer blocked for looking like a TCGA barcode or
+a very short or common file name; the full name of an uploaded file is still blocked. Two samples of one file are no
+longer called the same input. A doubled tumour in which no arm could be called says so instead of showing 0
+departures. Going back to the form keeps the chosen sample. The chat says when it may not know every file name to
+screen for. `onca analyse` moves only reports Onca wrote, and `onca report` refuses to overwrite one it did not write.
+
+**Still open (for Harry).** The CIN 20-event minimum and the arm-length denominator; which results stay marked
+validated, and their caveats; percentiles at very low coverage; the gain-timing note; what "events this tumour lacks"
+may list; whether text from an imported analysis goes to the model; licences; one paid live check of chat and report;
+the GitHub checks, which only a push can prove.

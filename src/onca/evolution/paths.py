@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from functools import cache
 from importlib.resources import files
 from typing import Literal
@@ -97,14 +97,16 @@ def load_evolution_paths() -> EvolutionPaths:
 
 
 def place(
-    events: Sequence[PathEvent], path: CancerTypePath
+    events: Sequence[PathEvent], path: CancerTypePath, not_absent: Collection[str] = ()
 ) -> tuple[list[str], list[str], list[NextEvent]]:
     """(before-tier ids present, after-tier ids present, next events) for one tumour.
 
     Only ``counts`` events are matched to tiers. Next events are the path's after-tier events
-    of a kind that can count that the tumour lacks among *all* its events, most prevalent first."""
+    of a kind that can count that the tumour lacks among *all* its events, most prevalent first.
+    ``not_absent`` ids (arms not called, or called gained but read as LOH) are left out: the
+    tumour has no such event, but cannot be said to lack it."""
     counted = {e.event_id for e in events if e.counts}
-    have = {e.event_id for e in events}
+    have = {e.event_id for e in events} | set(not_absent)
     before = [t.event_id for t in path.events if t.tier == "before" and t.event_id in counted]
     after = [t.event_id for t in path.events if t.tier == "after" and t.event_id in counted]
     candidates = sorted(

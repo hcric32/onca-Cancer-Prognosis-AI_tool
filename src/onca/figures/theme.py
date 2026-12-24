@@ -46,6 +46,13 @@ CHROMOSOME_LABEL_DY = 2.0
 REFERENCE_TEXT_DX = 4.0
 REFERENCE_TEXT_DY = -4.0
 CAPPED_TEXT_DY = -10.0
+# Pixels kept free above the cap line, only when a value is capped, so its marker and true value
+# are not clipped at the plot's top edge (the zoomable figure 1 clips its marks).
+CAP_HEADROOM = 28.0  # copy-number track: the value, then the chromosome names above it
+ALLELE_CAP_HEADROOM = 16.0
+SHORT_SEGMENT_WIDTH = 5.0  # a focal segment drawn narrower than this gets a square mark
+SHORT_SEGMENT_SHAPE = "square"
+SHORT_SEGMENT_SIZE = 36.0
 LOH_OPACITY = 0.25
 MINOR_ALLELE_DASH = [4, 3]  # the minor allele is dashed so the two allele lines differ in print
 ARM_TILE_STROKE = "black"
@@ -74,6 +81,7 @@ EVOLUTION_BAR_WIDTH = 360.0
 EVOLUTION_BAR_COLOUR = "#999999"
 EVOLUTION_COLUMN_X = (0.0, 120.0, 250.0, 420.0)  # event, versus doubling, status, note
 EVOLUTION_BAR_TEXT_DX = 4.0
+EVOLUTION_BAR_TITLE_WIDTH = 60  # characters per line of the bar panel's title
 EVOLUTION_NOTE_WIDTH = 45  # characters per line in the note column
 
 # Evolution map (figure 6; comparison figure 5). Timing colours are Okabe-Ito hues no other
@@ -91,10 +99,11 @@ MAP_LOH_MARKER_STROKE_WIDTH = 1.0
 NOT_VALIDATED_OPACITY = 0.45  # tumour-row tile whose timing label is not validated
 MAP_LOH_MARKER_YOFFSET = ARM_TILE_SIZE / 3  # below the kind symbol, inside the tile
 MAP_TYPE_ROW_HEIGHT = 80.0  # the cancer type's before/after bars
-# "n/a" text in the type row for a gain with no stored majority side (4.5:1 on white); a mark,
-# not a bar, so it cannot be read as a percentage
-MAP_TYPE_UNAVAILABLE_COLOUR = "#767676"
-MAP_TYPE_UNAVAILABLE_TEXT = "n/a"
+# "n/a" text (4.5:1 on white) for a type-row gain with no stored majority side (figure 6) and for
+# an arm that was not called (figure 7); a mark, not a bar, so it cannot be read as a value
+NOT_AVAILABLE_COLOUR = "#767676"
+NOT_AVAILABLE_TEXT = "n/a"
+NOT_AVAILABLE_TEXT_DY = -2.0
 MAP_SYMBOL_COLOUR = "black"  # + / minus symbol on light tiles
 MAP_SYMBOL_ON_DARK_COLOUR = "white"  # on the full-strength after-doubling tile (#0072b2)
 

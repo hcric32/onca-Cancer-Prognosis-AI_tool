@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 
 from onca.cli import app
 from tests.figures.helpers import focal_profile, written
+from tests.helpers import drop_checksums
 
 runner = CliRunner()
 
@@ -114,6 +115,7 @@ def test_mismatched_evidence_is_a_clean_error(tmp_path: Path) -> None:
 
 def test_damaged_evidence_cell_is_a_clean_error(tmp_path: Path) -> None:
     results = written(tmp_path, focal_profile())
+    drop_checksums(results.parent / "evidence")
     seg = results.parent / "evidence" / "segments.csv"
     with seg.open(encoding="utf-8", newline="") as fh:
         rows = list(csv.DictReader(fh))
@@ -174,6 +176,7 @@ def _rewrite(path: Path, change: dict[str, str]) -> None:
 
 def test_damaged_region_start_with_region_zoom_is_a_clean_error(tmp_path: Path) -> None:
     results = written(tmp_path, focal_profile())
+    drop_checksums(results.parent / "evidence")
     regions = results.parent / "evidence" / "regions.csv"
     with regions.open(encoding="utf-8") as fh:
         rid = next(csv.DictReader(fh))["region_id"]

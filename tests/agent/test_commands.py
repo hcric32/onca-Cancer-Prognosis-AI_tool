@@ -10,9 +10,9 @@ from onca.agent.egress import EgressGate
 from onca.agent.model import FakeModel, ModelError, ToolCall, text_response, tool_response
 from onca.analysis import run_analysis
 from onca.cli import app
-from onca.genome import GenomeBuild
+from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.ingest.formats import load_profile
-from onca.results import write_results
+from onca.results import read_results, write_results
 from onca.tools.registry import default_tools
 from tests.agent.support import (
     answer_json,
@@ -275,6 +275,7 @@ def test_chat_second_round_audit_failure_says_earlier_requests_were_sent(
     )
     assert "Earlier requests" in out.output and "was not sent" in out.output
     assert "Nothing was sent" not in out.output
+    assert "Re-run x1 saved in " in out.output  # it finished before the failure
 
 
 def test_chat_unrecorded_outcome_says_request_was_sent(
@@ -461,3 +462,79 @@ def test_input_that_does_not_match_is_refused(env: Path, monkeypatch: pytest.Mon
     assert "does not match" in out.stderr
     assert fake.requests == [] and not (env / "evidence").exists()
     assert not (env / "report.md").exists()
+
+
+def test_rerun_profile_keeps_the_exact_supplied_ploidy(env: Path) -> None:
+    # ING-05: amplification needs 2 x ploidy copies. At ploidy 2.00004 the cutoff is 4.00008,
+    # so chr8 at 4 copies is not amplified; at the displayed 2.0 it would be.
+    seg = env / "t.tsv"
+    rows = ["chromosome\tstart\tend\ttotal_cn"]
+    for c in AUTOSOMES:
+        end = chromosome_length(GenomeBuild.GRCH38, c)
+        rows.append(f"{c}\t1\t{end}\t{4 if c == '8' else 2}")
+    seg.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    original = load_profile(seg, GenomeBuild.GRCH38, ploidy=2.00004)
+    results = run_analysis(original, default_tools(FakeBackend()))
+    assert results.tool_results["gene_cn"].data["amplified"] == []
+    path = env / "results.json"
+    write_results(results, path)
+    profile, reason = commands.load_matching_profile(seg, read_results(path))
+    assert reason is None and profile is not None
+    assert profile.ploidy == 2.00004
+    again = run_analysis(profile, default_tools(FakeBackend()))
+    assert again.tool_results["gene_cn"].data == results.tool_results["gene_cn"].data
+
+
+def test_report_render_failure_after_the_call_is_a_plain_message(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from onca.agent.report import ReportError
+
+    def broken(*_: object) -> None:
+        raise ReportError("Changed genes missing from the report: MYC")
+
+    results_path = env / "results.json"
+    write_with_bundle(results_path)
+    use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"])))
+    monkeypatch.setattr(commands, "write_report", broken)
+    out = runner.invoke(app, ["report", str(results_path)])
+    assert out.exit_code == 1 and isinstance(out.exception, SystemExit)
+    assert "Report not written" in out.output and "MYC" in out.output
+    assert "The model call was made" in out.output
+
+
+def test_a_report_that_cannot_be_built_is_refused_before_anything_is_sent(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from onca.agent import report as report_mod
+
+    def broken(*_: object) -> None:
+        raise report_mod.ReportError("Changed genes missing from the report: MYC")
+
+    results_path = env / "results.json"
+    write_with_bundle(results_path)
+    fake = use_fake(monkeypatch, draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"])))
+    monkeypatch.setattr(report_mod, "check_report_genes", broken)
+    out = runner.invoke(app, ["report", str(results_path)])
+    assert out.exit_code == 1 and "Report not written" in out.output and "MYC" in out.output
+    assert fake.requests == [] and audit(env).entries() == []
+
+
+def test_report_never_overwrites_a_report_onca_did_not_write(
+    env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results_path = env / "results.json"
+    write_with_bundle(results_path)
+    mine = env / "report.md"
+    mine.write_text("# My own notes\n", encoding="utf-8")
+    good = draft_json(claim("Ploidy is {ploidy.ploidy}.", ["r1", "ploidy"]))
+    use_fake(monkeypatch, good, good)
+    out = runner.invoke(app, ["report", str(results_path)])
+    assert out.exit_code == 1 and "report.md" in out.output and "not written by Onca" in out.output
+    assert mine.read_text(encoding="utf-8") == "# My own notes\n"
+    assert audit(env).entries() == []  # nothing was sent
+    # Onca's own earlier report is replaced as before.
+    mine.unlink()
+    for _ in range(2):
+        out = runner.invoke(app, ["report", str(results_path)])
+        assert out.exit_code == 0, out.output

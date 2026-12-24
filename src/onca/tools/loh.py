@@ -11,7 +11,7 @@ from onca.models import CopyNumberSegment, InputField, TumourProfile
 from onca.precision import display
 from onca.tools.aneuploidy import overlap
 from onca.tools.base import Param, ToolOutput
-from onca.tools.genome_state import autosomal_segments
+from onca.tools.genome_state import LOW_COVERAGE, autosomal_coverage, autosomal_segments
 
 ZERO_CN = 0.5
 
@@ -75,10 +75,24 @@ class LohTool:
         homdel_bp = sum(r["end"] - r["start"] + 1 for r in regions)
         genes = sorted({g for r in regions for g in r["genes"]})
         hd = (
-            f"{len(regions)} homozygous deletion(s) totalling {display('megabases', homdel_bp)}"
+            f"{len(regions)} homozygously deleted segment(s) totalling "
+            + display("megabases", homdel_bp)
             + (f" (affecting {', '.join(genes)})" if genes else "")
             if regions
             else "no homozygous deletions"
+        )
+        # As for WGD: only segments with known alleles count towards the LOH coverage.
+        coverage = autosomal_coverage(profile, [s for s in segs if s.minor_cn is not None])
+        low = coverage < LOW_COVERAGE
+        flags = ["low_genome_coverage"] if low else []
+        if profile.allele_specific_fraction < 1.0:
+            flags.append("partial_allele_specific_coverage")
+        part = "covered part of the " if low else ""
+        note = (
+            f" Segments with known alleles cover {display('fraction', coverage)} of the "
+            "autosomal genome."
+            if low
+            else ""
         )
         return ToolOutput(
             data={
@@ -88,12 +102,8 @@ class LohTool:
                 "homdel_fraction": round(homdel_fraction, 6),
             },
             summary=(
-                f"{display('fraction', loh_fraction)} of the autosomal genome shows loss of "
-                f"heterozygosity; {hd}."
+                f"{display('fraction', loh_fraction)} of the {part}autosomal genome shows loss of "
+                f"heterozygosity; {hd}.{note}"
             ),
-            qc_flags=(
-                ["partial_allele_specific_coverage"]
-                if profile.allele_specific_fraction < 1.0
-                else []
-            ),
+            qc_flags=flags,
         )

@@ -66,6 +66,7 @@ All four tools use the baseline `round(ploidy)`. Ploidy comes from the caller if
   - **Amplification:** the minimum copy number across the gene is ≥ 2 × ploidy.
   - **Otherwise,** use the length-weighted copy number across the gene: **gain** if ≥ baseline + 0.5; **loss** if ≤ baseline − 0.5; else **neutral**.
   - Flag `partial` when the gene spans more than one segment with different states.
+  - **Genes on chrX and chrY** (definition added 2026-12-24; in the code from the start): only amplification and deep deletion are called, by the rules above, because they do not depend on the patient's sex. Any other covered gene on X or Y is `not_assessed`, never gain, loss or neutral.
 - Data: `panel_version`, `genes` (gene → `{state, copy_number, role, partial}`), `amplified`, `deep_deleted` (lists), `not_covered`.
 - Summary lists amplified oncogenes and deep-deleted tumour suppressors first. Example: "MYC is amplified (9.1 copies); CDKN2A is deeply deleted."
 

@@ -1,5 +1,33 @@
 # Evolution path validation
 
+## Correction — 2026-12-24: gain timing is not validated
+
+**Harry's decision (2026-12-24): `evolution.timing.gain` true → false.** The rule B owner exception
+of 2026-12-02 is withdrawn. The results, marks and pre-registered wording below are kept as
+recorded; where they differ from this section, this section applies.
+
+- **Why:** check 1w met its marks, but it cannot show that a label's history is wrong.
+  MutationTimeR assumes the same order of events as Onca, and gains it finds ambiguous leave the
+  denominator. In simulated arms with a known history (1,728 arms, clean copy number and purity)
+  it contradicted 2 of 864 wrong labels; simulated cohorts with 50% or 70% wrong labels passed
+  every time. It does catch flipped or shuffled labels.
+- **Weakest state, 3:2:** for gain → doubling → loss of one copy, the timing column used reads
+  "after" although the gain came before. 225 of the 398 confirmations are at 3:2.
+- **Full counts for 1w:** of 987 gains timed and clearly labelled by Onca, 398 supported (40%),
+  578 ambiguous (59%), 11 contradicted (1%). The 0.97 agreement covers only the 409 clear ones.
+  GRITIC, which weighs other histories, agreed on 67% of 348 gains (kappa 0.33).
+- **Bias direction corrected:** the text below says that forcing subclonal SNVs to multiplicity 1
+  biases times late. It is the reverse. Time is the share of mutations acquired before the
+  duplication, so extra single-copy mutations lower it: times read **early**. With 20% subclonal
+  SNVs the simulated doubling time moved by -0.08. The doubling time and the gain times move
+  together, so the effect on before/after labels is small.
+- **In the product:** gain labels are still shown, marked not validated, and no longer count toward
+  placement or "what comes next". Analyses saved earlier keep their old status until re-run.
+- **The verdict script** (`evolution_verdicts.py`) still applies the pre-registered rule B and
+  will still suggest "validated". Do not copy that suggestion into `validation_status.json`.
+- The simulation was run after the results were known and was not pre-registered. It supports
+  withdrawing the claim, not a new validation claim.
+
 ## Data gate
 
 Run 2026-11-20 with `scripts/validation/pcawg_gate.py` against the open bucket
@@ -373,6 +401,10 @@ check outcome is drafted below ("Outcome wording") so marks and wording are appr
   so excluding them would leave almost no pairs. The leak is small: the patient's own primary is
   one tumour among the type's doubled tumours (≤ 1/40 = 2.5% at the minimum cohort; GBM 167,
   LGG 137, OV 370), and the recurrences were never in the cohort.
+  *Correction, 2026-12-24: one recurrence was. For TCGA-61-1916 the cohort holds the recurrence
+  (02A), not the primary (01A). Recounted over all 51 pairs, it is the only one. The pair was
+  excluded from check 3 (its primary is not doubled), so no result changes. The script matches the
+  cohort by patient, so its `in_reference` column cannot tell the two cases apart.*
 - **Requires check 3a.** Check 3 runs Onca on GDC hg38 segments with Onca's own ploidy, but the
   paths come from hg19 with ASCAT's ploidy. If the two readings of the same tumour differ, the
   predictions are not the ones the path would make. So **check 3 can pass only if 3a passes**;
@@ -780,6 +812,10 @@ Source: `~/onca-data/validation/pcawg/cohort/cohort_counts.json` and
   doubled. 24 of them are excluded (QC fail 21, ploidy above 5.5: 3). **496 doubled tumours are
   usable, and all 496 have SNVs.** That second fact is true by construction: the cohort
   required SNVs. The stop rule needs 20, so it was **not triggered**.
+  *Correction, 2026-12-24: the 24 exclusions are among all 1,830 tumours, not the 502 doubled ones.
+  Recounted from the saved labels: 6 doubled tumours are excluded (QC fail 3, ploidy above 5.5: 3)
+  and 18 not-doubled ones (all QC fail). 502 - 6 = 496, so the usable number is right and no result
+  changes.*
 - **Doubled and usable, by histology:** Panc-AdenoCa 94, Liver-HCC 63, Eso-AdenoCa 61,
   Breast-AdenoCa 48, Ovary-AdenoCa 46, Skin-Melanoma 38, CNS-Medullo 37, Bone-Osteosarc 26,
   Panc-Endocrine 24, Lymph-BNHL 11, Stomach-AdenoCa 10, Biliary-AdenoCa 9, Kidney-CCRCC 9,

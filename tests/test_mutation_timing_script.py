@@ -211,6 +211,14 @@ def test_run_all_is_resumable_and_counts_failures(
     stored = json.loads((out_dir / "mutation_timing_summary.json").read_text())
     assert stored["selected"] == 3
 
+    # changed inputs are not covered by the old result
+    changed = selected.assign(purity=[0.8, 0.7, 0.5])
+    before = len(calls)
+    rerun = mutation_timing.run_all(changed, snvs, seg_dir, out_dir)
+    assert "TCGA-AA-0003" in calls[before:] and "TCGA-AA-0001" not in calls[before:]
+    assert rerun["rerun_inputs_changed"] == ["TCGA-AA-0003"]
+    mutation_timing.run_all(selected, snvs, seg_dir, out_dir)
+
     # a crash can leave an empty result or a .part file: neither counts as done
     (out_dir / "TCGA-AA-0003.tsv").write_text("")
     (out_dir / "TCGA-AA-0009.tsv.part").write_text("partial")

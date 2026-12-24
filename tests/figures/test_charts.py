@@ -1,28 +1,35 @@
 import json
+import re
 from pathlib import Path
 from typing import Any
 
+import vl_convert as vlc
+
 from onca.figures import charts as C
-from onca.figures.charts import ALLELE_KEY, NO_REGIONS, class_scale
+from onca.figures.charts import ALLELE_KEY, NO_ARMS, NO_REGIONS, class_scale
 from onca.figures.data import (
     ARM_TEXT_NOTE,
     FigureInput,
     Window,
     colour_rule,
     figure_tables,
+    load_figure_input,
     parse_zoom,
     zoom_window,
 )
 from onca.figures.options import Options, resolve_options
+from onca.figures.render import _notes
 from onca.figures.theme import (
     CAPPED_TEXT_DY,
     MINOR_ALLELE_DASH,
     NOT_CALLED_COLOUR,
     REGION_MIN_MARK,
 )
+from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
+from onca.models import TumourProfile
 from onca.tools.base import ToolStatus
-from tests.figures.helpers import figure_input, focal_profile
-from tests.helpers import busy_profile
+from tests.figures.helpers import figure_input, focal_profile, written
+from tests.helpers import busy_profile, make_profile
 
 DEFAULT = resolve_options({}, {})
 COLOUR_RULE = colour_rule(True)
@@ -341,10 +348,6 @@ def test_arm_map_states_the_tile_text_rule(tmp_path: Path) -> None:
 def test_gap_message_starts_at_left_edge() -> None:
     # A figure that cannot be drawn shows its message; at the full figure width it must
     # start at the left, or a browser panel narrower than the figure shows it blank.
-    import re
-
-    import vl_convert as vlc
-
     from onca.figures.data import Gap
 
     msg = "Evolution path not available: no doubling detected."
@@ -372,3 +375,99 @@ def test_evolution_table_columns_fit_their_longest_text() -> None:
     for i, chars in enumerate(longest):
         assert xs[i] + chars * per_char < xs[i + 1], f"column {i} overruns column {i + 1}"
     assert xs[3] + T.EVOLUTION_NOTE_WIDTH * per_char <= T.EVOLUTION_TABLE_WIDTH
+
+
+def _male(y_copies: float) -> TumourProfile:
+    """1+1 autosomes but 17 at 2+0, one X copy (1+0), and `y_copies` of chrY, as in a male."""
+    b = GenomeBuild.GRCH38
+    specs = [
+        (c, 1, chromosome_length(b, c), 2.0, *((2.0, 0.0) if c == "17" else (1.0, 1.0)))
+        for c in AUTOSOMES
+    ]
+    specs += [
+        ("X", 1, chromosome_length(b, "X"), 1.0, 1.0, 0.0),
+        ("Y", 1, chromosome_length(b, "Y"), y_copies, y_copies, 0.0),
+    ]
+    return make_profile(specs, build=b, label="male")
+
+
+def test_figure1_never_shades_a_male_x_as_loh(tmp_path: Path) -> None:
+    t = figure_tables(figure_input(tmp_path, _male(1.0)), DEFAULT)
+    assert [s["chromosome"] for s in t.segments if s["loh"]] == ["17"]
+    subtitle = _spec(C.copy_number_chart(t, DEFAULT))["title"]["subtitle"]
+    assert any("loss of heterozygosity (chromosomes X and Y not assessed)" in x for x in subtitle)
+
+
+def test_figure1_says_when_chromosome_y_is_left_out(tmp_path: Path) -> None:
+    line = "Chromosome Y is in the input but is not drawn here"
+    male = _spec(copy_number_chart(figure_input(tmp_path / "m", _male(1.0)), DEFAULT))
+    assert line in male["title"]["subtitle"]
+    no_y = _spec(copy_number_chart(figure_input(tmp_path / "n", focal_profile()), DEFAULT))
+    assert line not in no_y["title"]["subtitle"]
+
+
+def test_figure3_does_not_deny_regions_on_chromosomes_it_leaves_out(tmp_path: Path) -> None:
+    # chrY at 0 copies is the only region this tumour has, and chrY is never drawn.
+    t = figure_tables(figure_input(tmp_path / "y", _male(0.0)), DEFAULT)
+    said = "on the chromosomes drawn; 1 region called but not drawn (on chrY)"
+    assert t.regions == [] and t.regions_undrawn == ("Y",)
+    for text in (_text(_spec(C.regions_chart(t, DEFAULT))), _notes(t, DEFAULT)):
+        assert said in text and NO_REGIONS not in text
+    # The focal tumour has a deep deletion on chr9 and an amplification on chr11.
+    inp = figure_input(tmp_path / "f", focal_profile())
+    two = resolve_options({}, {"fig.chromosomes": "1,2"})
+    said = "2 regions called but not drawn (on chr9, chr11)"
+    assert said in _text(_spec(regions_chart(inp, two)))
+    nine = resolve_options({}, {"fig.chromosomes": "9"})
+    t = figure_tables(inp, nine)
+    said = "1 region called but not drawn (on chr11)"
+    assert said in _text(_spec(C.regions_chart(t, nine))) and said in _notes(t, nine)
+
+
+def test_arm_count_and_empty_arm_figures_follow_the_chosen_chromosomes(tmp_path: Path) -> None:
+    inp = load_figure_input(written(tmp_path, focal_profile(), "BRCA"))
+    two = resolve_options({}, {"fig.chromosomes": "1,2"})
+    assert "  4 arms drawn" in _notes(figure_tables(inp, two), two)  # 1p, 1q, 2p, 2q
+    x_only = resolve_options({}, {"fig.chromosomes": "X"})
+    t = figure_tables(inp, x_only)
+    for chart in (C.arm_map_chart, C.arm_bars_chart):
+        spec = _spec(chart(t, x_only))
+        assert NO_ARMS in _text(spec) and "layer" not in spec
+    notes = _notes(t, x_only)
+    assert "arms drawn" not in notes
+    for name in ("Figure 2", "Figure 7"):
+        assert NO_ARMS in notes.split(name)[1].split("Figure ")[0]
+
+
+def test_capped_values_are_inside_the_clipped_plot_area(tmp_path: Path) -> None:
+    # 20 copies (18+2) on chr8: drawn at the cap of 8, so its label must say 20.00 and 18.00.
+    b = GenomeBuild.GRCH38
+    specs = [
+        (c, 1, chromosome_length(b, c), *((20.0, 18.0, 2.0) if c == "8" else (2.0, 1.0, 1.0)))
+        for c in AUTOSOMES
+    ]
+    spec = _spec(copy_number_chart(figure_input(tmp_path, make_profile(specs, build=b)), DEFAULT))
+    svg = vlc.vegalite_to_svg(spec)
+    for text in ("20.00", "18.00"):
+        found = re.findall(rf"<text [^>]*translate\([\d.]+,(-?[\d.]+)\)[^>]*>{text}</text>", svg)
+        # the text is centred on y and 9 px high: at least half of that below the top edge
+        assert found and all(float(y) >= 4.5 for y in found), (text, found)
+    # with nothing capped the axis still ends at the cap
+    plain = _spec(copy_number_chart(figure_input(tmp_path / "n", busy_profile()), DEFAULT))
+    assert '"domain": [0, 8.0]' in _text(plain)
+
+
+def test_short_amplified_and_deleted_segments_get_a_visible_mark(tmp_path: Path) -> None:
+    # chr9 has a 0.2 Mb homozygous deletion (0.08 px wide), chr11 a 1.5 Mb amplification.
+    spec = _spec(copy_number_chart(figure_input(tmp_path, focal_profile()), DEFAULT))
+    svg = vlc.vegalite_to_svg(spec)
+    squares = [
+        p
+        for p in re.findall(r"<path [^>]*>", svg)
+        if "segment: chr" in p and ("state: deep deletion" in p or "state: amplification" in p)
+    ]
+    fills = {re.findall(r"segment: (chr\d+)", p)[0]: p for p in squares if "#555555" not in p}
+    assert 'fill="#0072b2"' in fills["chr9"] and 'fill="#cc79a7"' in fills["chr11"]
+    assert C.SHORT_SEGMENT_NOTE in spec["title"]["subtitle"]
+    plain = _spec(copy_number_chart(figure_input(tmp_path / "n", _male(1.0)), DEFAULT))
+    assert C.SHORT_SEGMENT_NOTE not in plain["title"]["subtitle"]

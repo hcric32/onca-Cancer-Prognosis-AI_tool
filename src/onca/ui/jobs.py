@@ -7,7 +7,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
-from typing import Literal
+from typing import Any, Literal
 
 from onca.agent.egress import EgressBlocked
 from onca.agent.model import ModelError
@@ -49,6 +49,7 @@ class Job:
         self.id = uuid.uuid4().hex
         self.kind = kind
         self.back = back  # where the job page's back link goes, when the kind alone is not enough
+        self.form: dict[str, Any] | None = None  # the form's own values, to refill it
         self.state: State = "running"
         self.started = time.time()
         self.finished: float | None = None
@@ -122,8 +123,16 @@ class JobStore:
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
 
-    def submit(self, kind: str, fn: Callable[[Job], object], *, back: str | None = None) -> Job:
+    def submit(
+        self,
+        kind: str,
+        fn: Callable[[Job], object],
+        *,
+        back: str | None = None,
+        form: dict[str, Any] | None = None,
+    ) -> Job:
         job = Job(kind, back)
+        job.form = form
         with self._lock:
             self._jobs[job.id] = job
 

@@ -19,16 +19,20 @@
   quiet.addEventListener("change", apply);
   apply();
 
+  var serial = 0; // only the finding opened last may fill the panel
   table.addEventListener("click", function (event) {
     var button = event.target.closest("button.finding-open");
     if (!button) return;
     var url = "/analysis/" + encodeURIComponent(name) + "/finding/" + encodeURIComponent(button.dataset.id);
+    var mine = ++serial;
     fetch(url, { credentials: "same-origin" })
       .then(function (r) {
         if (!r.ok) throw new Error("status " + r.status);
         return r.text();
       })
-      .then(function (html) { panel.innerHTML = html; })
-      .catch(function () { panel.textContent = "The evidence for this finding could not be loaded."; });
+      .then(function (html) { if (mine === serial) panel.innerHTML = html; })
+      .catch(function () {
+        if (mine === serial) panel.textContent = "The evidence for this finding could not be loaded.";
+      });
   });
 })();

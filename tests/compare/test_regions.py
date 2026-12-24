@@ -79,3 +79,31 @@ def test_swapping_sides_mirrors_the_result() -> None:
     flip = {"only_a": "only_b", "only_b": "only_a"}
     assert [flip.get(m.verdict, m.verdict) for m in ab] == [m.verdict for m in ba]
     assert [(m.cover_a, m.cover_b) for m in ab] == [(m.cover_b, m.cover_a) for m in ba]
+
+
+def test_a_neighbour_that_clips_the_edge_does_not_undo_a_good_match() -> None:
+    """CMP-4: 1-100 against 1-90 overlaps by 0.90 and 1.00. A second region 95-1000 touches
+    only 6 bp (95-100) of the first, so the match stands and the neighbour is partial."""
+    a, b1, b2 = amp(1, 100), amp(1, 90), amp(95, 1000)
+    first, second = match_regions([a], [b1, b2], 0.5)
+    assert (first.verdict, first.a, first.b) == ("shared", (a,), (b1,))
+    assert (first.cover_a, first.cover_b) == (0.9, 1.0)
+    # The neighbour does overlap the tumour's amplification, so it is never "only in b".
+    assert (second.verdict, second.a, second.b) == ("partly_overlapping", (), (b2,))
+    assert second.matched_elsewhere == (a,)
+    assert (second.cover_a, second.cover_b) == (6 / 100, 6 / 906)
+
+
+def test_settling_a_match_mirrors_when_the_sides_swap() -> None:
+    a, b = [amp(1, 100)], [amp(1, 90), amp(95, 1000)]
+    ab, ba = match_regions(a, b, 0.5), match_regions(b, a, 0.5)
+    assert [(m.verdict, m.a, m.b, m.cover_a, m.cover_b) for m in ab] == [
+        (m.verdict, m.b, m.a, m.cover_b, m.cover_a) for m in ba
+    ]
+
+
+def test_a_split_that_meets_the_rule_together_stays_split() -> None:
+    # 1-60 alone would match (0.60, 1.00), but both pieces together cover 90 of 100.
+    m = match_regions([amp(1, 100)], [amp(1, 60), amp(71, 100)], 0.5)
+    assert [x.verdict for x in m] == ["shared_split"]
+    assert (m[0].cover_a, m[0].cover_b) == (0.9, 1.0)

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from onca.results import read_results
 from onca.subclonal import backend
+from onca.ui.chat import stored_input
 from tests.ui.test_analyse import finish, segments_bytes
 
 DATA = Path(__file__).parent.parent / "data"
@@ -178,3 +179,37 @@ def test_mutation_build_mismatch_gives_plain_message(ui_client: TestClient, tmp_
     shown = " ".join([job.error, *job.problems])
     assert "GRCh37" in shown and "GRCh38" in shown
     assert not job.error.startswith("Something went wrong")
+
+
+def test_attaching_a_segments_file_keeps_the_stored_mutations(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backend, "run_pyclone", Fake())
+    names = []
+    for _ in range(2):
+        resp = post(ui_client, tmp_path, ("m.maf", maf_bytes()), assay="wgs", purity="0.6")
+        job = finish(ui_client, resp.json()["job"])
+        names.append((job.redirect or "").removeprefix("/analysis/"))
+    form = {"pick": names, f"label:{names[0]}": "p", f"label:{names[1]}": "m"}
+    job = finish(ui_client, ui_client.post("/compare", data=form).json()["job"])
+    comparison = (job.redirect or "").removeprefix("/comparison/")
+    segments = segments_bytes(tmp_path)
+    # named so that it sorts after mutations.maf, or would take its name
+    for url, name, filename, kept in (
+        (f"/analysis/{names[0]}/input", names[0], "tumour.tsv", "tumour.tsv"),
+        (f"/comparison/{comparison}/input/m", names[1], "mutations.maf", "input-mutations.maf"),
+    ):
+        for _ in range(2):  # attaching again replaces only the segments file
+            resp = ui_client.post(url, files={"file": (filename, segments)})
+            assert resp.json() == {"ok": True}
+        folder = tmp_path / "ui" / "inputs" / name
+        assert sorted(p.name for p in folder.iterdir()) == sorted([kept, "mutations.maf"])
+        assert (folder / "mutations.maf").read_bytes() == maf_bytes()
+        used = stored_input(ui_client.app.state.settings, name)  # type: ignore[attr-defined]
+        assert used is not None and used.read_bytes() == segments
+    assert list((tmp_path / "ui" / "uploads").iterdir()) == []
+    # with the segments file gone, the mutation file is not taken for it
+    (folder / kept).unlink()
+    assert stored_input(ui_client.app.state.settings, name) is None  # type: ignore[attr-defined]
+    page = ui_client.get(f"/comparison/{comparison}").text
+    assert page.count('<span class="badge">attached</span>') == 1

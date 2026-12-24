@@ -18,6 +18,9 @@ from onca.tools.base import INPUT_OUTSIDE_VALIDATION, Param, ToolOutput
 from onca.tools.r_runner import r_package_installed, r_script, run_rscript
 
 MIN_CN_EVENTS = 20
+# Below this many events a small change to the input can take a tumour under the minimum, so its
+# signatures may not be stable (cin_stability.py, 2026-12-24; seen after the results, not preset).
+FEW_CN_EVENTS = 25
 TOP_N = 3
 DREWS_PACKAGE = "CINSignatureQuantification"
 ROUNDED_INPUT_NOTE = (
@@ -66,21 +69,28 @@ class CinBackend(Protocol):
 
 
 EVENT_CHROMOSOMES = frozenset((*AUTOSOMES, "X"))
-EVENT_DEVIATION = 0.5
+# The package treats copy number strictly between 1.9 and 2.1 as 2.
+DIPLOID_WIGGLE = 0.1
 
 
 def count_cn_events(profile: TumourProfile) -> int:
-    """Copy-number events for the Drews 'quiet sample' criterion.
+    """Copy-number events as the Drews package counts them for its 'quiet sample' filter.
 
-    An event is a segment on chromosomes 1-22 or X whose total copy number differs from 2
-    by at least 0.5 (``abs(total_cn - 2) >= 0.5``). No rounding is applied, so fractional
-    values from callers such as PURPLE are handled consistently; chrY is never counted.
+    On chromosomes 1-22 and X, copy number strictly between 1.9 and 2.1 becomes 2, neighbouring
+    segments with equal copy number are merged (also across a gap in the segments), and every
+    remaining segment that is not at 2 is one event. Checked against CINSignatureQuantification
+    1.2.0 (smoothAndMergeSegments, removeQuietSamples).
     """
-    return sum(
-        1
-        for s in profile.segments
-        if s.chromosome in EVENT_CHROMOSOMES and abs(s.total_cn - 2) >= EVENT_DEVIATION
-    )
+    events = 0
+    previous: tuple[str, float] | None = None
+    for s in profile.segments:
+        if s.chromosome not in EVENT_CHROMOSOMES:
+            continue
+        cn = 2.0 if 2 - DIPLOID_WIGGLE < s.total_cn < 2 + DIPLOID_WIGGLE else s.total_cn
+        if (s.chromosome, cn) != previous and cn != 2:
+            events += 1
+        previous = (s.chromosome, cn)
+    return events
 
 
 def has_rounded_copy_number(profile: TumourProfile) -> bool:
@@ -159,7 +169,7 @@ class DrewsBackend:
 class CinSignatureTool:
     name = "cin_signatures"
     title = "Chromosomal instability (CIN) signatures"
-    version = "1.0.0"
+    version = "1.1.0"
     requires = frozenset({InputField.ABSOLUTE_CN})
 
     def __init__(self, backend: CinBackend) -> None:
@@ -204,6 +214,13 @@ class CinSignatureTool:
             "activities": activities,
             "licence_notice": self.backend.licence_notice,
         }
+        if events < FEW_CN_EVENTS:
+            flags.append("few_cn_events")
+            summary += (
+                f" This tumour has only {events} copy-number events (the minimum is "
+                f"{MIN_CN_EVENTS}), so its signatures may not be stable: a small change to the "
+                "segments could leave too few events for any result."
+            )
         if rounded:
             flags += ["rounded_copy_number_input", INPUT_OUTSIDE_VALIDATION]
             summary += ROUNDED_INPUT_NOTE if all_rounded else PARTLY_ROUNDED_INPUT_NOTE

@@ -139,6 +139,10 @@ QC_CAVEATS: dict[str, str] = {
         "some panel genes are not covered by any input segment and have no call (listed in "
         "results.json)."
     ),
+    "few_cn_events": (
+        "the tumour is close to the minimum number of copy-number events, so its signatures may "
+        "not be stable: a small change to the segments could leave no result."
+    ),
     "rounded_copy_number_input": (
         "the input copy number is wholly or partly whole-number (rounded); signatures that "
         "need unrounded copy number are withheld (listed in results.json)."

@@ -1,8 +1,9 @@
 """Are CIN signatures stable for tumours that Onca's 20-event minimum refuses?
 
-Onca counts a segment as an event when its copy number differs from 2 by at least 0.5 and needs 20.
+When this was run, Onca counted a segment as an event when its copy number differed from 2 by at
+least 0.5, and needed 20. It now counts as the package does, because of this test.
 The Drews package snaps 1.9-2.1 to 2, merges equal neighbours and counts every other segment. On the
-authors' 6,335 unrounded TCGA segment sets, Onca refuses 604 tumours that the package accepts.
+authors' 6,335 unrounded TCGA segment sets, Onca refused 604 tumours that the package accepts.
 
 Rule, fixed before any result was seen (2026-12-24):
 
@@ -34,12 +35,17 @@ import pandas as pd
 from onca.config import data_dir
 from onca.genome import AUTOSOMES, GenomeBuild
 from onca.models import CopyNumberSegment, TumourProfile
-from onca.tools.cin_signatures import DrewsBackend, count_cn_events
+from onca.tools.cin_signatures import EVENT_CHROMOSOMES, DrewsBackend
 
 SEED = 20261224
 NOISE_SD = 0.05
 KINDS = {"noise": 4, "left_out": 4, "scaled": 2}
 SIGNATURES = [f"CX{i}" for i in range(1, 18)]
+
+
+def onca_events(g: pd.DataFrame) -> int:
+    """Onca's own count when this test was run; Onca has counted as the package does since."""
+    return int((g.chromosome.isin(EVENT_CHROMOSOMES) & ((g.segVal - 2).abs() >= 0.5)).sum())
 
 
 def profile(label: str, g: pd.DataFrame) -> TumourProfile:
@@ -98,7 +104,7 @@ def main() -> int:
         dtype={"chromosome": str, "sample": str},
     )
     by_sample = {str(s): g for s, g in segs.groupby("sample", sort=True)}
-    events = {s: count_cn_events(profile(s, g)) for s, g in by_sample.items()}
+    events = {s: onca_events(g) for s, g in by_sample.items()}
     groups = {
         "refused": [s for s, n in events.items() if n < 20],
         "20-39": [s for s, n in events.items() if 20 <= n < 40],

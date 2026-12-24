@@ -1385,8 +1385,17 @@ signatures barely move. Stable: 80.5% of the 604 refused, against 98.3% of 300 t
 **Why (looked at afterwards, so not a pre-set result).** 117 of the 118 unstable refused tumours had at least one copy
 that the package itself excluded for too few events; where it gave an answer, the strongest signature was the same in
 99.9% of copies. What matters is the package's own count, not Onca's: stable in 25% of refused tumours with 20-21
-package events (n=117), 78% with 22-24 (111), 97% with 25-29 (136) and 99.6% with 30 or more (240). Onca's minimum is
-unchanged until Harry decides. The test does not show that a signature is biologically right.
+package events (n=117), 78% with 22-24 (111), 97% with 25-29 (136) and 99.6% with 30 or more (240). The test
+does not show that a signature is biologically right.
+
+**CIN events are now counted as the package counts them (agreed with Harry, 2026-12-24).** Copy number strictly between
+1.9 and 2.1 is taken as 2, equal neighbours are merged, and every other segment on chromosomes 1-22 and X is one event.
+The minimum stays 20, as published. Before, Onca counted segments at least 0.5 copies from 2, without merging. A tumour
+with 20-24 events gets its signatures with a caution that they may not be stable; the limit of 25 was chosen after
+seeing the results above. Checks: the count and the package's own decision agree on all 6,335 TCGA tumours (none now
+refused, 604 before; 264 carry the caution, 228 of them from the 604) and on all 12,040 disturbed copies (563 excluded
+by both). The TCGA reference does not change: its copy numbers are whole, so the new count can never be higher than the
+old one, and the package already left out the tumours that fall under 20. CIN tool version 1.1.0.
 
 **Live check (2026-12-24, demo tumour TCGA-3C-AAAU, claude-opus-5-5).** One report and two of six chat questions ran
 before the account's credit ran out: 5 calls, at most US$1.80. Nothing was removed as unsupported (8 report

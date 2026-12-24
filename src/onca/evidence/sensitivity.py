@@ -301,7 +301,7 @@ def add_sensitivity(
                 if len(skipped_points) == len(tested[fid]):
                     status = "not_informative"
                 updated[fid] = Sensitivity(
-                    status=status,  # type: ignore[arg-type]
+                    status=status,
                     tested=tested[fid],
                     changed_at=changed[fid],
                     not_applicable=not_applicable[fid],

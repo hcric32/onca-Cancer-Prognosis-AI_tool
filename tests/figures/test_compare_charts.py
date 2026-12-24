@@ -224,16 +224,14 @@ def test_short_differences_get_a_minimum_mark(tmp_path: Path) -> None:
 def test_state_legend_is_shown_once_in_the_stacked_figure(tmp_path: Path) -> None:
     rows = specs(tmp_path, {"p": None, "m": no_amp()})["fig1"]["vconcat"]
 
-    def class_legend(row: dict) -> object:  # type: ignore[type-arg]
-        (lay,) = [
-            x
-            for x in layers_of(row)
-            if x.get("encoding", {}).get("color", {}).get("field") == "cls"
-        ]
-        return lay["encoding"]["color"].get("legend", "absent")
+    def class_legends(row: dict) -> list[object]:  # type: ignore[type-arg]
+        """The legend of each layer coloured by state: the segments, then the square marks."""
+        colours = [x.get("encoding", {}).get("color", {}) for x in layers_of(row)]
+        return [c.get("legend", "absent") for c in colours if c.get("field") == "cls"]
 
-    assert class_legend(rows[0]) not in (None, "absent")
-    assert class_legend(rows[1]) is None
+    segments, squares = class_legends(rows[0])
+    assert segments not in (None, "absent") and squares is None
+    assert class_legends(rows[1]) == [None, None]
 
 
 def test_a_differing_arm_gets_its_dot(tmp_path: Path) -> None:

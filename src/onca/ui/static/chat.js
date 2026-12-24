@@ -28,6 +28,7 @@
   var restoring = null; // the id of a remembered chat whose history is on its way
   var previewSaving = false; // a preview change is on its way
   var previewChange = Promise.resolve(true); // the last one: whether it was made
+  var previewProblem = ""; // why the last preview change was not made
   var previewSet = false; // the user has used the preview box on this page
   var shownId = null; // the pending request id whose body is on screen
   var decidedId = null; // the last pending request id the user answered
@@ -112,20 +113,29 @@
     previewChange = post("/chat/" + id + "/preview", body)
       .then(function (res) {
         if (res.ok) { previewBox.checked = res.data.preview === true; return true; }
-        if (!restarted(res.status)) showError(previewFailed(on));
+        previewProblem = res.status === 403 ? RESTARTED : previewFailed(on);
+        showError(previewProblem);
         return false;
       })
-      .catch(function () { showError(previewFailed(on)); return false; })
+      .catch(function () {
+        previewProblem = previewFailed(on);
+        showError(previewProblem);
+        return false;
+      })
       .then(function (done) { previewSaving = false; return done; });
     return previewChange;
   }
 
   // The chat id once any preview change under way has been made; null (send nothing) when it
-  // could not be made, which has been said on the page.
+  // could not be made, which is said on the page. Asking again then sends the question with the
+  // preview the box shows.
   function previewSettled(id) {
     return previewChange.then(function (done) {
       previewChange = Promise.resolve(true);
-      return done ? id : null;
+      if (done || !id) return id;
+      showError("Your question was not sent. " + previewProblem +
+        (previewProblem === RESTARTED ? "" : " Ask again to send it."));
+      return null;
     });
   }
 
@@ -463,7 +473,8 @@
         .then(function (res) {
           if (restarted(res.status)) { inputStatus.textContent = ""; return; }
           if (res.ok) {
-            inputStatus.textContent = "Attached. Re-runs are on from the next question.";
+            inputStatus.textContent = "Attached. Re-runs are on from the next question." +
+              (res.data.note ? " " + res.data.note : "");
             reset();
           } else {
             inputStatus.textContent = res.data.error || "The file was not attached.";

@@ -6,8 +6,11 @@ Exit codes: 0 success (skipped tools are fine), 1 a tool FAILED or a command cou
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 import shutil
+import uuid
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
@@ -171,20 +174,52 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
         typer.echo("  " + reference_line(c, " (see caveat above)"))
 
 
+_REPORT_KEYS = {"claims", "removed", "methods", "model", "audit_ids", "ruleset_version"}
+
+
+def _is_onca_report(path: Path) -> bool:
+    """Whether a report.md, .json or .html is one Onca wrote, by how Onca starts such a file (or,
+    for .json, by its keys). Anything else may be the user's own."""
+    try:
+        text = path.read_text(encoding="utf-8")
+        if path.suffix == ".json":
+            data = json.loads(text)
+            return isinstance(data, dict) and data.keys() >= _REPORT_KEYS
+    except (OSError, ValueError):
+        return False
+    if path.suffix == ".md":
+        return text.startswith("# Onca report — ")
+    head = text[:1000].lstrip()
+    return head.startswith("<!DOCTYPE html>") and "<title>Onca report — " in head
+
+
+def _only_onca_figures(folder: Path) -> bool:
+    """Whether a figures folder made by Onca holds nothing but the files its manifest lists."""
+    try:
+        listed = json.loads((folder / "figures.json").read_text(encoding="utf-8"))["files"]
+        return all(p.name in listed for p in folder.iterdir())
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def _set_aside_earlier_output(out: Path) -> None:
-    """A report or figures already in the output folder describe an earlier analysis: move them
-    into a subfolder and say so, or name them when they cannot be moved. Nothing is deleted."""
-    stale = [p for n in ("report.md", "report.json", "report.html") if (p := out / n).is_file()]
+    """Onca's own report or figures already in the output folder describe an earlier analysis:
+    move them into a subfolder and say so, or name them when they are not moved. Files Onca did
+    not write stay where they are, and nothing is deleted."""
+    names = ("report.md", "report.json", "report.html")
+    stale = [p for n in names if (p := out / n).is_file() and _is_onca_report(p)]
+    left: list[str] = []
     if made_by_onca(out / "figures"):
-        stale.append(out / "figures")
-    if not stale:
-        return
+        if _only_onca_figures(out / "figures"):
+            stale.append(out / "figures")
+        else:
+            left.append("figures")
     stamp = f"earlier-{datetime.now():%Y%m%dT%H%M%S}"
     aside, n = out / stamp, 1
     while aside.exists():
         n += 1
         aside = out / f"{stamp}-{n}"
-    moved, left = [], []
+    moved = []
     for path in stale:
         try:
             aside.mkdir(exist_ok=True)
@@ -199,15 +234,28 @@ def _set_aside_earlier_output(out: Path) -> None:
     if left:
         typer.echo(
             f"WARNING: {', '.join(left)} in {out} came from an earlier analysis and could not be "
-            "moved; they do not describe the new results.",
+            "moved, or also holds other files; what Onca wrote there does not describe the new "
+            "results.",
             err=True,
         )
 
 
+def _write_results_safely(results: AnalysisResults, path: Path) -> None:
+    """Write under a temporary name first, so that a failure leaves the earlier results whole."""
+    final = path.resolve()
+    tmp = final.with_name(f".{final.name}.tmp-{uuid.uuid4().hex}")
+    try:
+        write_results(results, tmp)
+        os.replace(tmp, final)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def _finish(results: AnalysisResults, out: Path, bundle: EvidenceBundle) -> None:
     private_dir(out, exist_ok=True)
-    _set_aside_earlier_output(out)
-    write_results(results, out / "results.json")
+    _write_results_safely(results, out / "results.json")
+    _set_aside_earlier_output(out)  # only now: a failed write must leave the folder as it was
     typer.echo(f"Results written to {out / 'results.json'}")
     try:
         path = write_bundle(bundle, out, out / "results.json")

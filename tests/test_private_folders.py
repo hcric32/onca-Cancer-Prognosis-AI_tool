@@ -49,6 +49,24 @@ def test_new_folders_are_private_and_existing_ones_are_left_alone(data: Path) ->
         private_dir(data / "analyses")
 
 
+@pytest.mark.parametrize("exists", [True, False])
+def test_a_linked_top_folder_is_private_too(data: Path, tmp_path: Path, exists: bool) -> None:
+    big = tmp_path / "big-disk" / "onca"
+    big.parent.mkdir()
+    if exists:
+        big.mkdir()
+    data.mkdir()
+    (data / "analyses").symlink_to(big)
+    private_dir(data / "analyses" / "a" / "b")
+    private_dir(big / "c")  # the same place by its other name
+    for made in ("a", "a/b", "c"):
+        assert mode(big / made) == 0o700, made
+    assert mode(big) == (0o755 if exists else 0o700)
+    assert mode(big.parent) == 0o755
+    write_directory(data / "analyses" / "d", lambda tmp: None)
+    assert mode(big / "d") == 0o700
+
+
 def test_reference_data_and_other_places_are_unchanged(data: Path, tmp_path: Path) -> None:
     write_directory(data / "reference" / "r", lambda tmp: None)
     write_directory(tmp_path / "elsewhere" / "e", lambda tmp: None)

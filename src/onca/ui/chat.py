@@ -30,15 +30,20 @@ from onca.config import approx_usd, private_dir
 from onca.errors import ReferenceDataError
 from onca.reference.store import load_default_reference
 from onca.ui.app import UiSettings
-from onca.ui.client_names import protect_client_names
+from onca.ui.client_names import protect_client_names, saved_names
 from onca.ui.jobs import Job
 from onca.ui.library import analyses_dir, analysis_by_name, comparison_by_name
 from onca.ui.routes_analyse import reference_dir
+from onca.ui.uploads import STORED_UPLOAD
 
 PREVIEW_TIMEOUT_S = 600.0
 NO_KEY = (
     "Chat needs an Anthropic API key. Set ANTHROPIC_API_KEY in the environment that runs "
     "`onca ui`, then restart it."
+)
+NAMES_NOT_SCREENED = (
+    "Onca may not have the names of all your input files, so it may not stop a question that "
+    "holds one. Do not type file names, or sample names from those files, in a question."
 )
 BUSY = "A question is still being answered."
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -125,6 +130,25 @@ def stored_input(settings: UiSettings, name: str) -> Path | None:
     return files[0] if files else None
 
 
+def _stored_name(filename: str | None) -> str:
+    """The name an attached segments file is stored under."""
+    name = safe_file_name(filename)
+    return f"input-{name}" if _STORED_MUTATIONS.fullmatch(name) else name
+
+
+def names_all_saved(settings: UiSettings, name: str) -> bool:
+    """Whether chat questions are screened for the user's name of every file in an inputs
+    folder. An attached file is stored under its own name, so one whose name could not be saved
+    shows here."""
+    saved = saved_names(settings, name)
+    stored = stored_input(settings, name)
+    return saved.complete and (
+        stored is None
+        or STORED_UPLOAD.fullmatch(stored.name) is not None
+        or stored.name in {_stored_name(f) for f in saved.files}
+    )
+
+
 def replace_stored_input(
     settings: UiSettings, name: str, upload: Path, filename: str | None
 ) -> None:
@@ -132,9 +156,7 @@ def replace_stored_input(
     there. Everything else in the folder (the mutation file) stays."""
     folder = inputs_dir(settings, name)
     private_dir(folder, exist_ok=True)
-    target = folder / safe_file_name(filename)
-    if _STORED_MUTATIONS.fullmatch(target.name):
-        target = folder / f"input-{target.name}"
+    target = folder / _stored_name(filename)
     earlier = [p for p in _segments_files(folder) if p != target]
     os.replace(upload, target)
     for path in earlier:
@@ -242,6 +264,9 @@ class ChatRegistry:
                 "attach the segments file this analysis was made from to enable them"
             )
             notes.append(f"Re-runs are off: {why}.")
+        rerun_off = None if setup.session.can_rerun else notes[-1]
+        if not names_all_saved(self.settings, entry.name):
+            notes.append(NAMES_NOT_SCREENED)
         handle = ChatHandle(
             id=uuid.uuid4().hex,
             kind=kind,
@@ -249,7 +274,7 @@ class ChatRegistry:
             session=setup.session,
             audit=audit,
             preview=preview,
-            rerun_off=None if setup.session.can_rerun else notes[-1],
+            rerun_off=rerun_off,
             notes=notes,
         )
         return self._register(handle, holder)
@@ -265,11 +290,13 @@ class ChatRegistry:
         except CompareError as exc:
             raise ChatOpenError(str(exc)) from exc
         inputs: dict[str, Path] = {}
+        names_known = True
         holder: list[ChatHandle] = []
         gate, audit = self._gate(holder)
         for ref in cf.tumours:
             folder = tumour_input_name(self.settings, entry.name, ref.results, ref.label)
             protect_client_names(self.settings, folder, gate)
+            names_known = names_known and names_all_saved(self.settings, folder)
             stored = stored_input(self.settings, folder)
             if stored is not None:
                 inputs[ref.label] = stored
@@ -294,7 +321,7 @@ class ChatRegistry:
             audit=audit,
             preview=preview,
             rerun_off="; ".join(notes) or None,
-            notes=notes,
+            notes=notes if names_known else [*notes, NAMES_NOT_SCREENED],
             key_line=setup.key_line,
         )
         return self._register(handle, holder)

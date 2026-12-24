@@ -144,7 +144,29 @@ function compareForm() {
   };
 }
 
+// The new-analysis form with `entered` in the sample box, when a file with `samples` is chosen.
+async function chooseFile(entered, samples) {
+  const sample = made("input", { raw: entered });
+  const file = made("input", { files: [{ size: 5 }] });
+  const ids = {
+    "analyse-form": made("form", { action: "/analyse" }), "form-error": new El("p"), sample, file,
+    "sample-picker": new El("select"), "sample-changed": made("p", { hidden: true }),
+    build: made("input", { raw: "GRCh38" }),
+  };
+  run("job.js", ids, () => ({ body: { samples } }), { FormData: class { append() {} } });
+  await file.fire("change");
+  const said = ids["sample-changed"];
+  return {
+    sample: sample.value, picker: ids["sample-picker"].value, said: said.hidden ? null : said.textContent,
+  };
+}
+
 const scenarios = {
+  kept_sample: async () => [
+    await chooseFile("T2", ["T1", "T2"]),
+    await chooseFile("T9", ["T1", "T2"]),
+    await chooseFile("", ["T1", "T2"]),
+  ],
   late_evidence: () => twoFindings({}),
   late_evidence_error: () => twoFindings({ status: 404 }),
   // Editing the baseline tumour's label, a letter at a time and from empty.

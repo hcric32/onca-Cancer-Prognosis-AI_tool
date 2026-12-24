@@ -332,6 +332,7 @@ def test_failed_analysis_keeps_the_form(ui_client: TestClient) -> None:
         assert f'name="{name}" value="{value}"' in html
     assert 'data-param="arm.gain_offset" value="0.6"' in html
     assert "Choose the file again" in html
+    assert 'id="sample-changed"' in html  # where job.js says that the sample was changed
     # An unknown job gives the empty form.
     assert "selected>GRCh37" not in ui_client.get("/analyse?from=nope").text
 
@@ -429,6 +430,10 @@ def test_refused_import_says_what_is_in_the_way(ui_client: TestClient, tmp_path:
     # two results folders in one zip: neither is picked for the user
     assert problems(_rezip(folder, "a", {"b/results.json": b"{}"})) == [
         "There is no results.json at the top of the zip."
+    ]
+    # one name as a file and as a folder
+    assert problems(zip_folder(folder, {"evidence/x": b"f", "evidence/x/y": b"f"})) == [
+        "It holds both a file and a folder named evidence/x."
     ]
     # a wrapping folder does not get round the path checks
     assert problems(_rezip(folder, "a", {"a/evidence/../../../escape.txt": b"x"}))

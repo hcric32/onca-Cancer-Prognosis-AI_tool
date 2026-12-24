@@ -343,6 +343,7 @@ def _analyse_stored(
             name,
             files=client_files,
             samples=(mutation_set.sample if mutation_set is not None else None,),
+            complete=True,
         )
     except OSError:
         log.exception("file names not saved for %s", name)
@@ -451,6 +452,12 @@ def _checked_members(zf: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, str]]:
         if total > MAX_UNZIPPED_BYTES:
             raise _refused(UNZIPPED_TOO_LARGE)
         members.append((info, name))
+    names = {name for _, name in members}
+    for name in names:
+        parts = name.split("/")
+        for k in range(1, len(parts)):
+            if (folder := "/".join(parts[:k])) in names:
+                raise _refused(f"It holds both a file and a folder named {folder}.")
     return members
 
 

@@ -69,11 +69,14 @@
 
     const picker = document.getElementById("sample-picker");
     const sample = document.getElementById("sample");
+    const changed = document.getElementById("sample-changed");
     picker.addEventListener("change", function () {
       sample.value = picker.value;
+      changed.hidden = true;
     });
     document.getElementById("file").addEventListener("change", async function (event) {
       picker.hidden = true;
+      changed.hidden = true;
       const file = event.target.files[0];
       if (!file) {
         return;
@@ -91,7 +94,17 @@
             option.textContent = name;
             picker.appendChild(option);
           });
-          sample.value = picker.value;
+          // Keep the sample already entered; say so when this file does not have it.
+          const entered = sample.value.trim();
+          if (result.data.samples.includes(entered)) {
+            picker.value = entered;
+          } else {
+            sample.value = picker.value;
+            if (entered !== "") {
+              show(changed, "This file has no sample named " + entered + ". The sample is now " +
+                picker.value + ": check it, and the purity and ploidy, before you analyse.");
+            }
+          }
           picker.hidden = false;
         }
       } catch (err) {

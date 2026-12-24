@@ -21,7 +21,7 @@ from onca.ui.chat import (
     run_turn,
     usage,
 )
-from onca.ui.client_names import save_client_names
+from onca.ui.client_names import NAME_NOT_SAVED, save_client_names
 from onca.ui.jobs import Job
 from onca.ui.library import analysis_by_name
 from onca.ui.uploads import UploadError, store_upload
@@ -169,7 +169,10 @@ def attach_input(request: Request, name: str, file: Annotated[UploadFile, File()
         if profile is None:
             return _error(f"The file was not attached: {reason}.")
         replace_stored_input(settings, entry.name, stored, file.filename)
-        save_client_names(settings, entry.name, files=[file.filename])
+        try:
+            save_client_names(settings, entry.name, files=[file.filename])
+        except OSError:  # the file is attached all the same; every chat says so too
+            return JSONResponse({"ok": True, "note": NAME_NOT_SAVED})
     finally:
         shutil.rmtree(stored.parent, ignore_errors=True)
     return JSONResponse({"ok": True})

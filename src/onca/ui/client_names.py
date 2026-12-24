@@ -9,23 +9,49 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 
 from onca.agent.egress import EgressGate
-from onca.config import private_dir
+from onca.atomic import write_files
 from onca.ui.app import UiSettings
+
+NAME_NOT_SAVED = (
+    "Onca could not save this file's name, so chat questions may not be checked for it before "
+    "they are sent."
+)
+
+
+@dataclass(frozen=True)
+class SavedNames:
+    files: tuple[str, ...] = ()
+    samples: tuple[str, ...] = ()
+    complete: bool = False  # False: names may be missing, so a chat says that they are
 
 
 def _path(settings: UiSettings, name: str) -> Path:
     return settings.data_dir / "ui" / "input_names" / f"{name}.json"
 
 
-def _read(settings: UiSettings, name: str) -> dict[str, list[str]]:
-    path = _path(settings, name)
-    if not path.is_file():
-        return {"files": [], "samples": []}
-    saved = json.loads(path.read_text(encoding="utf-8"))
-    return {key: [str(x) for x in saved[key]] for key in ("files", "samples")}
+def _load(path: Path) -> SavedNames:
+    """No names, marked incomplete, when none were saved or the file is damaged. An OSError
+    other than a missing file is raised: the names may still be there."""
+    try:
+        saved = json.loads(path.read_bytes())
+        return SavedNames(
+            tuple(str(x) for x in saved["files"]),
+            tuple(str(x) for x in saved["samples"]),
+            not saved.get("incomplete", False),
+        )
+    except (FileNotFoundError, ValueError, KeyError, TypeError, AttributeError):
+        return SavedNames()
+
+
+def saved_names(settings: UiSettings, name: str) -> SavedNames:
+    try:
+        return _load(_path(settings, name))
+    except OSError:
+        return SavedNames()
 
 
 def save_client_names(
@@ -34,17 +60,21 @@ def save_client_names(
     *,
     files: Iterable[str | None] = (),
     samples: Iterable[str | None] = (),
+    complete: bool = False,
 ) -> None:
-    """Add names to those saved for an inputs folder (`name`)."""
-    saved = _read(settings, name)
-    bases = [re.split(r"[\\/]", f)[-1] for f in files if f]
-    saved["files"] = list(dict.fromkeys([*saved["files"], *(b for b in bases if b)]))
-    saved["samples"] = list(dict.fromkeys([*saved["samples"], *(s for s in samples if s)]))
+    """Add names to those saved for an inputs folder (`name`). ``complete``: these are all the
+    names of its inputs; otherwise names that were missing before are still missing."""
     path = _path(settings, name)
-    private_dir(path.parent, exist_ok=True)
-    path.write_text(json.dumps(saved), encoding="utf-8")
+    saved = _load(path)
+    bases = [re.split(r"[\\/]", f)[-1] for f in files if f]
+    data = {
+        "files": list(dict.fromkeys([*saved.files, *(b for b in bases if b)])),
+        "samples": list(dict.fromkeys([*saved.samples, *(s for s in samples if s)])),
+        "incomplete": not (complete or saved.complete),
+    }
+    write_files(path.parent, {path.name: json.dumps(data)})
 
 
 def protect_client_names(settings: UiSettings, name: str, gate: EgressGate) -> None:
-    saved = _read(settings, name)
-    gate.protect_client_names(saved["files"], saved["samples"])
+    saved = saved_names(settings, name)
+    gate.protect_client_names(saved.files, saved.samples)

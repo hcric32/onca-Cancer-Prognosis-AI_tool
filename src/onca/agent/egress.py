@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Callable, Iterator, Sequence
+from functools import cache
 from itertools import permutations
 from typing import Any
 
@@ -21,7 +22,9 @@ from onca.agent.glossary import GlossaryEntry
 from onca.agent.index import ComparisonIndex, TumourIndex
 from onca.agent.model import ModelAdapter, ModelError, ModelRequest, ModelResponse
 from onca.agent.pseudonyms import Pseudonyms
-from onca.agent.summaries import AnalysisSummary
+from onca.agent.summaries import TCGA_CODES, AnalysisSummary
+from onca.annotation import gene_panel
+from onca.genome import GenomeBuild
 from onca.results import AnalysisResults
 
 MAX_USER_CHARS = 4000
@@ -30,8 +33,38 @@ _TCGA_BARCODE = re.compile(r"(?<![A-Za-z0-9])TCGA[-._][A-Z0-9]{2}[-._][A-Z0-9]{4
 # TCGA cohort, so questions about TCGA cohorts pass.
 _TCGA_SPACED = re.compile(
     r"(?<![a-z0-9])tcga[-._\s]{1,3}(?!ov\b)(?=[a-z0-9]{0,2}[-._\s]{0,3}[a-z0-9]{0,3}\d)"
-    r"[a-z0-9]{2}[-._\s]{1,3}[a-z0-9]{4}(?![a-z0-9])"
+    r"([a-z0-9]{2})[-._\s]{1,3}([a-z0-9]{4})(?![a-z0-9])"
 )
+# "How common in TCGA is TP53 loss?" has the same shape: a short word, then a gene, a signature,
+# a year, a rank or a round number. Anything else after the word still reads as a barcode.
+_SHORT_WORDS = frozenset(
+    [
+        "am",
+        "an",
+        "as",
+        "at",
+        "be",
+        "by",
+        "do",
+        "he",
+        "if",
+        "in",
+        "is",
+        "it",
+        "me",
+        "my",
+        "no",
+        "of",
+        "on",
+        "or",
+        "so",
+        "to",
+        "up",
+        "us",
+        "we",
+    ]
+)
+_NOT_A_PARTICIPANT = re.compile(r"cx\d\d|20[012]\d|\d\d(?:st|nd|rd|th)|[1-9]000")
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b")
 _MONTH = (
     r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
@@ -195,6 +228,95 @@ _GENERIC_WORDS = frozenset(
 _LOOSE_MIN = 4  # letters and digits a label needs before other separators are also matched
 
 
+@cache
+def _genes() -> frozenset[str]:
+    return frozenset(g.gene.casefold() for g in gene_panel(GenomeBuild.GRCH38))
+
+
+def _spaced_barcode(folded: str) -> bool:
+    return any(
+        not (m[1] in _SHORT_WORDS and (m[2] in _genes() or _NOT_A_PARTICIPANT.fullmatch(m[2])))
+        for m in _TCGA_SPACED.finditer(folded)
+    )
+
+
+# File names made only of these (and of generic words) say nothing about whose the file is, and
+# they are needed in ordinary questions.
+_COMMON_STEMS = frozenset(
+    [
+        "all",
+        "and",
+        "the",
+        "my",
+        "our",
+        "this",
+        "new",
+        "old",
+        "test",
+        "demo",
+        "example",
+        "final",
+        "run",
+        "output",
+        "patient",
+        "patients",
+        "case",
+        "cancer",
+        "analysis",
+        "arm",
+        "arms",
+        "gene",
+        "genes",
+        "chromosome",
+        "chromosomes",
+        "chr",
+        "genome",
+        "wgs",
+        "wes",
+        "profile",
+        "ploidy",
+        "purity",
+        "gain",
+        "gains",
+        "loss",
+        "losses",
+        "loh",
+        "wgd",
+        "amplification",
+        "deletion",
+        "region",
+        "regions",
+        "panel",
+        "figure",
+        "report",
+        "comparison",
+        "compare",
+        "tcga",
+    ]
+)
+_STEM_TERM = re.compile(r"(?:chr)?(?:\d{1,2}|x|y)[pq]?|hg(?:18|19|38)|grch3[678]|cx\d{1,2}")
+
+
+def _ordinary_part(part: str) -> bool:
+    return (
+        part in _GENERIC_WORDS
+        or part in _COMMON_STEMS
+        or part in _genes()
+        or part.upper() in TCGA_CODES
+        or _STEM_TERM.fullmatch(part) is not None
+    )
+
+
+def _ordinary_stem(stem: str) -> bool:
+    """Whether a file's name before its ending is too short or too ordinary to screen questions
+    for: under 3 characters, or made only of arm names, genes, TCGA types, builds and common
+    words. The whole file name is screened all the same."""
+    folded = _norm(stem)
+    parts = [p for p in re.split(r"[\W_]+", folded) if p]
+    digits = sum(c.isdigit() for p in parts for c in p if p.isdigit())
+    return len(folded) < 3 or folded in _genes() or (digits < 3 and all(map(_ordinary_part, parts)))
+
+
 def _tokens(label: str) -> list[str]:
     return re.findall(r"[^\W\d_]+|\d+", _norm(label))
 
@@ -317,9 +439,13 @@ class EgressGate:
     def protect_client_names(self, files: Sequence[str], samples: Sequence[str]) -> None:
         """Screen user text for the user's own file names and other sample names (a mutation
         file's barcode). Generic ones ("segments.tsv", "TUMOR") are ordinary words in a question,
-        so only a generic file's full name is screened."""
+        so only a generic file's full name is screened, as with a stem that is too short or too
+        ordinary (see _ordinary_stem)."""
         self.protect(*(f for f in files if "." in f))
-        for name in [*(f.split(".")[0] for f in files), *samples]:
+        stems = [f.split(".")[0] for f in files]
+        # "my.Smith.seg": the first part says nothing, so the rest is screened with it.
+        stems += [f.rpartition(".")[0] for f in files if _ordinary_stem(f.split(".")[0])]
+        for name in [*(s for s in stems if not _ordinary_stem(s)), *samples]:
             short_number = name.isdigit() and len(name) < _MIN_PROTECTED_DIGITS
             if not short_number and not is_generic(name):
                 self._client_names.add(name)
@@ -368,7 +494,7 @@ class EgressGate:
             for w in self._label_words | self._typed_labels | self._client_names
         ):
             reason = "The message contains the sample name or an input file name or path."
-        elif _TCGA_BARCODE.search(text) or _TCGA_SPACED.search(folded):
+        elif _TCGA_BARCODE.search(text) or _spaced_barcode(folded):
             reason = "The message contains a TCGA patient barcode."
         elif _EMAIL.search(text):
             reason = "The message contains an email address."

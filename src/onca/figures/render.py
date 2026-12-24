@@ -157,6 +157,8 @@ def _notes(t: D.FigureTables, opts: Options) -> str:
     lines.append(f"  {t.colour_rule}")
     if C.shows_allele_track(t, opts):
         lines.append(f"  {C.ALLELE_KEY}")
+    if C.short_focal_segments(t, opts):
+        lines.append(f"  {C.SHORT_SEGMENT_NOTE}")
     if t.undrawn_segments:
         lines.append(f"  {t.undrawn_segments}")
     arms = t.arms

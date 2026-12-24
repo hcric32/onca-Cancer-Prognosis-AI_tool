@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -347,8 +348,6 @@ def test_arm_map_states_the_tile_text_rule(tmp_path: Path) -> None:
 def test_gap_message_starts_at_left_edge() -> None:
     # A figure that cannot be drawn shows its message; at the full figure width it must
     # start at the left, or a browser panel narrower than the figure shows it blank.
-    import re
-
     from onca.figures.data import Gap
 
     msg = "Evolution path not available: no doubling detected."
@@ -438,3 +437,37 @@ def test_arm_count_and_empty_arm_figures_follow_the_chosen_chromosomes(tmp_path:
     assert "arms drawn" not in notes
     for name in ("Figure 2", "Figure 7"):
         assert NO_ARMS in notes.split(name)[1].split("Figure ")[0]
+
+
+def test_capped_values_are_inside_the_clipped_plot_area(tmp_path: Path) -> None:
+    # 20 copies (18+2) on chr8: drawn at the cap of 8, so its label must say 20.00 and 18.00.
+    b = GenomeBuild.GRCH38
+    specs = [
+        (c, 1, chromosome_length(b, c), *((20.0, 18.0, 2.0) if c == "8" else (2.0, 1.0, 1.0)))
+        for c in AUTOSOMES
+    ]
+    spec = _spec(copy_number_chart(figure_input(tmp_path, make_profile(specs, build=b)), DEFAULT))
+    svg = vlc.vegalite_to_svg(spec)
+    for text in ("20.00", "18.00"):
+        found = re.findall(rf"<text [^>]*translate\([\d.]+,(-?[\d.]+)\)[^>]*>{text}</text>", svg)
+        # the text is centred on y and 9 px high: at least half of that below the top edge
+        assert found and all(float(y) >= 4.5 for y in found), (text, found)
+    # with nothing capped the axis still ends at the cap
+    plain = _spec(copy_number_chart(figure_input(tmp_path / "n", busy_profile()), DEFAULT))
+    assert '"domain": [0, 8.0]' in _text(plain)
+
+
+def test_short_amplified_and_deleted_segments_get_a_visible_mark(tmp_path: Path) -> None:
+    # chr9 has a 0.2 Mb homozygous deletion (0.08 px wide), chr11 a 1.5 Mb amplification.
+    spec = _spec(copy_number_chart(figure_input(tmp_path, focal_profile()), DEFAULT))
+    svg = vlc.vegalite_to_svg(spec)
+    squares = [
+        p
+        for p in re.findall(r"<path [^>]*>", svg)
+        if "segment: chr" in p and ("state: deep deletion" in p or "state: amplification" in p)
+    ]
+    fills = {re.findall(r"segment: (chr\d+)", p)[0]: p for p in squares if "#555555" not in p}
+    assert 'fill="#0072b2"' in fills["chr9"] and 'fill="#cc79a7"' in fills["chr11"]
+    assert C.SHORT_SEGMENT_NOTE in spec["title"]["subtitle"]
+    plain = _spec(copy_number_chart(figure_input(tmp_path / "n", _male(1.0)), DEFAULT))
+    assert C.SHORT_SEGMENT_NOTE not in plain["title"]["subtitle"]

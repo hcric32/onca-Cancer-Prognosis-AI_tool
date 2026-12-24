@@ -89,9 +89,11 @@ def stacked_copy_number_chart(t: ComparisonTables, opts: Options) -> Chart:
                 ),
             )
         )
-    first = t.per_tumour[t.labels[0]]
+    key = [t.per_tumour[t.labels[0]].colour_rule]
+    if any(C.short_focal_segments(ft, opts) for ft in t.per_tumour.values()):
+        key.append(C.SHORT_SEGMENT_NOTE)
     chart: alt.VConcatChart = alt.vconcat(*rows).properties(
-        title=_title(t, opts, "Copy number of each tumour", [first.colour_rule])
+        title=_title(t, opts, "Copy number of each tumour", key)
     )
     return chart
 

@@ -189,3 +189,11 @@ def test_gain_is_vermilion_and_loss_is_sky_blue_in_every_figure(tmp_path: Path) 
     assert _fills(svgs["fig2"], "Arm 3p: loss") == {loss}
     assert _fills(svgs["fig7"], "Arm 7p: +1.00") == {gain}
     assert _fills(svgs["fig7"], "Arm 3p: \N{MINUS SIGN}1.00") == {loss}
+
+
+def test_strips_have_no_gridlines_to_mistake_for_tumours(tmp_path: Path) -> None:
+    path = written(tmp_path, busy_profile(), cancer_type="BRCA")
+    t = D.figure_tables(D.load_figure_input(path), OPTS)
+    svg = vlc.vegalite_to_svg(C.panel_strips_chart(t, OPTS).to_dict())
+    assert "role-axis-grid" not in svg
+    assert "#999999" in svg  # the tumours' own ticks are still drawn

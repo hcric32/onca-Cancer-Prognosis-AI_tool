@@ -19,6 +19,7 @@ from onca.evolution.display import (
     evolution_notes,
     label_validated,
     next_event_rows,
+    next_events_heading,
 )
 from onca.evolution.reading import EvolutionReading
 from onca.figures import data as D
@@ -198,6 +199,31 @@ def shows_allele_track(t: D.FigureTables, opts: Options) -> bool:
     return bool(opts["fig.show_allele_track"]) and t.allele_data
 
 
+def _capped_top(cap: float, height: float, headroom: float, capped: bool) -> float:
+    """Top of a copy-number axis: the cap, plus `headroom` pixels when a value is capped."""
+    return cap * height / (height - headroom) if capped else cap
+
+
+FOCAL_CLASSES = ("amplification", "deep_deletion")
+SHORT_SEGMENT_NOTE = (
+    "Square: an amplified or deep-deleted segment too short to see at this scale, "
+    "drawn wider than it is"
+)
+
+
+def short_focal_segments(t: D.FigureTables, opts: Options) -> list[dict[str, Any]]:
+    """Amplified and deep-deleted segments under T.SHORT_SEGMENT_WIDTH pixels at genome scale."""
+    axis = D.genome_axis(t.build, t.chromosomes)
+    if not axis:
+        return []
+    least = (axis[-1].offset + axis[-1].length) * T.SHORT_SEGMENT_WIDTH / _f(opts, "fig.width")
+    return [
+        s | {"mid": (s["x"] + s["x2"]) / 2}
+        for s in t.segments
+        if s["cls"] in FOCAL_CLASSES and s["x2"] - s["x"] < least
+    ]
+
+
 def cn_layer(
     t: D.FigureTables, opts: Options, *, interactive: bool = True, legend: bool = True
 ) -> tuple[alt.LayerChart, alt.Scale]:
@@ -206,9 +232,11 @@ def cn_layer(
     cap = _f(opts, "fig.cn_cap")
     width, height = _f(opts, "fig.width"), _f(opts, "fig.height")
     segs = t.segments
-    bands, labels, total = _axis_layers(t, opts, cap)
+    # Only a zoomable track clips its marks; stacked comparison rows keep one shared scale.
+    top = _capped_top(cap, height, T.CAP_HEADROOM, interactive and any(s["capped"] for s in segs))
+    bands, labels, total = _axis_layers(t, opts, top)
     xscale = alt.Scale(domain=[0, total], nice=False)
-    yscale = alt.Scale(domain=[0, cap], nice=False)
+    yscale = alt.Scale(domain=[0, top], nice=False)
     tip = SEGMENT_TIP
     seg_base = alt.Chart(_inline(segs))
     seg = seg_base.mark_rule(strokeWidth=T.SEGMENT_WIDTH).encode(
@@ -247,10 +275,19 @@ def cn_layer(
             text="cn_text:N",
         )
     )
-    main = (
-        alt.layer(
-            bands, seg, capped, capped_text, *_reference_layer(t, opts, xscale, yscale), labels
+    short = (
+        alt.Chart(_inline(short_focal_segments(t, opts)))
+        .mark_point(shape=T.SHORT_SEGMENT_SHAPE, filled=True, size=T.SHORT_SEGMENT_SIZE, opacity=1)
+        .encode(
+            x=alt.X("mid:Q", scale=xscale, axis=None),
+            y=alt.Y("shown_cn:Q", scale=yscale),
+            color=alt.Color("cls:N", scale=class_scale(opts), legend=None),
+            tooltip=tip,
         )
+    )
+    reference = _reference_layer(t, opts, xscale, yscale)
+    main = (
+        alt.layer(bands, seg, short, capped, capped_text, *reference, labels)
         .resolve_scale(color="independent")
         .properties(width=width, height=height)
     )
@@ -265,6 +302,8 @@ def copy_number_chart(t: D.FigureTables, opts: Options) -> Chart:
     segs = t.segments
     h = t.header
     key = [ALLELE_KEY] if shows_allele_track(t, opts) else []
+    if short_focal_segments(t, opts):
+        key.append(SHORT_SEGMENT_NOTE)
     if t.undrawn_segments:
         key.append(t.undrawn_segments)
     title = title_block(
@@ -291,8 +330,9 @@ def _allele_track(
     height = _f(opts, "fig.height") * T.ALLELE_TRACK_RATIO
     if not t.allele_data:
         return gap_chart(D.Gap("Allele-specific copy number not available"), opts)
-    cap = _f(opts, "fig.cn_cap")
-    yscale = alt.Scale(domain=[0, cap], nice=False)
+    capped_any = any(s["capped_major"] or s["capped_minor"] for s in segs)
+    top = _capped_top(_f(opts, "fig.cn_cap"), height, T.ALLELE_CAP_HEADROOM, capped_any)
+    yscale = alt.Scale(domain=[0, top], nice=False)
     base = alt.Chart(_inline(segs))
     loh = (
         base.transform_filter("datum.loh")
@@ -301,7 +341,7 @@ def _allele_track(
             x=alt.X("x:Q", scale=xscale, axis=None),
             x2="x2:Q",
             y=alt.datum(0),
-            y2=alt.datum(cap),
+            y2=alt.datum(top),
         )
     )
     tip = [
@@ -606,16 +646,19 @@ def zoom_chart(t: D.FigureTables, opts: Options) -> Chart:
     return chart
 
 
+NO_TIMED_EVENTS = "No arm gain, loss or LOH was called, so there is no event to time"
+
+
 def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
     """The evidence table (text marks) beside a bar chart of after-doubling events common in
     doubled TCGA tumours of the type that this tumour lacks (prevalence, exploratory)."""
     ev = t.evolution
     if isinstance(ev, D.Gap):
         return gap_chart(ev, opts).properties(title=title_block(t, opts, "Evolution path", []))
-    title = title_block(t, opts, "Evolution path", [cohort_text(ev)])
+    title = title_block(t, opts, "Evolution path", [cohort_text(ev), *evolution_notes(ev)])
     size = _f(opts, "fig.font_size")
     body = evidence_table_rows(ev)
-    if not body:
+    if not body and ev.status not in ("placed", "labels_only"):
         return gap_chart(D.Gap(ev.message), opts).properties(title=title)
     header = {"event": "Event", "vs_doubling": "Versus doubling", "badge": "Status", "note": "Note"}
     rows = [
@@ -635,7 +678,11 @@ def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
         )
     ]
     height = T.EVOLUTION_ROW_HEIGHT * len(rows) * lines
-    table = alt.layer(*layers).properties(width=T.EVOLUTION_TABLE_WIDTH, height=height)
+    table: alt.LayerChart | alt.Chart = (
+        alt.layer(*layers).properties(width=T.EVOLUTION_TABLE_WIDTH, height=height)
+        if body
+        else gap_chart(D.Gap(NO_TIMED_EVENTS), opts).properties(width=T.EVOLUTION_TABLE_WIDTH)
+    )
     nxt = next_event_rows(ev)
     if not nxt:
         return table.properties(title=title)
@@ -658,7 +705,15 @@ def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
         align="left", dx=T.EVOLUTION_BAR_TEXT_DX, font=T.FONT, fontSize=size
     ).encode(x="percent:Q", y=by, text="label:N")
     right = alt.layer(bar, text).properties(
-        width=T.EVOLUTION_BAR_WIDTH, height=T.EVOLUTION_ROW_HEIGHT * len(nxt)
+        width=T.EVOLUTION_BAR_WIDTH,
+        height=T.EVOLUTION_ROW_HEIGHT * len(nxt),
+        # These are other tumours' events, not this one's, so the panel must say so itself.
+        title=alt.TitleParams(
+            text=textwrap.wrap(next_events_heading(ev), T.EVOLUTION_BAR_TITLE_WIDTH),
+            anchor="start",
+            font=T.FONT,
+            fontSize=size,
+        ),
     )
     chart: alt.HConcatChart = alt.hconcat(table, right).properties(title=title)
     return chart
@@ -1177,7 +1232,13 @@ def panel_strips_chart(t: D.FigureTables, opts: Options) -> Chart:
     for measure in dict.fromkeys(r["measure"] for r in rows):
         mine = [r for r in rows if r["measure"] == measure]
         base = alt.Chart(_inline(mine))
-        x = alt.X("value:Q", scale=alt.Scale(zero=False, nice=False), title=None)
+        # No gridlines: they look the same as the faint ticks, which are tumours.
+        x = alt.X(
+            "value:Q",
+            scale=alt.Scale(zero=False, nice=False),
+            title=None,
+            axis=alt.Axis(grid=False),
+        )
         ticks = (
             base.transform_filter("datum.kind === 'type'")
             .mark_tick(color=T.STRIP_TICK_COLOUR, opacity=T.STRIP_TICK_OPACITY)

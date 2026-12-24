@@ -40,11 +40,11 @@
 **Interfaces:**
 - Produces: `bash scripts/agent_check.sh tests <paths...>`, `... lint`, `... full`; exit 0 only when all pass. Agent `onca-tester`.
 
-- [ ] **Step 1:** Write `scripts/agent_check.sh`. It always sets a dummy `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL=http://127.0.0.1:9`, a throwaway `ONCA_DATA_DIR` and an on-disk `TMPDIR` under `/var/tmp/onca-agents`, and excludes `r`, `reference` and `llm` tests. `lint` runs ruff check, ruff format --check and mypy. `full` runs the suite as six independent groups of whole files side by side, then lint.
-- [ ] **Step 2:** Run `lint` and `tests tests/agent/test_chat.py`. Expected: exit 0. Run `tests` on a scratch test that fails. Expected: non-zero exit and the failing test named.
-- [ ] **Step 3:** Write the agent file. `tools: Read, Grep, Glob, Bash`; `model: sonnet`. It runs only `agent_check.sh` and read-only git commands, never edits, and reports the command, the counts, each failure with its message, and what it did not run.
-- [ ] **Step 4: Trial.** The main agent plants a one-word fault in `chat.py`, uncommitted, and asks the tester to check the chat tests. Expected: it names the failing test, fixes nothing, and `git status` shows only the plant. Remove the plant.
-- [ ] **Step 5:** Show Harry the file and the report; commit.
+- [x] **Step 1:** Write `scripts/agent_check.sh`. It always sets a dummy `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL=http://127.0.0.1:9`, a throwaway `ONCA_DATA_DIR` and an on-disk `TMPDIR` under `/var/tmp/onca-agents`, and excludes `r`, `reference` and `llm` tests. `lint` runs ruff check, ruff format --check and mypy. `full` runs the suite as six independent groups of whole files side by side, then lint.
+- [x] **Step 2:** Run `lint` and `tests tests/agent/test_chat.py`. Expected: exit 0. Run `tests` on a scratch test that fails. Expected: non-zero exit and the failing test named.
+- [x] **Step 3:** Write the agent file. `tools: Read, Grep, Glob, Bash`; `model: sonnet`. It runs only `agent_check.sh` and read-only git commands, never edits, and reports the command, the counts, each failure with its message, and what it did not run.
+- [x] **Step 4: Trial.** The main agent plants a one-word fault in `chat.py`, uncommitted, and asks the tester to check the chat tests. Expected: it names the failing test, fixes nothing, and `git status` shows only the plant. Remove the plant.
+- [x] **Step 5:** Show Harry the file and the report; commit.
 
 ### Task 2: The code reviewer
 

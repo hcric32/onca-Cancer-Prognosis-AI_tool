@@ -401,6 +401,10 @@ check outcome is drafted below ("Outcome wording") so marks and wording are appr
   so excluding them would leave almost no pairs. The leak is small: the patient's own primary is
   one tumour among the type's doubled tumours (≤ 1/40 = 2.5% at the minimum cohort; GBM 167,
   LGG 137, OV 370), and the recurrences were never in the cohort.
+  *Correction, 2026-12-24: one recurrence was. For TCGA-61-1916 the cohort holds the recurrence
+  (02A), not the primary (01A). Recounted over all 51 pairs, it is the only one. The pair was
+  excluded from check 3 (its primary is not doubled), so no result changes. The script matches the
+  cohort by patient, so its `in_reference` column cannot tell the two cases apart.*
 - **Requires check 3a.** Check 3 runs Onca on GDC hg38 segments with Onca's own ploidy, but the
   paths come from hg19 with ASCAT's ploidy. If the two readings of the same tumour differ, the
   predictions are not the ones the path would make. So **check 3 can pass only if 3a passes**;
@@ -808,6 +812,10 @@ Source: `~/onca-data/validation/pcawg/cohort/cohort_counts.json` and
   doubled. 24 of them are excluded (QC fail 21, ploidy above 5.5: 3). **496 doubled tumours are
   usable, and all 496 have SNVs.** That second fact is true by construction: the cohort
   required SNVs. The stop rule needs 20, so it was **not triggered**.
+  *Correction, 2026-12-24: the 24 exclusions are among all 1,830 tumours, not the 502 doubled ones.
+  Recounted from the saved labels: 6 doubled tumours are excluded (QC fail 3, ploidy above 5.5: 3)
+  and 18 not-doubled ones (all QC fail). 502 - 6 = 496, so the usable number is right and no result
+  changes.*
 - **Doubled and usable, by histology:** Panc-AdenoCa 94, Liver-HCC 63, Eso-AdenoCa 61,
   Breast-AdenoCa 48, Ovary-AdenoCa 46, Skin-Melanoma 38, CNS-Medullo 37, Bone-Osteosarc 26,
   Panc-Endocrine 24, Lymph-BNHL 11, Stomach-AdenoCa 10, Biliary-AdenoCa 9, Kidney-CCRCC 9,

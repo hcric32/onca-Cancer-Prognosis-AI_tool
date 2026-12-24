@@ -108,6 +108,13 @@ def test_custom_params_give_no_row():
         assert measure not in names
 
 
+def test_amplifications_on_x_and_y_are_not_counted():
+    # The TCGA counts are autosomal, so a tumour's X/Y regions must not be compared with them.
+    regions = [{"type": "amplification", "chromosome": c} for c in ("8", "17", "X", "Y")]
+    regions.append({"type": "deep_deletion", "chromosome": "9"})
+    assert amplification_count(regions) == 2
+
+
 def test_unknown_type_gives_message_not_panel():
     prof = busy_profile()
     results, arms, amp = _run(prof, "brca")

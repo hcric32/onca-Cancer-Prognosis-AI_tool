@@ -461,3 +461,31 @@ def test_folders_made_by_an_analysis_are_private(ui_client: TestClient, tmp_path
     made = {p.relative_to(tmp_path).parts[:2] for p in tops}
     assert made >= {("ui", "inputs"), ("ui", "input_names"), ("ui", "uploads"), ("ui", "work")}
     assert [p for p in tops if p.stat().st_mode & 0o077] == []
+
+
+def _with_samples(tmp_path: Path, *names: str) -> bytes:
+    """The test segments once for each sample name, with a sample column."""
+    header, *rows = segments_bytes(tmp_path).decode().splitlines()
+    columns = header.split("\t")
+    if "sample" in columns:
+        at = columns.index("sample")
+        rows = ["\t".join(c for i, c in enumerate(r.split("\t")) if i != at) for r in rows]
+        header = "\t".join(c for c in columns if c != "sample")
+    lines = [f"sample\t{header}", *(f"{name}\t{row}" for name in names for row in rows)]
+    return ("\n".join(lines) + "\n").encode()
+
+
+def test_sample_picker_keeps_names_whole(ui_client: TestClient, tmp_path: Path) -> None:
+    content = _with_samples(tmp_path, "S, one", "B.")
+    resp = ui_client.post("/analyse/samples", files={"file": ("m.tsv", content)})
+    assert resp.json() == {"samples": ["B.", "S, one"]}
+    for name in resp.json()["samples"]:  # each name offered can be analysed
+        done = post_analysis(ui_client, content, sample=name).json()["job"]
+        job = finish(ui_client, done)
+        assert job.state == "done", job.error
+
+
+def test_sample_called_input_keeps_its_name(ui_client: TestClient, tmp_path: Path) -> None:
+    content = _with_samples(tmp_path, "input")
+    job = finish(ui_client, post_analysis(ui_client, content, "cohort.tsv").json()["job"])
+    assert (job.redirect or "").startswith("/analysis/input-"), job.error

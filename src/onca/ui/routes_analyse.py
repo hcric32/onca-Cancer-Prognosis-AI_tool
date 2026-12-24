@@ -24,7 +24,7 @@ from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
 from onca.formatting import ploidy_problem, purity_problem
 from onca.genome import GenomeBuild, parse_build
-from onca.ingest.formats import load_profile
+from onca.ingest.formats import SampleChoiceError, load_profile
 from onca.ingest.mutations import read_mutations
 from onca.params import PARAMS, ParamError, number_text, parse_set, resolve_user_params
 from onca.reference.store import PANCAN, load_default_reference
@@ -55,7 +55,6 @@ MAX_UNZIPPED_BYTES = 200_000_000
 UNZIPPED_TOO_LARGE = "It is larger than 200 MB once unpacked."
 # Where `onca analyse` moves a report or figures that describe an earlier analysis.
 EARLIER_OUTPUT = re.compile(r"earlier-\d{8}T\d{6}(-\d+)?")
-SAMPLES_PREFIX = "Samples in file: "
 INPUTS_NOT_KEPT = (
     "The analysis was saved, but Onca could not keep a copy of your input files. Re-runs in the "
     "chat are off until you attach the segments file on the analysis page."
@@ -295,14 +294,11 @@ def _analyse_stored(
     client_files: tuple[str | None, ...] = (),
 ) -> object:
     try:
-        profile = load_profile(stored, build, sample, purity, ploidy)
+        profile = load_profile(stored, build, sample, purity, ploidy, unnamed=label)
     except ValueError as exc:
         if isinstance(exc, InputError):
             raise
         raise InputError(str(exc)) from exc
-    if profile.sample_label == stored.name.split(".")[0]:
-        # The ingest named the sample after our stored file; use the user's own file name.
-        profile = profile.model_copy(update={"sample_label": label})
     mutation_set = None
     if stored_mutations is not None:
         mutation_set = read_mutations(stored_mutations, mutation_sample, build=build)
@@ -387,13 +383,9 @@ def list_samples(
         return _bad(str(exc))
     try:
         load_profile(stored, genome, None, None, None)
-    except InputError as exc:
-        for problem in exc.problems:
-            if problem.startswith(SAMPLES_PREFIX):
-                names = problem.removeprefix(SAMPLES_PREFIX).rstrip(".").split(", ")
-                return JSONResponse({"samples": names})
-        return _bad(str(exc))
-    except ValueError as exc:
+    except SampleChoiceError as exc:
+        return JSONResponse({"samples": exc.samples})
+    except (InputError, ValueError) as exc:
         return _bad(str(exc))
     finally:
         shutil.rmtree(stored.parent, ignore_errors=True)

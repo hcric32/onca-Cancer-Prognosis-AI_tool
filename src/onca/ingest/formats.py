@@ -26,6 +26,17 @@ NEGATIVE_CLAMP_LIMIT = -0.5
 MAX_LISTED_CONTIGS = 10
 
 
+class SampleChoiceError(InputError):
+    """The file holds several samples and none was named; ``samples`` lists them."""
+
+    def __init__(self, samples: list[str]) -> None:
+        super().__init__(
+            "This file contains more than one sample; choose which one to analyse.",
+            [f"Samples in file: {', '.join(samples)}."],
+        )
+        self.samples = samples
+
+
 class SegmentFormat(StrEnum):
     ASCAT = "ascat"
     GDC_ASCAT = "gdc_ascat"
@@ -265,10 +276,7 @@ def _select_sample(
         raise InputError("The file contains no copy-number segments.")
     if sample is None:
         if len(names) > 1:
-            raise InputError(
-                "This file contains more than one sample; choose which one to analyse.",
-                [f"Samples in file: {', '.join(names)}."],
-            )
+            raise SampleChoiceError(names)
         return df, names[0]
     if sample not in names:
         raise InputError(
@@ -318,7 +326,11 @@ def load_profile(
     sample: str | None = None,
     purity: float | None = None,
     ploidy: float | None = None,
+    *,
+    unnamed: str | None = None,
 ) -> TumourProfile:
+    """Read a segments file. ``unnamed`` labels the sample when the file does not name it
+    (default: the file name up to its first dot)."""
     if (problem := ploidy_problem(ploidy)) is not None:
         raise InputError(problem)
     raw = path.read_bytes()
@@ -371,7 +383,7 @@ def load_profile(
     if fmt is SegmentFormat.FACETS and _has_partial_cell_fraction(df):
         notes.append(FACETS_CELL_FRACTION_NOTE)
     return TumourProfile(
-        sample_label=chosen or path.name.split(".")[0],
+        sample_label=chosen or unnamed or path.name.split(".")[0],
         build=build,
         source_format=fmt.value,
         segments=validate_segments(segments, build),

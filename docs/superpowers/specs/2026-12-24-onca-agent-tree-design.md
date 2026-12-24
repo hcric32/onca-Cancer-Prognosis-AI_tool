@@ -47,6 +47,16 @@ Rules:
 - No agent makes paid model calls, runs `llm`-marked tests, reads API keys, or writes to
   `~/onca-data`.
 
+## Added 2026-12-25 (Harry's choice)
+
+Two ideas borrowed from self-managing agent teams (arXiv 2612.34628); the lead stays:
+
+- **Shared notes:** `docs/agent-notes.md` holds short current facts with sources. Agents read it
+  first and suggest corrections in their reports; the main agent checks and edits it, so no agent
+  can change what its reviewer knows.
+- **Asking for help:** any agent can ask in its report for another agent, with a question. The
+  main agent normally agrees, and says why when it does not.
+
 ## First job: two chat faults
 
 1. **Refusals.** When a chat claim is removed as `OUT_OF_SCOPE`, the turn also shows, once:

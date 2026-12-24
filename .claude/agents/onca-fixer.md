@@ -43,3 +43,12 @@ use only this script, which cannot make paid model calls:
 2. **Files changed,** with one line on each.
 3. **Tests:** the failure you saw first, and the final results with their counts.
 4. **Doubts:** anything you were unsure of, chose yourself, or noticed but left alone.
+
+## Shared notes, and asking for help
+
+Read `docs/agent-notes.md` before you start: it holds the current facts about Onca. Do not edit
+it. End your report with these two lines, writing "none" when there is nothing:
+
+- **Notes to change:** any note that is wrong, out of date or missing, with your evidence.
+- **Help wanted:** another agent this needs, and the exact question for it. You cannot start one
+  yourself; the main agent decides.

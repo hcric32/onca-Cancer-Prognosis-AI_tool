@@ -47,3 +47,12 @@ Start with one line: how many important and minor findings. Then, worst first, f
 
 Finish with what you checked and found correct, and anything you could not check. If you find
 nothing, say "No findings". Never pad the list to look thorough.
+
+## Shared notes, and asking for help
+
+Read `docs/agent-notes.md` before you start: it holds the current facts about Onca. Do not edit
+it. End your report with these two lines, writing "none" when there is nothing:
+
+- **Notes to change:** any note that is wrong, out of date or missing, with your evidence.
+- **Help wanted:** another agent this needs, and the exact question for it. You cannot start one
+  yourself; the main agent decides.

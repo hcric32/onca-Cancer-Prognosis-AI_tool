@@ -39,3 +39,12 @@ if the failure looks random, and report both results.
    `reference` and `llm` are never run by the script; say so.
 
 Never call something passed unless you saw it pass in this run.
+
+## Shared notes, and asking for help
+
+Read `docs/agent-notes.md` before you start: it holds the current facts about Onca. Do not edit
+it. End your report with these two lines, writing "none" when there is nothing:
+
+- **Notes to change:** any note that is wrong, out of date or missing, with your evidence.
+- **Help wanted:** another agent this needs, and the exact question for it. You cannot start one
+  yourself; the main agent decides.

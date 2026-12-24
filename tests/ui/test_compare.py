@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from onca.agent.model import FakeModel, text_response, tool_response
-from onca.compare.output import read_comparison
+from onca.compare.output import read_comparison, status_words
 from onca.compare.tumourset import LABEL_RULE
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import write_bundle
@@ -175,10 +175,15 @@ def test_comparison_page_shows_keys_and_verdicts(ui_client: TestClient, tmp_path
         word = words.get(c.verdict, c.verdict) + (f" {c.only_in}" if c.only_in else "")
         row = (
             f"<td>{c.title}</td><td>{word}</td><td>{c.confidence or ''}</td>"
-            f"<td>{c.a.display}</td><td>{c.b.display}</td>"
+            f"<td>{status_words(c)}</td><td>{c.a.display}</td><td>{c.b.display}</td>"
         )
         assert row in page.replace("&#39;", "'").replace("&amp;", "&"), row
     assert any(c.verdict == "only_in" for c in shown)  # the planted 8q gain
+    # The status of every call is in its row, and the rows left out are not called "no event".
+    assert '<th scope="col">Validation</th>' in page
+    assert {"validated", "not validated"} <= {status_words(c) for c in shown}
+    assert "no copy-number gain or loss in either tumour are not listed" in page
+    assert "Copy-neutral LOH is not compared by arm or gene." in page
     assert 'id="chat-form"' in page and 'data-base="/comparison/' in page
     assert f'<p class="pair-quality">{html.escape(pair.quality)}</p>' in page
     assert ui_client.get(f"/comparison/{name}/charts").status_code == 200

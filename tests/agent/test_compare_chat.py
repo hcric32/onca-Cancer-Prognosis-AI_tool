@@ -26,7 +26,7 @@ from onca.agent.model import (
     tool_response,
 )
 from onca.cli import app
-from onca.compare.match import PURITY_CAVEAT
+from onca.compare.match import AMP_CUTOFF_CAVEAT, LOH_CAVEAT, PURITY_CAVEAT, SAME_INPUT
 from onca.compare.tumourset import CompareError
 from onca.precision import Kind, display, display_difference
 from tests.agent.support import answer_json, claim
@@ -641,3 +641,57 @@ def test_evolution_note_shared_by_two_tumours_names_both_once(tmp_path: Path) ->
     )
     assert not turn.removed and RESEARCH_LINE in turn.closing
     assert [x for x in turn.closing if QC_NOTE in x] == [f"primary, met: {QC_NOTE}"]
+
+
+def test_chat_is_told_what_was_not_measured_alike(tmp_path: Path) -> None:
+    """CMP-2, CMP-7, CMP-8: a region B's segments do not cover is not assessed, never "only in",
+    and a difference between unlike measurements comes with a warning, without its details."""
+    full = analysed(tmp_path, "CANARY-M-A")
+    # B has no segment on chromosome 11, so its amplified region and three arms are unmeasured.
+    part = analysed(tmp_path, "CANARY-M-B", [s for s in base_specs() if s[0] != "11"])
+    out = tmp_path / "cmp"
+    r = runner.invoke(app, ["compare", f"primary={full}", f"met={part}", "--out", str(out)])
+    assert r.exit_code == 0, r.output
+    region = "region:amplification-chr11:69000001-70500000"
+    calls = [
+        ToolCall(id="c1", name="compare_finding", input={"finding": region, "pair": None}),
+        ToolCall(
+            id="c2", name="compare_finding", input={"finding": "aneuploidy_score", "pair": None}
+        ),
+    ]
+    final = text_response(answer_json(claim("Done.", ["r1"])))
+    s, fake = _session(out / "comparison.json", [tool_response(calls), final])
+    s.ask("What differs?")
+    blocks = [json.loads(b["content"]) for b in fake.requests[1].messages[-1]["content"][:2]]
+    assert (blocks[0]["verdict"], blocks[0]["only_in"]) == ("not_assessed", None)
+    assert blocks[0]["reason"].startswith("Not assessed in tumour B")
+    assert blocks[1]["reason"].startswith("The two values were not measured alike")
+    assert LOH_CAVEAT in fake.requests[0].system
+
+
+def test_one_input_under_two_labels_is_said_locally(tmp_path: Path) -> None:
+    """CMP-11: the user sees it above every answer; it adds nothing to what is sent."""
+    path = analysed(tmp_path, "CANARY-S")
+    out = tmp_path / "cmp"
+    r = runner.invoke(app, ["compare", f"primary={path}", f"met={path}", "--out", str(out)])
+    assert r.exit_code == 0 and SAME_INPUT in r.output
+    final = text_response(answer_json(claim("Done.", ["r1"])))
+    s, fake = _session(out / "comparison.json", [final])
+    turn = s.ask("Do they match?")
+    assert any(SAME_INPUT in line for line in turn.lead)
+    assert SAME_INPUT not in json.dumps(fake.requests[0].model_dump(mode="json"))
+
+
+def test_the_amplification_note_does_not_lead_answers(tmp_path: Path) -> None:
+    """CMP-5: it explains a verdict; it is not a warning about the whole pair."""
+    full = analysed(tmp_path, "CANARY-N-A", ploidy=2.2)
+    flat = [s for s in base_specs() if s[0] != "11"] + [("11", 1, 135_086_622, 2.0, 1.0, 1.0)]
+    other = analysed(tmp_path, "CANARY-N-B", flat)
+    out = tmp_path / "cmp"
+    r = runner.invoke(app, ["compare", f"primary={full}", f"met={other}", "--out", str(out)])
+    assert r.exit_code == 0 and AMP_CUTOFF_CAVEAT in r.output
+    final = text_response(answer_json(claim("Done.", ["r1"])))
+    s, fake = _session(out / "comparison.json", [final])
+    turn = s.ask("What differs?")
+    assert not any(AMP_CUTOFF_CAVEAT in line for line in turn.lead)
+    assert AMP_CUTOFF_CAVEAT in fake.requests[0].system

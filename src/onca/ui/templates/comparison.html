@@ -27,18 +27,18 @@
 <p class="pair-quality">{{ p.quality }}</p>
 {% if p.caveats %}<ul class="reference-lines">{% for c in p.caveats %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
 <table class="verdict-table">
-<thead><tr><th scope="col">Finding</th><th scope="col">Verdict</th><th scope="col">Clear or borderline</th><th scope="col">{{ p.a }}</th><th scope="col">{{ p.b }}</th><th scope="col">Note</th></tr></thead>
+<thead><tr><th scope="col">Finding</th><th scope="col">Verdict</th><th scope="col">Clear or borderline</th><th scope="col">Validation</th><th scope="col">{{ p.a }}</th><th scope="col">{{ p.b }}</th><th scope="col">Note</th></tr></thead>
 <tbody>
-{% for r in p.rows %}<tr class="verdict-row" data-kind="{{ r.kind }}"><td>{{ r.finding }}</td><td>{{ r.verdict }}</td><td>{{ r.confidence }}</td><td>{{ r.a }}</td><td>{{ r.b }}</td><td>{{ r.reason }}</td></tr>
+{% for r in p.rows %}<tr class="verdict-row" data-kind="{{ r.kind }}"><td>{{ r.finding }}</td><td>{{ r.verdict }}</td><td>{{ r.confidence }}</td><td>{{ r.status }}</td><td>{{ r.a }}</td><td>{{ r.b }}</td><td>{{ r.reason }}</td></tr>
 {% endfor %}
 </tbody>
 </table>
-{% if p.hidden %}<p class="muted">{{ p.hidden }} finding(s) with no event in either tumour are not listed.</p>{% endif %}
+{% if p.hidden %}<p class="muted">{{ p.hidden }} finding(s) with no doubling and no copy-number gain or loss in either tumour are not listed. Copy-neutral LOH is not compared by arm or gene.</p>{% endif %}
 {% if p.measured %}
 <table class="value-table">
-<thead><tr><th scope="col">Measured value</th><th scope="col">{{ p.a }}</th><th scope="col">{{ p.b }}</th><th scope="col">Difference</th><th scope="col">Note</th></tr></thead>
+<thead><tr><th scope="col">Measured value</th><th scope="col">{{ p.a }}</th><th scope="col">{{ p.b }}</th><th scope="col">Difference</th><th scope="col">Validation</th><th scope="col">Note</th></tr></thead>
 <tbody>
-{% for v in p.measured %}<tr><td>{{ v.title }}</td><td>{{ v.a }}</td><td>{{ v.b }}</td><td>{{ v.difference }}</td><td>{{ v.note }}</td></tr>
+{% for v in p.measured %}<tr><td>{{ v.title }}</td><td>{{ v.a }}</td><td>{{ v.b }}</td><td>{{ v.difference }}</td><td>{{ v.status }}</td><td>{{ v.note }}</td></tr>
 {% endfor %}
 </tbody>
 </table>

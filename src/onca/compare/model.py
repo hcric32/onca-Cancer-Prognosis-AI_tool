@@ -35,6 +35,7 @@ class Side(BaseModel):
     margin: float | None = None
     margin_units: str | None = None
     unsteady: str | None = None  # why this side makes the verdict borderline, else None
+    validation: str = ""  # the finding's validation status in words; "" with no call, or older file
 
 
 class Comparison(BaseModel):
@@ -65,6 +66,8 @@ class ValuePair(BaseModel):
     b_display: str
     difference: float | None
     note: str = ""
+    a_validation: str = ""  # as Side.validation
+    b_validation: str = ""
 
 
 class Pair(BaseModel):

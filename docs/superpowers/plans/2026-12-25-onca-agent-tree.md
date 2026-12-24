@@ -67,9 +67,9 @@
 
 **Interfaces:** Same input and finding format as Task 2.
 
-- [ ] **Step 1:** Write the file. `tools: Read, Grep, Glob`; `model: inherit`. It checks: no stated or implied prognosis or treatment advice; claims no stronger than the evidence; gain timing described as not validated; exploratory and "not validated" labels kept; numbers, cutoffs and denominators that match `docs/methods-and-changes-log.md`; plain wording for a scientist.
-- [ ] **Step 2: Trial.** Give it a scratch paragraph with three planted faults (an implied prognosis, gain timing called validated, a wrong CIN minimum) and one correct sentence. Expected: the three found, the correct one left alone.
-- [ ] **Step 3:** Show Harry; commit.
+- [x] **Step 1:** Write the file. `tools: Read, Grep, Glob`; `model: inherit`. It checks: no stated or implied prognosis or treatment advice; claims no stronger than the evidence; gain timing described as not validated; exploratory and "not validated" labels kept; numbers, cutoffs and denominators that match `docs/methods-and-changes-log.md`; plain wording for a scientist.
+- [x] **Step 2: Trial.** Give it a scratch paragraph with three planted faults (an implied prognosis, gain timing called validated, a wrong CIN minimum) and one correct sentence. Expected: the three found, the correct one left alone.
+- [x] **Step 3:** Show Harry; commit.
 
 ### Task 4: The fixer
 
@@ -79,8 +79,8 @@
 - Consumes: one task's text from this plan, plus Global Constraints.
 - Produces: an uncommitted change, and a report of files changed, the test seen failing first, the test passing, and any doubt.
 
-- [ ] **Step 1:** Write the file. `tools: Read, Grep, Glob, Edit, Write, Bash`; `model: inherit`. Failing test first, smallest change, only the files named, no commits, stop and ask when the task is unclear.
-- [ ] **Step 2:** Show Harry; commit. Its trial is Task 5.
+- [x] **Step 1:** Write the file. `tools: Read, Grep, Glob, Edit, Write, Bash`; `model: inherit`. Failing test first, smallest change, only the files named, no commits, stop and ask when the task is unclear.
+- [x] **Step 2:** Show Harry; commit. Its trial is Task 5.
 
 ### Task 5: A clear refusal (run by the tree)
 

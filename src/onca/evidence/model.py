@@ -152,6 +152,7 @@ class TableInfo(BaseModel):
 
     rows: int
     columns: dict[str, str]  # column -> meaning (units)
+    sha256: str = ""  # of the CSV file; empty in bundles written before it was recorded
 
 
 class Manifest(BaseModel):
@@ -161,6 +162,7 @@ class Manifest(BaseModel):
     onca_version: str
     created_at: str
     results_sha256: str = ""
+    findings_sha256: str = ""  # empty in bundles written before it was recorded
     tables: dict[str, TableInfo]
     sensitivity_grid: list[str]
 

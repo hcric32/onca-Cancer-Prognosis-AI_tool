@@ -103,7 +103,7 @@ def _loh_findings(result: ToolResult, profile: TumourProfile) -> list[Finding]:
                 "share of the autosomal genome with known alleles where the minor allele has "
                 "copy number below 0.5 and the total is at least 0.5"
             ),
-            evidence=[_segments("segments with loh true")],
+            evidence=[_segments("autosomal segments with loh true")],
             source=Source(input_columns=["total_cn", "minor_cn"], citation=""),
         ),
         make_finding(
@@ -113,7 +113,7 @@ def _loh_findings(result: ToolResult, profile: TumourProfile) -> list[Finding]:
             title="Homozygous deletions",
             tool=result.tool_name,
             rule="share of the autosomal genome with total copy number below 0.5",
-            evidence=[_segments("segments with total_cn below 0.5")],
+            evidence=[_segments("autosomal segments with total_cn below 0.5")],
             source=Source(input_columns=["total_cn"], citation=""),
         ),
     ]

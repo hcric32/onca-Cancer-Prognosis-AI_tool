@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import functools
+import json
+from pathlib import Path
 
 import pytest
 
@@ -169,3 +171,14 @@ def any_bundle() -> EvidenceBundle:
     _, bundle = run_analysis_with_evidence(busy_profile(), default_tools(), sensitivity=False)
     assert bundle is not None
     return bundle
+
+
+def drop_checksums(evidence_dir: Path) -> None:
+    """The manifest as Onca wrote it before file checksums were recorded, so that a test can
+    hand-edit a table or findings.json and still have the bundle accepted."""
+    path = evidence_dir / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest.pop("findings_sha256")
+    for info in manifest["tables"].values():
+        info.pop("sha256")
+    path.write_text(json.dumps(manifest), encoding="utf-8")

@@ -195,3 +195,19 @@ def test_cin_ok_finding_points_at_all_segments_and_withheld_has_none() -> None:
     assert len(ok.evidence) == 1
     assert ok.evidence[0].table == "segments" and ok.evidence[0].filter == "all segments"
     assert by_id["cin:CX7"].status == "withheld" and by_id["cin:CX7"].evidence == []
+
+
+def test_loh_and_homdel_pointers_name_the_autosomal_rows() -> None:
+    # Chromosome 1: LOH on 25 of 100 Mb, nothing deleted. X: all LOH or deleted, never counted.
+    specs = [
+        ("1", 1, 25_000_000, 1.0, 1.0, 0.0),
+        ("1", 25_000_001, 100_000_000, 2.0, 1.0, 1.0),
+        ("X", 1, 50_000_000, 1.0, 1.0, 0.0),
+        ("X", 50_000_001, 100_000_000, 0.0, 0.0, 0.0),
+    ]
+    _, bundle = run_analysis_with_evidence(make_profile(specs), default_tools(FakeBackend()))
+    by_id = {f.id: f for f in bundle.findings}
+    loh, homdel = by_id["loh_fraction"], by_id["homdel_fraction"]
+    assert loh.value == pytest.approx(0.25) and homdel.value == 0
+    assert loh.evidence[0].filter == "autosomal segments with loh true"
+    assert homdel.evidence[0].filter == "autosomal segments with total_cn below 0.5"

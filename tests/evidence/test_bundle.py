@@ -1,6 +1,7 @@
 import csv
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -11,7 +12,7 @@ from onca.evidence.ensure import NeedsInput, ensure_bundle
 from onca.evidence.model import COLUMNS
 from onca.results import read_results, write_results
 from onca.tools.registry import default_tools
-from tests.helpers import busy_profile
+from tests.helpers import busy_profile, drop_checksums, make_profile
 from tests.test_cin_signatures import FakeBackend
 
 
@@ -34,9 +35,18 @@ def test_round_trip_and_columns(tmp_path: Path) -> None:
 
 
 def test_full_precision_floats(tmp_path: Path) -> None:
-    ev, _ = _written(tmp_path)
-    text = (ev / "segments.csv").read_text(encoding="utf-8")
-    assert "\r" not in text and ("true" in text or "false" in text)
+    cn = 2.1234567890123457  # 17 significant digits: any rounding on the way to disk shows
+    results, bundle = run_analysis_with_evidence(
+        make_profile([("1", 1, 100_000_000, cn, 1.1234567890123457, 1.0)]),
+        default_tools(FakeBackend()),
+    )
+    rp = tmp_path / "results.json"
+    write_results(results, rp)
+    ev = write_bundle(bundle, tmp_path, rp)
+    assert "\r" not in (ev / "segments.csv").read_bytes().decode("utf-8")
+    row = read_bundle(ev, rp).tables["segments"][0]
+    assert row["total_cn"] == "2.1234567890123457"
+    assert row["major_cn"] == "1.1234567890123457"
 
 
 def test_mismatched_results_refused(tmp_path: Path) -> None:
@@ -130,3 +140,70 @@ def test_ensure_bundle_rebuilds_outdated_with_input(
     bundle = ensure_bundle(rp, results, tmp_path / "input.tsv")
     assert bundle.manifest.schema_version == "2"
     assert read_bundle(ev, rp).manifest.schema_version == "2"
+
+
+def test_rebuild_refuses_when_results_were_replaced_meanwhile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ev, rp = _written(tmp_path)
+    _make_v1(ev)
+    before = (ev / "manifest.json").read_bytes()
+    results = read_results(rp)
+    other = results.model_copy(update={"created_at": "2030-01-01T00:00:00+00:00"})
+    rebuild = ensure.rebuild_evidence
+
+    def replaced_while_rebuilding(*args: Any) -> Any:
+        bundle = rebuild(*args)
+        write_results(other, rp)
+        return bundle
+
+    monkeypatch.setattr(ensure, "load_matching_profile", lambda *_: (busy_profile(), None))
+    monkeypatch.setattr(ensure, "default_tools", lambda: default_tools(FakeBackend()))
+    monkeypatch.setattr(ensure, "rebuild_evidence", replaced_while_rebuilding)
+    with pytest.raises(EvidenceError, match="changed while") as e:
+        ensure_bundle(rp, results, tmp_path / "input.tsv")
+    assert e.value.kind == "mismatch"
+    assert (ev / "manifest.json").read_bytes() == before
+
+
+def _manifest(ev: Path) -> dict[str, Any]:
+    raw: dict[str, Any] = json.loads((ev / "manifest.json").read_text(encoding="utf-8"))
+    return raw
+
+
+def _refused_as_damaged(ev: Path, rp: Path, name: str) -> None:
+    with pytest.raises(EvidenceError, match=name) as e:
+        read_bundle(ev, rp)
+    assert e.value.kind == "damaged"
+
+
+@pytest.mark.parametrize("name", ["genes.csv", "findings.json"])
+def test_changed_content_is_damaged(tmp_path: Path, name: str) -> None:
+    ev, rp = _written(tmp_path)
+    text = (ev / name).read_text(encoding="utf-8")
+    assert "CCND1" in text
+    (ev / name).write_text(text.replace("CCND1", "CCND9"), encoding="utf-8")  # same row count
+    _refused_as_damaged(ev, rp, name)
+
+
+def test_manifest_without_a_table_is_damaged(tmp_path: Path) -> None:
+    ev, rp = _written(tmp_path)
+    manifest = _manifest(ev)
+    del manifest["tables"]["regions"]
+    (ev / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (ev / "regions.csv").unlink()
+    _refused_as_damaged(ev, rp, "regions")
+
+
+def test_bundle_without_recorded_checksums_still_reads(tmp_path: Path) -> None:
+    ev, rp = _written(tmp_path)
+    drop_checksums(ev)
+    assert read_bundle(ev, rp).tables["genes"]
+
+
+def test_wrong_header_is_damaged_without_checksums(tmp_path: Path) -> None:
+    ev, rp = _written(tmp_path)
+    drop_checksums(ev)
+    text = (ev / "genes.csv").read_text(encoding="utf-8")
+    (ev / "genes.csv").write_text(text.replace("symbol,", "name,", 1), encoding="utf-8")
+    _refused_as_damaged(ev, rp, "genes.csv")

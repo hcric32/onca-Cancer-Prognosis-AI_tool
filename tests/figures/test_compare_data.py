@@ -17,6 +17,7 @@ from onca.figures.data import FigureError
 from onca.figures.options import resolve_options
 from onca.genome import GenomeBuild, chromosome_length
 from tests.compare.helpers import analysed, base_specs
+from tests.helpers import drop_checksums
 
 OPTS = resolve_options({}, {})
 
@@ -109,6 +110,7 @@ def test_two_tumours_with_no_regions_give_empty_tables(tmp_path: Path) -> None:
 def damage(path: Path, table: str, column: str, value: str) -> None:
     import csv
 
+    drop_checksums(path.parent / "evidence")
     f = path.parent / "evidence" / table
     with f.open(encoding="utf-8", newline="") as fh:
         rows = list(csv.DictReader(fh))

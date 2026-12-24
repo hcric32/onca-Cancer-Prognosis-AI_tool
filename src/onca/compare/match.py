@@ -11,7 +11,10 @@ from onca.compare.model import Comparison, Confidence, Kind, Pair, Side, ValuePa
 from onca.compare.regions import RegionMatch, Span, match_regions, span_of
 from onca.compare.tumourset import Tumour
 from onca.evidence.model import Finding
-from onca.genome import CHROMOSOMES
+from onca.evolution.labels import arm_states
+from onca.evolution.registry import load_evolution_registry
+from onca.genome import AUTOSOMES, CHROMOSOMES, autosomal_length
+from onca.models import CopyNumberSegment, TumourProfile
 from onca.params import PARAMS
 from onca.precision import display
 from onca.qc import (
@@ -183,6 +186,72 @@ def compare_calls(
     if fb.call in free:
         return result("only_in", reason, True, confidence, la)
     return result("different", reason, True, confidence)
+
+
+def _loh_in(t: Tumour, arm: str) -> bool | None:
+    """Whether the arm has LOH in t by the evolution stage's own rule, or None when it cannot be
+    told. A segment without alleles is unknown: LOH is ruled out only if it would still be
+    ruled out with every such segment in LOH."""
+    registry = load_evolution_registry()
+
+    def call(unknown_as_loh: bool) -> str:
+        segments = []
+        for r in t.bundle.tables.get("segments", []):
+            total = float(r["total_cn"])
+            known = r.get("major_cn") not in (None, "") and r.get("minor_cn") not in (None, "")
+            alleles: tuple[float | None, float | None] = (None, None)
+            if known:
+                alleles = (float(r["major_cn"]), float(r["minor_cn"]))
+            elif unknown_as_loh:
+                alleles = (total, 0.0)
+            segments.append(
+                CopyNumberSegment(
+                    chromosome=str(r["chromosome"]),
+                    start=int(float(r["start"])),
+                    end=int(float(r["end"])),
+                    total_cn=total,
+                    major_cn=alleles[0],
+                    minor_cn=alleles[1],
+                )
+            )
+        profile = TumourProfile(
+            sample_label="",
+            build=t.results.build,
+            source_format="",
+            segments=tuple(segments),
+            input_sha256="",
+        )
+        states = arm_states(
+            profile,
+            {},
+            registry.arm_state_dominant_fraction,
+            registry.loh_altered,
+            registry.loh_neutral,
+        )
+        return next((s.loh_call for s in states if s.arm == arm), "not_called")
+
+    if call(unknown_as_loh=False) == "loh":
+        return True
+    return False if call(unknown_as_loh=True) == "no_loh" else None
+
+
+_EVENT_CALLS = {"gain": "gain", "loss": "loss", "amp": "amplification"}
+
+
+def event_in(base: Tumour, t: Tumour, event_id: str) -> bool | None:
+    """Whether the baseline tumour has t's event (e.g. "8q_gain"), from its own calls. None
+    when it was not assessed there, or not under the same rules."""
+    name, _, kind = event_id.rpartition("_")
+    versions = (base.results.onca_version, t.results.onca_version)
+    if kind == "loh":
+        return _loh_in(base, name) if versions[0] == versions[1] else None
+    fid = f"gene:{name}" if kind == "amp" else f"arm:{name}"
+    fa, fb = base.findings().get(fid), t.findings().get(fid)
+    if fa is None or fb is None or _why_unassessed(base.label, fa) is not None:
+        return None
+    if incomparable(fa, fb, *versions) or (kind == "amp" and panel_mismatch(base, t)):
+        return None
+    return fa.call == _EVENT_CALLS.get(kind)
 
 
 def _arm_order(key: str) -> tuple[int, str]:

@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from onca import __version__
 from onca.atomic import write_directory
 from onca.compare.difference import DIFFERENCE_COLUMNS, difference_rows
-from onca.compare.match import TOOL_KEY, compare_pair
+from onca.compare.match import TOOL_KEY, compare_pair, event_in
 from onca.compare.model import (
     Comparison,
     ComparisonFile,
@@ -158,7 +158,7 @@ def _shared_lines(placed: list[Tumour]) -> list[str]:
     """Events timed the same way, and departures, in two or more placed tumours (display only).
     Groups are listed in order of first appearance; ambiguous labels never count."""
     timed: dict[tuple[str, str], dict[str, str]] = {}  # (event, side) -> label -> badge
-    unlike: dict[str, list[tuple[str, str]]] = {}
+    unlike: dict[str, list[tuple[str, str, str]]] = {}  # event -> (label, type, badge)
     for t in placed:
         r = t.results.evolution
         assert r is not None
@@ -166,17 +166,20 @@ def _shared_lines(placed: list[Tumour]) -> list[str]:
             if e.label in ("before", "after"):
                 timed.setdefault((e.event_id, e.label), {}).setdefault(t.label, event_badge(e))
         if r.departures is not None:
+            own = {e.event_id: event_badge(e) for e in r.events}
             for x in r.departures.timing_unlike:
                 pairs = unlike.setdefault(x.event_id, [])
-                if all(lab != t.label for lab, _ in pairs):
-                    pairs.append((t.label, r.departures.cancer_type))
+                if all(lab != t.label for lab, _, _ in pairs):
+                    badge = own.get(x.event_id, "not validated")
+                    pairs.append((t.label, r.departures.cancer_type, badge))
     events = [
         f"{event_name(i)} {VS_DOUBLING[side]} ({', '.join(badges)}){_shared_badge(badges)}"
         for (i, side), badges in timed.items()
         if len(badges) >= 2
     ]
     departures = [
-        f"{event_name(i)} ({', '.join(f'{lab}: {ct}' for lab, ct in pairs)})"
+        f"{event_name(i)} ({', '.join(f'{lab}: {ct}' for lab, ct, _ in pairs)})"
+        f"{_shared_badge({lab: b for lab, _, b in pairs})}"
         for i, pairs in unlike.items()
         if len(pairs) >= 2
     ]
@@ -189,15 +192,40 @@ def _shared_lines(placed: list[Tumour]) -> list[str]:
     ]
 
 
-def evolution_lines(ts: TumourSet) -> list[str]:
-    """Each tumour's evolution-path line and notes, what each later tumour gained since the
-    baseline (display, never a verdict) and the research line.
+COUNTED_EVENTS = "Validated timed events"
 
-    "Gained since" is shown only for tumours declared related, and only between a baseline and
-    a tumour that both have timing labels (placed or labels only). A gained event is a counted
-    event of the later tumour that the baseline lacks among all its events, ambiguous ones
-    included (as ``place`` treats "have"). If the later tumour has no counted events at all the
-    line says "not assessed" rather than "none", so an empty list is never read as a finding."""
+
+def _not_in_baseline(base: Tumour, t: Tumour, have: set[str]) -> str:
+    """The counted events of t that the baseline does not have, and those it was not assessed
+    for."""
+    counted = _counted(t)
+    if not counted:
+        return f"not assessed (no timed event in {t.label} is validated yet)"
+    absent: list[str] = []
+    unknown: list[str] = []
+    for e in counted:
+        found = True if e in have else event_in(base, t, e)
+        if found is None:
+            unknown.append(event_name(e))
+        elif not found:
+            absent.append(event_name(e))
+    text = ", ".join(absent) or "none"
+    if unknown:
+        text += f"; not assessed or not comparable in {base.label}: {', '.join(unknown)}"
+    return text
+
+
+def evolution_lines(ts: TumourSet) -> list[str]:
+    """Each tumour's evolution-path line and notes, the events of each other tumour that the
+    baseline does not have (display, never a verdict) and the research line.
+
+    That line is shown only for tumours declared related, and only between a baseline and a
+    tumour that both have timing labels (placed or labels only). It names a counted event of
+    the other tumour only when the baseline was assessed there under the same rules and does
+    not have it; ambiguous events of the baseline count as had (as ``place`` treats "have").
+    Events the baseline was not assessed for are listed as such. If the other tumour has no
+    counted events at all the line says "not assessed" rather than "none", so an empty list is
+    never read as a finding. It never says when an event arose (comparison spec §4)."""
     lines: list[str] = []
     for t in ts.tumours:
         lines.append(f"{t.label}: {evolution_line(t.results.evolution)}")
@@ -215,14 +243,10 @@ def evolution_lines(ts: TumourSet) -> list[str]:
         for t in others:
             if not _has_labels(t):
                 continue
-            counted = _counted(t)
-            new = [e for e in counted if e not in have]
-            where = f" in {t.label}" if len(others) > 1 else ""
-            if not counted:
-                names = f"not assessed (no event in {t.label} is validated to count yet)"
-            else:
-                names = ", ".join(event_name(e) for e in new) or "none"
-            lines.append(f"Gained since {base.label}{where}: {names}")
+            lines.append(
+                f"{COUNTED_EVENTS} in {t.label} and not in {base.label}: "
+                f"{_not_in_baseline(base, t, have)}"
+            )
     if len(placed := _placed(ts)) >= 2:
         lines += _shared_lines(placed)
     if any(t.results.evolution is not None for t in ts.tumours):

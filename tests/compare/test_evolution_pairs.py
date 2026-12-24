@@ -1,4 +1,4 @@
-"""Comparisons show each tumour's evolution-path position and what the later one gained."""
+"""Comparisons show each tumour's evolution-path position and events the baseline lacks."""
 
 import json
 from dataclasses import replace
@@ -88,19 +88,19 @@ def test_two_placed_tumours_give_lines_and_gained(tmp_path: Path) -> None:
         "B: " + evolution_line(B_READ),
         f"B: Note: {DRIVERS_NOTE}",
         f"B: {DIFFERS_UNAVAILABLE}",
-        "Gained since A: 9p LOH, MYC amplification",
+        "Validated timed events in B and not in A: 9p LOH, MYC amplification",
         "Shared timed events: 17p loss before doubling (A, B); "
         "8q gain after doubling (A, B) (not validated)",
         "Shared departures: none",
         RESEARCH_LINE,
     ]
-    assert "Gained since A: 9p LOH, MYC amplification" in summary_text(cf)
+    assert "Validated timed events in B and not in A: 9p LOH, MYC amplification" in summary_text(cf)
 
 
 def test_gained_none_when_nothing_new(tmp_path: Path) -> None:
     a, b = _tumours(tmp_path, B_READ, A_READ)
     cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
-    assert "Gained since A: none" in cf.evolution
+    assert "Validated timed events in B and not in A: none" in cf.evolution
 
 
 def test_gained_says_nothing_counted_when_later_tumour_has_no_counted_events(
@@ -110,7 +110,8 @@ def test_gained_says_nothing_counted_when_later_tumour_has_no_counted_events(
     a, b = _tumours(tmp_path, A_READ, uncounted)
     cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
     assert _gained(cf.evolution) == [
-        "Gained since A: not assessed (no event in B is validated to count yet)"
+        "Validated timed events in B and not in A: "
+        "not assessed (no timed event in B is validated yet)"
     ]
 
 
@@ -118,7 +119,7 @@ def test_pre_stage_tumour_says_not_run_and_has_no_gained(tmp_path: Path) -> None
     a, b = _tumours(tmp_path, A_READ, None)
     cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
     assert f"B: Evolution path: {NOT_RUN_TEXT}" in cf.evolution
-    assert not any(x.startswith("Gained since") for x in cf.evolution)
+    assert not any(x.startswith("Validated timed events in ") for x in cf.evolution)
     assert cf.evolution[-1] == RESEARCH_LINE
     a, b = _tumours(tmp_path, None, None)
     cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
@@ -131,7 +132,9 @@ def test_pre_stage_tumour_says_not_run_and_has_no_gained(tmp_path: Path) -> None
 def test_no_baseline_omits_gained(tmp_path: Path) -> None:
     a, b = _tumours(tmp_path, A_READ, B_READ)
     cf = build_comparison(TumourSet((a, b), None, True), PARAMS)
-    assert len(cf.evolution) == 9 and not any(x.startswith("Gained") for x in cf.evolution)
+    assert len(cf.evolution) == 9 and not any(
+        x.startswith("Validated timed events in ") for x in cf.evolution
+    )
 
 
 def test_old_comparison_without_evolution_loads(tmp_path: Path) -> None:
@@ -148,7 +151,7 @@ def test_old_comparison_without_evolution_loads(tmp_path: Path) -> None:
 
 
 def _gained(lines: list[str]) -> list[str]:
-    return [x for x in lines if x.startswith("Gained since")]
+    return [x for x in lines if x.startswith("Validated timed events in ")]
 
 
 def test_unrelated_tumours_have_no_gained_line(tmp_path: Path) -> None:
@@ -179,14 +182,18 @@ def test_event_ambiguous_in_baseline_is_not_gained(tmp_path: Path) -> None:
     base = _reading(_event("9p_loh", "loh", "ambiguous", False))
     a, b = _tumours(tmp_path, base, B_READ)
     cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
-    assert _gained(cf.evolution) == ["Gained since A: 17p loss, MYC amplification"]
+    assert _gained(cf.evolution) == [
+        "Validated timed events in B and not in A: 17p loss, MYC amplification"
+    ]
 
 
 def test_labels_only_readings_get_a_gained_line(tmp_path: Path) -> None:
     lo = {"status": "labels_only", "message": "Cancer-type path not available."}
     a, b = _tumours(tmp_path, A_READ.model_copy(update=lo), B_READ.model_copy(update=lo))
     cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
-    assert _gained(cf.evolution) == ["Gained since A: 9p LOH, MYC amplification"]
+    assert _gained(cf.evolution) == [
+        "Validated timed events in B and not in A: 9p LOH, MYC amplification"
+    ]
 
 
 def test_three_tumours_name_each_branch(tmp_path: Path) -> None:
@@ -198,8 +205,8 @@ def test_three_tumours_name_each_branch(tmp_path: Path) -> None:
     )
     cf = build_comparison(TumourSet(tumours, "A", True), PARAMS)
     assert _gained(cf.evolution) == [
-        "Gained since A in B: 9p LOH, MYC amplification",
-        "Gained since A in C: 1q gain",
+        "Validated timed events in B and not in A: 9p LOH, MYC amplification",
+        "Validated timed events in C and not in A: 1q gain",
     ]
 
 
@@ -283,6 +290,18 @@ def test_shared_timed_events_and_departures(tmp_path: Path) -> None:
         "8q gain (A: STAD, B: STAD)",
         RESEARCH_LINE,
     ]
+
+
+def test_shared_departures_carry_badges(tmp_path: Path) -> None:
+    """Gain timing is not validated, so a departure both tumours share says so."""
+    ra = _departing(_reading(_event("8q_gain", "gain", "before", False)), "STAD", _GAIN8)
+    rb = _departing(_reading(_event("8q_gain", "gain", "before", False)), "STAD", _GAIN8)
+    head = "Shared departures (each relative to its tumour's own cancer type): "
+    lines = _three(tmp_path, {"A": ra, "B": rb})
+    assert f"{head}8q gain (A: STAD, B: STAD) (not validated)" in lines
+    rb = _departing(_reading(_event("8q_gain", "gain", "before")), "STAD", _GAIN8)
+    lines = _three(tmp_path, {"A": ra, "B": rb})
+    assert f"{head}8q gain (A: STAD, B: STAD) (A: not validated; B: validated)" in lines
 
 
 def test_shared_timed_events_carry_badges(tmp_path: Path) -> None:

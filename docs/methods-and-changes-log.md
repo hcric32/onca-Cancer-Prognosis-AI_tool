@@ -1428,3 +1428,12 @@ paid calls. Each was tried on planted faults or, for the fixer, on the refusal f
 
 **Arm-length denominator kept (Harry, 2026-12-24; recorded late).** Arm calls keep the whole arm length as the
 denominator. This closes the question listed as open in the entry of 2026-12-24.
+
+**Two-hit check: draft design and plan (not approved, nothing built).** The check would say, for each panel tumour
+suppressor, whether both copies appear to be hit, using the segments and an annotated MAF. Spec
+`docs/superpowers/specs/2026-12-25-onca-two-hit-check-design.md`; its section 12 lists the decisions waiting for Harry.
+Counts made while designing, from mutation files only: in 60 local GDC MAFs, 24 of 127 missense changes in panel
+suppressors are at a hotspot or have a clean ClinVar pathogenic label; in MC3, five panel suppressors (TENT5C, CCN6,
+PRKN, AFDN, MRE11) never appear under the panel's name; 8,789 tumours have both PASS mutations in MC3 and an ABSOLUTE
+purity, 479 of them with over 1,000 mutations. MC3 mutations have not been joined with copy number, so the proposed
+pass marks were set without seeing a result.

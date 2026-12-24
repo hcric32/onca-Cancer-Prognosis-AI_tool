@@ -135,7 +135,7 @@ otherwise it is *uncertain*. A mutation in the 5 kb flank takes the state of the
 **Is every remaining copy mutated?** *(proposal, [Harry])* LOH can leave two or more copies of the
 same parental chromosome. If the mutation came after that copy was duplicated, normal copies remain.
 With purity `p`, total copies `T` and alternate-read share `f`, the average number of mutated copies
-per tumour cell is `m = f × (p × T + 2 × (1 - p)) / p`. If the upper end of the 95% binomial range of
+per tumour cell is `m = f × (p × T + 2 × (1 - p)) / p`. If the upper end of the 95% Wilson range of
 `m / T` is below 0.75, the mutation is probably not on every remaining copy in every cell. One rule
 thus covers both a later mutation and one in few cells. 0.75 is halfway between "one of two copies"
 and "both". Example: purity 80%, two copies left; about 80% of reads if both are mutated, 40% if one

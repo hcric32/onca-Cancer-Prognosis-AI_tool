@@ -11,6 +11,7 @@ from onca.type_panel_display import (
     PANEL_QC_NOTE,
     cli_line,
     departures_line,
+    departures_value,
     doubling_line,
     old_reference_comparisons,
     ordinal,
@@ -283,3 +284,12 @@ def test_report_panel_lists_only_strongest_cin_signatures(results):
     assert any("CX1" in s for s in shown) and any("CX3" in s for s in shown)
     assert any("CX2" in s for s in shown)
     assert "3 other CIN signatures" in md
+
+
+def test_doubled_tumour_without_a_departures_count_says_why():
+    tp = _tp(departures=None, departures_missing="no_validated_label")
+    why = "not counted, because no arm event of this tumour has a validated timing label"
+    assert departures_line(tp) == f"Departures from the type's path: {why}"
+    assert departures_value(tp) == why
+    tp = _tp(departures=None, departures_missing="no_path")
+    assert "this cancer type has no evolution path" in departures_line(tp)

@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict
 from onca import validation_status
 from onca.annotation import TAYLOR_ARMS
 from onca.evolution.display import validated_departure_counts
+from onca.evolution.labels import arm_states
+from onca.evolution.registry import load_evolution_registry
 from onca.genome import AUTOSOMES
 from onca.models import TumourProfile
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolResult, ToolStatus
@@ -25,7 +27,8 @@ if TYPE_CHECKING:
     from onca.results import AnalysisResults
 
 CIN = "cin_signatures."
-LOH_ALTERED = 0.8  # the arm.altered_fraction default: share of the covered arm
+ArmBarState = Literal["gain", "loss", "neutral", "not_called"]
+_STATES: dict[int, ArmBarState] = {1: "gain", -1: "loss", 0: "neutral"}
 
 
 class PanelRow(BaseModel):
@@ -48,8 +51,8 @@ class ArmBar(BaseModel):
     arm: str
     chromosome: str
     delta: float | None
-    state: Literal["gain", "loss", "neutral", "not_called"]
-    loh: bool
+    state: ArmBarState
+    loh: bool  # copy-neutral LOH: LOH on an arm at the baseline
     type_gain: float | None
     type_loss: float | None
     type_n: int
@@ -66,6 +69,8 @@ class TypePanel(BaseModel):
     doubled_k: int
     doubled_n: int
     departures: int | None
+    # Why departures is None in a doubled tumour, when known (not in results saved before this).
+    departures_missing: Literal["no_path", "no_validated_label"] | None = None
     baseline: int | None
     arms: list[ArmBar]
 
@@ -87,21 +92,14 @@ def _badge(measure: str, result: ToolResult | None) -> tuple[bool, str | None]:
     return validation_status.feature_validated(key), validation_status.feature_caveat(key)
 
 
-def _arm_loh(profile: TumourProfile, arm_row: Mapping[str, Any]) -> bool:
+def _loh_arms(profile: TumourProfile) -> set[str]:
+    """Arms with LOH, by the one arm-LOH rule (evolution.labels.arm_states: share of the covered
+    arm, with a minimum coverage)."""
     if not profile.has_allele_specific:
-        return False
-    start, end = int(arm_row["start"]), int(arm_row["end"])
-    covered = loh = 0
-    for s in profile.segments:
-        if s.chromosome != arm_row["chromosome"]:
-            continue
-        ov = min(end, s.end) - max(start, s.start) + 1
-        if ov <= 0 or s.minor_cn is None:
-            continue
-        covered += ov
-        if round(s.minor_cn) == 0:
-            loh += ov
-    return covered > 0 and loh / covered >= LOH_ALTERED
+        return set()
+    r = load_evolution_registry()
+    states = arm_states(profile, {}, r.arm_state_dominant_fraction, r.loh_altered, r.loh_neutral)
+    return {s.arm for s in states if s.loh_call == "loh"}
 
 
 def _arm_bars(
@@ -111,15 +109,15 @@ def _arm_bars(
     dist: Any,
 ) -> list[ArmBar]:
     order = {a: i for i, a in enumerate(TAYLOR_ARMS)}
+    loh_arms = _loh_arms(profile)
     bars: list[ArmBar] = []
     for row in sorted(arm_rows, key=lambda r: order.get(str(r["arm"]), len(order))):
         arm = str(row["arm"])
-        cn = row.get("weighted_cn")
+        # No margin means the arm tool found too little of the arm covered to call it.
+        cn = None if row.get("margin") is None else row.get("weighted_cn")
         delta = None if cn is None or baseline is None else float(cn) - baseline
         code = arm_state(cn, baseline) if baseline is not None else None
-        state: Literal["gain", "loss", "neutral", "not_called"] = (
-            "not_called" if code is None else {1: "gain", -1: "loss", 0: "neutral"}[code]
-        )
+        state: ArmBarState = "not_called" if code is None else _STATES[code]
         counts = dist.arms.get(arm)
         usable = counts is not None and counts.n > 0
         bars.append(
@@ -128,7 +126,7 @@ def _arm_bars(
                 chromosome=str(row["chromosome"]),
                 delta=delta,
                 state=state,
-                loh=state != "loss" and _arm_loh(profile, row),
+                loh=state == "neutral" and arm in loh_arms,
                 type_gain=counts.gain / counts.n if usable else None,
                 type_loss=counts.loss / counts.n if usable else None,
                 type_n=counts.n if usable else 0,
@@ -199,6 +197,13 @@ def compute_type_panel(
     doubled = call if isinstance(call, bool) else None
     baseline = None if doubled is None else (4 if doubled else 2)
     counts = validated_departure_counts(results.evolution) if results.evolution else None
+    missing: Literal["no_path", "no_validated_label"] | None = None
+    if counts is None and results.evolution is not None and doubled:
+        placed = results.evolution.status == "placed"
+        if placed and results.evolution.departures is not None:
+            missing = "no_validated_label"  # nothing could count, so a 0 would mislead
+        elif results.evolution.status == "labels_only":
+            missing = "no_path"
     return TypePanel(
         cancer_type=code,
         n=dist.n,
@@ -208,6 +213,7 @@ def compute_type_panel(
         doubled_k=dist.doubled_k,
         doubled_n=dist.doubled_n,
         departures=None if counts is None else sum(counts),
+        departures_missing=missing,
         baseline=baseline,
         arms=_arm_bars(profile, arm_rows, baseline, dist),
     )

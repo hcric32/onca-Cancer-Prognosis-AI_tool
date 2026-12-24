@@ -19,6 +19,7 @@ from onca.evolution.display import (
     evolution_notes,
     label_validated,
     next_event_rows,
+    next_events_heading,
 )
 from onca.evolution.reading import EvolutionReading
 from onca.figures import data as D
@@ -28,6 +29,7 @@ from onca.precision import display
 from onca.subclonal_display import HISTOGRAM_CAPTION
 from onca.type_panel_compute import TypePanel
 from onca.type_panel_display import PANEL_QC_NOTE, panel_heading, panel_rows, panel_source
+from onca.validation_status import feature_validated
 
 Chart = alt.TopLevelMixin
 CLASSES = D.CLASSES
@@ -36,9 +38,10 @@ CLASS_WORDS = D.CLASS_WORDS
 
 ARM_OUTLINE_NOTE = "Thick outline: borderline call (within the arm borderline margin)"
 ARM_MARK_NOTE = "Diamond: call changes under sensitivity checks"
+NO_ARMS = "No autosome arm in the chosen chromosomes"
 ALLELE_KEY = (
     "Lower track: major allele (dark line) and minor allele (light dashed line); "
-    "shaded: loss of heterozygosity"
+    "shaded: loss of heterozygosity (chromosomes X and Y not assessed)"
 )
 
 
@@ -197,6 +200,31 @@ def shows_allele_track(t: D.FigureTables, opts: Options) -> bool:
     return bool(opts["fig.show_allele_track"]) and t.allele_data
 
 
+def _capped_top(cap: float, height: float, headroom: float, capped: bool) -> float:
+    """Top of a copy-number axis: the cap, plus `headroom` pixels when a value is capped."""
+    return cap * height / (height - headroom) if capped else cap
+
+
+FOCAL_CLASSES = ("amplification", "deep_deletion")
+SHORT_SEGMENT_NOTE = (
+    "Square: an amplified or deep-deleted segment too short to see at this scale, "
+    "drawn wider than it is"
+)
+
+
+def short_focal_segments(t: D.FigureTables, opts: Options) -> list[dict[str, Any]]:
+    """Amplified and deep-deleted segments under T.SHORT_SEGMENT_WIDTH pixels at genome scale."""
+    axis = D.genome_axis(t.build, t.chromosomes)
+    if not axis:
+        return []
+    least = (axis[-1].offset + axis[-1].length) * T.SHORT_SEGMENT_WIDTH / _f(opts, "fig.width")
+    return [
+        s | {"mid": (s["x"] + s["x2"]) / 2}
+        for s in t.segments
+        if s["cls"] in FOCAL_CLASSES and s["x2"] - s["x"] < least
+    ]
+
+
 def cn_layer(
     t: D.FigureTables, opts: Options, *, interactive: bool = True, legend: bool = True
 ) -> tuple[alt.LayerChart, alt.Scale]:
@@ -205,9 +233,11 @@ def cn_layer(
     cap = _f(opts, "fig.cn_cap")
     width, height = _f(opts, "fig.width"), _f(opts, "fig.height")
     segs = t.segments
-    bands, labels, total = _axis_layers(t, opts, cap)
+    # Only a zoomable track clips its marks; stacked comparison rows keep one shared scale.
+    top = _capped_top(cap, height, T.CAP_HEADROOM, interactive and any(s["capped"] for s in segs))
+    bands, labels, total = _axis_layers(t, opts, top)
     xscale = alt.Scale(domain=[0, total], nice=False)
-    yscale = alt.Scale(domain=[0, cap], nice=False)
+    yscale = alt.Scale(domain=[0, top], nice=False)
     tip = SEGMENT_TIP
     seg_base = alt.Chart(_inline(segs))
     seg = seg_base.mark_rule(strokeWidth=T.SEGMENT_WIDTH).encode(
@@ -246,10 +276,19 @@ def cn_layer(
             text="cn_text:N",
         )
     )
-    main = (
-        alt.layer(
-            bands, seg, capped, capped_text, *_reference_layer(t, opts, xscale, yscale), labels
+    short = (
+        alt.Chart(_inline(short_focal_segments(t, opts)))
+        .mark_point(shape=T.SHORT_SEGMENT_SHAPE, filled=True, size=T.SHORT_SEGMENT_SIZE, opacity=1)
+        .encode(
+            x=alt.X("mid:Q", scale=xscale, axis=None),
+            y=alt.Y("shown_cn:Q", scale=yscale),
+            color=alt.Color("cls:N", scale=class_scale(opts), legend=None),
+            tooltip=tip,
         )
+    )
+    reference = _reference_layer(t, opts, xscale, yscale)
+    main = (
+        alt.layer(bands, seg, short, capped, capped_text, *reference, labels)
         .resolve_scale(color="independent")
         .properties(width=width, height=height)
     )
@@ -264,6 +303,10 @@ def copy_number_chart(t: D.FigureTables, opts: Options) -> Chart:
     segs = t.segments
     h = t.header
     key = [ALLELE_KEY] if shows_allele_track(t, opts) else []
+    if short_focal_segments(t, opts):
+        key.append(SHORT_SEGMENT_NOTE)
+    if t.undrawn_segments:
+        key.append(t.undrawn_segments)
     title = title_block(
         t,
         opts,
@@ -288,8 +331,9 @@ def _allele_track(
     height = _f(opts, "fig.height") * T.ALLELE_TRACK_RATIO
     if not t.allele_data:
         return gap_chart(D.Gap("Allele-specific copy number not available"), opts)
-    cap = _f(opts, "fig.cn_cap")
-    yscale = alt.Scale(domain=[0, cap], nice=False)
+    capped_any = any(s["capped_major"] or s["capped_minor"] for s in segs)
+    top = _capped_top(_f(opts, "fig.cn_cap"), height, T.ALLELE_CAP_HEADROOM, capped_any)
+    yscale = alt.Scale(domain=[0, top], nice=False)
     base = alt.Chart(_inline(segs))
     loh = (
         base.transform_filter("datum.loh")
@@ -298,7 +342,7 @@ def _allele_track(
             x=alt.X("x:Q", scale=xscale, axis=None),
             x2="x2:Q",
             y=alt.datum(0),
-            y2=alt.datum(cap),
+            y2=alt.datum(top),
         )
     )
     tip = [
@@ -352,6 +396,8 @@ def arm_map_chart(t: D.FigureTables, opts: Options) -> Chart:
         return gap_chart(t.arms, opts).properties(title=title)
     chroms = t.chromosomes
     rows = [r for r in t.arms if r["chromosome"] in chroms]
+    if not rows:
+        return gap_chart(D.Gap(NO_ARMS), opts).properties(title=title)
     order = [c for c in chroms if any(r["chromosome"] == c for r in rows)]
     size = T.ARM_TILE_SIZE
     calls = ["gain", "loss", "neutral", "not_called"]
@@ -401,6 +447,22 @@ def arm_map_chart(t: D.FigureTables, opts: Options) -> Chart:
 
 
 NO_REGIONS = "No amplified or deep-deleted regions were called"
+NO_REGIONS_DRAWN = "No amplified or deep-deleted regions on the chromosomes drawn"
+
+
+def regions_undrawn_note(t: D.FigureTables) -> str:
+    """How many called regions the figure leaves out and where they are; "" when none."""
+    n = len(t.regions_undrawn)
+    where = ", ".join(f"chr{c}" for c in dict.fromkeys(t.regions_undrawn))
+    return f"{n} region{'' if n == 1 else 's'} called but not drawn (on {where})" if n else ""
+
+
+def no_regions_text(t: D.FigureTables) -> str:
+    """Why figure 3 has nothing to draw: "none were called" only when that is so."""
+    left_out = regions_undrawn_note(t)
+    return f"{NO_REGIONS_DRAWN}; {left_out}" if left_out else NO_REGIONS
+
+
 _ROW_ORDER = ["amplification", "gain", "loss", "deep_deletion"]
 REGION_TIP = [
     alt.Tooltip("title:N", title="region"),
@@ -411,14 +473,16 @@ GENE_TIP = [alt.Tooltip("tooltip:N", title="gene")]
 
 
 def regions_chart(t: D.FigureTables, opts: Options) -> Chart:
-    title = title_block(t, opts, "Amplified and deleted regions", [t.regions_validation])
+    left_out = regions_undrawn_note(t)
+    extra = [t.regions_validation] + ([left_out] if left_out and t.regions else [])
+    title = title_block(t, opts, "Amplified and deleted regions", extra)
     regions, genes = t.regions, t.genes
     if isinstance(regions, D.Gap):
         return gap_chart(regions, opts).properties(title=title)
     if isinstance(genes, D.Gap):
         return gap_chart(genes, opts).properties(title=title)
     if not regions:
-        return gap_chart(D.Gap(NO_REGIONS), opts).properties(title=title)
+        return gap_chart(D.Gap(no_regions_text(t)), opts).properties(title=title)
     width = _f(opts, "fig.width")
     height = _f(opts, "fig.height") * T.REGIONS_HEIGHT_RATIO
     present = {r["type"] for r in regions} | {g["state"] for g in genes}
@@ -583,16 +647,19 @@ def zoom_chart(t: D.FigureTables, opts: Options) -> Chart:
     return chart
 
 
+NO_TIMED_EVENTS = "No arm gain, loss or LOH was called, so there is no event to time"
+
+
 def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
     """The evidence table (text marks) beside a bar chart of after-doubling events common in
     doubled TCGA tumours of the type that this tumour lacks (prevalence, exploratory)."""
     ev = t.evolution
     if isinstance(ev, D.Gap):
         return gap_chart(ev, opts).properties(title=title_block(t, opts, "Evolution path", []))
-    title = title_block(t, opts, "Evolution path", [cohort_text(ev)])
+    title = title_block(t, opts, "Evolution path", [cohort_text(ev), *evolution_notes(ev)])
     size = _f(opts, "fig.font_size")
     body = evidence_table_rows(ev)
-    if not body:
+    if not body and ev.status not in ("placed", "labels_only"):
         return gap_chart(D.Gap(ev.message), opts).properties(title=title)
     header = {"event": "Event", "vs_doubling": "Versus doubling", "badge": "Status", "note": "Note"}
     rows = [
@@ -612,7 +679,11 @@ def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
         )
     ]
     height = T.EVOLUTION_ROW_HEIGHT * len(rows) * lines
-    table = alt.layer(*layers).properties(width=T.EVOLUTION_TABLE_WIDTH, height=height)
+    table: alt.LayerChart | alt.FacetChart | alt.Chart = (
+        alt.layer(*layers).properties(width=T.EVOLUTION_TABLE_WIDTH, height=height)
+        if body
+        else gap_chart(D.Gap(NO_TIMED_EVENTS), opts).properties(width=T.EVOLUTION_TABLE_WIDTH)
+    )
     nxt = next_event_rows(ev)
     if not nxt:
         return table.properties(title=title)
@@ -635,7 +706,15 @@ def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
         align="left", dx=T.EVOLUTION_BAR_TEXT_DX, font=T.FONT, fontSize=size
     ).encode(x="percent:Q", y=by, text="label:N")
     right = alt.layer(bar, text).properties(
-        width=T.EVOLUTION_BAR_WIDTH, height=T.EVOLUTION_ROW_HEIGHT * len(nxt)
+        width=T.EVOLUTION_BAR_WIDTH,
+        height=T.EVOLUTION_ROW_HEIGHT * len(nxt),
+        # These are other tumours' events, not this one's, so the panel must say so itself.
+        title=alt.TitleParams(
+            text=textwrap.wrap(next_events_heading(ev), T.EVOLUTION_BAR_TITLE_WIDTH),
+            anchor="start",
+            font=T.FONT,
+            fontSize=size,
+        ),
     )
     chart: alt.HConcatChart = alt.hconcat(table, right).properties(title=title)
     return chart
@@ -647,10 +726,12 @@ MAP_KEY = (
     "timing unlike its type; faded: timing not validated; dot: copy-neutral LOH on the arm"
 )
 NOT_VALIDATED = " (not validated)"
-NO_MAP_ARMS = "No autosome arm in the chosen chromosomes"
 _TIMING = ["before", "after", "ambiguous", "none"]
 _TIMING_WORDS = ["before doubling", "after doubling", "ambiguous", "no timed gain or loss"]
 _SIDES = ["before", "after"]
+
+
+TYPE_TIMING_NOTE = "The type's gain timing is not validated."
 
 
 def map_caption(d: Departures) -> str:
@@ -660,7 +741,7 @@ def map_caption(d: Departures) -> str:
         f"doubled TCGA {d.cancer_type} tumours with the arm's gain timed before or after doubling "
         f"(n = {d.n_doubled}); LOH timing is not shown. n/a: not available, "
         f"{type_unavailable_text(d)}."
-    )
+    ) + ("" if feature_validated("evolution.timing.gain") else f" {TYPE_TIMING_NOTE}")
 
 
 def type_unavailable_text(d: Departures) -> str:
@@ -739,7 +820,7 @@ def evolution_map_body(
     assert d is not None, "evolution_map_body needs saved departures"
     rows = [x for x in evolution_map_rows(r) if x["chromosome"] in chromosomes]
     if not rows:
-        return gap_chart(D.Gap(NO_MAP_ARMS), opts)
+        return gap_chart(D.Gap(NO_ARMS), opts)
     order = [x["arm"] for x in rows]
     size = T.ARM_TILE_SIZE
     width = size * len(order)
@@ -827,7 +908,7 @@ def evolution_map_body(
         for side in _SIDES
     ]
     unknown = [
-        {"arm": x["arm"], "text": T.MAP_TYPE_UNAVAILABLE_TEXT, "tooltip": share_tip(x)}
+        {"arm": x["arm"], "text": T.NOT_AVAILABLE_TEXT, "tooltip": share_tip(x)}
         for x in rows
         if not x["type_known"]
     ]
@@ -840,7 +921,10 @@ def evolution_map_body(
                 "percent:Q",
                 stack="zero",
                 scale=alt.Scale(domain=[0, 100]),
-                title=f"TCGA {d.cancer_type} (%)",
+                title=[
+                    f"TCGA {d.cancer_type} (%)",
+                    *([] if feature_validated("evolution.timing.gain") else ["not validated"]),
+                ],
             ),
             color=alt.Color(
                 "side:N",
@@ -859,10 +943,10 @@ def evolution_map_body(
             alt.Chart(_inline(unknown))
             .mark_text(
                 baseline="bottom",
-                dy=-2,
+                dy=T.NOT_AVAILABLE_TEXT_DY,
                 fontSize=_f(opts, "fig.font_size"),
                 font=T.FONT,
-                color=T.MAP_TYPE_UNAVAILABLE_COLOUR,
+                color=T.NOT_AVAILABLE_COLOUR,
             )
             .encode(
                 x=alt.X("arm:O", sort=order),
@@ -914,6 +998,9 @@ ARM_BARS_DEFAULT_TITLE = "Arm gains and losses"
 NO_BASELINE = "Doubling not called, so no baseline for the bar graph."
 NO_PANEL_ROWS = "No measure in this analysis has a TCGA comparison."
 ARM_BARS_LOH_NOTE = "Dot above the bars: copy-neutral loss of heterozygosity on the arm"
+ARM_BARS_NOT_CALLED_NOTE = (
+    f"{T.NOT_AVAILABLE_TEXT}: arm not called (coverage below the minimum), so it has no bar"
+)
 STRIPS_TITLE = "Where each measure sits in its TCGA type"
 STRIPS_KEY = (
     "Faint ticks: TCGA tumours of the type (every percentile); large mark: this tumour, dark "
@@ -960,11 +1047,13 @@ def arm_bar_rows(panel: TypePanel, chromosomes: Collection[str]) -> list[dict[st
         delta = a.delta
         capped = delta is not None and abs(delta) > ARM_BARS_CLIP
         tip = f"Arm {a.arm}: " + (
-            "not called" if delta is None else f"{_signed(delta)} copies vs baseline"
+            D.LOW_COVERAGE_TEXT if delta is None else f"{_signed(delta)} copies vs baseline"
         )
         if capped:
             tip += f" (bar clipped at {ARM_BARS_CLIP:g})"
-        if a.loh:
+        # Results saved by older versions can carry the mark on a gained arm: never drawn there.
+        loh = a.loh and a.state == "neutral"
+        if loh:
             tip += "; copy-neutral LOH"
         if a.type_gain is not None and a.type_loss is not None:
             tip += (
@@ -978,13 +1067,20 @@ def arm_bar_rows(panel: TypePanel, chromosomes: Collection[str]) -> list[dict[st
                 "state": a.state,
                 "shown": shown,
                 "capped": capped,
-                "loh": a.loh,
+                "loh": loh,
+                "called": delta is not None,
                 "type_up": TYPE_SHADE_SCALE * (a.type_gain or 0.0),
                 "type_down": -TYPE_SHADE_SCALE * (a.type_loss or 0.0),
                 "tooltip": tip,
             }
         )
     return rows
+
+
+def arm_bars_not_called_note(panel: TypePanel, chromosomes: Collection[str]) -> list[str]:
+    """The key to the "n/a" marks, only when one is drawn."""
+    uncalled = any(a.delta is None and a.chromosome in chromosomes for a in panel.arms)
+    return [ARM_BARS_NOT_CALLED_NOTE] if uncalled else []
 
 
 def _panel_extra(t: D.FigureTables, panel: TypePanel) -> list[str]:
@@ -1007,6 +1103,7 @@ def arm_bars_chart(t: D.FigureTables, opts: Options) -> Chart:
         arm_bars_note(b),
         type_shade_note(panel.cancer_type),
         ARM_BARS_LOH_NOTE,
+        *arm_bars_not_called_note(panel, t.chromosomes),
         *_panel_extra(t, panel),
     ]
     title = title_block(t, opts, arm_bars_title(b), extra)
@@ -1015,11 +1112,13 @@ def arm_bars_chart(t: D.FigureTables, opts: Options) -> Chart:
 
 def arm_bars_body(
     panel: TypePanel, opts: Options, chromosomes: Collection[str], height: float | None = None
-) -> alt.LayerChart:
+) -> alt.LayerChart | alt.Chart:
     """Figure 7 without its title (the comparison stacks one per tumour). Needs a baseline."""
     assert panel.baseline is not None
     b = panel.baseline
     rows = arm_bar_rows(panel, chromosomes)
+    if not rows:
+        return gap_chart(D.Gap(NO_ARMS), opts)
     order = [r["arm"] for r in rows]
     tip = [alt.Tooltip("tooltip:N", title="arm")]
     x = alt.X("arm:O", sort=order, title="Chromosome arm", axis=alt.Axis(labelAngle=-90))
@@ -1032,24 +1131,28 @@ def arm_bars_body(
         )
         for field, colour in (("type_up", gain_c), ("type_down", loss_c))
     ]
-    states = ["gain", "loss", "neutral", "not_called"]
+    states = ["gain", "loss", "neutral"]
     words = [D.STATE_WORDS[s] for s in states]
-    colours = [gain_c, loss_c, str(opts["fig.colours.neutral"]), T.NOT_CALLED_COLOUR]
-    bars = base.mark_bar(width={"band": T.ARM_BAR_BAND}).encode(
-        x=x,
-        y=alt.Y(
-            "shown:Q",
-            scale=scale,
-            title=f"Copies above or below {b} (clipped at {ARM_BARS_CLIP:g})",
-        ),
-        y2=alt.datum(0),
-        color=alt.Color(
-            "state:N",
-            scale=alt.Scale(domain=states, range=colours),
-            title="Against baseline",
-            legend=alt.Legend(labelExpr=_label_expr(states, words)),
-        ),
-        tooltip=tip,
+    colours = [gain_c, loss_c, str(opts["fig.colours.neutral"])]
+    bars = (
+        base.transform_filter("datum.called")
+        .mark_bar(width={"band": T.ARM_BAR_BAND})
+        .encode(
+            x=x,
+            y=alt.Y(
+                "shown:Q",
+                scale=scale,
+                title=f"Copies above or below {b} (clipped at {ARM_BARS_CLIP:g})",
+            ),
+            y2=alt.datum(0),
+            color=alt.Color(
+                "state:N",
+                scale=alt.Scale(domain=states, range=colours),
+                title="Against baseline",
+                legend=alt.Legend(labelExpr=_label_expr(states, words)),
+            ),
+            tooltip=tip,
+        )
     )
     zero = (
         alt.Chart(_inline([{"y": 0.0}]))
@@ -1068,10 +1171,23 @@ def arm_bars_body(
         )
         .encode(x=x, y=alt.datum(ARM_BARS_LOH_Y), tooltip=tip)
     )
-    chart: alt.LayerChart = alt.layer(*shades, bars, zero, loh).properties(
+    # An arm that was not called has no bar; without a mark it would read as an unchanged arm.
+    uncalled = (
+        base.transform_filter("!datum.called")
+        .mark_text(
+            baseline="bottom",
+            dy=T.NOT_AVAILABLE_TEXT_DY,
+            fontSize=_f(opts, "fig.font_size"),
+            font=T.FONT,
+            color=T.NOT_AVAILABLE_COLOUR,
+        )
+        .encode(x=x, y=alt.datum(0), text=alt.value(T.NOT_AVAILABLE_TEXT), tooltip=tip)
+    )
+    chart = alt.layer(*shades, bars, zero, uncalled, loh).properties(
         width=_f(opts, "fig.width"),
         height=_f(opts, "fig.height") if height is None else height,
     )
+    assert isinstance(chart, alt.LayerChart)
     return chart
 
 
@@ -1123,7 +1239,13 @@ def panel_strips_chart(t: D.FigureTables, opts: Options) -> Chart:
     for measure in dict.fromkeys(r["measure"] for r in rows):
         mine = [r for r in rows if r["measure"] == measure]
         base = alt.Chart(_inline(mine))
-        x = alt.X("value:Q", scale=alt.Scale(zero=False, nice=False), title=None)
+        # No gridlines: they look the same as the faint ticks, which are tumours.
+        x = alt.X(
+            "value:Q",
+            scale=alt.Scale(zero=False, nice=False),
+            title=None,
+            axis=alt.Axis(grid=False),
+        )
         ticks = (
             base.transform_filter("datum.kind === 'type'")
             .mark_tick(color=T.STRIP_TICK_COLOUR, opacity=T.STRIP_TICK_OPACITY)
@@ -1174,7 +1296,6 @@ def snv_histogram_chart(t: D.FigureTables, opts: Options) -> Chart:
         .mark_rule(color=T.CLONAL_LINE_COLOUR, strokeDash=[4, 3])
         .encode(x=alt.X("ccf:Q", scale=alt.Scale(domain=[0, 1])))
     )
-    chart: alt.LayerChart = alt.layer(bars, rule).properties(
+    return alt.layer(bars, rule).properties(
         width=_f(opts, "fig.width") * T.STRIP_WIDTH_RATIO, height=T.SNV_HEIGHT, title=title
     )
-    return chart

@@ -9,8 +9,10 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, File, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import ValidationError
+from starlette.datastructures import FormData
 
 from onca.agent.compare_chat import key_line, load_chat_comparison
 from onca.agent.sessions import load_matching_profile
@@ -121,8 +123,13 @@ def _write(settings: UiSettings, job: Job, ts: TumourSet, params: dict[str, floa
 
 @router.post("/compare", response_model=None)
 async def start_comparison(request: Request) -> JSONResponse:
+    # In a worker thread: it reads every library entry and loads every picked tumour, which would
+    # hold up all other requests on the event loop.
+    return await run_in_threadpool(_start_comparison, request, await request.form())
+
+
+def _start_comparison(request: Request, form: FormData) -> JSONResponse:
     settings: UiSettings = request.app.state.settings
-    form = await request.form()
     picks = [str(v) for v in form.getlist("pick")]
     if not MIN_TUMOURS <= len(picks) <= MAX_PICKS or len(set(picks)) != len(picks):
         return _bad(PICK_COUNT)

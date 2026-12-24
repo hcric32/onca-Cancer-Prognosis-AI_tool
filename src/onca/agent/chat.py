@@ -299,14 +299,14 @@ class TurnLocal:
         return {"files": self.files, "runs": self.runs, "drawings": self.drawings}
 
 
-def drawing_card(
-    index: Path, figures: list[str], args: DrawArgs, options: dict[str, str]
-) -> DrawingCard:
-    """The local card for figures written to index.parent (one <figure>.vl.json each)."""
+def drawing_card(index: Path, args: DrawArgs, options: dict[str, str]) -> DrawingCard:
+    """The local card for every figure on the page at `index`. "all" also draws figures the draw
+    tool does not offer the model (fig5 on); its result to the model leaves those out."""
     folder = index.parent
+    figures = sorted(p.stem for p in folder.glob("fig*.svg"))
     return DrawingCard(
         folder=folder,
-        figures=list(figures),
+        figures=figures,
         specs={f: folder / f"{f}.vl.json" for f in figures},
         run=args.run,
         zoom=args.zoom,
@@ -1092,7 +1092,7 @@ class ChatSession:
             validated=True, exploratory=args.run is not None, name=f"Figure {', '.join(figures)}"
         )
         options = {k: option_text(v) for k, v in style.items()}
-        local.drawings.append(drawing_card(index, figures, args, options))
+        local.drawings.append(drawing_card(index, args, options))
         return DrawOut(
             ref=ref,
             figures=figures,

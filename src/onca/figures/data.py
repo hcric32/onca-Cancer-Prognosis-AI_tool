@@ -162,8 +162,8 @@ def colour_rule(reference_lines: bool) -> str:
     return (
         "Segment colours: gain at or above baseline + the arm gain offset, loss at or below "
         f"baseline - the arm loss offset{lines}; amplification at or above the "
-        "amplification cutoff; deep deletion below the deep-deletion cutoff; chromosomes X and "
-        "Y not assessed because the patient's sex is unknown."
+        "amplification cutoff; deep deletion below the deep-deletion cutoff; gain and loss not "
+        "assessed on chromosomes X and Y because the patient's sex is unknown."
     )
 
 
@@ -231,7 +231,8 @@ def segment_rows(inp: FigureInput, opts: Options) -> list[dict[str, Any]]:
                 "minor_text": "" if minor is None else display("copy_number", minor),
                 "capped_major": major is not None and major > cap,
                 "capped_minor": minor is not None and minor > cap,
-                "loh": _flag(r["loh"]),
+                # A normal male has one X and one Y copy: minor 0 there is not LOH.
+                "loh": _flag(r["loh"]) if a.chromosome not in NOT_ASSESSED_CHROMOSOMES else None,
                 "cls": (cls := _class(total, a.chromosome, cut)),
                 "state_text": CLASS_WORD[cls],
                 "where": _where(a.chromosome, start, end),
@@ -239,6 +240,12 @@ def segment_rows(inp: FigureInput, opts: Options) -> list[dict[str, Any]]:
             }
         )
     return rows
+
+
+def undrawn_segments_note(inp: FigureInput) -> str:
+    """Says so when the input has chromosome Y, which no genome-wide figure draws."""
+    present = {str(r["chromosome"]) for r in inp.bundle.tables.get("segments", [])}
+    return "Chromosome Y is in the input but is not drawn here" if "Y" in present else ""
 
 
 def has_allele_data(inp: FigureInput) -> bool:
@@ -357,6 +364,9 @@ ARM_TEXT_NOTE = (
 )
 
 
+LOW_COVERAGE_TEXT = "not called (coverage below the minimum)"
+
+
 def arm_rows(inp: FigureInput) -> list[dict[str, Any]] | Gap:
     gap = _gap(inp, "aneuploidy", "arm calls")
     if gap:
@@ -372,7 +382,7 @@ def arm_rows(inp: FigureInput) -> list[dict[str, Any]] | Gap:
         low_coverage = _num(r["margin"]) is None
         pct, tile = "", ""
         if low_coverage:
-            detail = "not called (coverage below the minimum)"
+            detail = LOW_COVERAGE_TEXT
         elif call in ("gain", "loss"):
             frac = gained if call == "gain" else lost
             detail = STATE_WORDS[call]
@@ -440,6 +450,15 @@ def region_rows(inp: FigureInput, opts: Options) -> list[dict[str, Any]] | Gap:
             }
         )
     return rows
+
+
+def regions_undrawn(inp: FigureInput, opts: Options) -> tuple[str, ...]:
+    """The chromosome of each called region that figure 3 leaves out, one entry per region:
+    chromosome Y is never drawn, and fig.chromosomes can leave out others."""
+    chroms = opts["fig.chromosomes"]
+    assert isinstance(chroms, tuple)
+    called = [str(r["chromosome"]) for r in inp.bundle.tables.get("regions", [])]
+    return tuple(c for c in called if c not in chroms)
 
 
 def gene_rows(inp: FigureInput, opts: Options) -> list[dict[str, Any]] | Gap:
@@ -677,16 +696,23 @@ class FigureTables:
     panel_values: dict[str, list[float]] = field(default_factory=dict)
     qc_failed: bool = False
     subclonal: SubclonalEvidence | None = None
+    undrawn_segments: str = ""
+    regions_undrawn: tuple[str, ...] = ()
 
 
 STRIP_QUANTILES = 101  # faint ticks per measure in figure 8: every percentile of the type
 
 
-def panel_table(results: AnalysisResults) -> TypePanel | Gap:
-    """The saved TCGA type comparison, or a gap carrying the reason there is none."""
-    if results.type_panel is not None:
-        return results.type_panel
-    return Gap(str(panel_unavailable(results)))
+def panel_table(inp: FigureInput) -> TypePanel | Gap:
+    """The saved TCGA type comparison, or a gap carrying the reason there is none. Results saved
+    by older versions can hold a bar for an arm covered too little to call: it is dropped here."""
+    panel = inp.results.type_panel
+    if panel is None:
+        return Gap(str(panel_unavailable(inp.results)))
+    low = {str(r["arm"]) for r in inp.bundle.tables.get("arms", []) if _num(r["margin"]) is None}
+    uncalled = {"delta": None, "state": "not_called", "loh": False}
+    arms = [a.model_copy(update=uncalled) if a.arm in low else a for a in panel.arms]
+    return panel.model_copy(update={"arms": arms})
 
 
 def panel_values(panel: TypePanel | Gap) -> dict[str, list[float]]:
@@ -731,8 +757,10 @@ def figure_tables(inp: FigureInput, opts: Options, window: Window | None = None)
             evolution=inp.results.evolution or Gap(EVOLUTION_GAP),
             window=window,
             zoom=None if window is None else zoom_rows(inp, window, opts),
-            panel=(panel := panel_table(inp.results)),
+            panel=(panel := panel_table(inp)),
             panel_values=panel_values(panel),
             qc_failed=inp.results.qc is not None and inp.results.qc.verdict == "fails",
             subclonal=inp.results.subclonal,
+            undrawn_segments=undrawn_segments_note(inp),
+            regions_undrawn=regions_undrawn(inp, opts),
         )

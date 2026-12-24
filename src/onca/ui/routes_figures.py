@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from onca.figures.data import FigureError
@@ -90,7 +91,9 @@ async def _export(request: Request, source: Path, draw: Draw) -> JSONResponse:
     formats = tuple(f for f in FORMATS if f in wanted)
     folder = request.app.state.settings.data_dir / "ui" / "figures" / uuid.uuid4().hex
     try:
-        report = draw(source, zoom, settings, formats, folder)
+        # In a worker thread: drawing takes seconds, and on the event loop it would hold up every
+        # other request (job polling, chat, other tabs) until the last file is written.
+        report = await run_in_threadpool(draw, source, zoom, settings, formats, folder)
     except OptionError as exc:
         return _problems(exc.problems)
     except FigureError as exc:

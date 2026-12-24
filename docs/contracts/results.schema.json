@@ -1382,6 +1382,22 @@
           ],
           "title": "Departures"
         },
+        "departures_missing": {
+          "anyOf": [
+            {
+              "enum": [
+                "no_path",
+                "no_validated_label"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Departures Missing"
+        },
         "doubled": {
           "anyOf": [
             {

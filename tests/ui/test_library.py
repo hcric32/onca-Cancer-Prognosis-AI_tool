@@ -162,3 +162,18 @@ def test_home_page_links_to_import_form(ui_client: TestClient) -> None:
     home = ui_client.get("/").text
     assert 'href="/analyse#import"' in home and "Open a results file" in home
     assert 'id="import"' in ui_client.get("/analyse").text
+
+
+def test_folders_left_out_for_their_name_are_named(ui_client: TestClient, tmp_path: Path) -> None:
+    analysis(tmp_path, "good", "2026-10-01T09:00:00+00:00")
+    analysis(tmp_path, "My tumour 1", "2026-10-01T09:00:00+00:00")
+    analysis(tmp_path, "tumeur <é>", "2026-10-01T09:00:00+00:00")
+    (tmp_path / "analyses" / "not an analysis").mkdir()  # no results.json: nothing is missing
+    library = load_library(settings(tmp_path))
+    assert [e.name for e in library.analyses] == ["good"] and library.skipped == 0
+    assert library.bad_names == ["My tumour 1", "tumeur <é>"]
+    html = ui_client.get("/").text
+    assert (
+        "Not listed because of the folder name: My tumour 1, tumeur &lt;é&gt;. Rename the folder "
+        "to use only letters (A to Z), digits, dots, hyphens and underscores." in html
+    )

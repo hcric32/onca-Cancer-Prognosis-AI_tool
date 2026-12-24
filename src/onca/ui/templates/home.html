@@ -53,4 +53,7 @@
 {% if library.skipped %}
 <p class="muted">{{ library.skipped }} folder{{ "" if library.skipped == 1 else "s" }} could not be read and {{ "was" if library.skipped == 1 else "were" }} skipped.</p>
 {% endif %}
+{% if library.bad_names %}
+<p class="muted">Not listed because of the folder name: {{ library.bad_names | join(", ") }}. Rename the folder to use only letters (A to Z), digits, dots, hyphens and underscores.</p>
+{% endif %}
 {% endblock %}

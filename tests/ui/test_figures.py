@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from onca.compare.output import build_comparison, write_comparison
@@ -15,6 +17,7 @@ from onca.figures.compare_data import comparison_tables, load_comparison_input
 from onca.figures.data import figure_tables, load_figure_input
 from onca.figures.options import OPTIONS, resolve_options
 from onca.figures.render import build_charts
+from onca.ui import routes_compare, routes_figures
 from tests.compare.helpers import analysed
 from tests.figures.test_compare_data import no_amp
 
@@ -219,3 +222,41 @@ def test_comparison_export(ui_client: TestClient, tmp_path: Path) -> None:
     assert resp.status_code == 200, resp.text
     assert "fig1.svg" in {f["name"] for f in resp.json()["files"]}
     assert digests(path.parent) == before
+
+
+def on_event_loop() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
+def test_slow_work_runs_off_the_event_loop(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Work done on the event loop holds up every other request until it ends."""
+    make_comparison(tmp_path)
+    seen: dict[str, bool] = {}
+
+    def spy(module: object, name: str) -> None:
+        real = getattr(module, name)
+
+        def wrapped(*args: object, **kwargs: object) -> object:
+            seen[name] = on_event_loop()
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(module, name, wrapped)
+
+    spy(routes_figures, "write_figures")
+    spy(routes_figures, "write_comparison_figures")
+    spy(routes_compare, "load_tumour_set")
+    assert ui_client.post("/analysis/p/export", data={}).status_code == 200
+    assert ui_client.post("/comparison/c1/export", data={}).status_code == 200
+    form = {"pick": ["p", "m"], "label:p": "P", "label:m": "M"}
+    assert ui_client.post("/compare", data=form).status_code == 200
+    assert seen == {
+        "write_figures": False,
+        "write_comparison_figures": False,
+        "load_tumour_set": False,
+    }

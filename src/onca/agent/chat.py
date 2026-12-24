@@ -86,13 +86,14 @@ CHROMOSOMES: tuple[str, ...] = (*AUTOSOMES, "X")
 # (COMPARE_EVOLUTION): it offers no evolution_path tool and allows no evolution wording.
 EVOLUTION_PROMPT = (
     "When you discuss the evolution path, say which labels are not validated and that "
-    "'what comes next' is exploratory: it is how common each after-doubling event is among "
+    "'what comes next' is exploratory: it is how common each listed event is among "
     "doubled TCGA tumours of the type, not a prediction for this tumour; never give "
     "treatment advice.\n"
     """The <analysis> JSON has an `evolution` list;
-evolution_path() gives each event's label, badge and reason and, for after-doubling events
-the tumour lacks, the exploratory share of doubled TCGA tumours of the type that have each event
-(prevalence in the cohort, not a prediction for this tumour), with numbers as {slots}.
+evolution_path() gives each event's label, badge and reason and, for events the tumour lacks
+that are timed after doubling more often than before in its type, the exploratory share of
+doubled TCGA tumours of the type that have each event (prevalence in the cohort, not a
+prediction for this tumour), with numbers as {slots}.
 The evolution summary and evolution_path() also say how this tumour differs from doubled TCGA
 tumours of its type: timing unlike the type ({...evolution.departure.<event>}), events whose
 timing matches the type ({...evolution.tier.<event>}) and events uncommon in the type
@@ -446,9 +447,10 @@ def evolution_tool_spec() -> ToolSpec:
         name="evolution_path",
         description=(
             "The evolution-path reading: each event's timing label against genome doubling, "
-            "whether it is validated, the reason when ambiguous, and, for after-doubling events "
-            "this tumour lacks, the exploratory share of doubled TCGA tumours of its cancer type "
-            "that have each event (prevalence, not a prediction)."
+            "whether it is validated, the reason when ambiguous, and, for events this tumour "
+            "lacks that are timed after doubling more often than before in its cancer type, the "
+            "exploratory share of doubled TCGA tumours of the type that have each event "
+            "(prevalence, not a prediction)."
         ),
         input_schema={"type": "object", "properties": {}, "additionalProperties": False},
     )

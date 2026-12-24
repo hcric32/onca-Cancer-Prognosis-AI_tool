@@ -40,7 +40,13 @@ from onca.params import COMPARE_PARAMS, ParamError, number_text, parse_set, reso
 from onca.results import read_results
 from onca.subclonal_display import STATUS_LABEL
 from onca.ui.app import UiSettings, render
-from onca.ui.chat import NO_KEY, inputs_dir, key_missing, safe_file_name, tumour_input_name
+from onca.ui.chat import (
+    NO_KEY,
+    key_missing,
+    replace_stored_input,
+    stored_input,
+    tumour_input_name,
+)
 from onca.ui.client_names import save_client_names
 from onca.ui.jobs import Job
 from onca.ui.library import (
@@ -192,12 +198,12 @@ def _pair_views(cf: ComparisonFile) -> list[dict[str, Any]]:
 def _tumour_inputs(settings: UiSettings, name: str, cf: ComparisonFile) -> list[dict[str, Any]]:
     out = []
     for i, ref in enumerate(cf.tumours):
-        folder = inputs_dir(settings, tumour_input_name(settings, name, ref.results, ref.label))
+        folder = tumour_input_name(settings, name, ref.results, ref.label)
         out.append(
             {
                 "key": string.ascii_uppercase[i % 26],
                 "label": ref.label,
-                "has_input": folder.is_dir() and any(folder.iterdir()),
+                "has_input": stored_input(settings, folder) is not None,
             }
         )
     return out
@@ -277,11 +283,7 @@ def attach_tumour_input(
         if profile is None:
             return _bad(f"The file was not attached: {reason}.")
         folder = tumour_input_name(settings, entry.name, ref.results, label)
-        target = inputs_dir(settings, folder)
-        if target.exists():
-            shutil.rmtree(target)
-        target.mkdir(parents=True)
-        shutil.copy2(stored, target / safe_file_name(file.filename))
+        replace_stored_input(settings, folder, stored, file.filename)
         save_client_names(settings, folder, files=[file.filename])
     finally:
         shutil.rmtree(stored.parent, ignore_errors=True)

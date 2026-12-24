@@ -17,9 +17,8 @@ from onca.ui.chat import (
     ChatHandle,
     ChatOpenError,
     ChatRegistry,
-    inputs_dir,
+    replace_stored_input,
     run_turn,
-    safe_file_name,
     usage,
 )
 from onca.ui.client_names import save_client_names
@@ -169,11 +168,7 @@ def attach_input(request: Request, name: str, file: Annotated[UploadFile, File()
         profile, reason = load_matching_profile(stored, results)
         if profile is None:
             return _error(f"The file was not attached: {reason}.")
-        target = inputs_dir(settings, entry.name)
-        if target.exists():
-            shutil.rmtree(target)
-        target.mkdir(parents=True)
-        shutil.copy2(stored, target / safe_file_name(file.filename))
+        replace_stored_input(settings, entry.name, stored, file.filename)
         save_client_names(settings, entry.name, files=[file.filename])
     finally:
         shutil.rmtree(stored.parent, ignore_errors=True)

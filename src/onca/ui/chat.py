@@ -42,6 +42,8 @@ NO_KEY = (
 )
 BUSY = "A question is still being answered."
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
+# The copy of the mutation file, kept beside the segments file in the same inputs folder.
+_STORED_MUTATIONS = re.compile(r"mutations\.([a-z0-9]{1,8}\.)?(maf|vcf|gz)")
 
 
 def make_adapter() -> ModelAdapter:
@@ -109,13 +111,34 @@ def inputs_dir(settings: UiSettings, name: str) -> Path:
     return settings.data_dir / "ui" / "inputs" / name
 
 
-def stored_input(settings: UiSettings, name: str) -> Path | None:
-    """The input file stored for an analysis folder, if any."""
-    folder = inputs_dir(settings, name)
+def _segments_files(folder: Path) -> list[Path]:
     if not folder.is_dir():
-        return None
-    files = sorted(p for p in folder.iterdir() if p.is_file())
+        return []
+    return sorted(
+        p for p in folder.iterdir() if p.is_file() and not _STORED_MUTATIONS.fullmatch(p.name)
+    )
+
+
+def stored_input(settings: UiSettings, name: str) -> Path | None:
+    """The segments file stored for an analysis folder, if any."""
+    files = _segments_files(inputs_dir(settings, name))
     return files[0] if files else None
+
+
+def replace_stored_input(
+    settings: UiSettings, name: str, upload: Path, filename: str | None
+) -> None:
+    """Move an uploaded segments file into an inputs folder, in place of the segments file kept
+    there. Everything else in the folder (the mutation file) stays."""
+    folder = inputs_dir(settings, name)
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / safe_file_name(filename)
+    if _STORED_MUTATIONS.fullmatch(target.name):
+        target = folder / f"input-{target.name}"
+    earlier = [p for p in _segments_files(folder) if p != target]
+    os.replace(upload, target)
+    for path in earlier:
+        path.unlink()
 
 
 def tumour_input_name(settings: UiSettings, comparison: str, results: str, label: str) -> str:

@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from onca.agent.consistency import contradiction, misplaced_value
+from onca.agent.consistency import SourceCalls, contradiction, misplaced_value
 from onca.agent.summaries import RefStatus, Value
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
@@ -242,6 +242,8 @@ class GroundingContext:
     require_link: bool = False
     # The genome builds of the analyses the claims are about; empty: not checked.
     builds: frozenset[str] = frozenset()
+    # The calls of every tumour and re-run the claims may be about; empty: not checked.
+    calls: tuple[SourceCalls, ...] = ()
 
     @property
     def citable(self) -> frozenset[str]:
@@ -374,7 +376,7 @@ def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None
                 return EVOLUTIONARY, m.group(0)
     if (vid := misplaced_value(t, ctx.gene_symbols)) is not None:
         return MISPLACED_VALUE, vid
-    if (what := contradiction(t, ctx.values, ctx.gene_symbols, ctx.builds)) is not None:
+    if (what := contradiction(t, ctx.calls, ctx.gene_symbols, ctx.builds)) is not None:
         return CONTRADICTS, what
     return None
 

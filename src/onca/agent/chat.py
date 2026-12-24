@@ -15,6 +15,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from onca import validation_status
+from onca.agent.consistency import SourceCalls, source_calls
 from onca.agent.draw import (
     DrawArgs,
     DrawOut,
@@ -181,6 +182,10 @@ Formatting rules that Onca checks mechanically (a claim that breaks them is remo
 - Never write digits except in chromosome numbers, arm names, CX signature names, gene
   symbols and genome builds.
 - Avoid treatment, sensitivity, response or resistance wording.
+- State a call only as the analysis or a re-run gives it: a claim that says an arm or gene is
+  gained, lost, amplified, deleted or neutral, or that the genome is doubled, against every
+  analysis in the chat is removed.
+- Put a gene's, arm's or measure's value beside its own name, never beside another's.
 """
 )
 
@@ -568,6 +573,8 @@ class ChatSession:
         self.glossary = list(load_glossary())
         self.bundle = bundle
         self.evidence_unavailable = evidence_unavailable
+        # The calls of each analysis in the chat, by run name ("" for the original).
+        self.calls: dict[str, SourceCalls] = {"": source_calls(results)}
         self.lookups = Lookups(self.pseudonyms)
         payload = OutboundPayload(
             analysis=summary,
@@ -612,6 +619,7 @@ class ChatSession:
             ref_status=dict(self.ref_status),
             labels="closing_line",
             builds=frozenset({str(self.results.build)}),
+            calls=tuple(self.calls.values()),
         )
 
     def _tools_of(self, cited: str) -> tuple[str, ...]:
@@ -738,7 +746,7 @@ class ChatSession:
         ref_status = dict(self.ref_status)
         look_values = dict(self.lookups.values)
         look_status = dict(self.lookups.ref_status)
-        runs = dict(self.runs)
+        runs, calls = dict(self.runs), dict(self.calls)
         self.last_local, self.last_tokens = TurnLocal(), (0, 0)
         try:
             return self._ask(text)
@@ -759,6 +767,8 @@ class ChatSession:
             # stay: the caller shows last_local, and the next re-run takes the next number.
             self.runs.clear()
             self.runs.update(runs)
+            self.calls.clear()
+            self.calls.update(calls)
             if isinstance(exc, _TurnDropped):
                 return exc.result
             raise
@@ -1002,6 +1012,7 @@ class ChatSession:
         self.gate.protect_results(rerun)
         self._reruns += 1
         self.runs[name] = RunRecord(name=name, folder=folder, tumours={None: saved})
+        self.calls[name] = source_calls(rerun)
         self.gate.record_local("chat", f"re-run {name} saved: {folder}")
         local.files.append(f"Re-run {name} saved in {folder}")
         summary, values = build_summary(

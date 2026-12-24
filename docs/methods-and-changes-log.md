@@ -38,7 +38,7 @@ This log is the readable summary that links them. Entries for 2026-09-24 to 2026
 
 - **Methods added:**
   - Chromosome-arm annotation (39 Taylor arms, GRCh37/38).
-  - Arm-level aneuploidy (Taylor et al. 2018). A segment counts as altered at ±0.5 copies from the baseline; an arm is called when at least 80% of its covered length is altered.
+  - Arm-level aneuploidy (Taylor et al. 2018). A segment counts as altered at ±0.5 copies from the baseline; an arm is called when at least 80% of its full length is altered (corrected 2026-12-24: this line said "covered length"; the code has always used the full length, and Harry chose to keep it).
   - Gene-level copy number over a database-derived panel (620 genes).
   - LOH fraction and homozygous deletions.
   - wGII (Burrell et al. 2013).
@@ -1375,3 +1375,29 @@ Analyses saved earlier keep their saved labels, lists and percentiles until they
 **GitHub checks.** The first push (e7015e0) passed the R job, lint, types and file checks, and failed 2 of 3,482
 tests: one counted findings that need the R package, one needed an API key to be set. Both were faults in the tests,
 not in Onca. They now give the same result with or without either.
+
+**CIN signatures: are the 604 refused tumours stable? (2026-12-24)** Script `scripts/validation/cin_stability.py`,
+with the rule written before any result was seen: ten disturbed copies per tumour, and a tumour is stable when its
+signatures barely move. Stable: 80.5% of the 604 refused, against 98.3% of 300 tumours with 20-39 events and 98.7% of
+300 with 40 or more. The allowed gap was 5 points, so **the refused group did not pass**. By Onca events: 0-4 56%
+(n=25), 5-9 81% (93), 10-14 87% (187), 15-19 78% (299).
+
+**Why (looked at afterwards, so not a pre-set result).** 117 of the 118 unstable refused tumours had at least one copy
+that the package itself excluded for too few events; where it gave an answer, the strongest signature was the same in
+99.9% of copies. What matters is the package's own count, not Onca's: stable in 25% of refused tumours with 20-21
+package events (n=117), 78% with 22-24 (111), 97% with 25-29 (136) and 99.6% with 30 or more (240). The test
+does not show that a signature is biologically right.
+
+**CIN events are now counted as the package counts them (agreed with Harry, 2026-12-24).** Copy number strictly between
+1.9 and 2.1 is taken as 2, equal neighbours are merged, and every other segment on chromosomes 1-22 and X is one event.
+The minimum stays 20, as published. Before, Onca counted segments at least 0.5 copies from 2, without merging. A tumour
+with 20-24 events gets its signatures with a caution that they may not be stable; the limit of 25 was chosen after
+seeing the results above. Checks: the count and the package's own decision agree on all 6,335 TCGA tumours (none now
+refused, 604 before; 264 carry the caution, 228 of them from the 604) and on all 12,040 disturbed copies (563 excluded
+by both). The TCGA reference does not change: its copy numbers are whole, so the new count can never be higher than the
+old one, and the package already left out the tumours that fall under 20. CIN tool version 1.1.0.
+
+**Live check (2026-12-24, demo tumour TCGA-3C-AAAU, claude-opus-5-5).** One report and two of six chat questions ran
+before the account's credit ran out: 5 calls, at most US$1.80. Nothing was removed as unsupported (8 report
+statements, 17 in chat), and the numbers and gene and arm lists agreed with results.json. Not tested: borderline arms,
+gain timing, comparison with TCGA, and refusal of a prognosis and treatment question.

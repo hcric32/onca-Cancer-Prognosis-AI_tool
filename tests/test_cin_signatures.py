@@ -200,20 +200,67 @@ def test_drews_backend_end_to_end() -> None:
     assert set(unrounded.data["activities"]) == all_sigs and "withheld" not in unrounded.data
 
 
+def _events(values: Sequence[float], chromosome: str = "1") -> TumourProfile:
+    return make_profile(
+        [(chromosome, i * 1000 + 1, i * 1000 + 500, v, None, None) for i, v in enumerate(values)]
+    )
+
+
 def test_count_cn_events_uses_autosomes_and_x_only() -> None:
-    y_only = make_profile([("Y", i * 1000 + 1, i * 1000 + 500, 0.0, None, None) for i in range(30)])
+    y_only = _events([0.0, 1.0] * 15, "Y")
     assert count_cn_events(y_only) == 0
-    x_only = make_profile([("X", i * 1000 + 1, i * 1000 + 500, 1.0, None, None) for i in range(30)])
+    x_only = _events([0.0, 1.0] * 15, "X")
     assert count_cn_events(x_only) == 30
 
 
-def test_count_cn_events_fractional_purple_like_values() -> None:
-    values = [2.0, 2.49, 1.51, 2.5, 1.5, 3.2, 0.9]
-    profile = make_profile(
-        [("1", i * 1000 + 1, i * 1000 + 500, v, None, None) for i, v in enumerate(values)]
-    )
-    # |total_cn - 2| >= 0.5: 2.5, 1.5, 3.2 and 0.9 are events; 2.0, 2.49, 1.51 are not.
-    assert count_cn_events(profile) == 4
+@pytest.mark.parametrize(
+    ("values", "events"),
+    [
+        ([2.0, 2.49, 1.51, 2.5, 1.5, 3.2, 0.9], 6),  # every value but 2 is an event
+        ([1.91, 2.09, 1.9, 2.0, 2.1], 2),  # 1.9 and 2.1 themselves are not treated as 2
+        ([3.0, 3.0, 2.05, 3.0], 2),  # equal neighbours are one event
+        ([3.0, 3.01, 3.0], 3),  # only exactly equal values merge
+        ([1.95, 2.05], 0),
+    ],
+)
+def test_count_cn_events_is_the_packages_count(values: list[float], events: int) -> None:
+    assert count_cn_events(_events(values)) == events
+
+
+def test_equal_copy_number_on_two_chromosomes_is_two_events() -> None:
+    profile = make_profile([(c, 1, 1000, 3.0, 2.0, 1.0) for c in ("1", "2")])
+    assert count_cn_events(profile) == 2
+
+
+@pytest.mark.parametrize(("n", "few"), [(20, True), (24, True), (25, False)])
+def test_few_events_carry_a_caution(n: int, few: bool) -> None:
+    r = execute_tool(CinSignatureTool(FakeBackend()), _events([3.3 + i / 100 for i in range(n)]))
+    assert r.status is ToolStatus.OK and r.summary is not None
+    assert ("few_cn_events" in r.qc_flags) is few
+    assert (f"only {n} copy-number events" in r.summary) is few
+
+
+@pytest.mark.r
+def test_the_package_agrees_on_nineteen_and_twenty_events() -> None:
+    """Near-2 values, equal neighbours and chrY, which the two sides could count differently."""
+
+    def specs(n: int) -> list[SegmentSpec]:
+        out: list[SegmentSpec] = [("Y", 1, 5_000_000, 0.0, None, None)]
+        for i in range(n):
+            c, at = str(i % 10 + 1), (i // 10) * 40_000_000
+            out += [
+                (c, at + 1, at + 9_000_000, 2.05, None, None),
+                (c, at + 9_000_001, at + 20_000_000, 2.1 + i / 100, None, None),
+                (c, at + 20_000_001, at + 30_000_000, 2.1 + i / 100, None, None),
+                (c, at + 30_000_001, at + 40_000_000, 1.95, None, None),
+            ]
+        return out
+
+    for n in (19, 20):
+        profile = make_profile(specs(n))
+        assert count_cn_events(profile) == n
+        kept = DrewsBackend().quantify_many([profile]).activities
+        assert bool(kept) is (n == 20)
 
 
 def _with_first(profile: TumourProfile, n: int) -> TumourProfile:
@@ -296,17 +343,16 @@ def test_tumour_quiet_after_smoothing_is_skipped_not_failed() -> None:
             (str(c), 20_000_001, 40_000_000, 2.0, 1.0, 1.0),
         ]
     profile = make_profile(specs)
-    assert count_cn_events(profile) == 24
+    assert count_cn_events(profile) == 12
+    assert DrewsBackend().quantify_many([profile]).excluded == [profile.sample_label]
     r = execute_tool(CinSignatureTool(DrewsBackend()), profile)
     assert r.status is ToolStatus.SKIPPED
-    assert r.reason is not None and "after segment smoothing" in r.reason
+    assert r.reason is not None and "12 copy-number events" in r.reason
 
 
 def test_exactly_twenty_events_is_enough() -> None:
     def status(n: int) -> ToolStatus:
-        specs: list[SegmentSpec] = [
-            ("1", i * 1000 + 1, i * 1000 + 500, 3.0, 2.0, 1.0) for i in range(n)
-        ]
-        return execute_tool(CinSignatureTool(FakeBackend()), make_profile(specs)).status
+        profile = _events([3.0 + i % 2 for i in range(n)])
+        return execute_tool(CinSignatureTool(FakeBackend()), profile).status
 
     assert status(20) is ToolStatus.OK and status(19) is ToolStatus.SKIPPED

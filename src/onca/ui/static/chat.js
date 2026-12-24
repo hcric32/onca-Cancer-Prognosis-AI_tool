@@ -24,9 +24,16 @@
   var chatId = null;
   var jobId = null;
   var reopen = false;
+  var opening = false; // POST /chat/open is on its way
+  var restoring = null; // the id of a remembered chat whose history is on its way
+  var previewSaving = false; // a preview change is on its way
+  var previewChange = Promise.resolve(true); // the last one: whether it was made
+  var previewSet = false; // the user has used the preview box on this page
   var shownId = null; // the pending request id whose body is on screen
   var decidedId = null; // the last pending request id the user answered
   var storeKey = "onca-chat:" + kind + ":" + name;
+  var failedPolls = 0; // polls in a row that did not reach Onca
+  var UNREACHABLE = "Could not reach Onca. Is it still running?";
   var RESTARTED = "Onca was restarted: open the new link from the terminal.";
 
   // The chat id lives in this tab's sessionStorage, so a reload (or a tab closed and reopened
@@ -81,10 +88,10 @@
     (list || []).forEach(function (n) { notesEl.appendChild(el("li", null, n)); });
   }
 
-  // A new chat is opened on the next question (after preview is changed or input attached).
+  // A new chat is opened on the next question (after input is attached).
   // While a question is being answered the reset waits until it is done.
   function reset() {
-    if (jobId) { reopen = true; return; }
+    if (jobId || opening) { reopen = true; return; }
     reopen = false;
     if (chatId) log.appendChild(el("p", "muted", "A new chat starts with the next question."));
     chatId = null;
@@ -92,12 +99,50 @@
     setNotes([]);
   }
 
+  // Preview is kept by the server and read before every request, so a change also applies to a
+  // question that is running. Until the server has confirmed it, the box shows the old value:
+  // it never shows a preview that is not in effect. Resolves to whether the change was made.
+  function setPreview(on) {
+    var id = chatId || restoring;
+    if (!id) return Promise.resolve(true); // no chat yet: the box is sent with the question
+    previewSaving = true;
+    previewBox.checked = !on;
+    var body = new FormData();
+    body.append("on", on ? "true" : "false");
+    previewChange = post("/chat/" + id + "/preview", body)
+      .then(function (res) {
+        if (res.ok) { previewBox.checked = res.data.preview === true; return true; }
+        if (!restarted(res.status)) showError(previewFailed(on));
+        return false;
+      })
+      .catch(function () { showError(previewFailed(on)); return false; })
+      .then(function (done) { previewSaving = false; return done; });
+    return previewChange;
+  }
+
+  // The chat id once any preview change under way has been made; null (send nothing) when it
+  // could not be made, which has been said on the page.
+  function previewSettled(id) {
+    return previewChange.then(function (done) {
+      previewChange = Promise.resolve(true);
+      return done ? id : null;
+    });
+  }
+
+  function previewFailed(on) {
+    return on
+      ? "Preview could not be turned on: requests are still sent without it."
+      : "Preview could not be turned off: it is still on.";
+  }
+
   function openChat() {
     if (chatId) return Promise.resolve(chatId);
     var body = new FormData();
     body.append("kind", kind);
     body.append("name", name);
-    body.append("preview", previewBox.checked ? "true" : "false");
+    var preview = previewBox.checked;
+    body.append("preview", preview ? "true" : "false");
+    opening = true;
     return post("/chat/open", body).then(function (res) {
       if (restarted(res.status)) return null;
       setNotes(res.data.notes);
@@ -107,8 +152,13 @@
       }
       chatId = res.data.chat;
       remember(chatId);
+      // The box was changed while the chat was opening: apply it before anything is sent.
+      if (previewBox.checked !== preview) setPreview(previewBox.checked);
       return chatId;
-    });
+    }).then(
+      function (id) { opening = false; return id; },
+      function (err) { opening = false; throw err; }
+    );
   }
 
   function lines(parent, items, prefix) {
@@ -132,12 +182,50 @@
     card.appendChild(el("p", null, "Settings changed: " + (keys.length
       ? keys.map(function (k) { return k + " = " + run.settings[k]; }).join("; ")
       : "none")));
+    if (run.note) card.appendChild(el("p", "muted", run.note));
     var diff = run.diff;
     if (!diff) {
-      card.appendChild(el("p", "muted", "No diff: the original analysis has no evidence to compare with."));
+      if (!run.note) card.appendChild(el("p", "muted", "No diff: the original analysis has no evidence to compare with."));
       return card;
     }
-    var change = function (c) { return c.finding + ": " + c.before + " → " + c.after; };
+    if (diff.tumours) {
+      comparisonDiff(card, diff);
+      return card;
+    }
+    tumourDiff(card, diff);
+    return card;
+  }
+
+  function words(code) {
+    return code === null || code === undefined ? "none" : String(code).replace(/_/g, " ");
+  }
+
+  // A comparison re-run: the verdicts that changed, then each re-run tumour's own changes.
+  function comparisonDiff(card, diff) {
+    var verdict = function (v, confidence) { return words(v) + (confidence ? " (" + confidence + ")" : ""); };
+    diffList(card, "Verdicts changed", diff.verdict_changes, function (c) {
+      return c.pair + " " + c.finding + ": " + verdict(c.before, c.confidence_before) + " → " +
+        verdict(c.after, c.confidence_after);
+    });
+    if (!diff.verdict_changes.length) {
+      card.appendChild(el("p", null, "No verdict changed among the re-run findings."));
+    }
+    var counts = [];
+    if (diff.more_verdict_changes) counts.push(diff.more_verdict_changes + " more verdict change(s) not listed");
+    if (diff.verdicts_not_rerun) {
+      counts.push(diff.verdicts_not_rerun + " verdict(s) changed only because their finding was not re-run");
+    }
+    if (counts.length) card.appendChild(el("p", "muted", counts.join("; ")));
+    Object.keys(diff.tumours).forEach(function (key) {
+      var part = el("div");
+      part.appendChild(el("h4", null, "Tumour " + key));
+      tumourDiff(part, diff.tumours[key]);
+      card.appendChild(part);
+    });
+  }
+
+  function tumourDiff(card, diff) {
+    var change = function (c) { return c.finding + ": " + words(c.before) + " → " + words(c.after); };
     diffList(card, "Calls changed", diff.calls_changed, change);
     diffList(card, "Borderline changed", diff.borderline_changed, change);
     diffList(card, "Values moved", diff.values_moved, change);
@@ -148,7 +236,6 @@
     if (diff.more) counts.push(diff.more + " more change(s) not listed");
     if (counts.length) card.appendChild(el("p", "muted", counts.join("; ")));
     if (diff.note) card.appendChild(el("p", "muted", diff.note));
-    return card;
   }
 
   function drawingCard(drawing) {
@@ -217,6 +304,8 @@
     if (!jobId) return;
     fetch("/job/" + jobId, { credentials: "same-origin" })
       .then(function (r) {
+        if (failedPolls >= 3) showError("");
+        failedPolls = 0;
         if (r.status === 403) { finish(RESTARTED); return null; }
         if (r.status === 404) { finish("This question is no longer known to Onca."); return null; }
         return r.ok ? r.json() : {};
@@ -251,22 +340,38 @@
         }
         window.setTimeout(poll, 1000);
       })
-      .catch(function () { window.setTimeout(poll, 2000); });
+      .catch(function () {
+        failedPolls += 1;
+        if (failedPolls === 3) showError(UNREACHABLE); // and keep trying
+        window.setTimeout(poll, 2000);
+      });
   }
 
   function decide(send) {
     if (!jobId || !shownId || pending.hidden) return;
     pending.hidden = true;
-    decidedId = shownId;
+    var answered = shownId;
+    decidedId = answered;
     var body = new FormData();
     body.append("send", send ? "true" : "false");
     body.append("pending_id", shownId);
-    post("/job/" + jobId + "/decide", body).catch(function () {});
+    var undo = function () { // not received: the next poll shows the request again
+      if (decidedId === answered) decidedId = null;
+      showError("Your choice did not reach Onca. Please choose again.");
+    };
+    showError("");
+    post("/job/" + jobId + "/decide", body)
+      .then(function (res) { if (!res.ok && res.status >= 500) undo(); })
+      .catch(undo);
   }
 
   document.getElementById("chat-send").addEventListener("click", function () { decide(true); });
   document.getElementById("chat-cancel").addEventListener("click", function () { decide(false); });
-  previewBox.addEventListener("change", reset);
+  previewBox.addEventListener("change", function () {
+    if (previewSaving) { previewBox.checked = !previewBox.checked; return; }
+    previewSet = true;
+    setPreview(previewBox.checked);
+  });
 
   form.addEventListener("submit", function (event) {
     event.preventDefault();
@@ -275,10 +380,12 @@
     showError("");
     askButton.disabled = true;
     openChat()
+      .then(previewSettled)
       .then(function (id) {
         if (!id) { askButton.disabled = false; return; }
         var body = new FormData();
         body.append("text", question);
+        body.append("preview", previewBox.checked ? "true" : "false");
         return post("/chat/" + id + "/ask", body).then(function (res) {
           if (restarted(res.status)) { askButton.disabled = false; return; }
           if (!res.ok) {
@@ -294,7 +401,7 @@
         });
       })
       .catch(function () {
-        showError("Could not reach Onca. Is it still running?");
+        showError(UNREACHABLE);
         askButton.disabled = false;
       });
   });
@@ -302,6 +409,7 @@
   // Reopened page: show the turns this chat has answered, and wait for one still running.
   var restored = 0;
   function restore(saved) {
+    if (!chatId) restoring = saved;
     fetch("/chat/" + saved + "/history", { credentials: "same-origin" })
       .then(function (r) {
         if (r.status === 403) { showError(RESTARTED); return null; }
@@ -309,10 +417,11 @@
         return r.ok ? r.json() : null;
       })
       .then(function (data) {
+        restoring = null;
         if (!data) { askButton.disabled = false; return; }
         if (!chatId) {
           chatId = saved;
-          previewBox.checked = !!data.preview;
+          if (!previewSet) previewBox.checked = !!data.preview;
           setNotes(data.notes);
         }
         data.turns.slice(restored).forEach(showTurn);
@@ -335,7 +444,7 @@
           askButton.disabled = false;
         }
       })
-      .catch(function () { askButton.disabled = false; });
+      .catch(function () { restoring = null; askButton.disabled = false; });
   }
 
   var saved = remembered();

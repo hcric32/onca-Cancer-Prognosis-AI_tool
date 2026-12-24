@@ -196,15 +196,15 @@ def draw_comparison(
     return _finish_export(folder, report.written, report.failed, notes, drawn)
 
 
-def draw_tool_spec(tumours: list[str] | None, runs: list[str]) -> ToolSpec:
+def draw_tool_spec(tumours: list[str] | None, reruns: bool) -> ToolSpec:
     tumour: dict[str, Any] = (
         {"type": "null"}
         if tumours is None
         else {"anyOf": [{"type": "string", "enum": tumours}, {"type": "null"}]}
     )
     run: dict[str, Any] = (
-        {"anyOf": [{"type": "string", "enum": runs}, {"type": "null"}]}
-        if runs
+        {"anyOf": [{"type": "string"}, {"type": "null"}]}  # the name is checked when called
+        if reruns
         else {"type": "null"}
     )
     return ToolSpec(

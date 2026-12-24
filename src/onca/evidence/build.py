@@ -36,7 +36,7 @@ from onca.evidence.sensitivity import add_sensitivity
 from onca.evolution.reading import assess_evolution
 from onca.ingest.mutations import MutationSet
 from onca.models import TumourProfile
-from onca.qc import assess_quality, finding_warnings
+from onca.qc import QCVerdict, assess_quality, finding_warnings
 from onca.reference.store import ReferenceStore, compare_results
 from onca.results import AnalysisResults
 from onca.subclonal import backend
@@ -473,8 +473,11 @@ def run_analysis_with_evidence(
     mutations: MutationSet | None = None,
     assay: str = "not_stated",
     user_purity: bool = False,
+    quality: QCVerdict | Literal["assess"] | None = "assess",
 ) -> tuple[AnalysisResults, EvidenceBundle]:
-    """``user_purity``: the profile's purity was given by the user (it wins over the caller's)."""
+    """``user_purity``: the profile's purity was given by the user (it wins over the caller's).
+    ``quality``: a verdict to use instead of assessing ``profile`` (a chat re-run on some
+    chromosomes keeps the whole input's; None when that input was never checked)."""
     collected: dict[str, ToolEvidence | None] = {}
     tool_results: dict[str, ToolResult] = {}
     for t in tools:
@@ -489,7 +492,11 @@ def run_analysis_with_evidence(
         else None
     )
     normalised_type = cancer_type.strip().upper() if cancer_type else None
-    qc = assess_quality(profile, wgd_call if isinstance(wgd_call, bool) else None)
+    qc = (
+        assess_quality(profile, wgd_call if isinstance(wgd_call, bool) else None)
+        if quality == "assess"
+        else quality
+    )
     results = AnalysisResults(
         onca_version=__version__,
         created_at=created_at or datetime.now(UTC).isoformat(timespec="seconds"),

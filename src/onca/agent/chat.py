@@ -40,7 +40,7 @@ from onca.agent.grounding import (
 )
 from onca.agent.index import build_index
 from onca.agent.lookups import Lookups, ToolInputError
-from onca.agent.model import ModelRequest, ToolCall, ToolSpec, strict_json_schema
+from onca.agent.model import ModelRequest, ModelResponse, ToolCall, ToolSpec, strict_json_schema
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.reruns import (
     DiffScope,
@@ -55,22 +55,53 @@ from onca.agent.reruns import (
 from onca.agent.summaries import RefStatus, Value, build_summary, percentile_value, ref_statuses
 from onca.agent.workspace import ChatWorkspace, open_in_browser
 from onca.analysis import params_from_results
+from onca.errors import InsufficientDataError
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.model import EvidenceBundle, param_text
 from onca.evolution.display import GAIN_TIMING_CAVEAT, RESEARCH_LINE, TIMED, evolution_notes
 from onca.evolution.reading import EvolutionReading
 from onca.genome import AUTOSOMES
 from onca.models import TumourProfile
+from onca.precision import display
 from onca.reference.store import PANCAN, ReferenceStore, comparable_features
 from onca.results import AnalysisResults
 from onca.tools.base import Param, Tool
+from onca.tools.genome_state import ploidy_and_baseline
 from onca.tools.registry import default_tools
 
 CHAT_MODEL = "claude-opus-5-5"
 MAX_TOOL_CALLS_PER_TURN = 6
 RERUN_TIMEOUT_S = 300.0
 DEFAULT_TOKEN_BUDGET = 400_000
+# Why a turn has no answer; such a turn is left out of the history (see ChatSession.ask).
+DECLINED = "The model declined to answer this question. It is left out of the rest of this chat."
+CUT_OFF = (
+    "The model's answer was cut off before it was finished, so it is not shown. Try a narrower "
+    "question (one finding or one chromosome)."
+)
+CHAT_TOO_LONG = "This chat has become too long for the model; start a new chat to continue."
+UNUSABLE = "The model's answer could not be used. Please ask again."
 CHROMOSOMES: tuple[str, ...] = (*AUTOSOMES, "X")
+# The evolution paragraph of the prompt for one tumour. A comparison chat has its own
+# (COMPARE_EVOLUTION): it offers no evolution_path tool and allows no evolution wording.
+EVOLUTION_PROMPT = (
+    "When you discuss the evolution path, say which labels are not validated and that "
+    "'what comes next' is exploratory: it is how common each after-doubling event is among "
+    "doubled TCGA tumours of the type, not a prediction for this tumour; never give "
+    "treatment advice.\n"
+    """The <analysis> JSON has an `evolution` list;
+evolution_path() gives each event's label, badge and reason and, for after-doubling events
+the tumour lacks, the exploratory share of doubled TCGA tumours of the type that have each event
+(prevalence in the cohort, not a prediction for this tumour), with numbers as {slots}.
+The evolution summary and evolution_path() also say how this tumour differs from doubled TCGA
+tumours of its type: timing unlike the type ({...evolution.departure.<event>}), events whose
+timing matches the type ({...evolution.tier.<event>}) and events uncommon in the type
+({...evolution.prevalence.<event>}). Each slot's text gives the type's share and its n but not
+the event, so insert departure, tier and prevalence slots directly after their own arm or gene
+name, as in "8q ({evolution.departure.8q_gain})". Describe these comparisons with TCGA as
+listed; never interpret what a difference means for the tumour.
+"""
+)
 CHAT_SYSTEM = (
     """\
 You are Onca's analysis assistant. Onca is research software that analyses a tumour's
@@ -116,22 +147,8 @@ in that answer, citing the measured value {qc.<check id>} where it helps. If qua
 were not run, say so rather than implying the input is good.
 
 """
-    "When you discuss the evolution path, say which labels are not validated and that "
-    "'what comes next' is exploratory: it is how common each after-doubling event is among "
-    "doubled TCGA tumours of the type, not a prediction for this tumour; never give "
-    "treatment advice.\n"
-    """The <analysis> JSON has an `evolution` list;
-evolution_path() gives each event's label, badge and reason and, for after-doubling events
-the tumour lacks, the exploratory share of doubled TCGA tumours of the type that have each event
-(prevalence in the cohort, not a prediction for this tumour), with numbers as {slots}.
-The evolution summary and evolution_path() also say how this tumour differs from doubled TCGA
-tumours of its type: timing unlike the type ({...evolution.departure.<event>}), events whose
-timing matches the type ({...evolution.tier.<event>}) and events uncommon in the type
-({...evolution.prevalence.<event>}). Each slot's text gives the type's share and its n but not
-the event, so insert departure, tier and prevalence slots directly after their own arm or gene
-name, as in "8q ({evolution.departure.8q_gain})". Describe these comparisons with TCGA as
-listed; never interpret what a difference means for the tumour.
-
+    + EVOLUTION_PROMPT
+    + """
 The draw tool, when offered, writes figures to disk and opens them; you never see the images.
 Say what was drawn only from the draw result's `figures`, `zoom` and `options`. Never claim
 a style change that is not in `options`. If the tool refused a request, say in words which
@@ -154,8 +171,9 @@ evidence is unavailable, say so and answer from the summary.
 
 Formatting rules that Onca checks mechanically (a claim that breaks them is removed):
 - Each claim is a single line of plain ASCII English.
-- Put a space or ordinary punctuation (. , ; : ) between a {slot} and the text around it,
-  never letters or digits directly against it.
+- Put a space before every {slot}, or an opening bracket that follows a space, as in
+  "ploidy ({ploidy.ploidy})"; after it put a space, or closing punctuation (. , ; : ) and then
+  a space. Never put letters, digits, hyphens or slashes directly against a slot.
 - An evolution label slot ({...evolution.label.<event>}) reads only "before doubling",
   "after doubling" or "present", so put it directly after its own arm or gene name, as in
   "3q ({evolution.label.3q_gain})"; never list label slots on their own.
@@ -165,6 +183,21 @@ Formatting rules that Onca checks mechanically (a claim that breaks them is remo
 """
 )
 
+
+# Notes on a re-run of some chromosomes (sent to the model and shown on the run card).
+NO_AUTOSOMES = (
+    "A re-run needs at least one autosome: ploidy, the baseline and the calls are measured on "
+    "the autosomes. For chromosome X alone, use the original analysis."
+)
+WGD_NOT_RERUN = "Whole-genome doubling was not re-run: the method needs the whole genome."
+SUBSET_MEASURES = (
+    "Genome-wide shares, scores and counts in this re-run cover only the re-run chromosomes, "
+    "so they cannot be compared with the original's."
+)
+PLOIDY_HELD = (
+    "Gains and losses are called against the original analysis's ploidy and baseline, not ones "
+    "estimated from the re-run chromosomes alone; the re-run lists that ploidy as supplied."
+)
 
 # A timing value of one event: its label, a departure from its type's tier, or its type's tier.
 _TIMING_VALUE = re.compile(r"evolution\.(?:label|departure|tier)\.(.+)")
@@ -226,6 +259,7 @@ class RunCard(BaseModel):
     # {slot} replaced by its display text.
     diff: dict[str, Any] | None
     tumours: list[str] = []  # comparison: the letter keys re-run
+    note: str = ""  # what was left out or held fixed, as the model was told
 
 
 class DrawingCard(BaseModel):
@@ -292,7 +326,8 @@ def rerun_tool_spec(tool_names: list[str]) -> ToolSpec:
             "{parameter, value} using the keys of `onca params show` (for example "
             "gene.amp_ploidy_factor, arm.altered_fraction, wgd.fraction); each must be within "
             "its range. The result lists what changed. Set chromosomes to null for the whole "
-            "genome; CIN signatures only run on the whole genome. Set ploidy, tools, settings "
+            "genome; CIN signatures and whole-genome doubling only run on the whole genome, and a "
+            "subset keeps the original ploidy unless you set one. Set ploidy, tools, settings "
             "and tumour to null to keep the defaults."
         ),
         input_schema={
@@ -355,13 +390,15 @@ def _tumour_prop(tumours: list[str] | None) -> dict[str, Any]:
     return {"anyOf": [{"type": "string", "enum": tumours}, {"type": "null"}]}
 
 
-def _run_prop(runs: list[str]) -> dict[str, Any]:
-    if not runs:
+def _run_prop(reruns: bool) -> dict[str, Any]:
+    """A re-run's name, checked when the tool is called. The names are not listed here: the
+    tools must stay the same for a whole chat, or the model's earlier thinking is refused."""
+    if not reruns:
         return {"type": "null"}
-    return {"anyOf": [{"type": "string", "enum": runs}, {"type": "null"}]}
+    return {"anyOf": [{"type": "string"}, {"type": "null"}]}
 
 
-def evidence_tool_spec(tumours: list[str] | None, runs: list[str]) -> ToolSpec:
+def evidence_tool_spec(tumours: list[str] | None, reruns: bool) -> ToolSpec:
     return ToolSpec(
         name="evidence",
         description=(
@@ -376,7 +413,7 @@ def evidence_tool_spec(tumours: list[str] | None, runs: list[str]) -> ToolSpec:
             "properties": {
                 "finding": {"type": "string"},
                 "tumour": _tumour_prop(tumours),
-                "run": _run_prop(runs),
+                "run": _run_prop(reruns),
             },
             "required": ["finding", "tumour", "run"],
             "additionalProperties": False,
@@ -384,7 +421,7 @@ def evidence_tool_spec(tumours: list[str] | None, runs: list[str]) -> ToolSpec:
     )
 
 
-def chromosome_tool_spec(tumours: list[str] | None, runs: list[str]) -> ToolSpec:
+def chromosome_tool_spec(tumours: list[str] | None, reruns: bool) -> ToolSpec:
     return ToolSpec(
         name="chromosome",
         description=(
@@ -396,7 +433,7 @@ def chromosome_tool_spec(tumours: list[str] | None, runs: list[str]) -> ToolSpec
             "properties": {
                 "chromosome": {"type": "string", "enum": list(CHROMOSOMES)},
                 "tumour": _tumour_prop(tumours),
-                "run": _run_prop(runs),
+                "run": _run_prop(reruns),
             },
             "required": ["chromosome", "tumour", "run"],
             "additionalProperties": False,
@@ -417,19 +454,37 @@ def evolution_tool_spec() -> ToolSpec:
     )
 
 
+def held_ploidy(
+    profile: TumourProfile, chromosomes: list[str], ploidy: float | None
+) -> float | None:
+    """The whole input's own ploidy, when a re-run must be held to it: no ploidy was asked for
+    or supplied with the input, and `chromosomes` leaves autosomes out. Estimated from the kept
+    segments instead, a gained or lost chromosome would become its own baseline and read as
+    neutral. None when nothing needs holding."""
+    if ploidy is not None or profile.ploidy is not None or set(AUTOSOMES) <= set(chromosomes):
+        return None
+    try:
+        return ploidy_and_baseline(profile)[0]
+    except InsufficientDataError:
+        return None
+
+
 def derive_profile(
     profile: TumourProfile, chromosomes: list[str], ploidy: float | None
 ) -> TumourProfile:
+    """The input cut to `chromosomes`, with `ploidy` if given, else its supplied ploidy, else
+    (for a subset) the whole input's own (see held_ploidy)."""
     keep = set(chromosomes)
     segments = tuple(s for s in profile.segments if s.chromosome in keep)
     if not segments:
         raise ChatToolError("None of the requested chromosomes are in the input.")
     transform = json.dumps({"chromosomes": sorted(keep), "ploidy": ploidy}, sort_keys=True)
     tag = hashlib.sha256(transform.encode()).hexdigest()[:8]
+    held = held_ploidy(profile, chromosomes, ploidy)
     return profile.model_copy(
         update={
             "segments": segments,
-            "ploidy": ploidy if ploidy is not None else profile.ploidy,
+            "ploidy": next((p for p in (ploidy, profile.ploidy, held) if p is not None), None),
             "input_sha256": hashlib.sha256(f"{profile.input_sha256}:{tag}".encode()).hexdigest(),
         }
     )
@@ -442,7 +497,40 @@ def _tool_result(call_id: str, content: str, *, error: bool = False) -> dict[str
     return block
 
 
+class _TurnDropped(Exception):
+    """The model gave no usable answer: the turn leaves the history and `result` is shown."""
+
+    def __init__(self, result: TurnResult) -> None:
+        super().__init__()
+        self.result = result
+
+
+def _unusable(response: ModelResponse) -> str | None:
+    """Why a response is neither an answer nor a complete set of tool calls, else None. The
+    reason to stop is read before the content: a cut-off or declined response can hold tool
+    calls that must not run."""
+    if response.stop_reason == "refusal":
+        return DECLINED
+    if response.stop_reason == "max_tokens":
+        return CUT_OFF
+    if response.stop_reason == "model_context_window_exceeded":
+        return CHAT_TOO_LONG
+    if response.stop_reason == "tool_use" and response.tool_calls:
+        return None
+    if response.stop_reason != "end_turn" or response.tool_calls:
+        return UNUSABLE
+    try:
+        ChatAnswer.model_validate_json(response.text)
+    except ValidationError:
+        return UNUSABLE
+    return None
+
+
 class ChatSession:
+    # What the last question made on this machine and the tokens it used, also when it failed.
+    last_local = TurnLocal()
+    last_tokens: tuple[int, int] = (0, 0)
+
     def __init__(
         self,
         results: AnalysisResults,
@@ -497,18 +585,20 @@ class ChatSession:
         return self.profile is not None
 
     def _tool_specs(self) -> list[ToolSpec]:
+        """The tools offered. The same for every request of a chat, so never dependent on what
+        has happened in it (such as the re-runs made so far)."""
         specs: list[ToolSpec] = []
         if self.can_rerun:
             specs.append(rerun_tool_spec(self._tool_names))
         if self.reference is not None:
             specs.append(compare_tool_spec([*self.reference.cancer_types(), PANCAN]))
-        if self.bundle is not None or self.runs:
-            specs.append(evidence_tool_spec(None, list(self.runs)))
-            specs.append(chromosome_tool_spec(None, list(self.runs)))
+        if self.bundle is not None or self.can_rerun:
+            specs.append(evidence_tool_spec(None, self.can_rerun))
+            specs.append(chromosome_tool_spec(None, self.can_rerun))
         if self.results.evolution is not None:
             specs.append(evolution_tool_spec())
-        if self.results_path is not None or self.runs:
-            specs.append(draw_tool_spec(None, list(self.runs)))
+        if self.results_path is not None or self.can_rerun:
+            specs.append(draw_tool_spec(None, self.can_rerun))
         return specs
 
     def _context(self) -> GroundingContext:
@@ -618,7 +708,7 @@ class ChatSession:
         # never forwarded (the same guard as ComparisonSession._evidence_lookup).
         args = LookupArgs.model_validate(call.input)
         if args.run is None and self.bundle is None:
-            if not self.runs:
+            if not self.can_rerun:
                 return None
             raise ToolInputError("The original analysis has no evidence; name a run.")
         bundle = self._run_bundle(args.run, None) if args.run is not None else self.bundle
@@ -645,9 +735,14 @@ class ChatSession:
         ref_status = dict(self.ref_status)
         look_values = dict(self.lookups.values)
         look_status = dict(self.lookups.ref_status)
+        runs = dict(self.runs)
+        self.last_local, self.last_tokens = TurnLocal(), (0, 0)
         try:
             return self._ask(text)
-        except BaseException:
+        except BaseException as exc:
+            # A turn without a usable answer never stays in the history: the API would keep
+            # declining a chat that holds a declined question, and rejects a tool call that has
+            # no result.
             del self.messages[n_messages:]
             self.values.clear()
             self.values.update(values)
@@ -657,13 +752,19 @@ class ChatSession:
             self.lookups.values.update(look_values)
             self.lookups.ref_status.clear()
             self.lookups.ref_status.update(look_status)
+            # The history no longer mentions this turn's re-runs. Their folders and numbers
+            # stay: the caller shows last_local, and the next re-run takes the next number.
+            self.runs.clear()
+            self.runs.update(runs)
+            if isinstance(exc, _TurnDropped):
+                return exc.result
             raise
 
     def _ask(self, text: str) -> TurnResult:
         self.gate.screen_user_text("chat", text)
         self._evolution_used = False
         notes: list[str] = []
-        local = TurnLocal()  # this turn's files and cards only
+        local = self.last_local  # this turn's files and cards only
         audit_ids: list[str] = []
         if self.tokens_used >= self.token_budget:
             notes.append("The session's token budget is used up; start a new chat to continue.")
@@ -672,6 +773,7 @@ class ChatSession:
             )
         self.messages.append({"role": "user", "content": text})
         calls_made = 0
+        retried = False
         for _round in range(MAX_TOOL_CALLS_PER_TURN + 2):
             if _round > 0 and self.tokens_used >= self.token_budget:
                 notes.append("The session's token budget is used up; start a new chat to continue.")
@@ -690,12 +792,23 @@ class ChatSession:
             audit_ids.append(sent.audit_id)
             response = sent.response
             self.tokens_used += response.input_tokens + response.output_tokens
-            self.messages.append({"role": "assistant", "content": response.assistant_content})
-            if response.stop_reason == "refusal":
-                notes.append("The model declined to answer this question.")
-                return TurnResult(
-                    claims=[], removed=[], notes=notes, audit_ids=audit_ids, **local.fields()
+            tokens_in, tokens_out = self.last_tokens
+            self.last_tokens = (
+                tokens_in + response.input_tokens,
+                tokens_out + response.output_tokens,
+            )
+            why = _unusable(response)
+            if why in (CUT_OFF, UNUSABLE) and not retried:
+                retried = True  # agent design section 7: the same request once more
+                continue
+            if why is not None:
+                notes.append(why)
+                raise _TurnDropped(
+                    TurnResult(
+                        claims=[], removed=[], notes=notes, audit_ids=audit_ids, **local.fields()
+                    )
                 )
+            self.messages.append({"role": "assistant", "content": response.assistant_content})
             if response.tool_calls:
                 blocks: list[dict[str, Any]] = []
                 for call in response.tool_calls:
@@ -710,16 +823,15 @@ class ChatSession:
                             notes.append(message)
                         continue
                     calls_made += 1
-                    blocks.append(self._run_call(call, notes, local))
+                    block = self._run_call(call, notes, local)
+                    if call.name == "rerun_analysis" and block.get("is_error"):
+                        note = f"A re-run was not done: {block['content']}"
+                        if note not in notes:
+                            notes.append(note)
+                    blocks.append(block)
                 self.messages.append({"role": "user", "content": blocks})
                 continue
-            try:
-                answer = ChatAnswer.model_validate_json(response.text)
-            except ValidationError:
-                notes.append("The model's answer could not be used.")
-                return TurnResult(
-                    claims=[], removed=[], notes=notes, audit_ids=audit_ids, **local.fields()
-                )
+            answer = ChatAnswer.model_validate_json(response.text)
             claims = [
                 Claim(section="answer", kind=c.kind, text=c.text, citations=c.citations)
                 for c in answer.claims
@@ -778,8 +890,10 @@ class ChatSession:
         *,
         cancer_type: str | None,
         original: AnalysisResults,
+        keep_quality: bool = False,
     ) -> tuple[AnalysisResults, EvidenceBundle]:
-        """``original``: the saved analysis being re-run (its mutation-file state is kept)."""
+        """``original``: the saved analysis being re-run (its mutation-file state is kept).
+        ``keep_quality``: use its input-quality verdict (the checks read the whole input)."""
         evidence = original.subclonal
         pool = ThreadPoolExecutor(max_workers=1)
         future = pool.submit(
@@ -791,6 +905,7 @@ class ChatSession:
             params=params,
             sensitivity=True,
             user_purity=evidence is not None and evidence.purity_source == "user",
+            quality=original.qc if keep_quality else "assess",
         )
         try:
             rerun, bundle = future.result(timeout=RERUN_TIMEOUT_S)
@@ -815,7 +930,14 @@ class ChatSession:
         chromosomes = list(CHROMOSOMES) if args.chromosomes is None else args.chromosomes
         tools = [t for t in self.tools_factory() if args.tools is None or t.name in args.tools]
         whole_genome = set(chromosomes) == set(CHROMOSOMES)
+        if not set(chromosomes) & set(AUTOSOMES):
+            raise ChatToolError(NO_AUTOSOMES)
         notes_for_model: list[str] = []
+        if not set(AUTOSOMES) <= set(chromosomes):
+            if any(t.name == "wgd" for t in tools):
+                tools = [t for t in tools if t.name != "wgd"]
+                notes_for_model.append(WGD_NOT_RERUN)
+            notes_for_model.append(SUBSET_MEASURES)
         if not whole_genome and any(t.name == "cin_signatures" for t in tools):
             tools = [t for t in tools if t.name != "cin_signatures"]
             notes_for_model.append(
@@ -827,7 +949,7 @@ class ChatSession:
                 "whole-genome reference distributions."
             )
         if not tools:
-            raise ChatToolError("No tools left to run.")
+            raise ChatToolError(" ".join(["No tools left to run.", *notes_for_model]))
         return chromosomes, whole_genome, tools, notes_for_model
 
     def _setting_slots(self, name: str, settings: list[SettingItem]) -> dict[str, str]:
@@ -855,6 +977,9 @@ class ChatSession:
         params = settings_params(args.settings or [], params_from_results(self.results))
         chromosomes, whole_genome, tools, notes_for_model = self._rerun_tools(args)
         derived = derive_profile(self.profile, chromosomes, args.ploidy)
+        held = held_ploidy(self.profile, chromosomes, args.ploidy)
+        if held is not None:
+            notes_for_model.append(PLOIDY_HELD)
         # Reference distributions are whole-genome: only a whole-genome re-run is ranked.
         rerun, rerun_bundle = self._run_with_timeout(
             derived,
@@ -863,6 +988,7 @@ class ChatSession:
             params,
             cancer_type=self.results.cancer_type,
             original=self.results,
+            keep_quality=not set(AUTOSOMES) <= set(chromosomes),
         )
         name = f"x{self._reruns + 1}"
         folder = self.workspace.run_dir(name)
@@ -908,6 +1034,8 @@ class ChatSession:
         note = " ".join(notes_for_model)
         scope = "whole genome" if whole_genome else "chromosomes " + ", ".join(chromosomes)
         ploidy = "" if args.ploidy is None else f", ploidy set to {args.ploidy:g}"
+        if held is not None:
+            ploidy = f", ploidy held at the original {display('ploidy', held)}"
         changed = f", {len(shown)} setting(s) changed" if shown else ""
         notes.append(f"Ran an exploratory re-analysis ({scope}{ploidy}{changed}).")
         local.runs.append(
@@ -917,6 +1045,7 @@ class ChatSession:
                 scope=scope,
                 settings=fill_slots(shown, self.values),
                 diff=fill_slots(diff, self.values),
+                note=note,
             )
         )
         return json.dumps(

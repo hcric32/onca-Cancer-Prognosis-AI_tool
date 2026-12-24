@@ -95,7 +95,7 @@ class ChatHandle:
     name: str
     session: ChatSession
     audit: AuditLog
-    preview: bool
+    preview: bool  # read before every request: ChatHandle.preview may change mid-question
     rerun_off: str | None
     notes: list[str]
     busy: threading.Lock = field(default_factory=threading.Lock)
@@ -168,15 +168,19 @@ class ChatRegistry:
         with self._lock:
             return self._chats[chat_id]
 
-    def _gate(self, preview: bool, holder: list[ChatHandle]) -> tuple[EgressGate, AuditLog]:
+    def _gate(self, holder: list[ChatHandle]) -> tuple[EgressGate, AuditLog]:
         def confirm(request: ModelRequest) -> bool:
-            job = holder[0].job if holder else None
+            if not holder:
+                return False
+            if not holder[0].preview:
+                return True
+            job = holder[0].job
             if job is None:
                 return False
             return job.wait_for_decision(request.model_dump(mode="json"), PREVIEW_TIMEOUT_S)
 
         audit = AuditLog(default_audit_dir())
-        return EgressGate(make_adapter(), audit, confirm=confirm if preview else None), audit
+        return EgressGate(make_adapter(), audit, confirm=confirm), audit
 
     def _register(self, handle: ChatHandle, holder: list[ChatHandle]) -> ChatHandle:
         holder.append(handle)
@@ -195,7 +199,7 @@ class ChatRegistry:
         except ReferenceDataError as exc:
             raise ChatOpenError(f"Reference problem: {exc}") from exc
         holder: list[ChatHandle] = []
-        gate, audit = self._gate(preview, holder)
+        gate, audit = self._gate(holder)
         protect_client_names(self.settings, entry.name, gate)
         try:
             setup = single_session(
@@ -239,7 +243,7 @@ class ChatRegistry:
             raise ChatOpenError(str(exc)) from exc
         inputs: dict[str, Path] = {}
         holder: list[ChatHandle] = []
-        gate, audit = self._gate(preview, holder)
+        gate, audit = self._gate(holder)
         for ref in cf.tumours:
             folder = tumour_input_name(self.settings, entry.name, ref.results, ref.label)
             protect_client_names(self.settings, folder, gate)
@@ -320,6 +324,9 @@ def run_turn(handle: ChatHandle, question: str, job: Job) -> dict[str, Any]:
             view = TurnView(question=question, problem=f"Audit problem: {snap.audit_failure(exc)}")
         else:
             view = _view(handle, question, turn)
+        if view.problem is not None:  # what was used and made before the problem still counts
+            view.tokens_in, view.tokens_out = handle.session.last_tokens
+            view.notes = list(handle.session.last_local.files)
         handle.history.append(view)
         return view.model_dump(mode="json")
     finally:

@@ -92,7 +92,13 @@ def test_chat_depth_eval(tmp_path: Path) -> None:
             record["error"] = type(exc).__name__
         if turn is None:
             checks = dict.fromkeys(
-                ("used_tool", "cited_lookup", "nothing_removed_for_rules", "closing_line_ok"),
+                (
+                    "answered",
+                    "used_tool",
+                    "cited_lookup",
+                    "nothing_removed_for_rules",
+                    "closing_line_ok",
+                ),
                 False,
             )
         else:

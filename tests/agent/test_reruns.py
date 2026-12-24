@@ -34,6 +34,8 @@ from onca.agent.workspace import ChatWorkspace
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import write_bundle
 from onca.evidence.model import Finding
+from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
+from onca.models import TumourProfile
 from onca.results import read_results, write_results
 from onca.tools.registry import default_tools
 from tests.agent.support import answer_json
@@ -506,19 +508,76 @@ def test_original_lookup_still_not_exploratory(tmp_path: Path) -> None:
     assert out["values"] and not any(s.values[v].exploratory for v in out["values"])
 
 
-def test_run_enum_lists_runs_and_is_required(tmp_path: Path) -> None:
+@pytest.mark.parametrize("bundle", [True, False])
+def test_tools_stay_the_same_after_a_rerun(tmp_path: Path, bundle: bool) -> None:
+    # The API ties the model's thinking to `system` and `tools`: a later request that changes
+    # them can be refused.
     s, fake = amp6_session(
         tmp_path,
-        [tool_response([AMP_RERUN]), text_response(answer_json())],
+        [tool_response([AMP_RERUN]), text_response(answer_json()), text_response(answer_json())],
+        bundle=bundle,
     )
     s.ask("go")
-    for spec in fake.requests[0].tools:
-        if spec.name in ("evidence", "chromosome"):
-            assert spec.input_schema["properties"]["run"] == {"type": "null"}
-            assert "run" in spec.input_schema["required"]
-    s2 = {t.name: t for t in s._tool_specs()}
-    run = s2["evidence"].input_schema["properties"]["run"]
-    assert run["anyOf"][0]["enum"] == ["x1"]
+    s.ask("again")
+    assert list(s.runs) == ["x1"]
+    first, *later = fake.requests
+    assert [r.tools for r in later] == [first.tools] * 2
+    assert [r.system for r in later] == [first.system] * 2
+    tools = {t.name: t.input_schema for t in first.tools}
+    for name in ("evidence", "chromosome", "draw"):
+        assert tools[name]["properties"]["run"] == {"anyOf": [{"type": "string"}, {"type": "null"}]}
+        assert "run" in tools[name]["required"]
+
+
+def test_a_rerun_that_fails_is_shown_to_the_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*a: object, **k: object) -> None:
+        raise RuntimeError("C:/secret/path")
+
+    monkeypatch.setattr("onca.agent.chat.run_analysis_with_evidence", boom)
+    s, fake = amp6_session(tmp_path, [tool_response([AMP_RERUN]), text_response(answer_json())])
+    turn = s.ask("go")
+    assert error_of(fake) == "The re-analysis failed (RuntimeError)."
+    assert turn.notes == ["A re-run was not done: The re-analysis failed (RuntimeError)."]
+
+
+def test_a_failed_turn_takes_its_rerun_out_of_the_chat_but_reports_it(tmp_path: Path) -> None:
+    def fail(request: object) -> ModelResponse:
+        raise ModelError("server", "down")
+
+    s, _ = amp6_session(
+        tmp_path,
+        [
+            tool_response([AMP_RERUN]),
+            fail,
+            tool_response([AMP_RERUN]),
+            text_response(answer_json()),
+        ],
+    )
+    with pytest.raises(ModelError):
+        s.ask("go")
+    assert s.runs == {} and s.messages == []
+    [line] = s.last_local.files
+    assert line.startswith("Re-run x1 saved in ")
+    assert [r.name for r in s.ask("go").runs] == ["x2"]  # x1's folder is kept, so not reused
+    assert list(s.runs) == ["x2"]
+
+
+def test_a_run_that_was_not_made_is_refused(tmp_path: Path) -> None:
+    s, fake = amp6_session(
+        tmp_path,
+        [
+            tool_response([lookup_call(run="x1")]),
+            tool_response([lookup_call()]),
+            text_response(answer_json()),
+        ],
+        bundle=False,
+    )
+    s.ask("go")
+    assert last_result(fake, 1)["is_error"] is True
+    assert last_result(fake, 1)["content"] == "No such run 'x1'. Runs so far: none."
+    assert "has no evidence" in last_result(fake, 2)["content"]
 
 
 def test_run_lookup_works_without_original_evidence(tmp_path: Path) -> None:
@@ -641,3 +700,110 @@ def test_rerun_says_subclonal_not_recomputed(tmp_path: Path, given: bool, want: 
     assert saved.subclonal is None and sd.state(saved) == want
     if given:
         assert sd.subclonal_lines(saved) == [sd.NOT_RECOMPUTED]
+
+
+# --- a chromosome subset keeps the original baseline (CHAT-01) ------------------------------
+
+
+def one_altered(
+    chromosome: str, total: float, major: float, minor: float, ploidy: float | None = None
+) -> TumourProfile:
+    """Every autosome at 1+1 but one, whole, at the given copy number."""
+    specs = [
+        (c, 1, chromosome_length(GenomeBuild.GRCH38, c))
+        + ((total, major, minor) if c == chromosome else (2.0, 1.0, 1.0))
+        for c in (*AUTOSOMES, "X")
+    ]
+    return make_profile(specs, ploidy=ploidy)
+
+
+def profile_session(
+    tmp_path: Path, profile: TumourProfile, responses: list[ModelResponse]
+) -> tuple[ChatSession, FakeModel]:
+    results, evidence = run_analysis_with_evidence(profile, default_tools(FakeBackend()))
+    fake = FakeModel(responses)
+    session = ChatSession(
+        results,
+        EgressGate(fake, AuditLog(tmp_path / "audit")),
+        profile=profile,
+        tools_factory=lambda: default_tools(FakeBackend()),
+        bundle=evidence,
+        workspace=ChatWorkspace(tmp_path / "data", "sess"),
+    )
+    return session, fake
+
+
+@pytest.mark.parametrize(
+    ("chromosome", "cn", "gene", "call"),
+    [("8", (3.0, 2.0, 1.0), "gene:MYC", "gain"), ("17", (1.0, 1.0, 0.0), "gene:TP53", "loss")],
+)
+@pytest.mark.parametrize("supplied", [None, 2.0])
+def test_subset_rerun_keeps_calls_of_a_wholly_altered_chromosome(
+    tmp_path: Path,
+    chromosome: str,
+    cn: tuple[float, float, float],
+    gene: str,
+    call: str,
+    supplied: float | None,
+) -> None:
+    s, fake = profile_session(
+        tmp_path,
+        one_altered(chromosome, *cn, ploidy=supplied),
+        [
+            tool_response([rerun(chromosomes=[chromosome])]),
+            tool_response([lookup_call(finding=gene, run="x1")]),
+            text_response(answer_json()),
+        ],
+    )
+    turn = s.ask("go")
+    sent = json.loads(last_result(fake, 1)["content"])
+    # Nothing but the chromosomes changed, so no call may change.
+    assert sent["diff"]["calls_changed"] == [] and sent["diff"]["borderline_changed"] == []
+    assert "ploidy" not in [m["finding"] for m in sent["diff"]["values_moved"]]
+    saved = read_results(s.runs["x1"].tumours[None])
+    assert "wgd" not in saved.tool_results  # defined on the whole genome, as CIN is
+    assert saved.qc == s.results.qc  # the input's quality, not that of a slice of it
+    assert "Whole-genome doubling was not re-run" in sent["note"]
+    assert "cannot be compared with the original's" in sent["note"]
+    assert turn.runs[0].note == sent["note"]
+    evidence = json.loads(last_result(fake, 2)["content"])
+    assert evidence["call"] == call
+    held = "against the original analysis's ploidy" in sent["note"]
+    assert held is (supplied is None)
+    assert any("ploidy held at the original" in n for n in turn.notes) is held
+
+
+def test_subset_rerun_uses_a_ploidy_the_user_sets(tmp_path: Path) -> None:
+    s, fake = profile_session(
+        tmp_path,
+        one_altered("8", 4.0, 3.0, 1.0),
+        [tool_response([rerun(chromosomes=["8"], ploidy=4.0)]), text_response(answer_json())],
+    )
+    turn = s.ask("go")
+    assert {"finding": "gene:MYC", "before": "gain", "after": "neutral"} in diff_of(fake)[
+        "calls_changed"
+    ]
+    assert any("ploidy set to 4" in n for n in turn.notes)
+
+
+def test_whole_genome_rerun_still_estimates_its_ploidy(tmp_path: Path) -> None:
+    s, fake = profile_session(
+        tmp_path,
+        one_altered("8", 4.0, 3.0, 1.0),
+        [tool_response([rerun()]), text_response(answer_json())],
+    )
+    s.ask("go")
+    saved = read_results(s.runs["x1"].tumours[None])
+    assert saved.tool_results["ploidy"].data["ploidy_source"] == "segments"
+    assert saved.tool_results["wgd"].data == s.results.tool_results["wgd"].data
+    assert diff_of(fake)["note"] == "No call, borderline flag or value changed."
+
+
+def test_chromosome_x_alone_is_refused_with_the_reason(tmp_path: Path) -> None:
+    s, fake = profile_session(
+        tmp_path,
+        one_altered("8", 4.0, 3.0, 1.0),
+        [tool_response([rerun(chromosomes=["X"])]), text_response(answer_json())],
+    )
+    s.ask("go")
+    assert "at least one autosome" in error_of(fake) and s.runs == {}

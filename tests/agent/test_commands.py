@@ -275,6 +275,7 @@ def test_chat_second_round_audit_failure_says_earlier_requests_were_sent(
     )
     assert "Earlier requests" in out.output and "was not sent" in out.output
     assert "Nothing was sent" not in out.output
+    assert "Re-run x1 saved in " in out.output  # it finished before the failure
 
 
 def test_chat_unrecorded_outcome_says_request_was_sent(

@@ -24,6 +24,8 @@ from onca.agent.chat import (
     CHAT_MODEL,
     CHAT_SYSTEM,
     DEFAULT_TOKEN_BUDGET,
+    EVOLUTION_PROMPT,
+    PLOIDY_HELD,
     ChatSession,
     ChatToolError,
     LookupArgs,
@@ -34,6 +36,7 @@ from onca.agent.chat import (
     derive_profile,
     drawing_card,
     evidence_tool_spec,
+    held_ploidy,
     rerun_tool_spec,
 )
 from onca.agent.draw import (
@@ -92,6 +95,7 @@ from onca.evidence.bundle import write_bundle
 from onca.evidence.explain import margin_kind
 from onca.evidence.model import EvidenceBundle
 from onca.evolution.reading import EvolutionReading
+from onca.genome import AUTOSOMES
 from onca.models import TumourProfile
 from onca.precision import Kind, display, display_difference, kind_of_basis
 from onca.results import AnalysisResults, write_results
@@ -126,6 +130,16 @@ borderline. compare_finding(finding, pair) gives one finding's verdict and both 
 evidence; evidence() and chromosome() take a tumour key. Say what differs, never how or when
 it arose: no evolution, clonality, acquisition or origin wording. Measured values have a
 difference, never a verdict.
+"""
+COMPARE_EVOLUTION = """\
+Each tumour's summary has an `evolution` list: timing labels against genome doubling
+({...evolution.label.<event>}), and how the tumour differs from doubled TCGA tumours of its type:
+timing unlike the type ({...evolution.departure.<event>}), events whose timing matches the type
+({...evolution.tier.<event>}) and events uncommon in the type ({...evolution.prevalence.<event>}).
+Insert each of these slots directly after its own arm or gene name, as in
+"8q ({A:evolution.departure.8q_gain})", say which labels are not validated, and never interpret
+what a difference means for the tumour. Call them timing labels: a claim that uses the word
+evolution is removed in this chat. Never give treatment advice.
 """
 
 
@@ -417,7 +431,7 @@ class ComparisonSession(ChatSession):
             glossary=self.glossary,
         )
         self.system = (
-            CHAT_SYSTEM
+            CHAT_SYSTEM.replace(EVOLUTION_PROMPT, COMPARE_EVOLUTION)
             + COMPARE_SYSTEM
             + "\n<analysis>\n"
             + payload.model_dump_json()
@@ -504,14 +518,14 @@ class ComparisonSession(ChatSession):
     def _tool_specs(self) -> list[ToolSpec]:
         keys = [t.key for t in self.tumours]
         specs = [
-            evidence_tool_spec(keys, list(self.runs)),
-            chromosome_tool_spec(keys, list(self.runs)),
+            evidence_tool_spec(keys, self.can_rerun),
+            chromosome_tool_spec(keys, self.can_rerun),
             compare_tool_spec(list(self._pairs)),
         ]
         if self.can_rerun:
             specs.append(compare_rerun_tool_spec(keys, self._tool_names))
-        if self.comparison_path is not None or self.runs:
-            specs.append(draw_tool_spec(keys, list(self.runs)))
+        if self.comparison_path is not None or self.can_rerun:
+            specs.append(draw_tool_spec(keys, self.can_rerun))
         return specs
 
     def _draw(self, args: DrawArgs, notes: list[str], local: TurnLocal) -> str:
@@ -883,6 +897,9 @@ class ComparisonSession(ChatSession):
             for k in keys
         }
         chromosomes, whole_genome, tools, notes_for_model = self._rerun_tools(args)
+        held = {k: held_ploidy(self._profiles[k], chromosomes, args.ploidy) for k in keys}
+        if any(p is not None for p in held.values()):
+            notes_for_model.append(PLOIDY_HELD)
         made: dict[str, tuple[AnalysisResults, EvidenceBundle]] = {}
         for k in keys:
             t = self._by_key[k]
@@ -894,6 +911,7 @@ class ComparisonSession(ChatSession):
                 params[k],
                 cancer_type=t.results.cancer_type,
                 original=t.results,
+                keep_quality=not set(AUTOSOMES) <= set(chromosomes),
             )
         name = f"x{self._reruns + 1}"
         run_dir = self.workspace.run_dir(name)
@@ -980,6 +998,9 @@ class ComparisonSession(ChatSession):
             )
         scope = "whole genome" if whole_genome else "chromosomes " + ", ".join(chromosomes)
         ploidy = "" if args.ploidy is None else f", ploidy set to {args.ploidy:g}"
+        at = [f"{k} {display('ploidy', p)}" for k, p in held.items() if p is not None]
+        if at:
+            ploidy = f", ploidy held at the original ({', '.join(at)})"
         changed = f", {len(shown)} setting(s) changed" if shown else ""
         notes.append(
             f"Ran an exploratory re-analysis of tumour {', '.join(keys)} "
@@ -1014,6 +1035,7 @@ class ComparisonSession(ChatSession):
                 settings=fill_slots(shown, self.values),
                 diff=fill_slots(out.model_dump(mode="json"), self.values),
                 tumours=list(keys),
+                note=out.note,
             )
         )
         return out.model_dump_json()

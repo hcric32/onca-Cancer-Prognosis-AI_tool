@@ -16,6 +16,7 @@ from onca.evidence.bundle import write_bundle
 from onca.results import write_results
 from onca.tools.registry import default_tools
 from onca.ui.jobs import Job, JobStore
+from onca.ui.routes_analyse import INPUTS_NOT_KEPT, NAMES_NOT_SAVED
 from tests.helpers import busy_profile
 from tests.test_cli import write_segments
 
@@ -340,3 +341,27 @@ def test_samples_listed_before_a_build_is_chosen(ui_client: TestClient) -> None:
         "/analyse/samples", data={"build": ""}, files={"file": ("m.tsv", text.encode())}
     )
     assert resp.json() == {"samples": ["A1", "B2"]}
+
+
+def test_analysis_saved_when_its_input_copy_fails(ui_client: TestClient, tmp_path: Path) -> None:
+    (tmp_path / "ui").mkdir()
+    (tmp_path / "ui" / "inputs").write_text("in the way")
+    (tmp_path / "ui" / "input_names").write_text("in the way")
+    job = finish(ui_client, post_analysis(ui_client, segments_bytes(tmp_path)).json()["job"])
+    assert job.state == "done", job.error
+    [folder] = (tmp_path / "analyses").iterdir()
+    assert job.redirect == f"/analysis/{folder.name}"
+    assert job.result == {"name": folder.name, "notes": [INPUTS_NOT_KEPT, NAMES_NOT_SAVED]}
+
+
+def test_a_half_made_input_copy_is_removed(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def disk_full(src: Path, dst: Path) -> None:
+        Path(dst).write_bytes(Path(src).read_bytes()[:10])
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr("onca.ui.routes_analyse.shutil.copy2", disk_full)
+    job = finish(ui_client, post_analysis(ui_client, segments_bytes(tmp_path)).json()["job"])
+    assert job.state == "done" and job.result["notes"] == [INPUTS_NOT_KEPT]  # type: ignore[index]
+    assert list((tmp_path / "ui" / "inputs").iterdir()) == []

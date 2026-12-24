@@ -1,0 +1,108 @@
+// Runs the real job.js or analysis.js against a small stand-in for the page and a scripted
+// server. Usage: node job_page.js <static folder> <scenario>; prints the result as JSON.
+// Used by test_job_page.py, which skips when node is not installed.
+"use strict";
+const fs = require("fs");
+const vm = require("vm");
+
+class El {
+  constructor(tag) {
+    Object.assign(this, {
+      tagName: tag, children: [], listeners: {}, dataset: {}, hidden: false, disabled: false,
+      checked: false, own: "", href: "", files: [], parent: null,
+    });
+    this.raw = "";
+  }
+  set textContent(v) { this.own = String(v); this.children = []; }
+  get textContent() { return [this.own, ...this.children.map((c) => c.textContent)].filter(Boolean).join("\n"); }
+  get firstChild() { return this.children[0]; }
+  get firstElementChild() { return this.children[0]; }
+  // A select's value is that of the chosen option; a value with no option chooses nothing.
+  get value() {
+    if (this.tagName !== "select") return this.raw;
+    const chosen = this.selectedOptions[0];
+    return chosen ? chosen.value : "";
+  }
+  set value(v) {
+    this.raw = v;
+    if (this.tagName === "select") this.children.forEach((o) => { o.selected = o.value === v; });
+  }
+  get selectedOptions() { return this.children.filter((o) => o.selected); }
+  appendChild(c) {
+    c.parent = this;
+    this.children.push(c);
+    if (this.tagName === "select" && this.children.length === 1) c.selected = true;
+    return c;
+  }
+  replaceChildren(...cs) { this.children = []; cs.forEach((c) => this.appendChild(c)); }
+  closest() { return this; }
+  addEventListener(name, f) { (this.listeners[name] = this.listeners[name] || []).push(f); }
+  fire(name) { // bubbles, as input, change, click and submit do
+    const event = { preventDefault() {}, target: this };
+    const result = [];
+    for (let el = this; el; el = el.parent) (el.listeners[name] || []).forEach((f) => result.push(f(event)));
+    return Promise.all(result);
+  }
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const made = (tag, more) => Object.assign(new El(tag), more);
+
+// serve(url) returns {status, body, text, after}, or null for a lost connection.
+// Page timers run 50 times faster than real ones.
+function run(script, ids, serve, more = {}) {
+  const calls = [];
+  const fetch = (url) => {
+    calls.push(url);
+    const answer = serve(url, calls);
+    if (answer === null) return wait(1).then(() => { throw new TypeError("Failed to fetch"); });
+    const status = answer.status || 200;
+    return wait(answer.after || 1).then(() => ({
+      ok: status < 400, status, json: async () => answer.body, text: async () => answer.text,
+    }));
+  };
+  const window = { location: { href: "start" }, setTimeout: (f, ms) => setTimeout(f, ms / 50) };
+  const document = {
+    getElementById: (id) => ids[id] || null,
+    createElement: (tag) => new El(tag),
+    querySelectorAll: () => [],
+  };
+  const Option = function (text, value) { return made("option", { own: text, raw: value }); };
+  const context = Object.assign({ document, window, fetch, Option, FormData: class {} }, more);
+  vm.runInNewContext(fs.readFileSync(process.argv[2] + "/" + script, "utf8"), context);
+  return { calls, window };
+}
+
+function jobPage(serve) {
+  const ids = {};
+  ["job-waiting", "job-error", "job-problems", "job-back"].forEach((id) => { ids[id] = made("p", { hidden: true }); });
+  ids["job-back"].appendChild(made("a", { own: "Back to the form", href: "/analyse" }));
+  ids["job-status"] = made("p", { dataset: { jobId: "j", kind: "analyse" } });
+  ids["job-status"].appendChild(made("text", {}));
+  ids["job-elapsed"] = ids["job-status"].appendChild(made("span", {}));
+  const page = run("job.js", ids, serve);
+  const shown = (id) => (ids[id].hidden ? null : ids[id].textContent);
+  return Object.assign(page, {
+    state: () => ({
+      error: shown("job-error"), status: shown("job-status"), list: shown("job-problems"),
+      back: shown("job-back"), href: ids["job-back"].children[0].href, at: page.window.location.href,
+    }),
+  });
+}
+
+const scenarios = {
+  async finished_with_notes() {
+    const p = jobPage(() => ({ body: { state: "done", redirect: "/analysis/a", result: { name: "a", notes: ["one", "two"] } } }));
+    await wait(30);
+    return p.state();
+  },
+  async finished() {
+    const p = jobPage(() => ({ body: { state: "done", redirect: "/analysis/a", result: { name: "a", notes: [] } } }));
+    await wait(30);
+    return p.state();
+  },
+};
+
+scenarios[process.argv[3]]().then((out) => {
+  process.stdout.write(JSON.stringify(out), () => process.exit(0));
+});

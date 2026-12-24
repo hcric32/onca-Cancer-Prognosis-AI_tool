@@ -134,11 +134,20 @@
     const kind = { import: "Importing", compare: "Comparing", report: "Writing the report" }[status.dataset.kind] || "Analysing";
     const waiting = document.getElementById("job-waiting");
     const problems = document.getElementById("job-problems");
+    const back = document.getElementById("job-back");
     const stop = function (text) {
       status.hidden = true;
       waiting.hidden = true;
       show(errorEl, text);
-      document.getElementById("job-back").hidden = false;
+      back.hidden = false;
+    };
+    const list = function (texts) {
+      texts.forEach(function (text) {
+        const item = document.createElement("li");
+        item.textContent = text;
+        problems.appendChild(item);
+      });
+      problems.hidden = texts.length === 0;
     };
     const poll = async function () {
       let data;
@@ -162,7 +171,15 @@
         return;
       }
       if (data.state === "done") {
-        if (data.redirect) {
+        const notes = (data.result && data.result.notes) || [];
+        if (data.redirect && notes.length) {
+          // Something the user must read before the page moves on.
+          status.textContent = "Finished.";
+          list(notes);
+          back.firstElementChild.href = data.redirect;
+          back.firstElementChild.textContent = "Open the analysis";
+          back.hidden = false;
+        } else if (data.redirect) {
           window.location.href = data.redirect;
         } else {
           status.textContent = "Finished.";
@@ -171,12 +188,7 @@
       }
       if (data.state === "failed" || data.state === "cancelled") {
         stop(data.error || "The job did not finish.");
-        (data.problems || []).forEach(function (text) {
-          const item = document.createElement("li");
-          item.textContent = text;
-          problems.appendChild(item);
-        });
-        problems.hidden = !(data.problems && data.problems.length);
+        list(data.problems || []);
         return;
       }
       waiting.hidden = data.state !== "waiting";

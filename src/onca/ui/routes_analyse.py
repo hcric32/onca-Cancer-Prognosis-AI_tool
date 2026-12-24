@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import re
 import shutil
 import stat
@@ -36,6 +37,7 @@ from onca.ui.library import analyses_dir
 from onca.ui.uploads import MUTATION_EXTENSIONS, UploadError, store_upload
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 ASSAYS = {
     "wgs": "Whole genome",
@@ -49,6 +51,14 @@ CHOOSE_TYPE = 'Choose a cancer type from the list, or "Not in the list (pan-canc
 NOT_RESULTS = "This zip is not an Onca results folder."
 MAX_UNZIPPED_BYTES = 200_000_000
 SAMPLES_PREFIX = "Samples in file: "
+INPUTS_NOT_KEPT = (
+    "The analysis was saved, but Onca could not keep a copy of your input files. Re-runs in the "
+    "chat are off until you attach the segments file on the analysis page."
+)
+NAMES_NOT_SAVED = (
+    "The analysis was saved, but Onca could not save the names of your files. Chat questions "
+    "will not be checked for those names before they are sent."
+)
 _CHUNK = 1 << 20
 _name_lock = threading.Lock()
 
@@ -318,21 +328,42 @@ def _analyse_stored(
     except BaseException:
         shutil.rmtree(built, ignore_errors=True)
         raise
-    inputs = settings.data_dir / "ui" / "inputs" / name
-    inputs.mkdir(parents=True)
-    shutil.copy2(stored, inputs / stored.name)
-    if stored_mutations is not None:
-        shutil.copy2(
-            stored_mutations, inputs / stored_mutations.name.replace("input", "mutations", 1)
+    # The analysis is saved: a problem from here on is a note, not a failed job.
+    notes: list[str] = []
+    try:
+        _keep_inputs(settings, name, stored, stored_mutations)
+    except OSError:
+        log.exception("input files not kept for %s", name)
+        notes.append(INPUTS_NOT_KEPT)
+    try:
+        save_client_names(
+            settings,
+            name,
+            files=client_files,
+            samples=(mutation_set.sample if mutation_set is not None else None,),
         )
-    save_client_names(
-        settings,
-        name,
-        files=client_files,
-        samples=(mutation_set.sample if mutation_set is not None else None,),
-    )
+    except OSError:
+        log.exception("file names not saved for %s", name)
+        notes.append(NAMES_NOT_SAVED)
     job.redirect = f"/analysis/{name}"
-    return name
+    return {"name": name, "notes": notes}
+
+
+def _keep_inputs(
+    settings: UiSettings, name: str, stored: Path, stored_mutations: Path | None
+) -> None:
+    """Copy the uploads to ui/inputs/<name>/; a failure leaves no part of a copy behind."""
+    inputs = settings.data_dir / "ui" / "inputs" / name
+    try:
+        inputs.mkdir(parents=True)
+        shutil.copy2(stored, inputs / stored.name)
+        if stored_mutations is not None:
+            shutil.copy2(
+                stored_mutations, inputs / stored_mutations.name.replace("input", "mutations", 1)
+            )
+    except OSError:
+        shutil.rmtree(inputs, ignore_errors=True)
+        raise
 
 
 @router.post("/analyse/samples", response_model=None)

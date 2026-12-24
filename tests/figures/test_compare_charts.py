@@ -252,3 +252,30 @@ def test_a_differing_arm_gets_its_dot(tmp_path: Path) -> None:
     assert any(r["differs"] and r["arm"] == "17p" for r in rows)
     assert "datum.differs" in text_of(spec)
     vlc.vegalite_to_svg(spec)
+
+
+def test_comparison_gain_and_loss_colours_are_not_swapped(tmp_path: Path) -> None:
+    """The colours are written out here, so swapping them anywhere in the code fails."""
+    import re
+
+    from onca.genome import GenomeBuild, chromosome_length
+    from tests.compare.helpers import base_specs
+
+    gain, loss = "#d55e00", "#56b4e9"
+    changed = [s for s in base_specs() if s[0] not in ("2", "3")] + [
+        (c, 1, chromosome_length(GenomeBuild.GRCH38, c), cn, cn - 1.0, 1.0)
+        for c, cn in (("2", 3.0), ("3", 1.0))
+    ]
+    s = specs(tmp_path, {"p": None, "m": changed})
+    (tiles,) = [
+        x
+        for x in layers_of(s["fig2"])
+        if x.get("encoding", {}).get("color", {}).get("field") == "call"
+    ]
+    scale = tiles["encoding"]["color"]["scale"]
+    named = dict(zip(scale["domain"], scale["range"], strict=True))
+    assert (named["gain"], named["loss"]) == (gain, loss)
+    lines = re.findall(r"<line [^>]*>", vlc.vegalite_to_svg(s["fig4"]))
+    for words, colour in (("m is 1 copies higher", gain), ("m is 1 copies lower", loss)):
+        drawn = {m for x in lines if words in x for m in re.findall(r'stroke="(#[0-9a-f]{6})"', x)}
+        assert drawn == {colour}

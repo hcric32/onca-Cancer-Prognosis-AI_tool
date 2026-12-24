@@ -184,6 +184,7 @@ def test_mutation_build_mismatch_gives_plain_message(ui_client: TestClient, tmp_
 def test_attaching_a_segments_file_keeps_the_stored_mutations(
     ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "dummy")  # the attach form is shown only with a key
     monkeypatch.setattr(backend, "run_pyclone", Fake())
     names = []
     for _ in range(2):

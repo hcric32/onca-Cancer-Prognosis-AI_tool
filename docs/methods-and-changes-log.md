@@ -1371,3 +1371,7 @@ the GitHub checks, which only a push can prove.
   or by sentence) is taken out of each request. Numbers, calls and short labels are still sent.
 Analyses saved earlier keep their saved labels, lists and percentiles until they are re-run. Still open: the CIN
 20-event minimum, the arm-length denominator, licences, and one paid live check of chat and report.
+
+**GitHub checks.** The first push (e7015e0) passed the R job, lint, types and file checks, and failed 2 of 3,482
+tests: one counted findings that need the R package, one needed an API key to be set. Both were faults in the tests,
+not in Onca. They now give the same result with or without either.

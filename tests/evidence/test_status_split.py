@@ -16,10 +16,10 @@ from onca.evidence.explain import format_finding, status_text
 from onca.evidence.model import EvidenceBundle, Finding
 from onca.genome import GenomeBuild
 from onca.tools.registry import default_tools
-from tests.helpers import any_bundle, check_outcome, make_profile, patch_known_biology
+from tests.helpers import busy_profile, check_outcome, make_profile, patch_known_biology
 from tests.test_cin_signatures import FakeBackend
 
-# Findings of the fixture bundle (tests/helpers.any_bundle) whose old flag is True, captured
+# Findings of the fixture bundle (tests/helpers.busy_profile) whose old flag is True, captured
 # from the branch head before finalise_findings was changed; every other finding is False.
 VALIDATED_IDS = {
     "aneuploidy_score",
@@ -36,7 +36,8 @@ VALIDATED_IDS = {
         if f"{n}{a}" not in {"13p", "14p", "15p", "21p", "22p"}
     ),
 }
-TOTAL_FINDINGS = 706  # 683 plus the genes_other:<chr> and genes_unchanged findings
+# With the stand-in CIN back-end, so the count is the same with and without the R package.
+TOTAL_FINDINGS = 695
 
 
 def _bundle(profile, params=None):  # type: ignore[no-untyped-def]
@@ -74,7 +75,7 @@ def _plain() -> EvidenceBundle:
 
 
 def test_old_flag_unchanged_on_fixture_bundle() -> None:
-    flags = {f.id: f.validation.validated for f in any_bundle().findings}
+    flags = {f.id: f.validation.validated for f in _bundle(busy_profile()).findings}
     assert len(flags) == TOTAL_FINDINGS
     assert {k for k, v in flags.items() if v} == VALIDATED_IDS
 

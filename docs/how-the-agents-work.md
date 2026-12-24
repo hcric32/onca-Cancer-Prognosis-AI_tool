@@ -51,6 +51,8 @@ call is possible. Run it inside WSL2: `tests <paths>`, `lint` or `full`.
 ## Good to know
 
 - Claude Code has needed a restart before it could use a new agent file.
+- Do not name a guide `agents.md`: Windows ignores capitals, so Claude Code can take it for an
+  AGENTS.md instruction file and load it into agents.
 - Try a new agent on faults you planted before trusting it, including faults that no test
   catches and something odd but harmless.
 
@@ -64,3 +66,7 @@ call is possible. Run it inside WSL2: `tests <paths>`, `lint` or `full`.
 | Fixer | the chat refusal fix, a real job | right first time; also read other tasks' output files, now forbidden in its instructions |
 
 These were single trials, so they show the agents can work, not how often they do.
+
+The last check of the whole branch was the most useful. The tester found that `agent_check.sh full`
+failed because of the order it ran files in, and the reviewer found that a pytest option could make
+it report PASSED without running a test. Both were the main agent's mistakes, and both are fixed.

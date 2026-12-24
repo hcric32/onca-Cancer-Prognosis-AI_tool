@@ -1,6 +1,6 @@
 ---
 name: onca-code-reviewer
-description: Reads a change to Onca's code and reports likely bugs, with evidence. Use after the tester, before a change is committed. Give it the request and the path of a saved diff. It can only read and search.
+description: Reads a change to Onca's code and reports likely bugs, with evidence. Use on a finished change, not every small edit, before it is committed; it can run beside the tester. Give it the request and the path of a saved diff. It can only read and search.
 tools: Read, Grep, Glob
 model: inherit
 ---

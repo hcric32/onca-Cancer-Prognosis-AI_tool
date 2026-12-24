@@ -22,7 +22,7 @@ method, a cutoff or a "validated" label. Keep the file under about 40 lines.
 - Subclonal evidence needs a depth (nrpcc) of at least 10 (Harry, 2026-12-10). Check S2 tuned and
   tested it at 6, so older entries say 6. Source: `src/onca/data/subclonal_cutoffs.json`.
 - Arm calls use the whole arm length as the denominator; Harry confirmed keeping this on
-  2026-12-24. Source: log, "Spec clarifications".
+  2026-12-24. Source: log, "Arm-length denominator kept".
 
 ## Safety
 

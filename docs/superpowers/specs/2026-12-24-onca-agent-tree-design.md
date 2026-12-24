@@ -1,6 +1,7 @@
 # Onca agent tree, and its first job: design
 
 Date: 2026-12-24. Status: approved by Harry in conversation, 2026-12-24.
+Built 2026-12-25, except the number-word fix (Harry's choice).
 
 ## Intent
 
@@ -60,7 +61,8 @@ Two ideas borrowed from self-managing agent teams (arXiv 2612.34628); the lead s
 
 ## First job: two chat faults
 
-1. **Refusals.** When a chat claim is removed as `OUT_OF_SCOPE`, the turn also shows, once:
+1. **Refusals.** When a removed chat claim mentions the filter's subjects, whatever reason it was
+   removed for, the turn also shows, once:
    "Onca only describes copy-number findings. It can't assess prognosis or diagnosis, or
    advise on treatment." The scope filter itself does not change.
    Builder's call: a sentence removed for a number word that also mentions prognosis or

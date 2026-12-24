@@ -4,6 +4,8 @@
 > after each for Harry. Tasks 5 and 6 are carried out by the agents made in Tasks 1 to 4.
 > Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Outcome:** only the refusal fix was built; the number-word fix was dropped (see Task 6).
+
 **Goal:** Four reusable Claude agents for building and checking Onca, proved by using them to fix the two chat faults from the live check.
 
 **Architecture:** Each agent is a Markdown file in `.claude/agents/`; the chat session is the main agent. The two fixes sit in `ChatSession._ask` (`src/onca/agent/chat.py`), so the browser and the command line both get them through the existing `TurnResult.closing` and `claims`.
@@ -132,9 +134,9 @@ Rules: ask only about claims removed as `NUMBER_WORDS` for which `mentions_scope
 
 ### Task 7: Finish and look back
 
-**Files:** Modify `docs/methods-and-changes-log.md`; create `docs/agents.md` (one page: the tree, what each agent is for, how to call it, the rules).
+**Files:** Modify `docs/methods-and-changes-log.md`; create `docs/how-the-agents-work.md` (one page: the tree, what each agent is for, how to call it, the rules).
 
-- [ ] **Step 1:** Tester runs `full`. Expected: exit 0. Main agent runs `python scripts/check_forbidden_files.py` from Windows. Expected: 0 problems.
-- [ ] **Step 2:** Code reviewer reads the whole branch diff once; resolve findings as before.
-- [ ] **Step 3:** Write the log entry and `docs/agents.md`, including which findings were real and which agents earned their place; commit.
+- [x] **Step 1:** Tester runs `full`. Expected: exit 0. Main agent runs `python scripts/check_forbidden_files.py` from Windows. Expected: 0 problems.
+- [x] **Step 2:** Code reviewer reads the whole branch diff once; resolve findings as before.
+- [x] **Step 3:** Write the log entry and `docs/how-the-agents-work.md`, including which findings were real and which agents earned their place; commit.
 - [ ] **Step 4:** Ask Harry whether to merge and push, and separately whether to pay for a live re-check of the two questions.

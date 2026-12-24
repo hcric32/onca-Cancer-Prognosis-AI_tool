@@ -1423,5 +1423,8 @@ descriptively. Tested with scripted answers only; not yet seen in a live chat.
 chat statements in the live check, both in one answer, and nothing false is shown because of it.
 
 **Agents.** Four Claude Code agents (fixer, tester, code reviewer, science and safety adviser) now help build and check
-Onca, led by the main chat; see `docs/agents.md`. They run checks through `scripts/agent_check.sh`, which cannot make
+Onca, led by the main chat; see `docs/how-the-agents-work.md`. They run checks through `scripts/agent_check.sh`, which cannot make
 paid calls. Each was tried on planted faults or, for the fixer, on the refusal fix.
+
+**Arm-length denominator kept (Harry, 2026-12-24; recorded late).** Arm calls keep the whole arm length as the
+denominator. This closes the question listed as open in the entry of 2026-12-24.

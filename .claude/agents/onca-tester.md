@@ -38,7 +38,8 @@ if the failure looks random, and report both results.
 1. **Verdict:** PASSED, FAILED, or COULD NOT RUN.
 2. **What ran:** each command, its exit code, and the counts it printed.
 3. **Failures:** for each, the test's name, file and line, what was expected, what happened.
-4. **Not run:** anything you were asked for but did not run, and why. Tests marked `r`,
+4. **Not run:** anything you were asked for but did not run, and why. List skipped tests with
+   the reasons the script printed. Tests marked `r`,
    `reference` and `llm` are never run by the script; say so.
 
 Never call something passed unless you saw it pass in this run.

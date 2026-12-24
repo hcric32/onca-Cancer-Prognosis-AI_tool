@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
+from typing import Literal
 
 from onca.annotation import arms
 from onca.evolution.model import ArmState, EventKind, LohCall, PathEvent, TimingLabel
@@ -43,7 +44,7 @@ def arm_states(
         if arm.chromosome not in AUTOSOMES:
             continue
         share: dict[tuple[int, int], int] = defaultdict(int)
-        covered = loh_len = 0
+        covered = loh_len = unknown_len = 0
         missing = False
         for s in profile.segments:
             if s.chromosome != arm.chromosome:
@@ -54,6 +55,7 @@ def arm_states(
             covered += ov
             if s.major_cn is None or s.minor_cn is None:
                 missing = True
+                unknown_len += ov
                 continue
             key = (round(s.major_cn), round(s.minor_cn))
             share[key] += ov
@@ -72,7 +74,7 @@ def arm_states(
             loh_share = loh_len / covered
             if loh_share >= loh_altered:
                 loh = "loh"
-            elif loh_share < loh_neutral:
+            elif loh_share + unknown_len / covered < loh_neutral:  # no allele data: unknown
                 loh = "no_loh"
         call = arm_calls.get(arm.name, "not_called")
         states.append(
@@ -93,6 +95,23 @@ def doubled_cnloh(s: ArmState) -> bool:
     """A gain-called arm at an even major >= 4 with no minor allele (e.g. 4:0): the simplest
     history is copy-neutral LOH before doubling (2:0 -> 4:0), not a gain."""
     return s.major is not None and s.major >= 4 and s.major % 2 == 0 and s.minor == 0
+
+
+def not_absent(states: Sequence[ArmState]) -> dict[str, Literal["not_assessed", "ambiguous"]]:
+    """Arm event ids that a tumour without such an event still cannot be said to lack.
+
+    "not_assessed": the arm's call (or its LOH call) could not be made, for low coverage or a
+    change over only part of the arm. "ambiguous": the arm is called gained but read as LOH
+    before doubling (`doubled_cnloh`), so it has no gain event of its own."""
+    out: dict[str, Literal["not_assessed", "ambiguous"]] = {}
+    for s in states:
+        if s.arm_call == "not_called":
+            out[f"{s.arm}_gain"] = out[f"{s.arm}_loss"] = "not_assessed"
+        elif s.arm_call == "gain" and doubled_cnloh(s):
+            out[f"{s.arm}_gain"] = "ambiguous"
+        if s.loh_call == "not_called":
+            out[f"{s.arm}_loh"] = "not_assessed"
+    return out
 
 
 def label_gain(s: ArmState) -> tuple[TimingLabel, str | None]:

@@ -5,7 +5,7 @@ the packaged paths file)."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -18,6 +18,9 @@ UNCOMMON_PREVALENCE = 0.10
 COMMON_PREVALENCE = 0.20
 
 Side = Literal["before", "after"]
+# "not_assessed": the arm could not be called. Analyses saved before this status existed say
+# "lacks" for such arms.
+PlacementStatus = Literal["same_side", "other_side", "ambiguous", "lacks", "not_assessed"]
 TIMED_KINDS: frozenset[str] = frozenset({"gain", "loss"})
 
 
@@ -54,7 +57,7 @@ class PathPlacement(BaseModel):
     ci_low: float
     ci_high: float
     n_timed: int
-    status: Literal["same_side", "other_side", "ambiguous", "lacks"]
+    status: PlacementStatus
 
 
 class TypeGainTiming(BaseModel):
@@ -96,8 +99,13 @@ def _gain_timing(t: TierEvent, n_doubled: int) -> TypeGainTiming:
 
 
 def compute_departures(
-    events: Sequence[PathEvent], path: CancerTypePath, paths_version: str
+    events: Sequence[PathEvent],
+    path: CancerTypePath,
+    paths_version: str,
+    not_absent: Mapping[str, Literal["not_assessed", "ambiguous"]] | None = None,
 ) -> Departures:
+    """`not_absent` gives the status of path events the tumour does not have but cannot be said to
+    lack (`onca.evolution.labels.not_absent`)."""
     by_id = {t.event_id: t for t in path.events}
     timed = [e for e in events if e.kind in TIMED_KINDS]
     have = {e.event_id: e for e in timed}
@@ -148,8 +156,9 @@ def compute_departures(
         if t.kind not in TIMED_KINDS or not _confident(t):
             continue
         mine = have.get(t.event_id)
+        status: PlacementStatus
         if mine is None or mine.kind != t.kind:
-            status = "lacks"
+            status = (not_absent or {}).get(t.event_id, "lacks")
         elif mine.label == "ambiguous":
             status = "ambiguous"
         elif mine.label == t.tier:

@@ -13,7 +13,7 @@ SNVs are POOLED before timing, as PCAWG does (gerstung-lab/PCAWG-11, computeWgdP
     (GRITIC, Baker 2024); smaller pools are written with a status and not timed.
 NOTE n_clonal_snv: with a single cluster at purity this is the number of SNVs with a defined
 posterior (the SNVs that entered the timing), not a verified clonal count; subclonal SNVs are
-forced to multiplicity 1, which biases times late. Sex chromosomes: the synthetic contigs bypass
+forced to multiplicity 1, which biases times early. Sex chromosomes: the synthetic contigs bypass
 MutationTimeR's X/Y handling, so chrY SNVs are never pooled and chrX SNVs only for female tumours
 (unknown sex excludes X; X arms get status "sex_chr_excluded").
 Each pool is timed in its own tryCatch (R side): a failed pool gets NA times and r_error set.
@@ -73,7 +73,7 @@ FIELD_NOTES = {
     "n_clonal_snv": (
         "SNVs with a defined posterior in MutationTimeR's single-cluster model (cluster at "
         "purity), i.e. the SNVs that entered the timing. NOT a verified clonal count: subclonal "
-        "SNVs are forced to multiplicity 1, which biases times late."
+        "SNVs are forced to multiplicity 1, which biases times early."
     ),
     "r_error": "non-empty when MutationTimeR failed for this pool (time columns are then NA)",
     "sex_chr_excluded": (

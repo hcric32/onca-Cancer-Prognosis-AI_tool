@@ -30,7 +30,7 @@ Mutation-timing label of one arm (ASCAT hg19 and Onca's own arm coordinates):
 
 CAVEAT "clonal": the pooled table's n_clonal_snv counts SNVs with a defined posterior in
 MutationTimeR's single-cluster model, not verified clonal SNVs; subclonal SNVs are forced to
-multiplicity 1, which biases times late (also written to the summary's field_notes).
+multiplicity 1, which biases times early (also written to the summary's field_notes).
 
 Which Onca events enter: arm gains, and copy-neutral LOH (an LOH event on an arm with no gain or
 loss event). Plain losses never enter (no duplicated allele to time); LOH on a lost arm and LOH on a
@@ -108,7 +108,7 @@ FIELD_NOTES = {
     "n_snv / n_clonal_snv": (
         "n_clonal_snv in the pooled table is the number of SNVs with a defined posterior in "
         "MutationTimeR's single-cluster model (the SNVs that entered the timing), not a verified "
-        "clonal count; subclonal SNVs are forced to multiplicity 1, which biases times late."
+        "clonal count; subclonal SNVs are forced to multiplicity 1, which biases times early."
     ),
 }
 POOLED = "pooled"

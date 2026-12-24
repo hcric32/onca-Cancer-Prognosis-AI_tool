@@ -119,18 +119,31 @@ def test_hostile_label_cannot_break_out_of_the_spec_scripts(tmp_path: Path) -> N
     assert "<!--" not in calls and "\u2028" not in calls
 
 
+def _parse_javascript(script: str) -> None:
+    """Raises RuntimeError unless `script` is valid JavaScript. vl-convert, which Onca already
+    needs, parses it (offline, without running it), so no JavaScript engine has to be installed."""
+    import vl_convert as vlc
+
+    vlc.javascript_bundle(script)
+
+
 def test_inline_scripts_parse_as_javascript(tmp_path: Path) -> None:
     import shutil
     import subprocess
 
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node not installed")
     rep = _render(tmp_path, label="a</script><!--b")
     html = (rep.folder / "index.html").read_text(encoding="utf-8")
     scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
     assert len(scripts) == 2
+    assert scripts[1].count("vegaEmbed(") == 7
     for body in scripts:
+        _parse_javascript(body)
+        with pytest.raises(RuntimeError):  # the same script with one bracket too many
+            _parse_javascript(body + ")")
+    node = shutil.which("node")
+    if node is None:
+        return
+    for body in scripts:  # where node is installed, a second opinion
         done = subprocess.run(
             [node, "-e", "new (require('vm').Script)(require('fs').readFileSync(0,'utf8'))"],
             input=body,

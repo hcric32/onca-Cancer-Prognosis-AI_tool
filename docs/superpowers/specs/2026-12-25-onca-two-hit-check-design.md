@@ -142,6 +142,13 @@ thus covers both a later mutation and one in few cells. 0.75 is halfway between 
 and "both". Example: purity 80%, two copies left; about 80% of reads if both are mutated, 40% if one
 is. Without purity or read counts this is not tested, and the line says so.
 
+Details settled while building: rows join an event when they start within 10 bases of the furthest end
+so far. The estimate uses one row per event, the counted row with most reads. An event lies in the LOH
+if one of its counted rows does (any row, if none is counted), judged at the row's start. When known
+alleles cover under 80%, no mutation counts as lying in LOH. Chromosome X gets no estimate. Read counts
+of 0 and 0 mean the depth is unknown; 0 alternate reads with some reference reads mean no support, and
+the row is not used.
+
 ## 7. The answers
 
 Chromosome X is handled first: always "can't tell", with any mutation shown, and "no copy of the

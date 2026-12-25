@@ -12,8 +12,8 @@ it, that gene's other names and its new symbol are listed for the panel symbol; 
 gets no old names. Either way it is printed and recorded in the table's comments. The reader
 always accepts the panel symbol itself, so no suppressor is lost.
 
-The download goes to <data_dir>/panel_sources/ (never into the repo); `--from-file` uses a copy
-already downloaded. An existing table needs --force.
+Download the file at URL yourself, outside the repo, and give its path: this script does not use the
+network. The file's own date is recorded as the download date. An existing table needs --force.
 """
 
 from __future__ import annotations
@@ -25,14 +25,11 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-import httpx
-
 sys.path.insert(0, str(Path(__file__).parents[1]))
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 from onca.annotation import gene_panel
-from onca.config import data_dir
 from onca.genome import GenomeBuild
-from scripts.build_gene_panel import OUT, _utc, download, sha256
+from scripts.build_gene_panel import OUT, _utc, sha256
 
 URL = "https://storage.googleapis.com/public-download-files/hgnc/tsv/tsv/hgnc_complete_set.txt"
 TABLE = OUT / "gene_aliases_v1.tsv"
@@ -116,21 +113,14 @@ def table_text(
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--from-file", type=Path, help="use this downloaded hgnc_complete_set.txt")
+    ap.add_argument("source", type=Path, help="the downloaded hgnc_complete_set.txt")
     ap.add_argument("--force", action="store_true", help="overwrite the existing table")
     args = ap.parse_args()
     if TABLE.exists() and not args.force:
         raise SystemExit(f"{TABLE.name} exists (use --force to replace it)")
-    if args.from_file:
-        source = args.from_file
-        digest, when = sha256(source), _utc(source.stat().st_mtime)
-    else:
-        source = data_dir() / "panel_sources" / URL.rsplit("/", 1)[-1]
-        with httpx.Client() as client:
-            info = download(URL, source, client, reuse=False)
-        digest, when = info["sha256"], info["downloaded_at"]
+    digest, when = sha256(args.source), _utc(args.source.stat().st_mtime)
     panel = [g.gene for g in gene_panel(GenomeBuild.GRCH38) if g.role == "tumour_suppressor"]
-    table, problems = alias_table(read_hgnc(source.read_text(encoding="utf-8")), panel)
+    table, problems = alias_table(read_hgnc(args.source.read_text(encoding="utf-8")), panel)
     TABLE.write_text(
         table_text(table, problems, sha256=digest, downloaded_at=when),
         encoding="utf-8",

@@ -45,6 +45,7 @@ from onca.formatting import (
     tool_status_line,
 )
 from onca.genome import parse_build
+from onca.ingest.annotated import read_annotated
 from onca.ingest.formats import load_profile
 from onca.ingest.mutations import read_mutations
 from onca.params import ParamError, load_params_file, parse_set, resolve_user_params
@@ -312,13 +313,14 @@ def analyse(
     except ValueError as exc:
         raise _input_problem(str(exc)) from exc
 
-    mutation_set = None
+    mutation_set = annotated = None
     if mutations is not None:
         warn_about_location(mutations)
         try:
             mutation_set = read_mutations(mutations, mutation_sample, build=profile.build)
         except InputError as exc:
             raise _input_problem(str(exc), exc.problems) from exc
+        annotated = read_annotated(mutations, mutation_sample, build=profile.build)
         # Saved with the analysis notes, as the browser does; the report prints them.
         profile = profile.model_copy(
             update={"ingest_notes": [*profile.ingest_notes, *mutation_set.notes]}
@@ -336,6 +338,7 @@ def analyse(
         reference=store,
         params=user_params,
         mutations=mutation_set,
+        annotated=annotated,
         assay=assay.value,
         user_purity=purity is not None,
     )

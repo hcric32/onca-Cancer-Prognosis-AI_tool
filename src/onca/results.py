@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from onca.capability import CapabilityReport
 from onca.evolution.reading import EvolutionReading
@@ -15,6 +15,7 @@ from onca.qc import QCVerdict
 from onca.reference.manifest import ReferenceManifest
 from onca.subclonal.evidence import SubclonalEvidence
 from onca.tools.base import ToolResult
+from onca.two_hit.model import TwoHitBlock
 from onca.type_panel_compute import TypePanel
 
 
@@ -49,6 +50,9 @@ class AnalysisResults(BaseModel):
     ``sample_label`` is sensitive: it can be a patient or specimen identifier. It stays on the
     user's machine; M1b must pseudonymise it before anything leaves the machine.
     """
+
+    # A damaged file's error must not quote sample names or mutations on screen or in a log.
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     schema_version: Literal["1"] = "1"
     onca_version: str
@@ -108,6 +112,13 @@ class AnalysisResults(BaseModel):
             "before subclonal evidence existed (tells those apart from 'no file given'). True "
             "with no subclonal evidence: a chat re-analysis of a tumour that had a mutation "
             "file, where the evidence was not recomputed"
+        ),
+    )
+    two_hit: TwoHitBlock | None = Field(
+        default=None,
+        description=(
+            "Two-hit check of the panel's tumour suppressors; None for analyses made before it "
+            "existed. Sensitive: holds mutation positions, protein changes and read counts"
         ),
     )
 

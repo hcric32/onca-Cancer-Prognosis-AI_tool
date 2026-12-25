@@ -84,11 +84,11 @@ def test_main_reads_a_local_file_and_needs_force_to_replace(
     source.write_text(HGNC)
     table.write_text("old\n")
     monkeypatch.setattr(build_gene_aliases, "TABLE", table)
-    monkeypatch.setattr("sys.argv", ["x", "--from-file", str(source)])
+    monkeypatch.setattr("sys.argv", ["x", str(source)])
     with pytest.raises(SystemExit, match="--force"):
         build_gene_aliases.main()
     assert table.read_text() == "old\n"
-    monkeypatch.setattr("sys.argv", ["x", "--from-file", str(source), "--force"])
+    monkeypatch.setattr("sys.argv", ["x", str(source), "--force"])
     build_gene_aliases.main()
     assert "\nPARK2\tPRKN\n" in table.read_text()
     # The made-up file lacks most panel genes: each one is reported, none dropped in silence.

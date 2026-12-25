@@ -143,7 +143,8 @@ and "both". Example: purity 80%, two copies left; about 80% of reads if both are
 is. Without purity or read counts this is not tested, and the line says so.
 
 Details settled while building: rows join an event when they start within 10 bases of the furthest end
-so far. The estimate uses one row per event, the counted row with most reads. An event lies in the LOH
+so far. The estimate uses one row per event: the counted row with most reads, taken from those in the
+LOH when any is. An event lies in the LOH
 if one of its counted rows does (any row, if none is counted), judged at the row's start. When known
 alleles cover under 80%, no mutation counts as lying in LOH. Chromosome X gets no estimate. Read counts
 of 0 and 0 mean the depth is unknown; 0 alternate reads with some reference reads mean no support, and

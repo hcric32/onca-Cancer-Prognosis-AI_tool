@@ -102,7 +102,8 @@ seldom says which applies. Draft rule: use the label, name its source, and show 
 name: TENT5C, CCN6, PRKN, AFDN and MRE11. (Breaking rows for the last three were found under
 PARK2, MLLT4 and MRE11A.) A plain name match would report "no hit found" for all five. So a small
 table of previous symbols, built by a script from HGNC with its date and source recorded, maps old
-names to panel names. A mapped name is used only when the position also falls in that gene's span,
+names to panel names. A name shared with a gene outside the panel is kept, since the position settles
+it, unless both genes share a chromosome band *(added while building)*. A mapped name is used only when the position also falls in that gene's span,
 with 5 kb either side *(call)*. A row naming a panel gene but lying outside that span is not used
 and is counted in a note.
 
@@ -164,6 +165,9 @@ two hits, so it does not fill the main list.
 - no mutation file, a VCF, or a MAF without gene and effect columns;
 - the assay is `panel` and the file has no row for the gene, because the panel may not cover it
   *(call)*. For `not_stated`, a caution says that uncovered genes cannot be recognised;
+- no row for the sample passed the filters *(added while building)*;
+- the gene has a passing mutation Onca could not place or judge, such as an unknown effect word or a
+  position outside the gene *(added while building)*;
 - the input-quality check fails, and the answer would have been "no hit found" *(call)*.
 
 A "can't tell" gene still shows any single hit that was seen, for example "at least one hit".

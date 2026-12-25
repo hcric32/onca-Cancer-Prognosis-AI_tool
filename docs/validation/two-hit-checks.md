@@ -4,9 +4,10 @@ Design: `docs/superpowers/specs/2026-12-25-onca-two-hit-check-design.md`, sectio
 
 **Marks approved by Harry on 2026-12-25** ("all your picks"). The definitions below fill in what the
 design left open. **The definitions still need Harry's approval before the run** (date and commit to
-be recorded here). They include three things the design does not have, each making a pass harder or a
-claim narrower: the 500-pair minimum in H3, the "more than half left out" rule in H2, and keeping
-ClinVar-only answers "not validated".
+be recorded here). They include four things the design does not have, each making a pass harder or a
+claim narrower: the 500-pair minimum in H3, the "more than half left out" rule in H2, H3 having to
+pass both with and without heavily mutated tumours, and keeping answers that rest on a ClinVar label
+"not validated".
 
 MC3 mutations were joined with ASCAT copy number earlier, to time gains, without gene names or
 effects (`scripts/validation/mutation_timing.py`). No gene-level comparison of mutations with copy
@@ -32,9 +33,14 @@ after the run; a mistake found later is added as a dated note, and both results 
 - Left out of H2, H4 and H5 only: more than 1,000 PASS mutations, or no cancer type. The mutation
   count is every PASS row in MC3 for the chosen aliquot, all genes and classes.
 - ASCAT cases for H3: QC "Pass", matched by patient, with ASCAT's own purity.
-  If a patient has several, a primary tumour is preferred, then the first by barcode order.
+  Only primary tumours (barcode type 01) are used. If a patient has several, the first by barcode
+  order is taken.
 - ABSOLUTE segments without a position or a total copy number are left out for both programs, and
-  counted, because Onca's input cannot hold them.
+  counted, because Onca's input cannot hold them. The number of tumours affected, and H2's unknown
+  pairs in each group, are reported.
+- Tumours Onca's readers refuse are left out of every check, and counted by reason. Any refusal keeps
+  H1 at "to be explained", with the number in H1's own result, since H1 is meant to cover every chosen
+  tumour.
 
 The counts in the design (8,789 and 8,310) were made before the one-per-patient rule, so the final
 counts will be lower. They are reported.
@@ -52,6 +58,7 @@ counts will be lower. They are reported.
   exclusions: third = floor(3 x (rank - 1) / n), ties ordered by barcode.
 - **Resampling** draws whole tumours with replacement, 1,000 times, seed 20261225. Each tumour keeps
   its original strata. Limits are the 2.5th and 97.5th percentiles.
+  Tumours are drawn from those in both sources (H3) or left after the exclusions (H5).
 - **Odds ratios** are Mantel-Haenszel, with the Robins-Breslow-Greenland 95% interval and a
   one-sided Mantel-Haenszel p value without continuity correction. A stratum with an empty row or
   column adds nothing.
@@ -67,6 +74,12 @@ or of either program. If Onca's code departs from the design, H1 fails; after a 
 are run again and both results are reported.
 A program cannot decide what is explained, so the script reports any difference as "to be explained"
 and H1 as not passed until the explanations are written here.
+The first run stays the registered result. A pass on a later run can support the label only if the fix
+made a program follow the design as written, no definition or mark changed, and Harry agrees. The
+label then says it passed on a later run.
+Both programs share the gene panel, the old-name table, the first filter on MC3 gene names, the reading
+of the ABSOLUTE columns (the smaller allele is the minor one) and the input-quality verdict. H1 cannot
+see an error in those. The two had already agreed on made-up tumours. H1 shows that the design was followed, not that it is right.
 Before any real tumour was read, the recount's author listed 23 places where the design could be read
 in two ways. The design was made exact where the two programs could have differed (sections 5 and 6,
 2026-12-25), and the author was sent only the design's words. The recount is given the input-quality
@@ -77,7 +90,8 @@ hits, likely". A deleted or partly deleted gene, or any other answer, counts as 
 Comparison group: TP53 LOH in tumours of the same cancer type and purity third with no PASS
 TP53 mutation other than a silent, intron, UTR or flanking one, and no filtered one that would have
 counted. In this group a deleted or partly deleted TP53 is left out and counted. Any other effect,
-including splice region and RNA, keeps a tumour out of the group. The rate is weighted
+including splice region and RNA, and any PASS row Onca could not place or judge, keeps a tumour out
+of the group. The rate is weighted
 to the mutated tumours' mix of type and purity third. Strata with no comparison tumours are left out
 of both sides of the difference; the number and share of mutated tumours lost this way is reported.
 If it is more than half, H2 is "not enough data".
@@ -87,7 +101,10 @@ Marks: at least 75% likely, over all mutated tumours; and a difference of at lea
 at least one counted mutation. Each is "likely" or "not likely" with each copy-number source. Pairs
 that are "can't tell" or partly deleted in either are left out and counted.
 Mark: Cohen's kappa at least 0.70. With under 500 pairs it is "not enough data". A 95% interval from
-resampling is reported. H3 shows repeatability, not correctness: both sources may use the same arrays.
+resampling is reported. "Two hits", "possible" and "uncertain" count as "not likely", even when the
+copy-number state is unknown. Kappa must reach 0.70 both with and without tumours above 1,000 PASS
+mutations, with at least 500 pairs each time. H3 shows repeatability, not correctness: both sources
+may use the same arrays.
 
 **H4, enrichment.** For each of TP53, RB1, PTEN, APC, VHL, NF1, SMAD4 and BAP1: is LOH commoner with a
 breaking mutation than with no counted mutation? "Copy lost" is compared with "no copy lost".
@@ -106,6 +123,11 @@ is the larger of the usual one and the resampled one. The odds ratio and both li
 pass means no enrichment above the mark, not "no link": losing a copy leaves less DNA to mutate, and
 also makes mutations easier to see, so the ratio can move either way without a fault in Onca.
 
+If a limit in H5 cannot be computed, the result is "not enough data".
+
+An H4 odds ratio not clearly above H5's upper limit may reflect detection alone. Whether ABSOLUTE used
+these mutations to estimate purity was not checked; if so, H2 is less independent.
+
 A check with too little data is "not enough data". That is not a pass.
 
 ## Reported without a mark
@@ -118,12 +140,16 @@ A check with too little data is "not enough data". That is not a pass.
 
 ## What each result does
 
-- **All five pass:** "two hits, likely" may be marked validated, for exome mutations with
-  allele-specific array copy number. Harry confirms before the label changes.
+- **All five pass:** "two hits, likely" may be marked validated for breaking mutations in exome data
+  with ASCAT-format array copy number. This means the rule was applied as written, was repeatable, and
+  matched known patterns in TP53 and at least six of eight well-known genes. It was not tested gene by
+  gene in the other suppressors. Harry confirms before the label changes.
 - **Any fails, or lacks data:** it stays "not validated", and the failure is written here.
 - **Whatever happens, these stay "not validated":** "two hits" (it rests on deep-deletion calls,
-  which failed their own check), partly deleted genes, answers resting only on a hotspot or a ClinVar
-  label, and answers where the mutated-copy test could not be run.
+  which failed their own check), partly deleted genes, answers resting only on a hotspot label, a
+  ClinVar label or both, answers where the mutated-copy test could not be run, tumours that fail the
+  input-quality check, and copy number not in an ASCAT format. Tumours with over 1,000 mutations and
+  metastases were not tested by H2, H4 or H5.
 
 A pass shows that Onca repeats known TCGA patterns. It does not measure accuracy in one new tumour,
 and H2 and H4 do not fully separate a second hit from generally high LOH.

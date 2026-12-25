@@ -214,6 +214,10 @@ Fixed sentences, held in one wording module as `subclonal_display.py` does:
 - When a ClinVar label decided an answer: "ClinVar labels come from your file. In files made with
   older annotation software, a label can belong to a different change at the same position."
 
+*(Settled while building.)* The key findings appear on the analysis page only: the report allows each
+changed gene in one finding entry, and keeps its own two-hit section instead. A list of more than 25
+genes starts closed, one click from being shown in full.
+
 Key findings: separate entries for "two hits" and "two hits, likely", or none. The existing QC
 warnings appear beside the block, including that deep deletions may be missed at low purity.
 

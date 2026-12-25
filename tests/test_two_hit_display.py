@@ -465,3 +465,23 @@ def test_folded_groups_name_their_genes(answer: str, n: int) -> None:
     kw: dict[str, Any] = {"reason": reason, "copy_state": "no_copy_lost"}
     md = _md(*[_gene(answer, f"G{i}", **kw) for i in range(n)])
     assert f"- {', '.join(f'G{i}' for i in range(n))}\n" in md
+
+
+def test_partly_loh_x_gene_gives_the_true_lowest_copy_number() -> None:
+    g = _gene(
+        "cant_tell",
+        "KDM6A",
+        reason="chromosome_x",
+        loh_whole_gene=False,
+        copies_left=3.0,  # over the LOH part only
+        segment_ids=["seg00012", "seg00013"],
+        segment_cn=[(3.0, 0.0), (2.0, 1.0)],
+    )
+    assert "Lowest copy number over the gene: 2" in _entries(_with(g))[0]["detail"]
+
+
+def test_rounded_limit_never_contradicts_its_ending() -> None:
+    assert _share_line(0.95, 0.88, 0.996).endswith("88% to just under 100%); some may be normal.")
+    assert _share_line(0.6, 0.5, 0.748).endswith(
+        "50% to just under 75%); some appear to be normal."
+    )

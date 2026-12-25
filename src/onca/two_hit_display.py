@@ -279,6 +279,10 @@ def _share(e: MutationEvent) -> str:
     high = precision.display("fraction", min(e.mutated_share_high, 1))
     if e.mutated_share_high > 1:
         high = f"over {high}"
+    # Rounding must not reach a cutoff that the ending says was not reached.
+    for cutoff in (MIN_SHARE_HIGH, 1):
+        if e.mutated_share_high < cutoff and high == precision.display("fraction", cutoff):
+            high = f"just under {high}"
     line = (
         "Averaged over the tumour cells, and using the purity given, the reads fit a mutation on "
         f"about {share} of the remaining copies (95% range {low} to {high})"
@@ -419,7 +423,11 @@ def block_view(results: AnalysisResults) -> dict[str, object]:
         if g.copies_left is not None:
             lost = g.copy_state == "copy_lost" and not on_x
             where = "where a copy is lost" if lost else "over the gene"
-            detail.append(f"Lowest copy number {where}: {_copies(g.copies_left)}")
+            # `copies_left` covers only the LOH part, which is not named on chromosome X.
+            lowest = min((t for t, _ in g.segment_cn), default=g.copies_left)
+            detail.append(
+                f"Lowest copy number {where}: {_copies(g.copies_left if lost else lowest)}"
+            )
         detail += [
             f"Mutation: chromosome {r.chromosome}, "
             + (f"{r.position:,}" if r.end == r.position else f"{r.position:,}-{r.end:,}")

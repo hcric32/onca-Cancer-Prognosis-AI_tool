@@ -119,12 +119,13 @@ def _events(
             reach = row.end
     events = []
     for rows in groups:
-        segments = [_segment_at(profile, gene, r) for r in rows]
+        counted = [r for r in rows if _is_counted(r)]
+        segments = [_segment_at(profile, gene, r) for r in counted or rows]
         share, high = _share(profile, gene, rows)
         events.append(
             MutationEvent(
                 rows=rows,
-                counted=any(_is_counted(r) for r in rows),
+                counted=bool(counted),
                 in_loh=profile.has_allele_specific
                 and any(s is not None and _is_loh(s) for s in segments),
                 mutated_share=share,

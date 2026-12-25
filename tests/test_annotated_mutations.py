@@ -11,6 +11,8 @@ from onca.errors import InputError
 from onca.genome import GenomeBuild
 from onca.ingest.annotated import AnnotatedSet, gene_aliases, label_of, read_annotated
 from onca.ingest.mutations import read_mutations
+from onca.two_hit.rules import compute_two_hit
+from tests.helpers import make_profile
 
 B37 = GenomeBuild.GRCH37
 GENES = {g.gene: g for g in gene_panel(B37)}
@@ -322,7 +324,15 @@ def test_all_rows_filtered(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "effect", ["stop_gained", "", "Unknown", "Start_Codon_SNP", "De_novo_Start_OutOfFrame"]
+    "effect",
+    [
+        "stop_gained",
+        "",
+        "Unknown",
+        "Start_Codon_SNP",
+        "De_novo_Start_OutOfFrame",
+        "Targeted_Region",
+    ],
 )
 def test_unjudged_effect_makes_the_gene_unreadable(tmp_path: Path, effect: str) -> None:
     prkn = {"Chromosome": "6", "Start_Position": GENES["PRKN"].start + 100}
@@ -362,3 +372,74 @@ def test_only_the_chosen_samples_effects_make_a_file_usable(tmp_path: Path) -> N
         _row("RB1", Tumor_Sample_Barcode="T2"),
     )
     assert read_annotated(path, "T1", build=B37).reason == "no_annotation"
+
+
+def test_old_name_on_another_build_makes_the_gene_unreadable(tmp_path: Path) -> None:
+    row = _row("FAM46C", Chromosome="1", Start_Position=118165500, NCBI_Build="")
+    got = read_annotated(_maf(tmp_path, row), None, build=GenomeBuild.GRCH38)
+    assert (got.mutations, got.genes_seen) == ((), frozenset())
+    assert got.unreadable_genes == {"TENT5C"}
+    assert "1 mutation under an older gene name" in got.notes[0]
+
+
+@pytest.mark.parametrize("name", ["TP53", "FAM46C"])
+def test_ignored_effect_outside_the_gene_is_only_noted(tmp_path: Path, name: str) -> None:
+    chromosome = "17" if name == "TP53" else "1"
+    for effect in ("Silent", "Intron"):
+        got = _read(
+            tmp_path,
+            _row(name, Chromosome=chromosome, Start_Position=1000, Variant_Classification=effect),
+        )
+        assert got.unreadable_genes == frozenset()
+        assert len(got.notes) == 1
+
+
+@pytest.mark.parametrize(("ref", "alt"), [("0", "0"), ("", "0"), ("NA", "0")])
+def test_unknown_depth_is_kept_without_counts(tmp_path: Path, ref: str, alt: str) -> None:
+    counts = {"t_ref_count": ref, "t_alt_count": alt}
+    got = _read(tmp_path, _row("TP53", **counts), _row("RB1", FILTER="wga", **counts))
+    assert [(m.gene, m.ref_count, m.alt_count) for m in got.mutations] == [("TP53", None, None)]
+    assert got.filtered_hits == {"RB1"}
+    assert got.notes == ()
+
+
+def test_unknown_depth_under_loh_is_likely_without_a_share(tmp_path: Path) -> None:
+    (tp53,) = [g for g in gene_panel(GenomeBuild.GRCH38) if g.gene == "TP53"]
+    row = _row(
+        "TP53",
+        Start_Position=tp53.start + 100,
+        NCBI_Build="GRCh38",
+        t_ref_count=0,
+        t_alt_count=0,
+    )
+    annotated = read_annotated(_maf(tmp_path, row), None, build=GenomeBuild.GRCH38)
+    profile = make_profile([("17", 1, 20_000_000, 2, 2, 0)], purity=0.8)
+    block = compute_two_hit(profile, annotated, "exome", None)
+    (out,) = [g for g in block.genes if g.gene == "TP53"]
+    assert out.answer == "likely"
+    assert out.events[0].mutated_share is None
+
+
+@pytest.mark.parametrize("name", ["", ".", "NA", "Unknown", "ENSG00000141510"])
+def test_row_without_a_gene_symbol_inside_a_suppressor(tmp_path: Path, name: str) -> None:
+    tp53 = GENES["TP53"]
+    here = {"Chromosome": "17", "Start_Position": tp53.start}
+    named = _row("RB1", Variant_Classification="Silent")
+    for effect in ("Nonsense_Mutation", "Missense_Mutation", "stop_gained"):
+        got = _read(tmp_path, named, _row(name, Variant_Classification=effect, **here))
+        assert (got.mutations, got.unreadable_genes) == ((), {"TP53"})
+        (note,) = got.notes
+        assert "1 mutation without a gene symbol, inside a panel tumour suppressor" in note
+    for changed in (
+        {"Variant_Classification": "Intron"},
+        {"Start_Position": tp53.start - 1},  # no flank here
+        {"FILTER": "wga"},
+    ):
+        got = _read(tmp_path, named, _row(name, **(here | changed)))
+        assert (got.unreadable_genes, got.notes) == (frozenset(), ())
+
+
+def test_another_gene_name_inside_a_suppressor_is_ignored(tmp_path: Path) -> None:
+    row = _row("NEIGHBOUR", Chromosome="17", Start_Position=GENES["TP53"].start + 100)
+    got = _read(tmp_path, row)
+    assert (got.mutations, got.unreadable_genes, got.notes) == ((), frozenset(), ())

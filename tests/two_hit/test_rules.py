@@ -360,6 +360,14 @@ def test_event_is_in_loh_when_any_row_is() -> None:
     assert out.answer == "likely"
 
 
+def test_uncertain_row_does_not_put_a_counted_one_in_the_loh() -> None:
+    pieces = ((TP53.start, MIDDLE, LOH), (MIDDLE + 1, TP53.end, NORMAL))
+    out = _gene(_profile(*pieces, purity=None), _set(_missense(MIDDLE), _mut(MIDDLE + 5)))
+    assert len(out.events) == 1
+    assert not out.events[0].in_loh
+    assert out.answer == "possible"
+
+
 def test_mutations_without_alleles() -> None:
     two = _gene(_whole(NO_ALLELES), _set(_mut(), _mut(POS + 500)))
     assert (two.answer, two.reason) == ("possible", None)

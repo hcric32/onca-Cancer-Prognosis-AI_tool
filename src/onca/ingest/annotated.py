@@ -54,13 +54,13 @@ _IGNORED = frozenset(
         "RNA",
         "lincRNA",
         "Splice_Region",
-        "Targeted_Region",
     }
 )
 _RECOGNISED = BREAKING | NEEDS_LABEL | _IGNORED
 _BENIGN = frozenset({"benign", "likely_benign"})
 _PATHOGENIC = frozenset({"pathogenic", "likely_pathogenic"})
 _NO_VALUE = frozenset({"", ".", "NA"})
+_NO_SYMBOL = _NO_VALUE | {"Unknown"}
 # Rows that agree in all of these are the same row given twice.
 _COLUMNS = (
     "Hugo_Symbol",
@@ -107,7 +107,7 @@ class AnnotatedSet(BaseModel):
     mutations: tuple[AnnotatedMutation, ...]
     genes_seen: frozenset[str]  # any PASS row for the gene, silent included
     filtered_hits: frozenset[str]  # genes whose non-PASS row would have counted
-    unreadable_genes: frozenset[str]  # a PASS row was misplaced, or its effect is not judged
+    unreadable_genes: frozenset[str]  # a PASS row could be a hit but cannot be used
     notes: tuple[str, ...]
 
 
@@ -141,10 +141,19 @@ def _whole_number(value: str) -> int | None:
         return None
 
 
-def _in_gene(gene: PanelGene, chromosome: str, position: int, end: int) -> bool:
+def _in_gene(gene: PanelGene, chromosome: str, position: int, end: int, flank: int) -> bool:
     return (
-        chromosome == gene.chromosome and position <= gene.end + FLANK and end >= gene.start - FLANK
+        chromosome == gene.chromosome and position <= gene.end + flank and end >= gene.start - flank
     )
+
+
+def _read_counts(ref: str, alt: str) -> tuple[int | None, int | None]:
+    """(ref, alt) counts; both None when there are no alt reads and no known ref reads either,
+    since the depth is then unknown."""
+    ref_count, alt_count = _count(ref), _count(alt)
+    if alt_count is not None and alt_count < 1 and (ref_count is None or ref_count < 1):
+        return None, None
+    return ref_count, alt_count
 
 
 def _unusable(reason: Reason) -> AnnotatedSet:
@@ -159,13 +168,16 @@ def _unusable(reason: Reason) -> AnnotatedSet:
     )
 
 
-def _notes(outside: int, old_outside: int, unjudged: int, no_alt: int) -> tuple[str, ...]:
+def _notes(
+    outside: int, old_outside: int, no_symbol: int, unjudged: int, no_alt: int
+) -> tuple[str, ...]:
     return tuple(
         f"Not used in the tumour suppressor check: {n} {'mutation' if n == 1 else 'mutations'} "
         f"{why}."
         for n, why in (
             (outside, "outside the gene the file names"),
             (old_outside, "under an older gene name, outside the panel gene it can refer to"),
+            (no_symbol, "without a gene symbol, inside a panel tumour suppressor"),
             (unjudged, "with an effect Onca does not judge"),
             (no_alt, "with no supporting reads (alt count 0)"),
         )
@@ -212,11 +224,12 @@ def read_annotated(path: Path, sample: str | None, *, build: GenomeBuild) -> Ann
     seen: set[str] = set()
     filtered: set[str] = set()
     unreadable: set[str] = set()
-    outside = old_outside = unjudged = no_alt = 0
+    outside = old_outside = no_symbol = unjudged = no_alt = 0
     for v in values:
         symbol = v["Hugo_Symbol"]
+        nameless = symbol in _NO_SYMBOL or symbol.startswith("ENSG")
         gene = genes.get(aliases.get(symbol, symbol))
-        if gene is None:
+        if gene is None and not nameless:
             continue
         kept = v["FILTER"] in _MAF_FILTER_KEPT
         chromosome = _strip_chr(v["Chromosome"])
@@ -226,15 +239,27 @@ def read_annotated(path: Path, sample: str | None, *, build: GenomeBuild) -> Ann
         end = _whole_number(v["End_Position"])
         if end is None or end < position:
             end = position + max(len(v["Reference_Allele"]), 1) - 1
-        if not _in_gene(gene, chromosome, position, end):
-            if kept and symbol == gene.gene:
-                outside += 1
+        could_be_hit = v["Variant_Classification"] not in _IGNORED
+        if gene is None:  # no flank: the row may belong to a neighbouring gene
+            if kept and could_be_hit:
+                inside = {
+                    g.gene for g in genes.values() if _in_gene(g, chromosome, position, end, 0)
+                }
+                unreadable |= inside
+                no_symbol += bool(inside)
+            continue
+        if not _in_gene(gene, chromosome, position, end, FLANK):
+            if not kept:
+                continue
+            own_name = symbol == gene.gene
+            outside += own_name
+            old_outside += not own_name
+            # An old name can belong to another gene too, on another chromosome.
+            if could_be_hit and (own_name or chromosome == gene.chromosome):
                 unreadable.add(gene.gene)
-            elif kept:  # an old name can belong to another gene too
-                old_outside += 1
             continue
         label = label_of(v["Variant_Classification"], v["CLIN_SIG"], v["hotspot"])
-        alt_count = _count(v["t_alt_count"])
+        ref_count, alt_count = _read_counts(v["t_ref_count"], v["t_alt_count"])
         no_reads = alt_count is not None and alt_count < 1
         if not kept:
             if label not in {None, "uncertain"} and not no_reads:
@@ -263,7 +288,7 @@ def read_annotated(path: Path, sample: str | None, *, build: GenomeBuild) -> Ann
                 clinvar=text_of["CLIN_SIG"],
                 sift=text_of["SIFT"],
                 polyphen=text_of["PolyPhen"],
-                ref_count=_count(v["t_ref_count"]),
+                ref_count=ref_count,
                 alt_count=alt_count,
             )
         )
@@ -274,5 +299,5 @@ def read_annotated(path: Path, sample: str | None, *, build: GenomeBuild) -> Ann
         genes_seen=frozenset(seen),
         filtered_hits=frozenset(filtered),
         unreadable_genes=frozenset(unreadable),
-        notes=_notes(outside, old_outside, unjudged, no_alt),
+        notes=_notes(outside, old_outside, no_symbol, unjudged, no_alt),
     )

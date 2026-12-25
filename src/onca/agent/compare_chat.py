@@ -603,7 +603,9 @@ class ComparisonSession(ChatSession):
 
     def _context(self) -> GroundingContext:
         builds = frozenset(str(t.results.build) for t in self.tumours)
-        return replace(super()._context(), evolution_words=True, builds=builds)
+        # The two-hit check is not part of a comparison, so its saved answers support nothing.
+        calls = tuple(replace(c, two_hit=None) for c in self.calls.values())
+        return replace(super()._context(), evolution_words=True, builds=builds, calls=calls)
 
     def _evolution_reading(self, vid: str) -> EvolutionReading | None:
         """The reading of the tumour a value id belongs to (`B:evolution.label.8q_gain` is

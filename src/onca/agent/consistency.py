@@ -1,12 +1,13 @@
 """Whether a claim's plain statements agree with the analysis (review REP-2).
 
-Two checks used by ``onca.agent.grounding``: a statement that contradicts every analysis in the
+Three checks used by ``onca.agent.grounding``: a statement that contradicts every analysis in the
 conversation ("TP53 is deep-deleted" when it is not), and a value slot written beside another
-item's name ("Ploidy is {aneuploidy.score}"). Both are local.
+item's name ("Ploidy is {aneuploidy.score}"), and an answer of the two-hit check typed instead of
+inserted, or denied ("BAP1 has both copies hit"). All are local.
 
-They must not remove a true sentence, so they judge only a few fixed forms whose subject is the
-arm or gene itself ("8q is gained", "there is loss of 3p"). An arm that only says where something
-lies ("CCND1 on 11q is gained") is not judged. They catch slips, not every error.
+The first two must not remove a true sentence, so they judge only a few fixed forms whose subject
+is the arm or gene itself ("8q is gained", "there is loss of 3p"). An arm that only says where
+something lies ("CCND1 on 11q is gained") is not judged. They catch slips, not every error.
 """
 
 from __future__ import annotations
@@ -15,7 +16,10 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
+from typing import Literal
 
+from onca.annotation import gene_panel
+from onca.genome import GenomeBuild
 from onca.results import AnalysisResults
 
 SLOT_ID = re.compile(r"\{([A-Za-z0-9_.:\-]+)\}")
@@ -158,6 +162,8 @@ class SourceCalls:
 
     items: Mapping[str, frozenset[str]] = field(default_factory=dict)  # arm or gene -> calls
     doubled: bool | None = None  # None: the doubling call was not made
+    # Tumour suppressor -> its two-hit answer. None: the check did not run on this analysis.
+    two_hit: Mapping[str, str] | None = None
 
 
 def source_calls(results: AnalysisResults) -> SourceCalls:
@@ -182,9 +188,12 @@ def source_calls(results: AnalysisResults) -> SourceCalls:
         if name in items and kind in _EVENT_CALLS:
             items[name].add(_EVENT_CALLS[kind])
     wgd = data("wgd").get("wgd")
+    block = results.two_hit
+    ran = block is not None and block.state != "not_recomputed"
     return SourceCalls(
         items={k: frozenset(v) for k, v in items.items()},
         doubled=wgd if isinstance(wgd, bool) else None,
+        two_hit={g.gene: g.answer for g in block.genes} if block is not None and ran else None,
     )
 
 
@@ -275,7 +284,8 @@ def contradiction(
 def misplaced_value(text: str, genes: frozenset[str]) -> str | None:
     """The id of the first value written beside another item's name, or None: a gene's or arm's
     value said directly of another one ("MYC is at {CCND1's}"), a list of values out of the
-    order of its names, and a genome-wide value beside another measure's name."""
+    order of its names, a genome-wide value beside another measure's name, and a two-hit answer
+    that does not follow its own gene's name."""
     for m in _MEASURE_BESIDE_SLOT.finditer(text):
         vid = m[2] or m[3]
         value = vid.rpartition(":")[2]
@@ -306,4 +316,216 @@ def misplaced_value(text: str, genes: frozenset[str]) -> str | None:
             and _LIST_BESIDE.fullmatch(text[own_kind[-1].end() : slots[0][0].start()])
         ):
             return slots[0][0][1]
+    return _misplaced_answer(text, genes)
+
+
+_ANSWER_ID = re.compile(r"(?:^|:)twohit:(?!count:)([^:]+)$")
+
+
+@cache
+def _suppressors() -> frozenset[str]:
+    panel = gene_panel(GenomeBuild.GRCH38)
+    return frozenset(g.gene for g in panel if g.role == "tumour_suppressor")
+
+
+@cache
+def _symbols(genes: frozenset[str]) -> str:
+    return "|".join(re.escape(g) for g in sorted(genes, key=lambda g: (-len(g), g)))
+
+
+@cache
+def _gene_name(genes: frozenset[str]) -> re.Pattern[str]:
+    """One gene symbol; a hyphen may follow it ("TP53-mutated")."""
+    return re.compile(rf"(?<![A-Za-z0-9-])(?:{_symbols(genes)})(?![A-Za-z0-9])")
+
+
+def _misplaced_answer(text: str, genes: frozenset[str]) -> str | None:
+    """The id of the first two-hit answer not beside its own gene's name, or None. Answers with
+    no gene named between them are a list, which must be in the order of the names before it.
+    With no name since the last answer, the name after it, or the last one before, will do."""
+    slots = [(s, v[1]) for s in SLOT_ID.finditer(text) if (v := _ANSWER_ID.search(s[1]))]
+    plain = SLOT_ID.sub(lambda m: " " * len(m[0]), text)
+    named = list(_gene_name(genes | _suppressors()).finditer(plain))
+    i = 0
+    start = 0  # where the previous list of answers ended
+    while i < len(slots):
+        j = i + 1
+        while j < len(slots) and not any(
+            slots[j - 1][0].end() <= n.start() < slots[j][0].start() for n in named
+        ):
+            j += 1
+        first, end = slots[i][0].start(), slots[j - 1][0].end()
+        until = slots[j][0].start() if j < len(slots) else len(text)
+        own = [gene for _, gene in slots[i:j]]
+        before = [n[0] for n in named if start <= n.start() < first]
+        after = [n[0] for n in named if end <= n.start() < until]
+        earlier = [n[0] for n in named if n.start() < start]
+        if before:
+            is_placed = before[-len(own) :] == own
+        else:
+            is_placed = after[: len(own)] == own or set(own) == set(earlier[-1:])
+            is_placed = is_placed or not (after or earlier)
+        if not is_placed:
+            return slots[i][0][1]
+        i, start = j, end
+    return None
+
+
+# An answer of the two-hit check typed as text. The keys are Onca's own, never words for a reader.
+_ANSWER_KEY = re.compile(
+    r"(?<![A-Za-z0-9])(?:two_hits|one_hit|no_hit|cant_tell)(?![A-Za-z0-9])", re.I
+)
+_BOTH_HIT = frozenset({"two_hits", "likely"})
+_HIT_STATE = (
+    r"\b(?:hits?|lost|los(?:s|es|ing)|inactivat\w*|alter\w*|mutat\w*|gone|missing|disrupt\w*|"
+    r"delet\w*)\b"
+)
+_HIT_WORD = re.compile(_HIT_STATE, re.I)
+# Said of both copies, these are not a hit.
+_KEPT = (
+    r"\b(?:present|intact|normal|kept|retain\w*|remain\w*|gain\w*|amplif\w*|while|whereas|but)\b"
+)
+_BIALLELIC = re.compile(r"\bbi-?allelic\w*", re.I)
+_NO_WORKING_COPY = re.compile(
+    r"\bno\s+(?:remaining\s+)?(?:working|functional|functioning|intact|normal)\s+cop(?:y|ies)\b",
+    re.I,
+)
+_NO_HIT_FOUND = re.compile(
+    r"\bno\s+hits?\s+(?:(?:was|were|is|are|has\s+been|have\s+been)\s+)?(?:found|seen|detected)\b",
+    re.I,
+)
+# What leaves the question open in this check. Shorter than `_HEDGED`: "BAP1 has LOH, so both
+# copies are hit" and "both copies may be hit" still state an answer.
+_LEFT_OPEN = re.compile(
+    r"\b(?:can(?:\s?not|'t)\s+tell|whether|not\s+known|unknown|not\s+checked|"
+    r"does\s+not\s+judge|asks\s+if)\b",
+    re.I,
+)
+# Cautions, not answers: "this does not mean that no hit was found", "no hit found does not mean
+# ..." at the start of a sentence, "this does not prove that no working copy remains".
+_NOT_MEANT = r"\bdo(?:es)?\s+not\s+(?:mean|prove|show)\b"
+_CAUTION = re.compile(
+    rf"{_NOT_MEANT}\s+(?:that\s+)?{_NO_HIT_FOUND.pattern}|"
+    rf"^\W*{_NO_HIT_FOUND.pattern}\W?\s+{_NOT_MEANT}|"
+    rf"{_NOT_MEANT}\s+that\s+{_NO_WORKING_COPY.pattern}",
+    re.I,
+)
+_CLAUSE_BREAK = re.compile(r";|\b(?:while|whereas|but)\b", re.I)
+
+
+@cache
+def _both_copies() -> tuple[re.Pattern[str], re.Pattern[str]]:
+    """("both copies", "both copies ... are hit" or "lost both copies")."""
+    both = (
+        r"\bboth(?:\s+(?:of|its|their|the|these|parental|gene|"
+        rf"(?-i:{_symbols(_suppressors())})(?:'s)?))*\s+(?:copies|alleles)\b"
+    )
+    gap = rf"(?:(?!{_KEPT})[^;:])*?"
+    return re.compile(both, re.I), re.compile(
+        rf"{both}{gap}{_HIT_STATE}|{_HIT_STATE}(?:\s+(?:of|on|in|at|to|across|affecting))?\s+{both}",
+        re.I,
+    )
+
+
+@cache
+def _gene_statements() -> tuple[re.Pattern[str], re.Pattern[str]]:
+    """("TP53 is fully inactivated", "TP53 has one hit"); each may be said of a list of genes."""
+    gene = rf"(?<![A-Za-z0-9-])(?-i:{_symbols(_suppressors())})(?![A-Za-z0-9-])"
+    return re.compile(
+        rf"{gene}\s+(?:is|was|are|were)\s+(?:not\s+)?"
+        r"(?P<state>(?:fully|completely|homozygously)\s+(?:inactivated|lost))\b",
+        re.I,
+    ), re.compile(
+        rf"(?P<items>{gene}(?:(?:\s*,\s*and|\s*,|\s+and)\s+{gene})*)\s+(?:has|have|had)\s+"
+        r"(?:(?:only|just|each)\s+)*one\s+hit\b",
+        re.I,
+    )
+
+
+def _says_both_hit(sentence: str) -> tuple[str, str] | None:
+    """(the words that say both copies are hit, the sentence without them), or None. Without
+    them because "alleles" and "no working copy" would themselves read as a hedge or a denial."""
+    both, both_hit = _both_copies()
+    if (m := both_hit.search(sentence)) is not None:
+        rest = _HIT_WORD.sub("~", both.sub("~", m[0]))
+        return m[0], sentence[: m.start()] + rest + sentence[m.end() :]
+    if (m := _gene_statements()[0].search(sentence)) is not None:
+        return m[0], sentence[: m.start("state")] + "~" + sentence[m.end("state") :]
+    for pattern in (_BIALLELIC, _NO_WORKING_COPY):
+        if (m := pattern.search(sentence)) is not None:
+            return m[0], pattern.sub("~", sentence)
+    return None
+
+
+def _denies_hits(sentence: str, answers: Mapping[str, set[str]], own: Mapping[int, str]) -> bool:
+    """Whether "no hit found" is said of a gene that has another answer. It is said of the genes
+    named before it in its clause; after it for "no hit found for ..." or when none is before."""
+    start = 0
+    name = _gene_name(_suppressors())
+    for end in [*(m.start() for m in _CLAUSE_BREAK.finditer(sentence)), len(sentence)]:
+        m = _NO_HIT_FOUND.search(sentence, start, end)
+        if m is not None:
+            before = [n[0] for n in name.finditer(sentence, start, m.start())]
+            after = [n[0] for n in name.finditer(sentence, m.end(), end)]
+            is_for = re.match(r"\s+(?:for|in|at)\b", sentence[m.end() : end]) is not None
+            said_of = after if after and (is_for or not before) else before
+            # A gene whose own answer is inserted in this clause is not the one meant, unless
+            # it is the only one named.
+            inserted = {g for at, g in own.items() if start <= at < end}
+            said_of = [g for g in said_of if g not in inserted] or said_of
+            if any("no_hit" not in answers.get(g, set()) for g in said_of):
+                return True
+        start = end
+    return False
+
+
+def two_hit_conflict(
+    text: str, sources: Sequence[SourceCalls]
+) -> tuple[Literal["typed", "contradicts"], str] | None:
+    """An answer of the two-hit check that the text types instead of inserting, or one it gets
+    wrong, with the words; None when there is neither. An answer that holds in any source
+    stands. Only tumour suppressors in the panel are judged."""
+    if (key := _ANSWER_KEY.search(SLOT_ID.sub(" ", text))) is not None:
+        return "typed", key[0]
+    ran = [s.two_hit for s in sources if s.two_hit is not None]
+    answers: dict[str, set[str]] = {}
+    for block in ran:
+        for gene, answer in block.items():
+            answers.setdefault(gene, set()).add(answer)
+    name = _gene_name(_suppressors())
+    hit = {g for g, found in answers.items() if found & _BOTH_HIT}
+    earlier: set[str] = set()  # the genes the sentence before names
+    for raw in _SENTENCE_END.split(text):
+        own = {s.start(): v[1] for s in SLOT_ID.finditer(raw) if (v := _ANSWER_ID.search(s[1]))}
+        sentence = SLOT_ID.sub(lambda m: "~".ljust(len(m[0])), raw)  # same positions, no ids
+        sentence = _CAUTION.sub(lambda m: "~".ljust(len(m[0])), sentence)
+        named = {n[0] for n in name.finditer(sentence)} | set(own.values())
+        before, earlier = earlier, named
+        if sources and (none := _NO_HIT_FOUND.search(sentence)) is not None:
+            if not ran or _denies_hits(sentence, answers, own):
+                return "contradicts", none[0]
+            sentence = _NO_HIT_FOUND.sub("~", sentence)  # its "no" denies nothing else
+        is_open = _LEFT_OPEN.search(sentence) is not None
+        if sources and not is_open:
+            for one in _gene_statements()[1].finditer(sentence):
+                genes = [n[0] for n in name.finditer(one["items"])]
+                if any("one_hit" not in answers.get(g, set()) for g in genes):
+                    return "contradicts", one[0]
+        if is_open or (said := _says_both_hit(sentence)) is None:
+            continue
+        words, rest = said
+        unproven = named - (set(own.values()) & hit)
+        if _both_copies()[0].match(sentence) is not None and name.search(words) is None:
+            unproven |= before  # "TP53 is of note. Both of its copies are hit."
+        if not unproven:
+            continue
+        if _NEGATED.search(rest):
+            if unproven & hit:
+                return "contradicts", words
+            continue
+        if "delet" in words.lower() and all(
+            any("deep deletion" in s.items.get(g, ()) for s in sources) for g in unproven
+        ):
+            continue  # the gene's own copy-number call says so
+        return "typed", words
     return None

@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from onca import validation_status
 from onca.agent.pseudonyms import Pseudonyms
+from onca.annotation import gene_panel
 from onca.evolution.display import (
     DIFFERS_UNAVAILABLE,
     VS_DOUBLING,
@@ -47,6 +48,9 @@ from onca.subclonal_display import (
     subclonal_lines,
 )
 from onca.tools.base import ToolResult, ToolStatus
+from onca.two_hit.model import CopyState, GeneTwoHit, MutationEvent
+from onca.two_hit_display import _CLASS_WORDS, _REASONS, _SCOPE, NOT_STATED, block_view
+from onca.two_hit_display import ANSWER_WORDS as TWO_HIT_WORDS
 from onca.type_panel_display import (
     PANEL_QC_NOTE,
     departures_value,
@@ -224,6 +228,9 @@ class AnalysisSummary(BaseModel):
     type_panel: list[str] = Field(default_factory=list)
     # The subclonal evidence block. Its numbers are values ("subclonal:" ids), never text here.
     subclonal: list[str] = Field(default_factory=list)
+    # The two-hit check: each panel suppressor under its answer. Its answers and counts are
+    # values ("twohit:" ids); never a position, base, protein change, read count or file text.
+    two_hit: list[str] = Field(default_factory=list)
 
 
 def format_scalar(key: str, value: object) -> str:
@@ -414,6 +421,158 @@ def _subclonal_values(
     return [*lines, *cautions(ev), FOOTER]
 
 
+# The rules for the two-hit block, in the prompts of the chat and the report writer.
+TWO_HIT_PROMPT = """
+The <analysis> JSON has a `two_hit` list: for each tumour suppressor in Onca's panel, whether
+both of its copies appear to be hit. Each line gives an answer key (two_hits, likely, possible,
+uncertain, one_hit, no_hit or cant_tell), its validation status, then genes with their evidence.
+- Give an answer only by inserting {twohit:<GENE>} directly after that gene's own name, as in
+  "TP53 is called {twohit:TP53}". Never type an answer or its key, and never type
+  that both copies are hit or lost, or that a loss is biallelic, unless the same sentence inserts
+  that gene's own answer: Onca removes it.
+  {twohit:count:<answer key>} is the number of genes with that answer.
+- A gene under no_hit or cant_tell has no value of its own; never give it a hit answer. Under
+  no_hit, write "no hit found" and cite twohit:count:no_hit; under cant_tell, write "can't tell"
+  with the reason and cite twohit:count:cant_tell. A gene not named in the list was not checked:
+  say so, and call it "that gene" if its name holds a digit.
+- If the list says the check is not available or was not recomputed, say that; never write
+  "no hit found". A re-run never repeats the check: its answers are the original analysis's.
+- Never call an answer validated unless its line says "validated". Never say that a listed gene
+  drove the tumour or caused it.
+- Write "labelled as damaging by ClinVar", and "one parental copy of TP53 is lost", never "TP53 is
+  lost", for a lost copy.
+- Positions, DNA and protein changes and read counts are not given to you: for those, point to
+  the analysis page.
+"""
+TWO_HIT_NOT_COMPARED = "The tumour suppressor check is not part of a comparison."
+TWO_HIT_NO_ANSWERS = "There is no answer for any gene; this does not mean that no hit was found."
+TWO_HIT_NOT_NAMED = "Every gene checked is named below; a gene not named was not checked."
+TWO_HIT_DETAIL_LEFT_OUT = "evidence is on the analysis page"
+TWO_HIT_LEFT_OUT = (
+    "For at least one gene the file has a mutation that its FILTER column left out, or that Onca "
+    "could not place or judge; the analysis page says which gene."
+)
+TWO_HIT_POSSIBLE = (
+    "possible: a copy is lost and a mutation counts, but it may not be on every remaining copy; or "
+    "more than one mutation counts, and they may be on the same copy or in different cells."
+)
+TWO_HIT_UNCERTAIN = "uncertain: a second hit depends on a change without a clear label as damaging."
+# The most lines with evidence, and the most kinds of mutation named for one gene. Past them the
+# genes are still named under their answer, so the text is bounded by the size of the panel.
+MAX_TWO_HIT_LINES = 25
+MAX_MUTATION_KINDS = 3
+_COPY_WORDS: dict[CopyState, str] = {
+    "deleted": "no copy of the gene detected",
+    "partly_deleted": "no copy of part of the gene detected",
+    "copy_lost": "one parental copy lost",
+    "no_copy_lost": "no parental copy lost",
+    "unknown": "copy loss not known",
+}
+_LABEL_WORDS = {
+    "breaking": "of a class expected to be damaging",
+    "clinvar": "labelled as damaging by ClinVar",
+    "hotspot": "labelled as a hotspot in the file",
+    "clinvar_and_hotspot": "labelled as damaging by ClinVar and as a hotspot",
+    "uncertain": "not counted, no clear label as damaging",
+}
+
+
+def _mutation_kinds(events: list[MutationEvent]) -> list[str]:
+    """Each kind of mutation once, in Onca's own words; the file's text is never used."""
+    kinds = dict.fromkeys(
+        f"{_CLASS_WORDS.get(r.classification, 'Other mutation').lower()}, {_LABEL_WORDS[r.label]}"
+        for e in events
+        for r in e.rows
+        if r.label != "uncertain" or not e.counted
+    )
+    shown = list(kinds)[:MAX_MUTATION_KINDS]
+    return [*shown, "and other mutations"] if len(kinds) > MAX_MUTATION_KINDS else shown
+
+
+def _two_hit_evidence(g: GeneTwoHit) -> str:
+    """A gene's copy-number state and kinds of mutation. A copy lost on chromosome X can be a
+    man's only X, so it is not worded as a loss."""
+    on_x = g.reason == "chromosome_x"
+    copies = _COPY_WORDS[g.copy_state]
+    if g.copy_state == "copy_lost" and g.loh_whole_gene is False:
+        copies += " over part of the gene"
+    if g.answer == "no_hit" or (on_x and g.copy_state not in ("deleted", "partly_deleted")):
+        copies = ""
+    if g.answer == "cant_tell" and not on_x:
+        seen = g.copy_state == "copy_lost" or any(e.counted for e in g.events)
+        copies = f"at least one hit: {copies}" if seen else ""
+    return "; ".join([*([copies] if copies else []), *_mutation_kinds(g.events)])
+
+
+def _two_hit_values(
+    results: AnalysisResults, values: dict[str, Value], id_prefix: str, exploratory: bool
+) -> list[str]:
+    """Add the two-hit answers and their counts as values and return the block's text lines.
+    Genes with the same answer, status and evidence share a line. "No hit found" and "can't tell"
+    genes are named but get no value, so an answer cannot insert a hit for them."""
+    view: dict[str, Any] = block_view(results)
+    block = results.two_hit
+    if block is None or block.state == "not_recomputed":
+        return [*view["lines"], TWO_HIT_NO_ANSWERS]
+    panel = {g.gene for g in gene_panel(results.build)}  # a name from a changed file is not sent
+    genes = {g.gene: g for g in block.genes if g.gene in panel}
+    statuses: dict[str, list[str]] = {answer: [] for answer in TWO_HIT_WORDS}
+    lines: dict[tuple[str, str], list[str]] = {}  # (answer and status, evidence) -> genes
+
+    def add(key: str, display: str, status: str, name: str) -> None:
+        vid = f"{id_prefix}twohit:{key}"
+        values[vid] = Value(
+            id=vid,
+            display=display,
+            validated=status == "validated",
+            result_id="",
+            exploratory=exploratory,
+            descriptive=status == "",  # an answer without a badge is not labelled
+            name=f"Tumour suppressor check: {name}",
+        )
+
+    for group in [*view["groups"], *view["folded"]]:
+        answer, reason = group["answer"], group["reason"]
+        for shown in group["genes"]:
+            if (g := genes.get(shown["gene"])) is None:
+                continue
+            status = shown["status"]
+            statuses[answer].append(status)
+            head = f"{answer}, {status or 'no validation label'}"
+            if reason is not None:
+                head += f", {_REASONS[reason]}"
+            evidence = _two_hit_evidence(g)
+            is_full = sum(bool(e) for _, e in lines) >= MAX_TWO_HIT_LINES
+            if evidence and is_full and (head, evidence) not in lines:
+                head, evidence = f"{head}, {TWO_HIT_DETAIL_LEFT_OUT}", ""
+            lines.setdefault((head, evidence), []).append(g.gene)
+            if answer not in ("no_hit", "cant_tell"):
+                add(g.gene, TWO_HIT_WORDS[answer], status, g.gene)
+    for answer, found in statuses.items():
+        status = ""
+        if answer in ("two_hits", "likely"):  # the answers that carry a badge
+            status = "validated" if set(found) == {"validated"} else "not validated"
+        name = f"number of genes, {TWO_HIT_WORDS[answer]}"  # type: ignore[index]
+        add(f"count:{answer}", display("count", len(found)), status, name)
+    notes = [view["prompt"]] if view["prompt"] else []
+    # The other cautions are already sent, in `quality` and `subclonal`.
+    notes += [c for c in view["cautions"] if c == NOT_STATED]
+    if any(g.filtered_hit or g.unreadable_mutation for g in genes.values()):
+        notes.append(TWO_HIT_LEFT_OUT)
+    notes += [TWO_HIT_POSSIBLE] if statuses["possible"] else []
+    notes += [TWO_HIT_UNCERTAIN] if statuses["uncertain"] else []
+    # The page's own fixed sentences, without the one that holds a number and the scope line.
+    notes += [s for s in view["fixed"] if s != _SCOPE and not re.search(r"\d", s)]
+    return [
+        TWO_HIT_NOT_NAMED,
+        *(
+            f"{head}: {', '.join(named)}" + (f" ({evidence})" if evidence else "")
+            for (head, evidence), named in lines.items()
+        ),
+        *notes,
+    ]
+
+
 def _value_name(title: str, vid: str) -> str:
     """A reader's name for a summary value, for the chat's closing line."""
     parts = vid.split(".")
@@ -586,7 +745,8 @@ def build_summary(
     subclonal: bool = True,
 ) -> tuple[AnalysisSummary, dict[str, Value]]:
     """``subclonal=False`` leaves the subclonal block and its values out (the comparison chat:
-    its grounding drops every (sub)clonal claim there anyway)."""
+    its grounding drops every (sub)clonal claim there anyway), and says that the two-hit check is
+    not part of a comparison."""
     values: dict[str, Value] = {}
     tools: list[ToolSummary] = []
     for name, r in results.tool_results.items():
@@ -628,6 +788,9 @@ def build_summary(
     subclonal_block = (
         _subclonal_values(results, values, id_prefix, exploratory) if subclonal else []
     )
+    two_hit = [TWO_HIT_NOT_COMPARED]
+    if subclonal:
+        two_hit = _two_hit_values(results, values, id_prefix, exploratory)
     quality = [verdict_line_with_limits(results.qc), *purity_note_lines(results.qc)]
     if results.qc is not None:
         for check in results.qc.checks:
@@ -671,5 +834,6 @@ def build_summary(
         evolution=evolution,
         type_panel=type_panel,
         subclonal=subclonal_block,
+        two_hit=two_hit,
     )
     return summary, values

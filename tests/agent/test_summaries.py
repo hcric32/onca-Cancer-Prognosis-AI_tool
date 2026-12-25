@@ -41,8 +41,8 @@ def test_summary_contains_no_real_identifiers() -> None:
     assert all(
         v.result_id in {r.result_id for r in results.tool_results.values()}
         for k, v in values.items()
-        # input-quality values and the departures count come from no tool result
-        if not k.startswith("qc.") and k != "typepanel:departures"
+        # input-quality and two-hit values and the departures count come from no tool result
+        if not k.startswith(("qc.", "twohit:")) and k != "typepanel:departures"
     )
 
 
@@ -197,9 +197,8 @@ def test_ref_statuses_follow_tool_validation_and_exploratory(
 
 def test_descriptive_values_are_marked() -> None:
     _, values = build_summary(make_results(), Pseudonyms())
-    descriptive = {
-        k for k, v in values.items() if v.descriptive and not k.startswith(("qc.", "typepanel:"))
-    }
+    others = ("qc.", "typepanel:", "twohit:")  # two-hit answers that carry no badge
+    descriptive = {k for k, v in values.items() if v.descriptive and not k.startswith(others)}
     assert descriptive == DESCRIPTIVE_KEYS & set(values)
     assert {"wgii.chromosomes_used", "aneuploidy.arms_called"} <= descriptive
     assert values["wgii.wgii"].descriptive is False

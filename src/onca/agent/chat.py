@@ -55,7 +55,14 @@ from onca.agent.reruns import (
     save_run,
     settings_params,
 )
-from onca.agent.summaries import RefStatus, Value, build_summary, percentile_value, ref_statuses
+from onca.agent.summaries import (
+    TWO_HIT_PROMPT,
+    RefStatus,
+    Value,
+    build_summary,
+    percentile_value,
+    ref_statuses,
+)
 from onca.agent.workspace import ChatWorkspace, open_in_browser
 from onca.analysis import params_from_results
 from onca.errors import InsufficientDataError
@@ -71,6 +78,7 @@ from onca.results import AnalysisResults
 from onca.tools.base import Param, Tool
 from onca.tools.genome_state import ploidy_and_baseline
 from onca.tools.registry import default_tools
+from onca.two_hit.model import TwoHitBlock
 
 CHAT_MODEL = "claude-opus-5-5"
 MAX_TOOL_CALLS_PER_TURN = 6
@@ -583,7 +591,9 @@ class ChatSession:
             glossary=self.glossary,
             index=[build_index(bundle, unavailable=evidence_unavailable)],
         )
-        self.system = CHAT_SYSTEM + ANALYSIS_MARK + payload.model_dump_json() + "\n</analysis>"
+        # The comparison chat has no two-hit block, so its prompt leaves these rules out.
+        rules = CHAT_SYSTEM + TWO_HIT_PROMPT
+        self.system = rules + ANALYSIS_MARK + payload.model_dump_json() + "\n</analysis>"
         gate.refuse_colliding_labels(self.system)
         self.messages: list[dict[str, Any]] = []
         self.tokens_used = 0
@@ -931,6 +941,10 @@ class ChatSession:
             # than asking for a mutation file the tumour already had.
             if original.mutations_given:
                 rerun = rerun.model_copy(update={"mutations_given": True})
+            # Nor does it repeat the two-hit check, deletions included, whatever was changed.
+            assay = original.two_hit.assay if original.two_hit is not None else "not_stated"
+            block = TwoHitBlock(state="not_recomputed", assay=assay, file_reason=None, genes=[])
+            rerun = rerun.model_copy(update={"two_hit": block})
             return rerun, bundle
         except FutureTimeout as exc:
             raise ChatToolError(

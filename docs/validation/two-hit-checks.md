@@ -62,6 +62,10 @@ counted or uncertain mutation is also reported, since most pairs are easy.
 The first full run is the registered result. "Explained" means traced to a named line of the design
 or of either program. If Onca's code departs from the design, H1 fails; after a fix, all five checks
 are run again and both results are reported.
+Before any real tumour was read, the recount's author listed 23 places where the design could be read
+in two ways. The design was made exact where the two programs could have differed (sections 5 and 6,
+2026-12-25), and the author was sent only the design's words. The recount is given the input-quality
+verdict as an input, since it does not repeat that check.
 
 **H2, TP53.** Among tumours with a breaking TP53 mutation and a usable pair, the share answered "two
 hits, likely". A deleted or partly deleted gene, or any other answer, counts as not likely.

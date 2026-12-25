@@ -110,6 +110,20 @@ and is counted in a note.
 **Filtered rows.** Rows whose FILTER is not PASS, `.`, empty or NA are not used, as now. If such a
 row would have counted as a hit, the gene's evidence says a filtered mutation was left out *(call)*.
 
+**Details made exact before the checks were run.** The author of the independent recount listed the
+places where this section and the next can be read in two ways. These lines settle them:
+- A mutation is in the span if any part of it is, from start to end. A missing or impossible end
+  is worked out from the length of the reference allele.
+- The panel's own gene names match in any letter case; older names must match exactly.
+- A passing row under an older name, on the gene's chromosome but outside the span, gives "can't
+  tell", as one under the gene's own name does. On another chromosome it is ignored.
+- A passing row with no gene symbol (empty, a placeholder, or only an Ensembl id) that lies inside a
+  gene, without the 5 kb, also gives "can't tell" for that gene.
+- Ignored effects are Silent, Intron, 3'UTR, 5'UTR, 3'Flank, 5'Flank, IGR, RNA, lincRNA and
+  Splice_Region. Any other word outside the two lists above, or none, is an unknown effect.
+  An ignored effect never gives "can't tell".
+- A row that Onca cannot place or judge gives "can't tell" whatever its read counts.
+
 ## 6. The state of each gene
 
 **Copy number**, from every segment overlapping the gene. The first matching row wins:
@@ -127,6 +141,10 @@ row would have counted as a hit, the gene's evidence says a filtered mutation wa
 - Copy-neutral LOH counts as a copy lost.
 - If less than 80% of the covered genome has known alleles, no gene gets a LOH state, matching the
   limit Onca's LOH tool already uses.
+  Such a gene is "unknown" where LOH would have been called; "no copy lost" is still allowed where
+  alleles are known over the whole gene *(made exact before the checks)*.
+- Segment positions are 1-based and include both ends. One uncovered base is a gap *(made exact
+  before the checks)*.
 - A total near 1 without alleles implies a lost copy, but stays "unknown", as agreed with Harry.
 
 **Mutations.** Group rows within 10 bases of each other as one event, since callers can split one

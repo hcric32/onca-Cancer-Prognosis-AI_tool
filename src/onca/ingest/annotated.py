@@ -60,7 +60,7 @@ _RECOGNISED = BREAKING | NEEDS_LABEL | _IGNORED
 _BENIGN = frozenset({"benign", "likely_benign"})
 _PATHOGENIC = frozenset({"pathogenic", "likely_pathogenic"})
 _NO_VALUE = frozenset({"", ".", "NA"})
-_NO_SYMBOL = _NO_VALUE | {"Unknown"}
+_NO_SYMBOL = frozenset({"", ".", "-", "na", "n/a", "nan", "none", "unknown"})  # in lower case
 # Rows that agree in all of these are the same row given twice.
 _COLUMNS = (
     "Hugo_Symbol",
@@ -212,13 +212,14 @@ def read_annotated(path: Path, sample: str | None, *, build: GenomeBuild) -> Ann
     if not {"Hugo_Symbol", "Variant_Classification"} <= set(names) or (
         any_pass
         and not any(
-            v["Hugo_Symbol"] not in _NO_VALUE and v["Variant_Classification"] in _RECOGNISED
+            v["Hugo_Symbol"].lower() not in _NO_SYMBOL
+            and v["Variant_Classification"] in _RECOGNISED
             for v in values
         )
     ):
         return _unusable("no_annotation")
 
-    genes = {g.gene: g for g in gene_panel(build) if g.role == "tumour_suppressor"}
+    genes = {g.gene.upper(): g for g in gene_panel(build) if g.role == "tumour_suppressor"}
     aliases = gene_aliases()
     mutations: list[AnnotatedMutation] = []
     seen: set[str] = set()
@@ -227,8 +228,9 @@ def read_annotated(path: Path, sample: str | None, *, build: GenomeBuild) -> Ann
     outside = old_outside = no_symbol = unjudged = no_alt = 0
     for v in values:
         symbol = v["Hugo_Symbol"]
-        nameless = symbol in _NO_SYMBOL or symbol.startswith("ENSG")
-        gene = genes.get(aliases.get(symbol, symbol))
+        nameless = symbol.lower() in _NO_SYMBOL or symbol.upper().startswith("ENSG")
+        own_name = symbol.upper() in genes  # in any case; old names must match exactly
+        gene = genes.get(symbol.upper() if own_name else aliases.get(symbol, "").upper())
         if gene is None and not nameless:
             continue
         kept = v["FILTER"] in _MAF_FILTER_KEPT
@@ -239,30 +241,30 @@ def read_annotated(path: Path, sample: str | None, *, build: GenomeBuild) -> Ann
         end = _whole_number(v["End_Position"])
         if end is None or end < position:
             end = position + max(len(v["Reference_Allele"]), 1) - 1
+        label = label_of(v["Variant_Classification"], v["CLIN_SIG"], v["hotspot"])
+        ref_count, alt_count = _read_counts(v["t_ref_count"], v["t_alt_count"])
+        no_reads = alt_count is not None and alt_count < 1
+        filtered_hit = not kept and label not in {None, "uncertain"} and not no_reads
         could_be_hit = v["Variant_Classification"] not in _IGNORED
         if gene is None:  # no flank: the row may belong to a neighbouring gene
+            inside = {g.gene for g in genes.values() if _in_gene(g, chromosome, position, end, 0)}
             if kept and could_be_hit:
-                inside = {
-                    g.gene for g in genes.values() if _in_gene(g, chromosome, position, end, 0)
-                }
                 unreadable |= inside
                 no_symbol += bool(inside)
+            elif filtered_hit:
+                filtered |= inside
             continue
         if not _in_gene(gene, chromosome, position, end, FLANK):
             if not kept:
                 continue
-            own_name = symbol == gene.gene
             outside += own_name
             old_outside += not own_name
             # An old name can belong to another gene too, on another chromosome.
             if could_be_hit and (own_name or chromosome == gene.chromosome):
                 unreadable.add(gene.gene)
             continue
-        label = label_of(v["Variant_Classification"], v["CLIN_SIG"], v["hotspot"])
-        ref_count, alt_count = _read_counts(v["t_ref_count"], v["t_alt_count"])
-        no_reads = alt_count is not None and alt_count < 1
         if not kept:
-            if label not in {None, "uncertain"} and not no_reads:
+            if filtered_hit:
                 filtered.add(gene.gene)
             continue
         seen.add(gene.gene)

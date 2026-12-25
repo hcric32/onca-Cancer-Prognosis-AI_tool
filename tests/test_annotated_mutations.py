@@ -420,7 +420,10 @@ def test_unknown_depth_under_loh_is_likely_without_a_share(tmp_path: Path) -> No
     assert out.events[0].mutated_share is None
 
 
-@pytest.mark.parametrize("name", ["", ".", "NA", "Unknown", "ENSG00000141510"])
+@pytest.mark.parametrize(
+    "name",
+    ["", ".", "NA", "Unknown", "UNKNOWN", "-", "None", "nan", "n/a", "ENSG00000141510"],
+)
 def test_row_without_a_gene_symbol_inside_a_suppressor(tmp_path: Path, name: str) -> None:
     tp53 = GENES["TP53"]
     here = {"Chromosome": "17", "Start_Position": tp53.start}
@@ -433,10 +436,27 @@ def test_row_without_a_gene_symbol_inside_a_suppressor(tmp_path: Path, name: str
     for changed in (
         {"Variant_Classification": "Intron"},
         {"Start_Position": tp53.start - 1},  # no flank here
-        {"FILTER": "wga"},
+        {"FILTER": "wga", "t_alt_count": 0},
+        {"FILTER": "wga", "Variant_Classification": "Missense_Mutation"},
     ):
         got = _read(tmp_path, named, _row(name, **(here | changed)))
         assert (got.unreadable_genes, got.notes) == (frozenset(), ())
+        assert got.filtered_hits == frozenset()
+    for counts in ({}, {"t_ref_count": 0, "t_alt_count": 0}):
+        got = _read(tmp_path, named, _row(name, FILTER="wga", **here, **counts))
+        assert (got.unreadable_genes, got.notes) == (frozenset(), ())
+        assert got.filtered_hits == {"TP53"}
+
+
+def test_panel_symbol_is_matched_in_any_case(tmp_path: Path) -> None:
+    here = {"Chromosome": "17", "Start_Position": GENES["TP53"].start + 100}
+    (m,) = _read(tmp_path, _row("tp53", **here)).mutations
+    assert (m.gene, m.file_symbol) == ("TP53", "tp53")
+    far = _read(tmp_path, _row("tp53", **(here | {"Chromosome": "1"})))
+    assert far.unreadable_genes == {"TP53"}  # its own name, not an old one
+    assert "outside the gene the file names" in far.notes[0]
+    prkn = {"Chromosome": "6", "Start_Position": GENES["PRKN"].start + 100}
+    assert _read(tmp_path, _row("park2", **prkn)).mutations == ()  # old names keep their case
 
 
 def test_another_gene_name_inside_a_suppressor_is_ignored(tmp_path: Path) -> None:

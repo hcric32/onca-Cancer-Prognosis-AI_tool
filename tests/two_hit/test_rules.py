@@ -368,6 +368,22 @@ def test_uncertain_row_does_not_put_a_counted_one_in_the_loh() -> None:
     assert out.answer == "possible"
 
 
+@pytest.mark.parametrize(
+    ("inside", "outside", "answer"),
+    [((90, 10), (100, 100), "likely"), ((20, 80), (190, 10), "possible")],
+)
+def test_estimate_uses_the_counted_rows_in_the_loh(
+    inside: tuple[int, int], outside: tuple[int, int], answer: str
+) -> None:
+    pieces = ((TP53.start, MIDDLE, LOH), (MIDDLE + 1, TP53.end, NORMAL))
+    a = _mut(MIDDLE, alt=inside[0], ref=inside[1])
+    b = _mut(MIDDLE + 5, alt=outside[0], ref=outside[1])
+    out = _gene(_profile(*pieces, purity=1.0), _set(a, b))
+    assert len(out.events) == 1
+    assert out.events[0].mutated_share == pytest.approx(inside[0] / 100)
+    assert out.answer == answer
+
+
 def test_mutations_without_alleles() -> None:
     two = _gene(_whole(NO_ALLELES), _set(_mut(), _mut(POS + 500)))
     assert (two.answer, two.reason) == ("possible", None)

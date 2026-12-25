@@ -73,6 +73,7 @@ def test_table_text_records_the_source() -> None:
     comments = [ln for ln in text.splitlines() if ln.startswith("#")]
     rows = [ln for ln in text.splitlines() if not ln.startswith("#")]
     assert rows == ["previous_symbol\tpanel_symbol", "PARK2\tPRKN"]
+    assert "# file dated: 2026-01-01" in comments
     for want in ("hgnc_complete_set.txt", "abc", "2026-01-01", "a problem"):
         assert any(want in c for c in comments)
 

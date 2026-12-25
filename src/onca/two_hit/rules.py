@@ -89,14 +89,19 @@ def _segment_at(
     return hits[0][1] if hits else None
 
 
+def _in_loh(profile: TumourProfile, gene: PanelGene, row: AnnotatedMutation) -> bool:
+    segment = _segment_at(profile, gene, row)
+    return profile.has_allele_specific and segment is not None and _is_loh(segment)
+
+
 def _share(
     profile: TumourProfile, gene: PanelGene, rows: Sequence[AnnotatedMutation]
 ) -> tuple[float, float] | tuple[None, None]:
-    """The mutated-copy estimate from the row with most reads; counted rows go first."""
+    """The mutated-copy estimate from the row with most reads."""
     # On X, normal cells have one or two copies and Onca does not know which.
     if profile.purity is None or gene.chromosome not in AUTOSOMES:
         return None, None
-    best = max([r for r in rows if _is_counted(r)] or rows, key=_reads)
+    best = max(rows, key=_reads)
     segment = _segment_at(profile, gene, best)
     if best.alt_count is None or best.ref_count is None or _reads(best) == 0:
         return None, None
@@ -120,14 +125,14 @@ def _events(
     events = []
     for rows in groups:
         counted = [r for r in rows if _is_counted(r)]
-        segments = [_segment_at(profile, gene, r) for r in counted or rows]
-        share, high = _share(profile, gene, rows)
+        candidates = counted or rows
+        in_loh = [r for r in candidates if _in_loh(profile, gene, r)]
+        share, high = _share(profile, gene, (counted and in_loh) or candidates)
         events.append(
             MutationEvent(
                 rows=rows,
                 counted=bool(counted),
-                in_loh=profile.has_allele_specific
-                and any(s is not None and _is_loh(s) for s in segments),
+                in_loh=bool(in_loh),
                 mutated_share=share,
                 mutated_share_high=high,
             )

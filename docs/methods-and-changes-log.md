@@ -1435,5 +1435,5 @@ suppressor, whether both copies appear to be hit, using the segments and an anno
 Counts made while designing, from mutation files only: in 60 local GDC MAFs, 24 of 127 missense changes in panel
 suppressors are at a hotspot or have a clean ClinVar pathogenic label; in MC3, five panel suppressors (TENT5C, CCN6,
 PRKN, AFDN, MRE11) never appear under the panel's name; 8,789 tumours have both PASS mutations in MC3 and an ABSOLUTE
-purity, 479 of them with over 1,000 mutations. MC3 mutations have not been joined with copy number, so the proposed
+purity, 479 of them with over 1,000 mutations. MC3 mutations have not been compared with copy loss gene by gene (corrected the same day: they were joined with ASCAT copy number earlier, to time gains), so the proposed
 pass marks were set without seeing a result.

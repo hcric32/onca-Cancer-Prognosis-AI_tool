@@ -217,8 +217,10 @@ warnings appear beside the block, including that deep deletions may be missed at
 ## 10. How it will be tested (pre-registered; marks are [Harry]'s to approve)
 
 **Data on disk:** MC3 mutations and ABSOLUTE allele-specific copy number, and the ASCAT segments
-behind Onca's reference. 8,789 tumours have PASS mutations and an ABSOLUTE purity. **Mutations and
-copy number have not been joined, so no result has been seen.** Tumours with no PASS mutation are
+behind Onca's reference. 8,789 tumours have PASS mutations and an ABSOLUTE purity. **No
+gene-level comparison of mutations with copy loss has been made, so no two-hit result has been
+seen.** (Corrected 2026-12-25: this said the two had never been joined. MC3 mutations were joined
+with ASCAT copy number earlier, to time gains, without gene names or effects.) Tumours with no PASS mutation are
 excluded, because many are amplified-DNA samples whose mutations were all filtered. The 479 with
 over 1,000 mutations are left out of H2, H4 and H5, leaving 8,310.
 

@@ -32,6 +32,9 @@ after the run; a mistake found later is added as a dated note, and both results 
 - Left out of H2, H4 and H5 only: more than 1,000 PASS mutations, or no cancer type. The mutation
   count is every PASS row in MC3 for the chosen aliquot, all genes and classes.
 - ASCAT cases for H3: QC "Pass", matched by patient, with ASCAT's own purity.
+  If a patient has several, a primary tumour is preferred, then the first by barcode order.
+- ABSOLUTE segments without a position or a total copy number are left out for both programs, and
+  counted, because Onca's input cannot hold them.
 
 The counts in the design (8,789 and 8,310) were made before the one-per-patient rule, so the final
 counts will be lower. They are reported.
@@ -62,6 +65,8 @@ counted or uncertain mutation is also reported, since most pairs are easy.
 The first full run is the registered result. "Explained" means traced to a named line of the design
 or of either program. If Onca's code departs from the design, H1 fails; after a fix, all five checks
 are run again and both results are reported.
+A program cannot decide what is explained, so the script reports any difference as "to be explained"
+and H1 as not passed until the explanations are written here.
 Before any real tumour was read, the recount's author listed 23 places where the design could be read
 in two ways. The design was made exact where the two programs could have differed (sections 5 and 6,
 2026-12-25), and the author was sent only the design's words. The recount is given the input-quality
@@ -71,7 +76,8 @@ verdict as an input, since it does not repeat that check.
 hits, likely". A deleted or partly deleted gene, or any other answer, counts as not likely.
 Comparison group: TP53 LOH in tumours of the same cancer type and purity third with no PASS
 TP53 mutation other than a silent, intron, UTR or flanking one, and no filtered one that would have
-counted. In this group a deleted or partly deleted TP53 is left out and counted. The rate is weighted
+counted. In this group a deleted or partly deleted TP53 is left out and counted. Any other effect,
+including splice region and RNA, keeps a tumour out of the group. The rate is weighted
 to the mutated tumours' mix of type and purity third. Strata with no comparison tumours are left out
 of both sides of the difference; the number and share of mutated tumours lost this way is reported.
 If it is more than half, H2 is "not enough data".

@@ -141,6 +141,7 @@ places where this section and the next can be read in two ways. These lines sett
 - Copy-neutral LOH counts as a copy lost.
 - If less than 80% of the covered genome has known alleles, no gene gets a LOH state, matching the
   limit Onca's LOH tool already uses.
+  "Covered genome" is the summed length of all segments on chromosomes 1-22.
   Such a gene is "unknown" where LOH would have been called; "no copy lost" is still allowed where
   alleles are known over the whole gene *(made exact before the checks)*.
 - Segment positions are 1-based and include both ends. One uncovered base is a gap *(made exact

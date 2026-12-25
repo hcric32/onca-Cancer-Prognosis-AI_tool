@@ -233,6 +233,17 @@ def test_h1_finds_a_planted_disagreement():
     assert m.check_h1(c)["status"] == m.FAIL
 
 
+def test_h1_stays_open_when_onca_refused_a_tumour():
+    c = blank(["AAA"] * 20)
+    c.left_out = {"refused": {"MC3 rows refused": 2}}
+    r = m.check_h1(c)
+    assert r["different"] == 0 and r["status"] == m.TO_EXPLAIN
+    assert r["refused"] == {"MC3 rows refused": 2}
+    assert "2 tumours refused (MC3 rows refused: 2)" in m._h1_text(r)
+    c.recount[0:4, TP53] = m.LIKELY
+    assert m.check_h1(c)["status"] == m.FAIL
+
+
 def weighted_cohort() -> m.Cohort:
     """Purity rises along each type, so its nine tumours are thirds of three.
 
@@ -261,6 +272,20 @@ def test_h2_weights_the_comparison_group_to_the_mutated_tumours():
     assert r["mutated_without_comparison"] == 3
     assert r["mutated_without_comparison_share"] == pytest.approx(0.5)
     assert r["status"] == m.FAIL  # exactly half without a comparison is still enough
+
+
+def test_h2_fails_on_the_share_alone():
+    c = blank(["A"] * 60)  # purity thirds of 20: ten mutated, six likely; one of ten others in LOH
+    place = np.arange(60) % 20
+    mutated = place < 10
+    c.main.breaking[mutated, TP53] = c.main.counted[mutated, TP53] = True
+    c.tp53_other = mutated
+    c.main.state[(place < 6) | (place == 10), TP53] = m.LOST
+    answer_from(c.main)
+    r = m.check_h2(c, c.main)
+    assert r["likely_share"] == pytest.approx(0.6)
+    assert r["comparison_loh_share"] == pytest.approx(0.1)
+    assert r["difference"] == pytest.approx(0.5) and r["status"] == m.FAIL
 
 
 def test_h2_has_not_enough_data_when_more_than_half_have_no_comparison():
@@ -292,6 +317,7 @@ def test_h2_deleted_genes_and_left_out_comparisons():
         "deleted": 1,
         "partly deleted": 1,
     }
+    assert "copy number unknown in 1 mutated and 1 comparison tumours" in m._h2_text(r)
 
 
 def test_heavily_mutated_and_untyped_tumours_are_not_in_h2_h4_h5():
@@ -302,7 +328,9 @@ def test_heavily_mutated_and_untyped_tumours_are_not_in_h2_h4_h5():
     assert c.eligible.sum() == 600
     counted = m.check_h2(c, c.main)["mutated_tumours"]
     assert counted == c.main.breaking[c.eligible, TP53].sum()
-    assert m.check_h3(c, c.main, c.ascat)["pairs"] == c.main.counted.sum()
+    h3 = m.check_h3(c, c.main, c.ascat)
+    assert h3["all_tumours"]["pairs"] == c.main.counted.sum()
+    assert h3["without_heavily_mutated"]["pairs"] == c.main.counted[c.n_pass <= 1000].sum()
 
 
 def test_exactly_on_a_mark():
@@ -325,7 +353,10 @@ def repeat_cohort(tables: int) -> m.Cohort:
 def test_h3_kappa_and_the_minimum_number_of_pairs():
     c = repeat_cohort(10)
     r = m.check_h3(c, c.main, c.ascat)
-    assert r["kappa"] == pytest.approx(0.4) and r["pairs"] == 500 and r["status"] == m.FAIL
+    assert r["status"] == m.FAIL
+    assert r["all_tumours"] == r["without_heavily_mutated"]
+    r = r["all_tumours"]
+    assert r["kappa"] == pytest.approx(0.4) and r["pairs"] == 500
     assert r["table"] == {
         "neither_likely": 150,
         "ascat_only": 100,
@@ -339,6 +370,51 @@ def test_h3_kappa_and_the_minimum_number_of_pairs():
     assert m.check_h3(c, c.main, c.ascat)["status"] == m.NO_DATA  # 499 pairs
 
 
+@pytest.mark.parametrize(
+    ("light", "heavy", "wanted"),  # tumours: (agreeing, disagreeing) up to and above 1,000
+    [
+        ((600, 0), (600, 0), "pass"),
+        ((600, 0), (0, 600), "fail"),  # fails only with the heavily mutated
+        ((0, 600), (4800, 0), "fail"),  # fails only without them
+        ((500, 0), (0, 0), "pass"),
+        ((499, 0), (600, 0), "not enough data"),
+    ],
+)
+def test_h3_must_pass_with_and_without_heavily_mutated_tumours(light, heavy, wanted):
+    cells = zip(([0, 3], [1, 2]) * 2, light + heavy, strict=True)
+    code = np.concatenate([np.resize(kind, n) for kind, n in cells])
+    c = blank(["A"] * len(code))
+    c.in_ascat[:] = True
+    c.n_pass = np.where(np.arange(len(code)) < sum(light), 1000, 1001)
+    for calls, yes in ((c.main, code >= 2), (c.ascat, code % 2 == 1)):
+        calls.counted[:, TP53] = True
+        calls.state[yes, TP53] = m.LOST
+        answer_from(calls)
+    r = m.check_h3(c, c.main, c.ascat)
+    assert r["status"] == wanted
+    assert r["all_tumours"]["pairs"] == len(code)
+    assert r["without_heavily_mutated"]["pairs"] == sum(light)
+    assert f"{sum(light)} pairs" in m._h3_text(r)
+
+
+def test_ascat_uses_the_first_passing_primary_case_of_a_patient(tmp_path):
+    rows = [
+        ("met", "TCGA-ZZ-0001-06A", 0.5, "Pass"),
+        ("late", "TCGA-ZZ-0001-01B", 0.6, "Pass"),
+        ("first", "TCGA-ZZ-0001-01A", 0.7, "Pass"),
+        ("failed", "TCGA-ZZ-0002-01A", 0.7, "Wrong fit"),
+        ("second", "TCGA-ZZ-0002-01B", 0.8, "Pass"),
+        ("only", "TCGA-ZZ-0003-06A", 0.8, "Pass"),
+    ]
+    summary = pd.DataFrame(rows, columns=["name", "barcodeTumour", "purity", "QC"])
+    cases, more = m.choose_ascat(summary, tmp_path)
+    assert cases == {
+        "TCGA-ZZ-0001": (tmp_path / "first.segments.txt", 0.7),
+        "TCGA-ZZ-0002": (tmp_path / "second.segments.txt", 0.8),
+    }
+    assert more == {"TCGA-ZZ-0001": 1, "TCGA-ZZ-0002": 0}
+
+
 def test_h3_leaves_out_cant_tell_and_partly_deleted_pairs():
     c = repeat_cohort(1)
     c.main.answer[0, TP53] = m.CANT_TELL
@@ -346,7 +422,7 @@ def test_h3_leaves_out_cant_tell_and_partly_deleted_pairs():
     c.ascat.state[49, TP53], c.ascat.answer[49, TP53] = m.DELETED, 0  # now "not likely"
     x = m.INDEX["KDM6A"]
     c.main.counted[:, x] = c.ascat.counted[:, x] = True
-    r = m.check_h3(c, c.main, c.ascat)
+    r = m.check_h3(c, c.main, c.ascat)["all_tumours"]
     assert r["left_out"] == {"can't tell in either": 1, "partly deleted in either": 1}
     assert r["pairs"] == 48 and r["table"]["absolute_only"] == 6
 
@@ -616,17 +692,31 @@ def repo(tmp_path: Path) -> Path:
     return root
 
 
+APPROVED = """# Checks
+
+**Definitions approved by Harry on 2026-12-31** (test).
+
+The marks.
+
+## Results
+
+Not run yet.
+"""
+
+
 def test_an_unchanged_approved_file_is_accepted(repo):
-    approved = commit(repo, "definitions\n")
+    approved = commit(repo, APPROVED)
     commit(repo)
     assert m.approved_commit(approved[:10], repo) == approved
-    (repo / m.DEFINITIONS).write_bytes(b"definitions\r\n")  # a Windows checkout
+    (repo / m.DEFINITIONS).write_bytes(APPROVED.replace("\n", "\r\n").encode())  # Windows
+    assert m.approved_commit(approved, repo) == approved
+    commit(repo, APPROVED.replace("Not run yet.", "The first run, pasted here."))
     assert m.approved_commit(approved, repo) == approved
 
 
 def test_every_other_approval_is_refused(repo):
     before = commit(repo)
-    approved = commit(repo, "definitions\n")
+    approved = commit(repo, APPROVED)
     with pytest.raises(SystemExit, match="does not contain"):
         m.approved_commit(before, repo)
     for unknown in ("0" * 40, "--all", ""):
@@ -637,13 +727,51 @@ def test_every_other_approval_is_refused(repo):
     git(repo, "checkout", "-q", "-")
     with pytest.raises(SystemExit, match="history"):
         m.approved_commit(side, repo)
-    (repo / m.DEFINITIONS).write_text("changed, not committed\n")
+    changed = APPROVED.replace("The marks", "Other marks")
+    (repo / m.DEFINITIONS).write_text(changed)
     with pytest.raises(SystemExit, match="changed"):
         m.approved_commit(approved, repo)
-    commit(repo, "changed\n")
-    commit(repo, "definitions\n")  # changed and put back
+    commit(repo, changed)
+    commit(repo, APPROVED)  # changed and put back
     with pytest.raises(SystemExit, match="changed"):
         m.approved_commit(approved, repo)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        APPROVED.replace("**Definitions approved by Harry on 2026-12-31** (test).\n", ""),
+        APPROVED.replace("**Definitions", "Not yet: **Definitions"),
+        APPROVED.replace("on 2026-12-31", "on DATE"),
+        APPROVED.replace("The marks.", "The definitions still need\nHarry's approval."),
+        "The marks.\n\n## Results\n\n**Definitions approved by Harry on 2026-12-31**\n",
+    ],
+)
+def test_a_file_that_does_not_state_the_approval_is_refused(repo, text):
+    with pytest.raises(SystemExit, match="approv"):
+        m.approved_commit(commit(repo, text), repo)
+
+
+def test_the_real_definitions_state_marks_the_script_uses():
+    text = " ".join((m.ROOT / m.DEFINITIONS).read_text(encoding="utf-8").split())
+    for words in ("at least 99.9%", "at least 75% likely", "at least 0.70", "at most 1.25"):
+        assert words in text
+
+
+@pytest.mark.parametrize("name", ["src/a.py", "scripts/a.py", "docs/validation/x.md", "pixi.lock"])
+def test_uncommitted_changes_are_refused(repo, name):
+    commit(repo, APPROVED)
+    (repo / "notes.txt").write_text("elsewhere")
+    m.require_clean(repo)
+    (repo / name).parent.mkdir(parents=True, exist_ok=True)
+    (repo / name).write_text("x")
+    with pytest.raises(SystemExit, match="uncommitted"):
+        m.require_clean(repo)
+    git(repo, "add", ".")
+    with pytest.raises(SystemExit, match="uncommitted"):
+        m.require_clean(repo)
+    commit(repo)
+    m.require_clean(repo)
 
 
 def test_the_argument_is_required(capsys):
@@ -701,6 +829,8 @@ def write_inputs(n: int) -> None:
         if i == many:
             add(i, *[mutation("GENE1", "Silent")] * 1000)
     add(0, mutation("TP53", "Nonsense_Mutation"), aliquot="B-11D")  # not the first aliquot
+    segments.append((sample(0), "1", 1, 5, "", "", ""))
+    segments.append((sample(0), "2", "", 5, 2, 1, 1))
     pd.DataFrame(
         segments,
         columns=[
@@ -724,7 +854,7 @@ def run(repo, monkeypatch, tmp_path):
     monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(m, "ROOT", repo)
     monkeypatch.setattr(m, "RESAMPLES", 20)
-    approved = commit(repo, "definitions\n")
+    approved = commit(repo, APPROVED)
     write_inputs(12)
     return approved, tmp_path / "data" / "validation" / "two_hit"
 
@@ -744,20 +874,24 @@ def test_the_whole_run(run):
         "no ABSOLUTE purity": 1,
         "no ABSOLUTE segments": 1,
     }
+    assert got["tumours"]["refused"] == {} and got["checks"]["H1"]["refused"] == {}
     assert got["tumours"]["used"] == 14
     assert got["tumours"]["left_out_of_h2_h4_h5"] == {
         "more than 1000 PASS mutations": 1,
         "no cancer type": 1,
     }
     assert got["tumours"]["not_in_h3"]["no primary ASCAT case with QC Pass"] == 1
-    assert got["tumours"]["notes"]["samples with several MC3 aliquots"] == 2
-    assert got["tumours"]["notes"]["of these, another aliquot has a PASS mutation"] == 1
+    notes = got["tumours"]["notes"]
+    assert notes["tumours used that have several MC3 aliquots"] == 1
+    assert notes["tumours without a PASS mutation whose other MC3 aliquot has one"] == 1
+    assert notes["tumours used with ABSOLUTE segments left out (no place or total)"] == 1
+    assert notes["ABSOLUTE segments left out in the tumours used"] == 2
     checks = got["checks"]
     assert checks["H1"]["status"] == m.PASS and checks["H1"]["pairs"] == 14 * 196
     assert checks["H1"]["pairs_with_a_mutation"] == 7
     assert checks["H2"]["mutated_tumours"] == 6 and checks["H2"]["likely"] == 6
     assert checks["H2"]["status"] == m.NO_DATA  # type and mutation go together here
-    assert checks["H3"]["pairs"] == 7 and checks["H3"]["status"] == m.NO_DATA
+    assert checks["H3"]["all_tumours"]["pairs"] == 7 and checks["H3"]["status"] == m.NO_DATA
     assert checks["H5"]["status"] == m.NO_DATA and got["all_pass"] is False
     extra = got["without_a_mark"]
     assert extra["answers_per_gene"]["TP53"]["likely"] == 7
@@ -767,14 +901,76 @@ def test_the_whole_run(run):
     for name in ("H1 recount", "H2 TP53", "H3 repeatability", "H4 enrichment", "H5 control"):
         assert f"| {name} |" in table
     assert "All five pass: no." in table
+    assert got["later_run"] is None and "later run" not in table
+    assert got["head"] == git(m.ROOT, "rev-parse", "HEAD")
     with pytest.raises(SystemExit, match="earlier result"):
         m.main(["--approved-definitions", approved])
+
+
+def refuse_one() -> None:
+    """Tumour 2's segments overlap, so Onca's reader refuses it."""
+    path = m.Inputs.standard().segments
+    table = pd.read_csv(path, sep="\t", dtype=str)
+    extra = table[table["Sample"] == sample(2)].iloc[[0]].assign(Start="5")
+    pd.concat([table, extra]).to_csv(path, sep="\t", index=False)
+
+
+def test_a_refused_tumour_keeps_h1_open(run):
+    approved, out = run
+    refuse_one()
+    assert m.main(["--approved-definitions", approved, "--workers", "1"]) == 0
+    got = json.loads((out / "summary.json").read_text())
+    h1 = got["checks"]["H1"]
+    assert h1["different"] == 0 and h1["pairs"] == 13 * 196 and h1["status"] == m.TO_EXPLAIN
+    assert sum(h1["refused"].values()) == 1 and got["tumours"]["refused"] == h1["refused"]
+    line = next(x for x in (out / "results.md").read_text().splitlines() if x.startswith("| H1"))
+    assert "1 tumours refused (ABSOLUTE segments refused by Onca's reader" in line
+
+
+def test_a_later_run_says_so(run, tmp_path):
+    approved, out = run
+    out.mkdir(parents=True)
+    (out / "summary.json").write_text("{}")
+    again = tmp_path / "again"
+    args = ["--approved-definitions", approved, "--workers", "1", "--out", str(again)]
+    assert m.main(args) == 0
+    words = "a later run; the first run is the registered result"
+    assert json.loads((again / "summary.json").read_text())["later_run"] == words
+    assert words in (again / "results.md").read_text()
+    assert (out / "summary.json").read_text() == "{}"
+
+
+def test_counting_refusals_shows_only_counts_and_writes_nothing(run, monkeypatch, capsys, tmp_path):
+    approved, _ = run
+    refuse_one()
+    for name in ("judge", "run_checks", "markdown"):
+        monkeypatch.setattr(m, name, lambda *a: pytest.fail("an answer was computed"))
+    monkeypatch.setattr(rules, "compute_two_hit", lambda *a: pytest.fail("an answer was computed"))
+    before = sorted(tmp_path.rglob("*"))
+    assert m.main(["--approved-definitions", approved, "--count-refusals", "--workers", "1"]) == 0
+    assert sorted(tmp_path.rglob("*")) == before
+    shown = capsys.readouterr()
+    assert shown.out.splitlines() == [
+        "tumours chosen: 18",
+        "refused: 1",
+        "  ABSOLUTE segments refused by Onca's reader: "
+        "The copy-number segments failed validation: 1",
+        "left out: 4",
+        "  no ABSOLUTE purity: 1",
+        "  no ABSOLUTE segments: 1",
+        "  no PASS mutation in MC3: 1",
+        "  not in MC3: 1",
+    ]
+    assert shown.err == ""
+    (m.ROOT / m.DEFINITIONS).write_text("changed\n")
+    with pytest.raises(SystemExit, match="changed"):
+        m.main(["--approved-definitions", approved, "--count-refusals"])
 
 
 def test_nothing_is_read_or_written_without_approval(run, monkeypatch):
     approved, out = run
     (m.ROOT / m.DEFINITIONS).write_text("changed\n")
-    monkeypatch.setattr(m, "build_cohort", lambda *a: pytest.fail("data was read"))
+    monkeypatch.setattr(m, "prepare", lambda *a: pytest.fail("data was read"))
     with pytest.raises(SystemExit, match="changed"):
         m.main(["--approved-definitions", approved])
     assert not out.exists()

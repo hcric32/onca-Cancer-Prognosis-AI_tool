@@ -1,8 +1,9 @@
 """Run the registered two-hit checks H1-H5 (docs/validation/two-hit-checks.md) on TCGA.
 
 Every definition and mark comes from that file; the constants below are its marks, one name each.
-The script refuses to run unless `--approved-definitions` names a commit that is in the current
-history, holds the file, and since which the file has not changed.
+The script refuses to run unless `--approved-definitions` names a commit in the current history
+whose copy of that file states Harry's approval, the text above "## Results" has not changed since,
+and nothing under src, scripts, docs/validation or the lock file is uncommitted.
 
 One streaming pass over MC3 keeps the rows Onca or the recount could use. Each tumour is then judged
 once, in a worker process, by Onca (ABSOLUTE and ASCAT copy number) and by the independent recount
@@ -10,9 +11,12 @@ once, in a worker process, by Onca (ABSOLUTE and ASCAT copy number) and by the i
 
 Writes to ONCA_DATA_DIR/validation/two_hit: summary.json and results.md (no sample barcodes), and
 h1_differences.tsv, which names tumours so that each difference can be traced. It never overwrites
-an earlier run: the first full run is the registered result.
+an earlier run: the first full run is the registered result, and a later one (`--out`) says so.
 
     python -m scripts.validation.two_hit_checks --approved-definitions <git commit>
+
+With `--count-refusals` it only reads the inputs, prints how many tumours are chosen, refused and
+left out, and writes nothing.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ import json
 import math
 import multiprocessing
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -39,7 +44,6 @@ from typing import Any, NamedTuple, get_args
 
 import numpy as np
 import pandas as pd
-from pydantic import ValidationError
 
 from onca.annotation import gene_panel
 from onca.config import data_dir
@@ -58,6 +62,7 @@ from scripts.validation import _common, independent_recount, two_hit_recount
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFINITIONS = "docs/validation/two-hit-checks.md"
+COMMITTED = ("src", "scripts", "docs/validation", "pixi.lock")  # must hold no uncommitted change
 
 # --- the marks and numbers of the definitions, each once ------------------------------------
 MAX_PASS_MUTATIONS = 1000  # more than this: left out of H2, H4 and H5
@@ -96,8 +101,10 @@ DELETED, PARTLY, LOST, NOT_LOST, UNKNOWN = (
 HARMLESS = frozenset({"Silent", "Intron", "3'UTR", "5'UTR", "3'Flank", "5'Flank"})
 MAF_COLUMNS = (*reader._COLUMNS, "Tumor_Sample_Barcode", "NCBI_Build")
 
+NO_STATE = "copy-number state unknown"
 PASS, FAIL, NO_DATA = "pass", "fail", "not enough data"
-TO_EXPLAIN = "mark met; every difference must still be explained"
+TO_EXPLAIN = "to be explained"
+LATER_RUN = "a later run; the first run is the registered result"
 
 MAX_WORKERS = 8
 FREE_CORES = 2
@@ -323,14 +330,16 @@ def check_h1(c: Cohort) -> dict[str, Any]:
         (GENES[g], ANSWERS[onca[t, g]], STATES[c.main.state[t, g]], ANSWERS[c.recount[t, g]])
         for t, g in np.argwhere(~equal)
     )
+    refused = c.left_out.get("refused", {})
     if not pairs:
         status = NO_DATA
     elif share < H1_MIN_EQUAL:
         status = FAIL
     else:
-        status = PASS if equal.all() else TO_EXPLAIN
+        status = PASS if equal.all() and not refused else TO_EXPLAIN
     return {
         "status": status,
+        "refused": refused,
         "pairs": pairs,
         "different": int((~equal).sum()),
         "equal_share": share,
@@ -350,7 +359,7 @@ def check_h2(
     state, breaking = calls.state[:, g], calls.breaking[:, g]
     strata = c.strata(mutations=False, loh_gene=H2_GENE if by_loh else None)
     no_stratum = ("no known alleles on the other autosomes", strata < 0)
-    unknown = ("copy-number state unknown", state == UNKNOWN)
+    unknown = (NO_STATE, state == UNKNOWN)
     mutated, mutated_out = _leave_out(c.eligible & breaking, [unknown, no_stratum])
     other = c.tp53_other | c.unreadable[:, g]
     compared, compared_out = _leave_out(
@@ -403,7 +412,25 @@ def check_h2(
 
 
 def check_h3(c: Cohort, first: Calls, second: Calls, *, cut: float | None = None) -> dict[str, Any]:
-    start = c.in_ascat[:, None] & AUTOSOMAL & first.counted
+    """The mark must be met with and without the heavily mutated tumours."""
+    groups = {
+        "all_tumours": _repeatability(c.in_ascat, first, second, cut),
+        "without_heavily_mutated": _repeatability(
+            c.in_ascat & (c.n_pass <= MAX_PASS_MUTATIONS), first, second, cut
+        ),
+    }
+    if any(r["pairs"] < H3_MIN_PAIRS or math.isnan(r["kappa"]) for r in groups.values()):
+        status = NO_DATA
+    else:
+        met = all(_at_least(r["kappa"], H3_MIN_KAPPA) for r in groups.values())
+        status = PASS if met else FAIL
+    return {"status": status, **groups}
+
+
+def _repeatability(
+    tumours: np.ndarray, first: Calls, second: Calls, cut: float | None
+) -> dict[str, Any]:
+    start = tumours[:, None] & AUTOSOMAL & first.counted
     kept, left_out = _leave_out(
         start,
         [
@@ -413,22 +440,15 @@ def check_h3(c: Cohort, first: Calls, second: Calls, *, cut: float | None = None
     )
     cells = 2 * first.likely(cut) + second.likely(cut)
     per_tumour = np.stack([(kept & (cells == k)).sum(axis=1) for k in range(4)], axis=1)
-    per_tumour = per_tumour[c.in_ascat]
+    per_tumour = per_tumour[tumours]
     table = per_tumour.sum(axis=0)
-    pairs = int(table.sum())
-    value = kappa(*table)
     low, high, undefined = resampled_limits(
         len(per_tumour), lambda drawn: kappa(*(drawn @ per_tumour))
     )
-    if pairs < H3_MIN_PAIRS or math.isnan(value):
-        status = NO_DATA
-    else:
-        status = PASS if _at_least(value, H3_MIN_KAPPA) else FAIL
     return {
-        "status": status,
-        "tumours_in_both": int(c.in_ascat.sum()),
-        "pairs": pairs,
-        "kappa": value,
+        "tumours_in_both": int(tumours.sum()),
+        "pairs": int(table.sum()),
+        "kappa": kappa(*table),
         "kappa_low": low,
         "kappa_high": high,
         "resamples_without_a_value": undefined,
@@ -445,7 +465,7 @@ def check_h3(c: Cohort, first: Calls, second: Calls, *, cut: float | None = None
 
 def _state_reasons(state: np.ndarray) -> list[tuple[str, np.ndarray]]:
     return [
-        ("copy-number state unknown", state == UNKNOWN),
+        (NO_STATE, state == UNKNOWN),
         ("deleted", state == DELETED),
         ("partly deleted", state == PARTLY),
     ]
@@ -700,8 +720,14 @@ def recount_genes() -> pd.DataFrame:
     )
 
 
-def judge(job: Job) -> Judged:
-    """Both programs' answers for one tumour, read through Onca's own file readers."""
+class Read(NamedTuple):
+    profile: TumourProfile
+    found: reader.AnnotatedSet
+    generic: pd.DataFrame  # the segments as given to Onca's reader
+
+
+def read_tumour(job: Job) -> Read | str:
+    """One tumour through Onca's own file readers, or why they refuse it."""
     raw = job.segments
     generic = pd.DataFrame(
         {
@@ -719,14 +745,30 @@ def judge(job: Job) -> Judged:
         lines = ["\t".join(job.maf.columns), *map("\t".join, job.maf.to_numpy().tolist())]
         maf_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
         generic.to_csv(segment_file, sep="\t", index=False)
+        # An InputError's own text is a general sentence; its details stay out of the output.
         try:
             profile = load_profile(segment_file, BUILD, purity=job.purity)
-        except (InputError, ValidationError):
-            return Judged("ABSOLUTE segments refused by Onca's reader")
+        except InputError as exc:
+            return f"ABSOLUTE segments refused by Onca's reader: {str(exc).rstrip('.')}"
         try:
             found = reader.read_annotated(maf_file, None, build=BUILD)
-        except InputError:
-            return Judged("MC3 rows refused by Onca's reader")
+        except InputError as exc:
+            return f"MC3 rows refused by Onca's reader: {str(exc).rstrip('.')}"
+    return Read(profile, found, generic)
+
+
+def refusal(job: Job) -> str | None:
+    """Why Onca's readers refuse a tumour, without judging it."""
+    read = read_tumour(job)
+    return read if isinstance(read, str) else None
+
+
+def judge(job: Job) -> Judged:
+    """Both programs' answers for one tumour."""
+    read = read_tumour(job)
+    if isinstance(read, str):
+        return Judged(read)
+    profile, found, generic = read
     strict = _without_clinvar(found)
     changed = any(m.label == "clinvar" for m in found.mutations)
 
@@ -742,7 +784,7 @@ def judge(job: Job) -> Judged:
     if job.ascat_file is not None:
         try:
             second = load_profile(job.ascat_file, BUILD, purity=job.ascat_purity)
-        except (InputError, ValidationError):
+        except InputError:
             ascat_refused = True
         else:
             calls |= both(second, "ascat")[1]
@@ -853,8 +895,10 @@ def read_mc3(path: Path, wanted: set[str]) -> tuple[list[str], dict[str, Aliquot
     return columns, dict(found)
 
 
-def read_absolute_segments(path: Path, wanted: set[str]) -> tuple[dict[str, pd.DataFrame], int]:
-    """(segments by sample, rows left out for want of a place or a total)."""
+def read_absolute_segments(
+    path: Path, wanted: set[str]
+) -> tuple[dict[str, pd.DataFrame], dict[str, int]]:
+    """(segments by sample, segments left out by sample for want of a place or a total)."""
     use = {
         "Sample": "sample",
         "Chromosome": "chromosome",
@@ -873,7 +917,7 @@ def read_absolute_segments(path: Path, wanted: set[str]) -> tuple[dict[str, pd.D
     for column in ("start", "end", "total", "hscn1", "hscn2"):
         table[column] = pd.to_numeric(table[column], errors="coerce")
     complete = table[["chromosome", "start", "end", "total"]].notna().all(axis=1)
-    dropped = int((~complete).sum())
+    dropped = table.loc[~complete, "sample"].str[:15].value_counts().to_dict()
     table = table[complete].astype({"start": "int64", "end": "int64"})
     chromosomes = {c: independent_recount.normalise_chrom(c) for c in table["chromosome"].unique()}
     table["chromosome"] = table["chromosome"].map(chromosomes)
@@ -881,19 +925,22 @@ def read_absolute_segments(path: Path, wanted: set[str]) -> tuple[dict[str, pd.D
     return {str(k): g.drop(columns="sample") for k, g in table.groupby("sample")}, dropped
 
 
-def choose_ascat(summary: pd.DataFrame, folder: Path) -> tuple[dict[str, tuple[Path, float]], int]:
-    """Patient -> (segment file, purity) of its first primary QC-pass case by barcode; and how many
-    further cases were not used."""
+def choose_ascat(
+    summary: pd.DataFrame, folder: Path
+) -> tuple[dict[str, tuple[Path, float]], dict[str, int]]:
+    """Patient -> (segment file, purity) of its first primary QC-pass case by barcode; and
+    patient -> how many further such cases were not used."""
     s = summary[summary["QC"].astype(str).str.strip() == QC_PASS]
     s = s[s["barcodeTumour"].astype(str).map(is_primary)].sort_values("barcodeTumour")
-    first = s.assign(patient=s["barcodeTumour"].map(patient_barcode)).drop_duplicates("patient")
+    s = s.assign(patient=s["barcodeTumour"].map(patient_barcode))
+    first = s.drop_duplicates("patient")
     cases = {
         str(patient): (folder / f"{name}.segments.txt", float(purity))
         for patient, name, purity in zip(
             first["patient"], first["name"], first["purity"], strict=True
         )
     }
-    return cases, len(s) - len(first)
+    return cases, (s["patient"].value_counts() - 1).to_dict()
 
 
 @dataclass(frozen=True)
@@ -978,51 +1025,67 @@ def worker_count(asked: int | None) -> int:
     return max(1, min(MAX_WORKERS, (os.cpu_count() or 1) - FREE_CORES, room))
 
 
-def judge_all(jobs: Iterable[Job], workers: int) -> list[Judged]:
+def run_all(work: Callable[[Job], Any], jobs: Sequence[Job], workers: int) -> list[Any]:
     if workers == 1:
-        return [judge(job) for job in jobs]
+        return [work(job) for job in jobs]
     # Not forked from here: numpy and pandas have started threads, and a fork could then hang.
     context = multiprocessing.get_context("forkserver")
     with ProcessPoolExecutor(max_workers=workers, mp_context=context) as pool:
-        return list(pool.map(judge, jobs, chunksize=20))
+        return list(pool.map(work, jobs, chunksize=20))
 
 
-def build_cohort(inputs: Inputs, workers: int) -> Cohort:
+class Tumour(NamedTuple):
+    sample: str
+    purity: float
+    cancer_type: str
+    n_pass: int
+    notes: dict[str, int]  # counted only if the tumour is used
+
+
+@dataclass
+class Prepared:
+    """The inputs, tumour by tumour, before Onca reads any of them."""
+
+    chosen: int
+    left_out: dict[str, int]
+    not_in_h3: Counter[str]
+    notes: Counter[str]
+    tumours: list[Tumour]
+    jobs: list[Job]
+
+
+def prepare(inputs: Inputs) -> Prepared:
     chosen = independent_recount.choose_samples(
         pd.read_csv(inputs.tables, sep="\t", low_memory=False)
     )
     types = read_taylor(inputs.types)["cancer_type"].str.strip().to_dict()
-    ascat, ascat_repeats = choose_ascat(
+    ascat, more_ascat = choose_ascat(
         pd.read_csv(inputs.ascat_summary, sep="\t"), inputs.ascat_segments
     )
     purity_of = {
         str(s)[:15]: float(p)
         for s, p in zip(chosen["sample"], chosen["absolute_purity"], strict=True)
     }
-    print(f"{len(purity_of)} tumours chosen; reading MC3", flush=True)
     columns, aliquots = read_mc3(inputs.mc3, set(purity_of))
     by_sample: dict[str, list[str]] = defaultdict(list)
     for barcode in sorted(aliquots):
         by_sample[barcode[:15]].append(barcode)
-    print("reading ABSOLUTE segments", flush=True)
-    segments, no_total = read_absolute_segments(inputs.segments, set(purity_of))
+    segments, dropped = read_absolute_segments(inputs.segments, set(purity_of))
 
     out: Counter[str] = Counter()
     notes: Counter[str] = Counter()
     ascat_out: Counter[str] = Counter()
-    samples: list[str] = []
+    tumours: list[Tumour] = []
     jobs: list[Job] = []
     for sample in sorted(purity_of):
-        names = by_sample.get(sample, [])
-        purity = purity_of[sample]
+        names, purity = by_sample.get(sample, []), purity_of[sample]
         if not names:
             out["not in MC3"] += 1
             continue
-        notes["samples with several MC3 aliquots"] += len(names) > 1
         aliquot = aliquots[names[0]]
         if aliquot.n_pass == 0:
             out["no PASS mutation in MC3"] += 1
-            notes["of these, another aliquot has a PASS mutation"] += any(
+            notes["tumours without a PASS mutation whose other MC3 aliquot has one"] += any(
                 aliquots[n].n_pass for n in names[1:]
             )
             continue
@@ -1030,10 +1093,11 @@ def build_cohort(inputs: Inputs, workers: int) -> Cohort:
             out["no ABSOLUTE purity"] += 1
             continue
         if sample not in segments:
-            out["no ABSOLUTE segments"] += 1
+            empty = "no ABSOLUTE segment with a place and a total"
+            out[empty if sample in dropped else "no ABSOLUTE segments"] += 1
             continue
-        notes["MC3 rows with FILTER '.', empty or NA, not counted as PASS"] += aliquot.other_kept
-        file, ascat_purity = ascat.get(patient_barcode(sample), (None, math.nan))
+        patient = patient_barcode(sample)
+        file, ascat_purity = ascat.get(patient, (None, math.nan))
         if file is None:
             ascat_out["no primary ASCAT case with QC Pass"] += 1
         elif not usable_purity(ascat_purity):
@@ -1042,45 +1106,67 @@ def build_cohort(inputs: Inputs, workers: int) -> Cohort:
         elif not file.exists():
             ascat_out["no ASCAT segments file"] += 1
             file = None
-        samples.append(sample)
+        own_notes = {
+            "tumours used that have several MC3 aliquots": int(len(names) > 1),
+            "tumours used with ABSOLUTE segments left out (no place or total)": int(
+                sample in dropped
+            ),
+            "ABSOLUTE segments left out in the tumours used": dropped.get(sample, 0),
+            "further primary ASCAT cases of the tumours used": more_ascat.get(patient, 0),
+            "MC3 rows with FILTER '.', empty or NA in the tumours used, not counted as PASS": (
+                aliquot.other_kept
+            ),
+        }
+        kind = types.get(patient) or ""
+        tumours.append(Tumour(sample, purity, kind, aliquot.n_pass, own_notes))
         maf = pd.DataFrame(aliquot.rows, columns=columns, dtype=object)
         jobs.append(Job(maf, segments[sample], purity, file, ascat_purity))
-    n_pass = {s: aliquots[by_sample[s][0]].n_pass for s in samples}
-    del aliquots, segments
-    print(f"judging {len(jobs)} tumours in {workers} processes", flush=True)
-    results = judge_all(jobs, workers)
-    del jobs
+    return Prepared(len(purity_of), dict(out), ascat_out, notes, tumours, jobs)
 
-    kept = [(s, j) for s, j in zip(samples, results, strict=True) if j.refused is None]
-    out.update(j.refused for j in results if j.refused is not None)
+
+def build_cohort(ready: Prepared, workers: int) -> Cohort:
+    judged = run_all(judge, ready.jobs, workers)
+    refused = Counter(j.refused for j in judged if j.refused is not None)
+    kept = [(t, j) for t, j in zip(ready.tumours, judged, strict=True) if j.refused is None]
     if not kept:
         raise SystemExit("No tumour is left to check.")
-    ascat_out["ASCAT segments refused by Onca's reader"] = sum(j.ascat_refused for _, j in kept)
-    kinds = [types.get(patient_barcode(s)) or "" for s, _ in kept]
-    counts = [n_pass[s] for s, _ in kept]
-    many = [n > MAX_PASS_MUTATIONS for n in counts]
+    tumours = [t for t, _ in kept]
+    notes = Counter(ready.notes)
+    for t in tumours:
+        notes.update(t.notes)
+    ascat_refused = "ASCAT segments refused by Onca's reader"
+    many = [t.n_pass > MAX_PASS_MUTATIONS for t in tumours]
     return assemble(
-        [s for s, _ in kept],
-        kinds,
-        [purity_of[s] for s, _ in kept],
-        counts,
+        [t.sample for t in tumours],
+        [t.cancer_type for t in tumours],
+        [t.purity for t in tumours],
+        [t.n_pass for t in tumours],
         [j for _, j in kept],
         {
-            "chosen_from_absolute": len(purity_of),
-            "left_out": dict(out),
+            "chosen_from_absolute": ready.chosen,
+            "left_out": ready.left_out,
+            "refused": dict(refused),
             "used": len(kept),
             "left_out_of_h2_h4_h5": {
                 f"more than {MAX_PASS_MUTATIONS} PASS mutations": sum(many),
-                "no cancer type": sum(not k and not m for k, m in zip(kinds, many, strict=True)),
+                "no cancer type": sum(
+                    not t.cancer_type and not m for t, m in zip(tumours, many, strict=True)
+                ),
             },
-            "not_in_h3": dict(ascat_out),
-            "notes": {
-                **notes,
-                "further ASCAT cases of the same patient, not used": ascat_repeats,
-                "ABSOLUTE rows without a place or a total, not used": no_total,
-            },
+            "not_in_h3": {**ready.not_in_h3, ascat_refused: sum(j.ascat_refused for _, j in kept)},
+            "notes": dict(notes),
         },
     )
+
+
+def refusal_counts(ready: Prepared, workers: int) -> list[str]:
+    """How many tumours are chosen, refused and left out: no answer, gene or copy number."""
+    refused = Counter(r for r in run_all(refusal, ready.jobs, workers) if r is not None)
+    lines = [f"tumours chosen: {ready.chosen}"]
+    for title, counts in (("refused", refused), ("left out", ready.left_out)):
+        lines.append(f"{title}: {sum(counts.values())}")
+        lines += [f"  {reason}: {n}" for reason, n in sorted(counts.items())]
+    return lines
 
 
 # --- approval and output --------------------------------------------------------------------
@@ -1088,6 +1174,12 @@ def build_cohort(inputs: Inputs, workers: int) -> Cohort:
 
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=False)
+
+
+def _definitions(text: bytes) -> str:
+    """The definitions without the results, which are added after a run."""
+    whole = text.decode("utf-8", errors="replace").replace("\r\n", "\n")
+    return re.split(r"^## Results[ \t]*$", whole, maxsplit=1, flags=re.MULTILINE)[0]
 
 
 def approved_commit(commit: str, root: Path) -> str:
@@ -1102,12 +1194,27 @@ def approved_commit(commit: str, root: Path) -> str:
     then = _git(root, "show", f"{full}:{DEFINITIONS}")
     if then.returncode:
         raise SystemExit(f"Refused: the approved commit does not contain {DEFINITIONS}.")
-    later = _git(root, "log", "--format=%H", f"{full}..HEAD", "--", DEFINITIONS).stdout.strip()
+    approved = _definitions(then.stdout)
+    if not re.search(r"^\*\*Definitions approved by Harry on 20\d", approved, re.MULTILINE):
+        raise SystemExit(f"Refused: {DEFINITIONS} does not state Harry's approval in that commit.")
+    if re.search(r"\bneeds?\s+Harry's\s+approval", approved, re.IGNORECASE):
+        raise SystemExit(f"Refused: {DEFINITIONS} says in that commit that approval is needed.")
+    later = _git(root, "log", "--format=%H", f"{full}..HEAD", "--", DEFINITIONS)
+    versions = [
+        _git(root, "show", f"{c}:{DEFINITIONS}").stdout for c in later.stdout.decode().split()
+    ]
     file = root / DEFINITIONS
-    now = file.read_bytes().replace(b"\r\n", b"\n") if file.exists() else b""
-    if later or now != then.stdout.replace(b"\r\n", b"\n"):
+    versions.append(file.read_bytes() if file.exists() else b"")
+    if later.returncode or any(_definitions(v) != approved for v in versions):
         raise SystemExit(f"Refused: {DEFINITIONS} has changed since the approved commit.")
     return full
+
+
+def require_clean(root: Path) -> None:
+    """Refuse when the code or definitions in use are not those of HEAD."""
+    status = _git(root, "status", "--porcelain", "--untracked-files=all", "--", *COMMITTED)
+    if status.returncode or status.stdout.strip():
+        raise SystemExit(f"Refused: uncommitted changes under {', '.join(COMMITTED)}.")
 
 
 def _sha256(path: Path) -> str:
@@ -1148,14 +1255,33 @@ def _h2_text(r: Mapping[str, Any]) -> str:
         f"compared {_pct(r['likely_share_where_compared'])} against "
         f"{_pct(r['comparison_loh_share'])}, difference "
         f"{_num(100 * r['difference'], 1)} points; {r['mutated_without_comparison']} mutated "
-        f"tumours ({_pct(r['mutated_without_comparison_share'])}) had no comparison group"
+        f"tumours ({_pct(r['mutated_without_comparison_share'])}) had no comparison group; copy "
+        f"number unknown in {r['left_out_mutated'][NO_STATE]} mutated and "
+        f"{r['left_out_comparison'][NO_STATE]} comparison tumours"
+    )
+
+
+def _h1_text(r: Mapping[str, Any]) -> str:
+    refused = r["refused"]
+    why = "; ".join(f"{reason}: {n}" for reason, n in refused.items())
+    return (  # four decimals: 99.96% must not read as 100.0%
+        f"{_num(100 * r['equal_share'], 4)}% of {r['pairs']} pairs equal, {r['different']} "
+        f"different; {_num(100 * r['equal_share_with_a_mutation'], 4)}% of "
+        f"{r['pairs_with_a_mutation']} pairs with a mutation; "
+        f"{sum(refused.values())} tumours refused" + (f" ({why})" if why else "")
     )
 
 
 def _h3_text(r: Mapping[str, Any]) -> str:
+    def one(k: Mapping[str, Any]) -> str:
+        return (
+            f"kappa {_num(k['kappa'], 3)} ({_num(k['kappa_low'], 3)} to "
+            f"{_num(k['kappa_high'], 3)}), {k['pairs']} pairs"
+        )
+
     return (
-        f"kappa {_num(r['kappa'], 3)} ({_num(r['kappa_low'], 3)} to {_num(r['kappa_high'], 3)}), "
-        f"{r['pairs']} pairs"
+        f"all tumours: {one(r['all_tumours'])}; without those above {MAX_PASS_MUTATIONS} "
+        f"mutations: {one(r['without_heavily_mutated'])}"
     )
 
 
@@ -1200,20 +1326,20 @@ def _gene_rows(r: Mapping[str, Any]) -> list[str]:
 def markdown(summary: Mapping[str, Any]) -> str:
     """Text to paste under "Results" in the definitions file."""
     checks, extra, tumours = summary["checks"], summary["without_a_mark"], summary["tumours"]
-    h1 = checks["H1"]
-    h1_text = (  # four decimals: 99.96% must not read as 100.0%
-        f"{_num(100 * h1['equal_share'], 4)}% of {h1['pairs']} pairs equal, {h1['different']} "
-        f"different; {_num(100 * h1['equal_share_with_a_mutation'], 4)}% of "
-        f"{h1['pairs_with_a_mutation']} pairs with a mutation"
-    )
     lines = [
         f"Run {summary['date']}, definitions approved in {summary['approved_definitions'][:7]}, "
-        f"code {summary['head'][:7]}. {tumours['used']} tumours.",
+        f"code {summary['head'][:7]}. {tumours['used']} tumours."
+        + (f" This is {summary['later_run']}." if summary["later_run"] else ""),
         "",
         *_rows(
             ("Check", "Mark", "Result", "Status"),
             [
-                ("H1 recount", "at least 99.9% equal, all explained", h1_text, h1["status"]),
+                (
+                    "H1 recount",
+                    "at least 99.9% equal, all explained",
+                    _h1_text(checks["H1"]),
+                    checks["H1"]["status"],
+                ),
                 (
                     "H2 TP53",
                     "at least 75% likely and 30 points above",
@@ -1222,7 +1348,7 @@ def markdown(summary: Mapping[str, Any]) -> str:
                 ),
                 (
                     "H3 repeatability",
-                    "kappa at least 0.70, 500 pairs",
+                    "kappa at least 0.70, 500 pairs, both times",
                     _h3_text(checks["H3"]),
                     checks["H3"]["status"],
                 ),
@@ -1250,11 +1376,17 @@ def markdown(summary: Mapping[str, Any]) -> str:
     ]
     left = [
         ("All checks", tumours["left_out"], "tumours"),
+        ("All checks, refused", tumours["refused"], "tumours"),
         ("H2, H4, H5", tumours["left_out_of_h2_h4_h5"], "tumours"),
         ("H3", tumours["not_in_h3"], "tumours"),
         ("H2, mutated", checks["H2"]["left_out_mutated"], "tumours"),
         ("H2, comparison", checks["H2"]["left_out_comparison"], "tumours"),
-        ("H3", checks["H3"]["left_out"], "pairs"),
+        ("H3", checks["H3"]["all_tumours"]["left_out"], "pairs"),
+        (
+            f"H3, up to {MAX_PASS_MUTATIONS} mutations",
+            checks["H3"]["without_heavily_mutated"]["left_out"],
+            "pairs",
+        ),
         *((f"H4, {g}", v["left_out"], "tumours") for g, v in checks["H4"]["genes"].items()),
         (
             "H5",
@@ -1330,24 +1462,42 @@ def main(argv: Sequence[str] | None = None) -> int:
         help=f"the commit of {DEFINITIONS} that Harry approved",
     )
     ap.add_argument("--workers", type=int, default=None, help="default: by free cores and memory")
-    ap.add_argument("--out", type=Path, default=data_dir() / "validation" / "two_hit")
+    standard = data_dir() / "validation" / "two_hit"
+    ap.add_argument("--out", type=Path, default=standard)
+    ap.add_argument(
+        "--count-refusals",
+        action="store_true",
+        help="only print how many tumours are chosen, refused and left out; write nothing",
+    )
     args = ap.parse_args(argv)
     commit = approved_commit(args.approved_definitions, ROOT)
-    if (args.out / "summary.json").exists():
+    require_clean(ROOT)
+    if not args.count_refusals and (args.out / "summary.json").exists():
         raise SystemExit("Refused: an earlier result exists; give another folder with --out.")
     inputs = Inputs.standard()
     absent = [k for k, p in inputs.files().items() if not p.is_file()]
     if absent:
         raise SystemExit(f"Refused: input files not found: {', '.join(absent)}.")
 
+    if args.count_refusals:
+        print("\n".join(refusal_counts(prepare(inputs), worker_count(args.workers))))
+        return 0
+
     started = time.time()
-    cohort = build_cohort(inputs, worker_count(args.workers))
+    later_run = LATER_RUN if (standard / "summary.json").exists() else None
+    head = _git(ROOT, "rev-parse", "HEAD").stdout.decode().strip()
+    print("reading the inputs", flush=True)
+    ready = prepare(inputs)
+    print(f"judging {len(ready.jobs)} tumours", flush=True)
+    cohort = build_cohort(ready, worker_count(args.workers))
+    del ready
     print("running the checks", flush=True)
     code = [Path(__file__), Path(two_hit_recount.__file__), Path(rules.__file__)]
     summary = {
         "date": dt.date.today().isoformat(),
         "approved_definitions": commit,
-        "head": _git(ROOT, "rev-parse", "HEAD").stdout.decode().strip(),
+        "head": head,
+        "later_run": later_run,
         "sha256": {
             **{k: _sha256(p) for k, p in inputs.files().items()},
             **{p.name: _sha256(p) for p in [*code, Path(reader.__file__)]},

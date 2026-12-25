@@ -40,7 +40,7 @@ after the run; a mistake found later is added as a dated note, and both results 
   pairs in each group, are reported.
 - Tumours Onca's readers refuse are left out of every check, and counted by reason. Any refusal keeps
   H1 at "to be explained", with the number in H1's own result, since H1 is meant to cover every chosen
-  tumour.
+  tumour. If only a tumour's ASCAT file is refused, it is left out of H3 alone, and counted there.
 
 The counts in the design (8,789 and 8,310) were made before the one-per-patient rule, so the final
 counts will be lower. They are reported.
@@ -155,5 +155,8 @@ A pass shows that Onca repeats known TCGA patterns. It does not measure accuracy
 and H2 and H4 do not fully separate a second hit from generally high LOH.
 
 ## Results
+
+Explanations of H1 differences and any dated notes go below this line. The text above it does not
+change after approval.
 
 Not run yet.

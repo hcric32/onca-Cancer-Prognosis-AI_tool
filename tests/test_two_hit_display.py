@@ -174,11 +174,11 @@ def test_likely_validated_only_for_exome(monkeypatch: pytest.MonkeyPatch) -> Non
     assert td.answer_status(_gene(), "exome") == "validated"
     for assay in ("wgs", "panel", "not_stated"):
         assert td.answer_status(_gene(), assay) == "not validated"
-    for label in ("hotspot", "clinvar"):
+    for label in ("hotspot", "clinvar", "clinvar_and_hotspot"):
         g = _gene(events=[_event(_row(label=label))])
         assert td.answer_status(g, "exome") == "not validated"
-    both = _gene(events=[_event(_row(label="clinvar_and_hotspot"))])
-    assert td.answer_status(both, "exome") == "validated"
+    both = _gene(events=[_event(_row(label="clinvar_and_hotspot"), _row())])
+    assert td.answer_status(both, "exome") == "validated"  # the breaking row decides
     assert td.answer_status(_gene(copy_state="partly_deleted"), "exome") == "not validated"
     untested = _event(mutated_share=None, mutated_share_high=None, mutated_share_low=None)
     assert td.answer_status(_gene(events=[untested]), "exome") == "not validated"

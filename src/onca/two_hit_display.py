@@ -172,8 +172,7 @@ def answer_status(gene: GeneTwoHit, assay: str, *, outside: bool = False) -> str
         and not outside
         and feature_validated("two_hit.likely")
         and any(
-            e.mutated_share_high is not None
-            and any(r.label in ("breaking", "clinvar_and_hotspot") for r in e.rows)
+            e.mutated_share_high is not None and any(r.label == "breaking" for r in e.rows)
             for e in _deciding(gene)
         )
     )

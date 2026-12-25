@@ -7,8 +7,9 @@ Inputs of ``recount``
 ---------------------
 maf_rows : one tumour's rows, every cell as text, under the original MAF column names. Pass the
     filtered rows too. Read here: Hugo_Symbol, Variant_Classification, Chromosome, Start_Position,
-    End_Position, FILTER, CLIN_SIG, hotspot, t_ref_count, t_alt_count. Without Hugo_Symbol or
-    Variant_Classification no mutation can be judged; the other columns may be absent.
+    End_Position, Reference_Allele, FILTER, CLIN_SIG, hotspot, t_ref_count, t_alt_count.
+    Without Hugo_Symbol or Variant_Classification no mutation can be judged; the other columns may
+    be absent.
 segments : chromosome, start, end, total, minor. Bases are 1-based and both ends are included, so
     a segment ending at 100 touches one starting at 101. ``minor`` is the smaller allele's copy
     number; it, or the whole column, may be missing. Pass the whole genome, not only the genes'
@@ -16,8 +17,10 @@ segments : chromosome, start, end, total, minor. Bases are 1-based and both ends
 purity : tumour share between 0 and 1, or None. Anything else counts as not known.
 genes : gene, chromosome, start, end (1-based, both ends included), aliases (list of old names).
 
+input_fails : True when Onca's input-quality check failed for this tumour.
+
 The assay is taken to be an exome and all positions GRCh37; neither is checked. The input-quality
-check in the design's "can't tell" list is not applied, since its result is not an input.
+check is not repeated either: pass its result as ``input_fails``.
 
 Output: one row per row of ``genes``, in the same order, with columns gene and answer.
 """
@@ -39,8 +42,7 @@ BREAKING = {
     "Translation_Start_Site",
 }
 NEEDS_LABEL = {"Missense_Mutation", "In_Frame_Del", "In_Frame_Ins", "Nonstop_Mutation"}
-# Known words with no part in the answer. The design says "such as silent or intron"; the list is
-# the rest of the MAF format's vocabulary, plus vcf2maf's Splice_Region. Other words are unknown.
+# Effects with no part in any answer. A word in none of the three lists is an unknown effect.
 IGNORED = {
     "Silent",
     "Intron",
@@ -50,10 +52,13 @@ IGNORED = {
     "5'Flank",
     "IGR",
     "RNA",
-    "Targeted_Region",
+    "lincRNA",
     "Splice_Region",
 }
 PASSING = {"PASS", ".", "", "NA"}
+AUTOSOMES = {str(n) for n in range(1, 23)}
+# What a file writes in place of a gene symbol: nothing, a placeholder, or only an Ensembl id.
+NO_SYMBOL = re.compile(r"|[.-]|unknown|na|n/a|none|nan|null|ENS[A-Z]*\d+(\.\d+)?", re.IGNORECASE)
 
 LOW = 0.5  # copies: below this a total is "deleted" and a minor allele is "lost"
 FLANK = 5_000  # bases either side of the gene
@@ -78,6 +83,7 @@ class Mutation(NamedTuple):
     start: int | None
     end: int | None
     kind: str  # "counted", "uncertain" or "unknown"
+    supported: bool  # False when reads cover the place and none shows the change
     alt: int | None  # both read counts are None when the depth is not known
     depth: int | None
 
@@ -129,8 +135,14 @@ def _kind(effect: str, clin_sig: str, hotspot: str) -> str:
     return "uncertain"
 
 
-def _read_maf(maf: pd.DataFrame, names: set[str]) -> tuple[dict[str, list[Mutation]], bool]:
-    """Usable mutations by the name the file gives them, and whether mutations can be judged."""
+def _read_maf(
+    maf: pd.DataFrame, panel_names: set[str], old_names: set[str]
+) -> tuple[dict[str, list[Mutation]], bool]:
+    """Passing mutations that could matter, and whether mutations can be judged at all.
+
+    The keys are "own:" and a panel name in capitals, "old:" and an older name as written, and
+    "none" for rows without a gene symbol.
+    """
     found: dict[str, list[Mutation]] = {}
     if "Hugo_Symbol" not in maf or "Variant_Classification" not in maf:
         return found, False
@@ -138,17 +150,27 @@ def _read_maf(maf: pd.DataFrame, names: set[str]) -> tuple[dict[str, list[Mutati
         maf = maf[[_text(v) in PASSING for v in maf["FILTER"].tolist()]]
     if maf.empty:
         return found, False
-    maf = maf[[_text(v) in names for v in maf["Hugo_Symbol"].tolist()]]
+    keys = []
+    for name in map(_text, maf["Hugo_Symbol"].tolist()):
+        if name.upper() in panel_names:
+            keys.append("own:" + name.upper())
+        elif name in old_names:
+            keys.append("old:" + name)
+        else:
+            keys.append("none" if NO_SYMBOL.fullmatch(name) else "")
+    maf = maf[[key != "" for key in keys]]
+    keys = [key for key in keys if key]
 
     def column(name: str) -> list[Any]:
         return maf[name].tolist() if name in maf else [None] * len(maf)
 
-    for name, effect, chrom, start, end, clin_sig, hotspot, ref, alt in zip(
-        column("Hugo_Symbol"),
+    for key, effect, chrom, start, end, allele, clin_sig, hotspot, ref, alt in zip(
+        keys,
         column("Variant_Classification"),
         column("Chromosome"),
         column("Start_Position"),
         column("End_Position"),
+        column("Reference_Allele"),
         column("CLIN_SIG"),
         column("hotspot"),
         column("t_ref_count"),
@@ -159,21 +181,23 @@ def _read_maf(maf: pd.DataFrame, names: set[str]) -> tuple[dict[str, list[Mutati
         if effect in IGNORED:
             continue
         n_ref, n_alt = _whole(ref), _whole(alt)
-        if n_alt == 0 and n_ref:
-            continue  # reads cover the place and none supports the change
         depth = None if n_ref is None or n_alt is None else (n_ref + n_alt) or None
         first, last = _whole(start), _whole(end)
-        if first is not None:
-            last = max(first, last or first)
+        if first is not None and (last is None or last < first):
+            last = first + max(len(_text(allele)), 1) - 1
         kind = _kind(effect, _text(clin_sig), _text(hotspot))
-        found.setdefault(_text(name), []).append(
-            Mutation(_chrom(chrom), first, last, kind, n_alt if depth else None, depth)
+        supported = not (n_alt == 0 and n_ref)
+        found.setdefault(key, []).append(
+            Mutation(_chrom(chrom), first, last, kind, supported, n_alt if depth else None, depth)
         )
     return found, True
 
 
 def _read_segments(segments: pd.DataFrame) -> tuple[dict[str, list[Segment]], bool]:
-    """Segments with a known total by chromosome, and whether 80% of them have known alleles."""
+    """Segments with a known total, by chromosome, and whether 80% has known alleles.
+
+    The 80% is of the summed length of every segment on chromosomes 1-22.
+    """
     by_chrom: dict[str, list[Segment]] = {}
     covered = known = 0
     minors = segments["minor"].tolist() if "minor" in segments else [None] * len(segments)
@@ -186,12 +210,15 @@ def _read_segments(segments: pd.DataFrame) -> tuple[dict[str, list[Segment]], bo
         strict=True,
     ):
         first, last, copies, low = _whole(start), _whole(end), _number(total), _number(minor)
-        if first is None or last is None or copies is None:
+        if first is None or last is None:
             continue
-        length = last - first + 1
-        covered += length
-        known += length if low is not None else 0
-        by_chrom.setdefault(_chrom(chrom), []).append(Segment(first, last, copies, low))
+        where = _chrom(chrom)
+        if where in AUTOSOMES:
+            covered += last - first + 1
+            if copies is not None and low is not None:
+                known += last - first + 1
+        if copies is not None:
+            by_chrom.setdefault(where, []).append(Segment(first, last, copies, low))
     for found in by_chrom.values():
         found.sort(key=lambda s: (s.start, s.end))
     return by_chrom, covered > 0 and 5 * known >= 4 * covered
@@ -212,10 +239,8 @@ def _copy_state(segments: list[Segment], start: int, end: int, alleles_known: bo
     gone = [s for s in segments if s.total < LOW]
     if gone:
         return "deleted" if _covers(gone, start, end) else "partly deleted"
-    if not alleles_known:
-        return "unknown"
     if any(s.loh for s in segments):
-        return "copy lost"
+        return "copy lost" if alleles_known else "unknown"
     with_alleles = [s for s in segments if s.minor is not None]
     return "no copy lost" if _covers(with_alleles, start, end) else "unknown"
 
@@ -232,6 +257,11 @@ def _events(rows: list[Mutation]) -> list[list[Mutation]]:
             events.append([m])
             furthest = m.end
     return events
+
+
+def _touches(m: Mutation, chrom: str, start: int, end: int) -> bool:
+    """Whether any part of the mutation lies between start and end."""
+    return m.chrom == chrom and m.start is not None and m.start <= end and m.end >= start
 
 
 def _some_copies_normal(m: Mutation, total: float, purity: float | None) -> bool:
@@ -294,6 +324,7 @@ def recount(
     segments: pd.DataFrame,
     purity: float | None,
     genes: pd.DataFrame,
+    input_fails: bool = False,
 ) -> pd.DataFrame:
     """Two-hit answer for every gene of one tumour. Inputs are described at the top of the file."""
     share = _number(purity)
@@ -310,8 +341,9 @@ def recount(
             strict=True,
         )
     ]
-    names = {name for gene, _, _, _, old in panel for name in (gene, *old)}
-    mutations, can_judge = _read_maf(maf_rows, names)
+    panel_names = {gene.upper() for gene, *_ in panel}
+    old_names = {name for *_, old in panel for name in old}
+    mutations, can_judge = _read_maf(maf_rows, panel_names, old_names)
     by_chrom, alleles_known = _read_segments(segments)
 
     answers = []
@@ -320,21 +352,20 @@ def recount(
             answers.append("cant_tell")
             continue
         rows: list[Mutation] = []
-        cannot_judge = not can_judge
-        for name in dict.fromkeys((gene, *old)):
-            for m in mutations.get(name, ()):
-                placed = (
-                    m.chrom == chrom
-                    and m.start is not None
-                    and start - FLANK <= m.start <= end + FLANK
-                )
-                if not placed:
-                    # An old name elsewhere may be another gene's, so only the panel name counts.
-                    cannot_judge = cannot_judge or name == gene
-                elif m.kind == "unknown":
+        # A row without a gene symbol inside the gene itself could be a hit in it.
+        cannot_judge = not can_judge or any(
+            _touches(m, chrom, start, end) for m in mutations.get("none", ())
+        )
+        own = "own:" + gene.upper()
+        for key in dict.fromkeys((own, *("old:" + name for name in old))):
+            for m in mutations.get(key, ()):
+                if key != own and m.chrom not in (chrom, ""):
+                    continue  # an older name on another chromosome is another gene's
+                if m.kind == "unknown" or not _touches(m, chrom, start - FLANK, end + FLANK):
                     cannot_judge = True
-                else:
+                elif m.supported:
                     rows.append(m)
         here = [s for s in by_chrom.get(chrom, ()) if s.start <= end and s.end >= start]
-        answers.append(_answer(here, start, end, rows, cannot_judge, alleles_known, share))
+        answer = _answer(here, start, end, rows, cannot_judge, alleles_known, share)
+        answers.append("cant_tell" if input_fails and answer == "no_hit" else answer)
     return pd.DataFrame({"gene": genes["gene"].tolist(), "answer": answers})

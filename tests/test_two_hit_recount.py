@@ -57,17 +57,19 @@ def row(cls: str = "Nonsense_Mutation", start: object = 150_000, **over: object)
 OTHER = row("Silent", 5_000, Hugo_Symbol="ZZZ", Chromosome="7")  # keeps the file from being empty
 
 
-def answers(rows: list[dict], segs: list[tuple], purity: float | None = 0.8) -> dict[str, str]:
+def answers(
+    rows: list[dict], segs: list[tuple], purity: float | None = 0.8, **options: bool
+) -> dict[str, str]:
     maf = pd.DataFrame([OTHER, *rows])
     segments = pd.DataFrame(segs, columns=["chromosome", "start", "end", "total", "minor"])
-    out = thr.recount(maf, segments, purity, GENES)
+    out = thr.recount(maf, segments, purity, GENES, **options)
     assert list(out.columns) == ["gene", "answer"]
     assert list(out["gene"]) == ["AAA", "BBB", "XXX"]
     return dict(zip(out["gene"], out["answer"], strict=True))
 
 
-def aaa(rows: list[dict], segs: list[tuple], purity: float | None = 0.8) -> str:
-    return answers(rows, segs, purity)["AAA"]
+def aaa(rows: list[dict], segs: list[tuple], purity: float | None = 0.8, **options: bool) -> str:
+    return answers(rows, segs, purity, **options)["AAA"]
 
 
 # --- each row of the answer table ---------------------------------------------------------
@@ -126,6 +128,15 @@ def test_row7_no_hit():
     assert aaa([row("Missense_Mutation")], INTACT) == "no_hit"  # a lone uncertain change
 
 
+def test_failed_input_check_changes_only_no_hit():
+    assert aaa([], INTACT, input_fails=True) == "cant_tell"
+    assert aaa([row("Missense_Mutation")], INTACT, input_fails=True) == "cant_tell"
+    assert aaa([row()], INTACT, input_fails=True) == "one_hit"
+    assert aaa([], LOH, input_fails=True) == "one_hit"
+    assert aaa([row()], LOH, input_fails=True) == "likely"
+    assert aaa([], DELETED, input_fails=True) == "two_hits"
+
+
 # --- which mutations count ----------------------------------------------------------------
 
 
@@ -152,13 +163,27 @@ def test_label_classes(cls):
     assert aaa([row(cls, CLIN_SIG="pathogenic")], LOH) == "likely"
 
 
-@pytest.mark.parametrize("cls", ["Silent", "Intron", "3'UTR", "5'Flank", "RNA", "Splice_Region"])
+@pytest.mark.parametrize(
+    "cls",
+    [
+        "Silent",
+        "Intron",
+        "3'UTR",
+        "5'UTR",
+        "3'Flank",
+        "5'Flank",
+        "IGR",
+        "RNA",
+        "lincRNA",
+        "Splice_Region",
+    ],
+)
 def test_other_known_classes_are_ignored(cls):
     assert aaa([row(cls, hotspot="Y", CLIN_SIG="pathogenic")], LOH) == "one_hit"
     assert aaa([row(cls)], INTACT) == "no_hit"
 
 
-@pytest.mark.parametrize("cls", ["Mystery_Effect", "", None])
+@pytest.mark.parametrize("cls", ["Mystery_Effect", "Targeted_Region", "", None])
 def test_unknown_effect_word_is_cant_tell(cls):
     assert aaa([row(cls)], INTACT) == "cant_tell"
     assert aaa([row(cls)], LOH) == "cant_tell"
@@ -208,7 +233,26 @@ def test_sift_and_polyphen_never_matter():
 
 def test_old_name_inside_and_outside_the_gene():
     assert aaa([row(Hugo_Symbol="OLDA")], LOH) == "likely"
-    assert aaa([row(Hugo_Symbol="OLDA", start=900_000)], INTACT) == "no_hit"
+    assert aaa([row(Hugo_Symbol="OLDA", start=900_000)], INTACT) == "cant_tell"
+    assert aaa([row("Silent", 900_000, Hugo_Symbol="OLDA")], INTACT) == "no_hit"
+    assert aaa([row(Hugo_Symbol="OLDA", Chromosome="3")], INTACT) == "no_hit"
+
+
+def test_letter_case_is_free_for_panel_names_only():
+    assert aaa([row(Hugo_Symbol="aAa")], LOH) == "likely"
+    assert aaa([row(Hugo_Symbol="olda")], LOH) == "one_hit"
+
+
+@pytest.mark.parametrize(
+    "name", ["", None, ".", "Unknown", "ENSG00000141510", "ENSG00000141510.12"]
+)
+def test_row_without_a_gene_symbol_inside_the_gene(name):
+    assert aaa([row(Hugo_Symbol=name)], INTACT) == "cant_tell"
+    assert aaa([row("Missense_Mutation", 200_000, Hugo_Symbol=name)], INTACT) == "cant_tell"
+    assert aaa([row(Hugo_Symbol=name, start=200_001)], INTACT) == "no_hit"  # no 5 kb flank here
+    assert aaa([row(Hugo_Symbol=name, Chromosome="3")], INTACT) == "no_hit"
+    assert aaa([row(Hugo_Symbol=name, FILTER="wga")], INTACT) == "no_hit"
+    assert aaa([row("Intron", Hugo_Symbol=name)], INTACT) == "no_hit"
 
 
 def test_shared_old_name_is_settled_by_position():
@@ -227,6 +271,19 @@ def test_other_gene_name_inside_the_span_is_not_used():
 )
 def test_flank_is_5_kb_inclusive(start, expected):
     assert aaa([row(start=start)], LOH) == expected
+
+
+def test_any_part_of_the_mutation_in_the_span_is_enough():
+    def deletion(end: object, ref: str = "") -> dict:
+        return row("Frame_Shift_Del", 94_990, End_Position=str(end), Reference_Allele=ref)
+
+    assert aaa([deletion(95_000)], LOH) == "likely"
+    assert aaa([deletion(94_999)], LOH) == "cant_tell"
+    # A missing or impossible end comes from the reference allele: 94990 + 11 - 1 = 95000.
+    for end in ["", "x", 94_000]:
+        assert aaa([deletion(end, "A" * 11)], LOH) == "likely"
+        assert aaa([deletion(end, "A" * 10)], LOH) == "cant_tell"
+        assert aaa([deletion(end, "-")], LOH) == "cant_tell"
 
 
 def test_flank_takes_the_state_of_the_nearest_gene_end():
@@ -286,6 +343,13 @@ def test_no_alternate_reads_means_the_row_is_not_used():
     assert aaa([row(t_ref_count="50", t_alt_count="0")], LOH) == "one_hit"
 
 
+def test_rows_that_cannot_be_placed_or_judged_need_no_reads():
+    none = {"t_ref_count": "50", "t_alt_count": "0"}
+    assert aaa([row(start=900_000, **none)], INTACT) == "cant_tell"
+    assert aaa([row("Mystery_Effect", **none)], INTACT) == "cant_tell"
+    assert aaa([row(Hugo_Symbol="", **none)], INTACT) == "cant_tell"
+
+
 @pytest.mark.parametrize(
     ("ref", "alt"), [("0", "0"), ("", ""), ("60", ""), ("", "40"), ("x", "40"), ("-5", "40")]
 )
@@ -304,6 +368,18 @@ def test_remaining_copies_cutoff():
     assert thr.wilson_upper(67, 100) == pytest.approx(0.7544, abs=1e-4)
     assert aaa([row(t_ref_count="34", t_alt_count="66")], LOH_TWO, 1.0) == "possible"
     assert aaa([row(t_ref_count="33", t_alt_count="67")], LOH_TWO, 1.0) == "likely"
+
+
+def test_exactly_at_the_remaining_copies_cutoff(monkeypatch):
+    # The nearest neat case, 12546 of 16875, would reach 0.75 exactly with z = 1.96; with the
+    # exact z (1.959964) its upper end is about 0.0000001 below.
+    assert 0.7499998 < thr.wilson_upper(12_546, 16_875) < 0.75
+    assert aaa([row(t_ref_count="4329", t_alt_count="12546")], LOH_TWO, 1.0) == "possible"
+    # So the cutoff itself is tested with the upper end set by hand. "Below 0.75" excludes 0.75.
+    monkeypatch.setattr(thr, "wilson_upper", lambda hits, n: 0.75)
+    assert aaa([row()], LOH_TWO, 1.0) == "likely"
+    monkeypatch.setattr(thr, "wilson_upper", lambda hits, n: 0.7499)
+    assert aaa([row()], LOH_TWO, 1.0) == "possible"
 
 
 def test_normal_cells_are_allowed_for():
@@ -414,9 +490,22 @@ def test_eighty_percent_known_alleles():
     assert aaa([row()], below) == "cant_tell"
     assert aaa([row(start=120_000), row()], below) == "possible"
     below_intact = [("1", 1, 800_000, 2.0, 1.0), ("3", 1, 200_001, 2.0, None)]
-    assert aaa([], below_intact) == "cant_tell"
+    assert aaa([], below_intact) == "no_hit"  # LOH is withheld, "no copy lost" is not
+    assert aaa([row()], below_intact) == "one_hit"
     below_deleted = [("1", 1, 800_000, 0.0, 0.0), ("3", 1, 200_001, 2.0, None)]
     assert aaa([], below_deleted) == "two_hits"
+
+
+def test_covered_genome_is_every_segment_on_chromosomes_1_to_22():
+    lost = ("1", 1, 800_000, 1.0, 0.0)
+    # X, Y and MT do not count, whether their alleles are known or not.
+    others = [(c, 1, 100_000_000, 2.0, None) for c in ("X", "chrY", "23", "MT")]
+    assert aaa([], [lost, *others]) == "one_hit"
+    known_x = ("X", 1, 100_000_000, 2.0, 1.0)
+    assert aaa([], [lost, ("3", 1, 200_001, 2.0, None), known_x]) == "cant_tell"
+    # A segment without a total is still covered genome, with no known alleles.
+    assert aaa([], [lost, ("chr22", 1, 200_000, None, None)]) == "one_hit"
+    assert aaa([], [lost, ("chr22", 1, 200_001, None, None)]) == "cant_tell"
 
 
 # --- chromosome X -------------------------------------------------------------------------

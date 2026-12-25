@@ -4,7 +4,8 @@ Mutation files made with older annotation use older gene names (PARK2 for PRKN).
 tumour suppressor this lists HGNC's previous and alias symbols. An old name is dropped when it is
 itself a current symbol of any HGNC gene, or when it belongs to two panel suppressors. A name
 shared with genes outside that list is kept (FAT: FAT1 and another), because the reader also needs
-the position to fall in the panel gene.
+the position to fall in the panel gene. It is dropped if one of those genes has the same HGNC
+location (D3F15S2: MST1 and APEH), because the position may not separate them.
 
 A panel symbol HGNC no longer uses is looked up as an old name. If exactly one current gene has
 it, that gene's other names and its new symbol are listed for the panel symbol; if not, the gene
@@ -40,6 +41,7 @@ TABLE = OUT / "gene_aliases_v1.tsv"
 @dataclass(frozen=True)
 class HgncGene:
     symbol: str
+    location: str  # cytoband, such as 3p21.31
     old_names: frozenset[str]  # previous and alias symbols
 
 
@@ -48,6 +50,7 @@ def read_hgnc(text: str) -> list[HgncGene]:
     return [
         HgncGene(
             symbol=row["symbol"],
+            location=row["location"].strip(),
             old_names=frozenset(
                 name.strip()
                 for column in ("prev_symbol", "alias_symbol")
@@ -87,7 +90,10 @@ def alias_table(genes: list[HgncGene], panel: list[str]) -> tuple[dict[str, str]
     ours = set(current_of.values())
     for symbol, current in current_of.items():
         for name in by_symbol[current].old_names:
-            if name not in by_symbol and name not in panel and owners[name] & ours == {current}:
+            others = owners[name] - {current}
+            if name in by_symbol or name in panel or others & ours:
+                continue
+            if by_symbol[current].location not in {by_symbol[o].location for o in others}:
                 table[name] = symbol
     return dict(sorted(table.items())), problems
 

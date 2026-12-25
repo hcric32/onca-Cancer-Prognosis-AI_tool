@@ -82,6 +82,16 @@ def _read(tmp_path: Path, *rows: dict[str, str]) -> AnnotatedSet:
         ("Missense_Mutation", "pathogenic,benign", "Y", "uncertain"),
         ("Missense_Mutation", "pathogenic;uncertain_significance", "", "uncertain"),
         ("Missense_Mutation", "pathogenic;uncertain_significance", "Y", "hotspot"),
+        ("Missense_Mutation", "Likely pathogenic", "", "clinvar"),
+        ("Missense_Mutation", "Pathogenic/Likely pathogenic", "", "clinvar"),
+        ("Missense_Mutation", "Pathogenic, Uncertain significance", "", "uncertain"),
+        (
+            "Missense_Mutation",
+            "Conflicting interpretations of pathogenicity",
+            "Y",
+            "uncertain",
+        ),
+        ("Splice_Site", "Likely benign", "", "uncertain"),
         ("In_Frame_Del", "", "Y", "hotspot"),
         ("Nonstop_Mutation", "", "N", "uncertain"),
         ("Silent", "pathogenic", "Y", None),
@@ -175,7 +185,8 @@ def test_old_symbol_needs_the_position_too(tmp_path: Path) -> None:
         ("PRKN", "PARK2", "6")
     ]
     (note,) = got.notes
-    assert "1 mutation outside the gene" in note
+    assert "1 mutation under an older gene name, outside the panel gene it can refer to" in note
+    assert got.unreadable_genes == frozenset()
 
 
 @pytest.mark.parametrize("side", ["before", "after"])
@@ -187,6 +198,7 @@ def test_panel_gene_outside_its_span_is_noted(tmp_path: Path, side: str) -> None
     assert near.notes == ()
     far = _read(tmp_path, _row("TP53", Start_Position=edge + step))
     assert (far.mutations, far.genes_seen) == ((), frozenset())
+    assert (near.unreadable_genes, far.unreadable_genes) == (frozenset(), {"TP53"})
     (note,) = far.notes
     assert "1 mutation outside the gene" in note
     assert str(edge + step) not in note
@@ -294,12 +306,47 @@ def test_read_mutations_unchanged(tmp_path: Path) -> None:
     assert read_mutations(path, build=B37) == before
 
 
-def test_file_with_the_columns_but_no_rows_is_usable(tmp_path: Path) -> None:
+def test_file_with_the_columns_but_no_rows_has_no_passing_rows(tmp_path: Path) -> None:
     got = _read(tmp_path)
-    assert (got.usable, got.reason, got.mutations) == (True, None, ())
+    assert (got.usable, got.reason, got.mutations) == (False, "no_passing_rows", ())
 
 
-@pytest.mark.parametrize("effect", ["stop_gained", "Unknown"])
+def test_all_rows_filtered(tmp_path: Path) -> None:
+    rows = (_row("TP53", FILTER="wga"), _row("RB1", FILTER="wga"))
+    got = _read(tmp_path, *rows)
+    assert (got.usable, got.reason) == (False, "no_passing_rows")
+    assert got.filtered_hits == {"TP53", "RB1"}
+    assert (got.mutations, got.genes_seen, got.unreadable_genes) == ((), frozenset(), frozenset())
+    bare = read_annotated(_maf(tmp_path, *rows, without=("Hugo_Symbol",)), None, build=B37)
+    assert bare.reason == "no_annotation"
+
+
+@pytest.mark.parametrize(
+    "effect", ["stop_gained", "", "Unknown", "Start_Codon_SNP", "De_novo_Start_OutOfFrame"]
+)
+def test_unjudged_effect_makes_the_gene_unreadable(tmp_path: Path, effect: str) -> None:
+    prkn = {"Chromosome": "6", "Start_Position": GENES["PRKN"].start + 100}
+    got = _read(
+        tmp_path,
+        _row("TP53", Variant_Classification=effect),
+        _row("PARK2", Variant_Classification=effect, **prkn),
+        _row("RB1", Variant_Classification="Silent"),
+    )
+    assert (got.usable, got.mutations) == (True, ())
+    assert got.unreadable_genes == {"TP53", "PRKN"}
+    assert got.genes_seen == {"TP53", "PRKN", "RB1"}
+    (note,) = got.notes
+    assert "2 mutations with an effect Onca does not judge" in note
+
+
+def test_positions_on_another_build_make_the_gene_unreadable(tmp_path: Path) -> None:
+    (b38,) = [g for g in gene_panel(GenomeBuild.GRCH38) if g.gene == "TP53"]
+    got = _read(tmp_path, _row("TP53", Start_Position=b38.start + 100, NCBI_Build=""))
+    assert (got.usable, got.mutations, got.genes_seen) == (True, (), frozenset())
+    assert got.unreadable_genes == {"TP53"}
+
+
+@pytest.mark.parametrize("effect", ["stop_gained", "Unknown", "Stop_Codon_Del"])
 def test_file_without_recognised_effects_is_unusable(tmp_path: Path, effect: str) -> None:
     other = _row("TP53", Variant_Classification=effect)
     got = _read(tmp_path, other)

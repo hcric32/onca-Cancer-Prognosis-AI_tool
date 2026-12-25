@@ -27,6 +27,7 @@ from onca.ingest.mutations import (
 )
 
 Label = Literal["breaking", "clinvar", "hotspot", "clinvar_and_hotspot", "uncertain"]
+Reason = Literal["vcf", "no_annotation", "no_passing_rows"]
 
 FLANK = 5_000  # bases either side of a gene that still count as the gene
 BREAKING = frozenset(
@@ -39,8 +40,8 @@ BREAKING = frozenset(
     }
 )
 NEEDS_LABEL = frozenset({"Missense_Mutation", "In_Frame_Del", "In_Frame_Ins", "Nonstop_Mutation"})
-# Standard MAF effects that are ignored. "Unknown" is left out: it does not show that the file
-# uses these words.
+# Standard MAF effects that are ignored. Any effect not named here or above is one Onca does not
+# judge: "Unknown", start- and stop-codon changes, or another vocabulary ("stop_gained").
 _IGNORED = frozenset(
     {
         "Silent",
@@ -54,13 +55,6 @@ _IGNORED = frozenset(
         "lincRNA",
         "Splice_Region",
         "Targeted_Region",
-        "De_novo_Start_InFrame",
-        "De_novo_Start_OutOfFrame",
-        "Start_Codon_SNP",
-        "Start_Codon_Del",
-        "Start_Codon_Ins",
-        "Stop_Codon_Del",
-        "Stop_Codon_Ins",
     }
 )
 _RECOGNISED = BREAKING | NEEDS_LABEL | _IGNORED
@@ -108,11 +102,12 @@ class AnnotatedMutation(BaseModel):
 class AnnotatedSet(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    usable: bool  # False: VCF, or no usable gene/effect columns
-    reason: Literal["vcf", "no_annotation"] | None
+    usable: bool  # False: VCF, no usable gene/effect columns, or no PASS row
+    reason: Reason | None
     mutations: tuple[AnnotatedMutation, ...]
     genes_seen: frozenset[str]  # any PASS row for the gene, silent included
     filtered_hits: frozenset[str]  # genes whose non-PASS row would have counted
+    unreadable_genes: frozenset[str]  # a PASS row was misplaced, or its effect is not judged
     notes: tuple[str, ...]
 
 
@@ -126,7 +121,7 @@ def gene_aliases() -> dict[str, str]:
 
 def label_of(classification: str, clin_sig: str, hotspot: str) -> Label | None:
     """How far a change can be trusted to be damaging; None for changes that are ignored."""
-    terms = {t.strip().lower() for t in re.split(r"[;,/&]", clin_sig)} - {""}
+    terms = {"_".join(t.lower().split()) for t in re.split(r"[;,/&]", clin_sig)} - {""}
     if classification in BREAKING:
         return "uncertain" if terms and terms <= _BENIGN else "breaking"
     if classification not in NEEDS_LABEL:
@@ -152,23 +147,26 @@ def _in_gene(gene: PanelGene, chromosome: str, position: int, end: int) -> bool:
     )
 
 
-def _unusable(reason: Literal["vcf", "no_annotation"]) -> AnnotatedSet:
+def _unusable(reason: Reason) -> AnnotatedSet:
     return AnnotatedSet(
         usable=False,
         reason=reason,
         mutations=(),
         genes_seen=frozenset(),
         filtered_hits=frozenset(),
+        unreadable_genes=frozenset(),
         notes=(),
     )
 
 
-def _notes(outside: int, no_alt: int) -> tuple[str, ...]:
+def _notes(outside: int, old_outside: int, unjudged: int, no_alt: int) -> tuple[str, ...]:
     return tuple(
         f"Not used in the tumour suppressor check: {n} {'mutation' if n == 1 else 'mutations'} "
         f"{why}."
         for n, why in (
             (outside, "outside the gene the file names"),
+            (old_outside, "under an older gene name, outside the panel gene it can refer to"),
+            (unjudged, "with an effect Onca does not judge"),
             (no_alt, "with no supporting reads (alt count 0)"),
         )
         if n
@@ -197,9 +195,10 @@ def read_annotated(path: Path, sample: str | None, *, build: GenomeBuild) -> Ann
     # dict.fromkeys: exact duplicates count once, in file order.
     unique = dict.fromkeys(tuple(r.get(c, "").strip() for c in _COLUMNS) for r in rows)
     values = [dict(zip(_COLUMNS, v, strict=True)) for v in unique]
+    any_pass = any(v["FILTER"] in _MAF_FILTER_KEPT for v in values)
     # Empty columns, or effects in other words ("stop_gained"), say no more than missing ones.
     if not {"Hugo_Symbol", "Variant_Classification"} <= set(names) or (
-        values
+        any_pass
         and not any(
             v["Hugo_Symbol"] not in _NO_VALUE and v["Variant_Classification"] in _RECOGNISED
             for v in values
@@ -212,7 +211,8 @@ def read_annotated(path: Path, sample: str | None, *, build: GenomeBuild) -> Ann
     mutations: list[AnnotatedMutation] = []
     seen: set[str] = set()
     filtered: set[str] = set()
-    outside = no_alt = 0
+    unreadable: set[str] = set()
+    outside = old_outside = unjudged = no_alt = 0
     for v in values:
         symbol = v["Hugo_Symbol"]
         gene = genes.get(aliases.get(symbol, symbol))
@@ -227,7 +227,11 @@ def read_annotated(path: Path, sample: str | None, *, build: GenomeBuild) -> Ann
         if end is None or end < position:
             end = position + max(len(v["Reference_Allele"]), 1) - 1
         if not _in_gene(gene, chromosome, position, end):
-            outside += kept
+            if kept and symbol == gene.gene:
+                outside += 1
+                unreadable.add(gene.gene)
+            elif kept:  # an old name can belong to another gene too
+                old_outside += 1
             continue
         label = label_of(v["Variant_Classification"], v["CLIN_SIG"], v["hotspot"])
         alt_count = _count(v["t_alt_count"])
@@ -237,6 +241,9 @@ def read_annotated(path: Path, sample: str | None, *, build: GenomeBuild) -> Ann
                 filtered.add(gene.gene)
             continue
         seen.add(gene.gene)
+        if v["Variant_Classification"] not in _RECOGNISED:
+            unjudged += 1
+            unreadable.add(gene.gene)
         if label is None:
             continue
         if no_reads:
@@ -261,10 +268,11 @@ def read_annotated(path: Path, sample: str | None, *, build: GenomeBuild) -> Ann
             )
         )
     return AnnotatedSet(
-        usable=True,
-        reason=None,
+        usable=any_pass,
+        reason=None if any_pass else "no_passing_rows",
         mutations=tuple(mutations),
         genes_seen=frozenset(seen),
         filtered_hits=frozenset(filtered),
-        notes=_notes(outside, no_alt),
+        unreadable_genes=frozenset(unreadable),
+        notes=_notes(outside, old_outside, unjudged, no_alt),
     )

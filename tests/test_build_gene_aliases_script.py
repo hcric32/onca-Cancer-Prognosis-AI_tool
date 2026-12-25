@@ -10,17 +10,19 @@ from scripts import build_gene_aliases
 from scripts.build_gene_aliases import alias_table, read_hgnc, table_text
 
 HGNC = (
-    "hgnc_id\tsymbol\tstatus\talias_symbol\tprev_symbol\n"
-    'HGNC:1\tPRKN\tApproved\t"PDJ|AR-JP|SHARED"\tPARK2\n'
-    "HGNC:2\tMRE11\tApproved\tTAKEN\tMRE11A\n"
-    "HGNC:3\tTAKEN\tApproved\t\t\n"
-    "HGNC:4\tOTHER\tApproved\tSHARED\tUNRELATED\n"
-    "HGNC:5\tNEWNAME\tApproved\tOLDER\tPANELNAME\n"
-    "HGNC:7\tFAT1\tApproved\tBOTH\tFAT\n"
-    "HGNC:8\tCD36\tApproved\tFAT\t\n"
-    "HGNC:9\tFANCD2\tApproved\t\tFANCD\n"
-    "HGNC:10\tBRCA2\tApproved\tFANCD\t\n"
-    "HGNC:6\tGONE\tEntry Withdrawn\tPDJ\t\n"
+    "hgnc_id\tsymbol\tstatus\talias_symbol\tprev_symbol\tlocation\n"
+    'HGNC:1\tPRKN\tApproved\t"PDJ|AR-JP|SHARED"\tPARK2\t1q11\n'
+    "HGNC:2\tMRE11\tApproved\tTAKEN\tMRE11A\t2q11\n"
+    "HGNC:3\tTAKEN\tApproved\t\t\t3q11\n"
+    "HGNC:4\tOTHER\tApproved\tSHARED\tUNRELATED\t4q11\n"
+    "HGNC:5\tNEWNAME\tApproved\tOLDER\tPANELNAME\t5q11\n"
+    "HGNC:7\tFAT1\tApproved\tBOTH\tFAT\t6q11\n"
+    "HGNC:8\tCD36\tApproved\tFAT\t\t7q11\n"
+    "HGNC:9\tFANCD2\tApproved\t\tFANCD\t8q11\n"
+    "HGNC:10\tBRCA2\tApproved\tFANCD\t\t9q11\n"
+    "HGNC:11\tMST1\tApproved\t\tD3F15S2\t3p21.31\n"
+    "HGNC:12\tAPEH\tApproved\t\tD3F15S2\t3p21.31\n"
+    "HGNC:6\tGONE\tEntry Withdrawn\tPDJ\t\t10q11\n"
 )
 
 
@@ -40,6 +42,11 @@ def test_old_names_of_panel_genes_are_listed() -> None:
 def test_shared_name_is_kept_when_one_owner_is_a_panel_gene() -> None:
     table, _ = alias_table(read_hgnc(HGNC), ["FAT1", "FANCD2", "BRCA2"])
     assert table == {"BOTH": "FAT1", "FAT": "FAT1"}  # FANCD belongs to two panel genes
+
+
+def test_shared_name_is_dropped_when_the_genes_are_side_by_side() -> None:
+    # The position cannot tell which of the two is meant.
+    assert alias_table(read_hgnc(HGNC), ["MST1"]) == ({}, [])
 
 
 def test_renamed_panel_gene_also_maps_from_its_new_symbol() -> None:

@@ -3,10 +3,10 @@
 Design: `docs/superpowers/specs/2026-12-25-onca-two-hit-check-design.md`, section 10.
 
 **Marks approved by Harry on 2026-12-25** ("all your picks"). The definitions below fill in what the
-design left open. **The definitions still need Harry's approval before the run** (date and commit to
-be recorded here). They include four things the design does not have, each making a pass harder or a
+design left open. **The definitions still need Harry's approval before the run.** The date is then
+recorded here, and the commit under Results. They include five things the design does not have, each making a pass harder or a
 claim narrower: the 500-pair minimum in H3, the "more than half left out" rule in H2, H3 having to
-pass both with and without heavily mutated tumours, and keeping answers that rest on a ClinVar label
+pass both with and without heavily mutated tumours, the limit on refused tumours in H1, and keeping answers that rest on a ClinVar label
 "not validated".
 
 MC3 mutations were joined with ASCAT copy number earlier, to time gains, without gene names or
@@ -40,7 +40,9 @@ after the run; a mistake found later is added as a dated note, and both results 
   pairs in each group, are reported.
 - Tumours Onca's readers refuse are left out of every check, and counted by reason. Any refusal keeps
   H1 at "to be explained", with the number in H1's own result, since H1 is meant to cover every chosen
-  tumour. If only a tumour's ASCAT file is refused, it is left out of H3 alone, and counted there.
+  tumour. A refusal is explained only if the tumour's own data are faulty; if Onca's reader is at
+  fault, H1 fails. If more than 1% of the tumours otherwise usable are refused, H1 is "not enough
+  data". If only a tumour's ASCAT file is refused, it is left out of H3 alone, and counted there.
 
 The counts in the design (8,789 and 8,310) were made before the one-per-patient rule, so the final
 counts will be lower. They are reported.
@@ -101,7 +103,7 @@ Marks: at least 75% likely, over all mutated tumours; and a difference of at lea
 at least one counted mutation. Each is "likely" or "not likely" with each copy-number source. Pairs
 that are "can't tell" or partly deleted in either are left out and counted.
 Mark: Cohen's kappa at least 0.70. With under 500 pairs it is "not enough data". A 95% interval from
-resampling is reported. "Two hits", "possible" and "uncertain" count as "not likely", even when the
+resampling is reported. "Two hits", "possible", "uncertain" and "one hit" count as "not likely", even when the
 copy-number state is unknown. Kappa must reach 0.70 both with and without tumours above 1,000 PASS
 mutations, with at least 500 pairs each time. H3 shows repeatability, not correctness: both sources
 may use the same arrays.
@@ -143,13 +145,15 @@ A check with too little data is "not enough data". That is not a pass.
 - **All five pass:** "two hits, likely" may be marked validated for breaking mutations in exome data
   with ASCAT-format array copy number. This means the rule was applied as written, was repeatable, and
   matched known patterns in TP53 and at least six of eight well-known genes. It was not tested gene by
-  gene in the other suppressors. Harry confirms before the label changes.
+  gene in the other suppressors. H3 is the only check that uses ASCAT data; the others use
+  ABSOLUTE. Harry confirms before the label changes.
 - **Any fails, or lacks data:** it stays "not validated", and the failure is written here.
 - **Whatever happens, these stay "not validated":** "two hits" (it rests on deep-deletion calls,
   which failed their own check), partly deleted genes, answers resting only on a hotspot label, a
   ClinVar label or both, answers where the mutated-copy test could not be run, tumours that fail the
-  input-quality check, and copy number not in an ASCAT format. Tumours with over 1,000 mutations and
-  metastases were not tested by H2, H4 or H5.
+  input-quality check, and copy number not in an ASCAT format.
+- **Stated limits, which do not block the label:** no check tests metastases, and H2, H4 and H5 do
+  not test tumours with over 1,000 mutations.
 
 A pass shows that Onca repeats known TCGA patterns. It does not measure accuracy in one new tumour,
 and H2 and H4 do not fully separate a second hit from generally high LOH.

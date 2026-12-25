@@ -70,6 +70,7 @@ RESAMPLES = 1000
 SEED = 20261225
 LIMITS = (0.025, 0.975)
 H1_MIN_EQUAL = 0.999
+H1_MAX_REFUSED = 0.01  # more than this share of tumours refused by Onca: not enough data
 H2_GENE = "TP53"
 H2_MIN_LIKELY = 0.75
 H2_MIN_DIFFERENCE = 0.30
@@ -335,6 +336,8 @@ def check_h1(c: Cohort) -> dict[str, Any]:
         status = NO_DATA
     elif share < H1_MIN_EQUAL:
         status = FAIL
+    elif sum(refused.values()) > H1_MAX_REFUSED * (len(onca) + sum(refused.values())):
+        status = NO_DATA
     else:
         status = PASS if equal.all() and not refused else TO_EXPLAIN
     return {
@@ -1474,6 +1477,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     require_clean(ROOT)
     if not args.count_refusals and (args.out / "summary.json").exists():
         raise SystemExit("Refused: an earlier result exists; give another folder with --out.")
+    is_first = not (standard / "summary.json").exists()
+    if not args.count_refusals and is_first and args.out.resolve() != standard.resolve():
+        raise SystemExit("Refused: the first run is the registered result; run it without --out.")
     inputs = Inputs.standard()
     absent = [k for k, p in inputs.files().items() if not p.is_file()]
     if absent:
@@ -1484,7 +1490,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     started = time.time()
-    later_run = LATER_RUN if (standard / "summary.json").exists() else None
+    later_run = None if is_first else LATER_RUN
     head = _git(ROOT, "rev-parse", "HEAD").stdout.decode().strip()
     print("reading the inputs", flush=True)
     ready = prepare(inputs)

@@ -234,13 +234,21 @@ def test_h1_finds_a_planted_disagreement():
 
 
 def test_h1_stays_open_when_onca_refused_a_tumour():
-    c = blank(["AAA"] * 20)
+    c = blank(["AAA"] * 198)  # 2 refused of 200 is 1%, which is not above the limit
     c.left_out = {"refused": {"MC3 rows refused": 2}}
     r = m.check_h1(c)
     assert r["different"] == 0 and r["status"] == m.TO_EXPLAIN
     assert r["refused"] == {"MC3 rows refused": 2}
     assert "2 tumours refused (MC3 rows refused: 2)" in m._h1_text(r)
-    c.recount[0:4, TP53] = m.LIKELY
+    c.recount[0:40, TP53] = m.LIKELY
+    assert m.check_h1(c)["status"] == m.FAIL
+
+
+def test_h1_lacks_data_when_over_one_in_a_hundred_tumours_are_refused():
+    c = blank(["AAA"] * 198)
+    c.left_out = {"refused": {"MC3 rows refused": 2, "ABSOLUTE segments refused": 1}}
+    assert m.check_h1(c)["status"] == m.NO_DATA
+    c.recount[0:40, TP53] = m.LIKELY  # a failed mark is still a failure
     assert m.check_h1(c)["status"] == m.FAIL
 
 
@@ -915,16 +923,24 @@ def refuse_one() -> None:
     pd.concat([table, extra]).to_csv(path, sep="\t", index=False)
 
 
-def test_a_refused_tumour_keeps_h1_open(run):
+def test_a_refused_tumour_never_lets_h1_pass(run):
     approved, out = run
     refuse_one()
     assert m.main(["--approved-definitions", approved, "--workers", "1"]) == 0
     got = json.loads((out / "summary.json").read_text())
     h1 = got["checks"]["H1"]
-    assert h1["different"] == 0 and h1["pairs"] == 13 * 196 and h1["status"] == m.TO_EXPLAIN
+    assert h1["different"] == 0 and h1["pairs"] == 13 * 196 and h1["status"] == m.NO_DATA
     assert sum(h1["refused"].values()) == 1 and got["tumours"]["refused"] == h1["refused"]
     line = next(x for x in (out / "results.md").read_text().splitlines() if x.startswith("| H1"))
     assert "1 tumours refused (ABSOLUTE segments refused by Onca's reader" in line
+
+
+def test_the_first_run_must_use_the_standard_folder(run, tmp_path):
+    approved, _ = run
+    args = ["--approved-definitions", approved, "--out", str(tmp_path / "elsewhere")]
+    with pytest.raises(SystemExit, match="first run"):
+        m.main(args)
+    assert not (tmp_path / "elsewhere").exists()
 
 
 def test_a_later_run_says_so(run, tmp_path):

@@ -143,7 +143,7 @@ def test_share_when_both_copies_mutated() -> None:
 
 
 def test_share_when_one_of_two_mutated() -> None:
-    share, high = mutated_copy_share(40, 60, 0.8, 2)
+    share, high, _ = mutated_copy_share(40, 60, 0.8, 2)
     assert share == pytest.approx(0.5) and high < 0.75
 
 
@@ -160,7 +160,25 @@ def test_share_high_is_the_upper_wilson_limit_on_the_same_scale() -> None:
     assert mutated_copy_share(40, 60, 0.8, 2)[1] == pytest.approx(0.4980 * 1.25, abs=1e-3)
 
 
+def test_share_low_is_the_lower_wilson_limit_on_the_same_scale() -> None:
+    # Lower 95% Wilson limit of 40/100 is 0.3094.
+    assert mutated_copy_share(40, 60, 0.8, 2)[2] == pytest.approx(0.3094 * 1.25, abs=1e-3)
+    event = _gene(_whole(LOH), _set(_mut(alt=40, ref=60))).events[0]
+    assert event.mutated_share_low == pytest.approx(0.3094 * 1.25, abs=1e-3)
+    assert _gene(_whole(LOH, purity=None), _set(_mut())).events[0].mutated_share_low is None
+
+
 # --- answers from copy number ---
+
+
+def test_segment_values_and_how_much_of_the_gene_lost_a_copy() -> None:
+    part = _gene(_halves((3, 3, 0), NO_ALLELES), _set())
+    assert part.loh_whole_gene is False
+    assert part.segment_cn == [(3, 0), (2, None)] and len(part.segment_ids) == 2
+    assert _gene(_halves(LOH, (3, 3, 0)), _set()).loh_whole_gene is True
+    assert _gene(_gap(LOH, LOH), _set()).loh_whole_gene is False
+    assert _gene(_whole(NORMAL), _set()).loh_whole_gene is None
+    assert _gene(_whole(DELETED), _set()).loh_whole_gene is None
 
 
 def test_deleted() -> None:
@@ -444,6 +462,8 @@ def test_no_usable_mutation_file(fields: dict[str, Any] | None, reason: str) -> 
     out = next(g for g in block.genes if g.gene == "TP53")
     assert (out.answer, out.reason, out.copy_state) == ("cant_tell", reason, "copy_lost")
     assert block.state == "without_mutations"
+    assert block.file_reason == reason
+    assert _block(_whole(LOH), _set()).file_reason is None
 
 
 def test_gene_absent_from_the_file() -> None:

@@ -481,6 +481,17 @@
           "title": "Gene",
           "type": "string"
         },
+        "loh_whole_gene": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Loh Whole Gene"
+        },
         "reason": {
           "anyOf": [
             {
@@ -503,6 +514,30 @@
           ],
           "title": "Reason"
         },
+        "segment_cn": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Segment Cn",
+          "type": "array"
+        },
         "segment_ids": {
           "items": {
             "type": "string"
@@ -520,8 +555,10 @@
         "answer",
         "reason",
         "copy_state",
+        "loh_whole_gene",
         "copies_left",
         "segment_ids",
+        "segment_cn",
         "events",
         "filtered_hit",
         "unreadable_mutation"
@@ -580,6 +617,17 @@
           ],
           "title": "Mutated Share High"
         },
+        "mutated_share_low": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mutated Share Low"
+        },
         "rows": {
           "items": {
             "$ref": "#/$defs/AnnotatedMutation"
@@ -593,7 +641,8 @@
         "counted",
         "in_loh",
         "mutated_share",
-        "mutated_share_high"
+        "mutated_share_high",
+        "mutated_share_low"
       ],
       "title": "MutationEvent",
       "type": "object"
@@ -1614,6 +1663,28 @@
           "title": "Assay",
           "type": "string"
         },
+        "file_reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "chromosome_x",
+                "copy_number_unknown",
+                "no_mutation_file",
+                "vcf",
+                "no_annotation",
+                "no_passing_rows",
+                "panel_may_not_cover",
+                "unreadable_mutation",
+                "input_quality"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "File Reason"
+        },
         "genes": {
           "items": {
             "$ref": "#/$defs/GeneTwoHit"
@@ -1634,6 +1705,7 @@
       "required": [
         "state",
         "assay",
+        "file_reason",
         "genes"
       ],
       "title": "TwoHitBlock",

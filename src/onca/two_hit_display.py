@@ -10,10 +10,10 @@ import re
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, TypedDict
 
-from onca import precision
+from onca import precision, validation_status
 from onca.annotation import gene_panel
 from onca.genome import AUTOSOMES
-from onca.ingest.annotated import BREAKING, AnnotatedMutation
+from onca.ingest.annotated import AnnotatedMutation
 from onca.qc import purity_note_lines
 from onca.subclonal_display import LOW_OVERLAP
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION
@@ -45,7 +45,11 @@ NOT_STATED = (
     "a missing mutation says nothing."
 )
 FILTERED = "A mutation here that would have counted was left out by the file's FILTER column."
-UNREADABLE = "The file has a mutation here that Onca could not place or judge."
+UNREADABLE = (
+    "The file has a mutation listed for this gene, or inside it, that Onca could not place or "
+    "judge."
+)
+BENIGN_OR_CONFLICTING = "ClinVar's label is benign or conflicting"
 FOLDED_DETAIL = "Evidence for each gene is on the analysis page and in results.json."
 CLINVAR_CAUTION = (
     "ClinVar labels come from your file. In files made with older annotation software, a label "
@@ -56,11 +60,16 @@ _FIXED = (
     "checked, so 'one hit' does not mean the other copy works.",
     "Small deletions, rearrangements and poorly covered regions can be missed.",
     "Onca checks {n} tumour suppressors in its panel, not every known one.",
-    "'Likely' means a copy is lost and a mutation expected or labelled as damaging was found. "
-    "It does not prove that no working copy remains.",
+    "'Likely' means that no copy of part of the gene was detected, or that a copy is lost and a "
+    "mutation expected or labelled as damaging was found. It does not prove that no working copy "
+    "remains.",
     "For some tumour suppressors one altered copy can matter; Onca does not judge this.",
-    "Onca cannot assess diagnosis, prognosis or treatment from this.",
+    "A gene listed here is not shown to have driven this tumour. One large deletion can remove "
+    "several neighbouring genes, and a tumour with many mutations can have hits by chance.",
 )
+_SCOPE = "Onca cannot assess diagnosis, prognosis or treatment from this."
+# "Two hits, likely" rests on an allele-specific array check (design section 10).
+_ARRAY_FORMATS = ("ascat", "gdc_ascat")
 FOLD_ABOVE = 25  # a longer list of genes starts folded
 
 ANSWER_WORDS: dict[Answer, str] = {
@@ -81,7 +90,10 @@ _REASONS: dict[CantTell, str] = {
     "no_annotation": "the mutation file has no usable gene and effect columns",
     "no_passing_rows": "no mutation in the file passed its filters for this sample",
     "panel_may_not_cover": "the sequencing panel may not cover the gene",
-    "unreadable_mutation": "the file has a mutation in the gene that Onca could not place or judge",
+    "unreadable_mutation": (
+        "the file has a mutation listed for the gene, or inside it, that Onca could not place or "
+        "judge"
+    ),
     "input_quality": "the input-quality check fails, so a hit could have been missed",
 }
 _CLASS_WORDS = {
@@ -129,6 +141,8 @@ def _copies(value: float | None) -> str:
 
 def _remain(copies: float | None) -> str:
     n = _copies(copies)
+    if "." in n:  # a mixture of cells: not a number of copies
+        return f"total copy number {n}"
     return f"{n} copy of the other remains" if n == "1" else f"{n} copies of the other remain"
 
 
@@ -145,7 +159,7 @@ def _deciding(g: GeneTwoHit) -> list[MutationEvent]:
 
 def answer_status(gene: GeneTwoHit, assay: str, *, outside: bool = False) -> str:
     """The answer's own validation status; "" for answers that carry no badge. ``outside``: the
-    analysis used custom parameters or input outside what was validated."""
+    analysis is outside the validated settings or input (see `_outside`)."""
     if gene.answer not in ("two_hits", "likely"):
         return ""
     # "Two hits" rests on the deep-deletion call, which failed its own check.
@@ -169,6 +183,7 @@ def _low_overlap(results: AnalysisResults) -> bool:
 
 
 def _outside(results: AnalysisResults) -> bool:
+    """Whether the analysis is outside what "two hits, likely" can be validated for."""
     from onca.analysis import CUSTOM_PARAMS_FLAG  # local: onca.analysis imports the tools
 
     flags = {
@@ -177,7 +192,12 @@ def _outside(results: AnalysisResults) -> bool:
         if (r := results.tool_results.get(name)) is not None
         for f in r.qc_flags
     }
-    return bool(flags & {CUSTOM_PARAMS_FLAG, INPUT_OUTSIDE_VALIDATION}) or _low_overlap(results)
+    return (
+        bool(flags & {CUSTOM_PARAMS_FLAG, INPUT_OUTSIDE_VALIDATION})
+        or results.source_format not in _ARRAY_FORMATS
+        or (results.qc is not None and results.qc.verdict == "fails")
+        or _low_overlap(results)
+    )
 
 
 def _clinvar_only(e: MutationEvent) -> bool:
@@ -186,25 +206,25 @@ def _clinvar_only(e: MutationEvent) -> bool:
     )
 
 
+def _clinvar_blocked(row: AnnotatedMutation) -> bool:
+    """Whether a benign or conflicting ClinVar label is why the mutation is not counted."""
+    said = (row.clinvar or "").lower()
+    return row.label == "uncertain" and ("benign" in said or "conflicting" in said)
+
+
 def _clinvar_decided(g: GeneTwoHit) -> bool:
-    """Whether the answer would be different without the file's ClinVar labels."""
+    """Whether the answer rests on one of the file's ClinVar labels."""
     if g.answer in ("two_hits", "cant_tell") or g.copy_state == "partly_deleted":
         return False
     counted = [e for e in g.events if e.counted]
     others = [e for e in counted if not _clinvar_only(e)]
     if g.answer == "likely":
         return all(_clinvar_only(e) for e in _deciding(g))
+    if any(_clinvar_blocked(r) for e in g.events if not e.counted for r in e.rows):
+        return True
     if g.answer == "possible":
         return len(others) < (1 if g.copy_state == "copy_lost" else 2)
-    if counted and not others:
-        return True
-    # A breaking change is uncertain only when ClinVar calls it benign.
-    return any(
-        r.label == "uncertain" and r.classification in BREAKING
-        for e in g.events
-        if not e.counted
-        for r in e.rows
-    )
+    return bool(counted) and not others
 
 
 def _reads(row: AnnotatedMutation) -> str:
@@ -224,6 +244,8 @@ def _label(row: AnnotatedMutation) -> str:
         "clinvar_and_hotspot": "counted, labelled as damaging by ClinVar and as a hotspot",
         "uncertain": "not counted, no clear label as damaging",
     }[row.label]
+    if _clinvar_blocked(row):
+        words = f"not counted, {BENIGN_OR_CONFLICTING}"
     return f"{words} ({said})" if said else words
 
 
@@ -235,22 +257,36 @@ def _mutation(row: AnnotatedMutation) -> str:
     if row.file_symbol.upper() != row.gene.upper():
         parts.append(f'named "{_plain(row.file_symbol)}" in the file')
     tools = (("SIFT", row.sift), ("PolyPhen", row.polyphen))
-    parts += [f'{tool} in the file: "{_plain(text)}"' for tool, text in tools if text]
+    if scores := [f'{tool} in the file: "{_plain(text)}"' for tool, text in tools if text]:
+        parts.append(f"{'; '.join(scores)} (shown only; does not affect the answer)")
     return f"{name}: {'; '.join(parts)}."
 
 
 def _share(e: MutationEvent) -> str:
     """Whether the mutation is on every copy that remains after a loss."""
-    if e.mutated_share is None or e.mutated_share_high is None:
+    if e.mutated_share is None or e.mutated_share_high is None or e.mutated_share_low is None:
         return (
             "Not tested: whether every remaining copy is mutated (purity or read counts missing)."
         )
-    if e.mutated_share > 1:
-        return "The reads fit a mutation on every remaining copy."
     share = precision.display("fraction", e.mutated_share)
-    line = f"The reads fit a mutation on about {share} of the remaining copies"
+    if e.mutated_share > 1:
+        return (
+            "The reads show at least as much mutation as expected if every remaining copy were "
+            f"mutated (estimate {share}). An estimate far above 100% suggests that the purity or "
+            "copy number is wrong, or that the mutation is inherited."
+        )
+    low = precision.display("fraction", e.mutated_share_low)
+    high = precision.display("fraction", min(e.mutated_share_high, 1))
+    if e.mutated_share_high > 1:
+        high = f"over {high}"
+    line = (
+        "Averaged over the tumour cells, and using the purity given, the reads fit a mutation on "
+        f"about {share} of the remaining copies (95% range {low} to {high})"
+    )
     if e.mutated_share_high < MIN_SHARE_HIGH:
         return f"{line}; some appear to be normal."
+    if e.mutated_share_high < 1:
+        return f"{line}; some may be normal."
     if e.mutated_share < MIN_SHARE_HIGH:
         return f"{line}; there are too few reads to rule out every copy."
     return f"{line}."
@@ -259,14 +295,16 @@ def _share(e: MutationEvent) -> str:
 def _copy_lines(g: GeneTwoHit, on_x: bool) -> list[str]:
     if g.copy_state in ("deleted", "partly_deleted"):
         part = "" if g.copy_state == "deleted" else "part of "
-        return [
-            f"No copy of {part}the gene detected (lowest copy number {_copies(g.copies_left)})."
-        ]
+        lowest = f"lowest copy number {_copies(g.copies_left)}"
+        if on_x:  # listed under "can't tell", so it carries no badge
+            return [f"No copy of {part}the gene detected (deletion call not validated); {lowest}."]
+        return [f"No copy of {part}the gene detected ({lowest})."]
     if on_x:  # one X can be a man's only X, not a loss
         return []
     counted = any(e.counted for e in g.events)
     if g.copy_state == "copy_lost":
-        lost = f"ne parental copy lost; {_remain(g.copies_left)}"
+        where = " over part of the gene" if g.loh_whole_gene is False else ""
+        lost = f"ne parental copy lost{where}; {_remain(g.copies_left)}"
         if g.answer == "cant_tell":
             return [f"At least one hit: o{lost}."]
         return [f"O{lost}." if g.events else f"O{lost}; no counted mutation found."]
@@ -290,7 +328,7 @@ def _evidence(g: GeneTwoHit, on_x: bool) -> list[str]:
         elif g.copy_state == "copy_lost":
             lines.append("This mutation is outside the part of the gene where a copy is lost.")
     if g.answer == "possible" and g.copy_state != "copy_lost":
-        lines.append("The mutations may be on the same copy.")
+        lines.append("The mutations may be on the same copy, or in different cells.")
     if g.answer == "uncertain":
         lines.append("A second hit depends on a change without a clear label as damaging.")
     if g.filtered_hit:
@@ -320,8 +358,25 @@ def _prompt(results: AnalysisResults) -> str:
     block = results.two_hit
     if block is None or block.state != "without_mutations":
         return ""
-    refused = any(g.reason == "no_passing_rows" for g in block.genes)
-    return NO_PASSING_ROWS if refused else NO_FILE
+    return NO_PASSING_ROWS if block.file_reason == "no_passing_rows" else NO_FILE
+
+
+def _status_sentence() -> str:
+    """What each answer's label, or its lack of one, means."""
+    entry = validation_status.load_validation_status().get("two_hit.likely")
+    untested = entry is None or "not run" in entry.evidence
+    return (
+        "'Two hits' rests on Onca's deep-deletion call, which did not pass its check against "
+        "GISTIC. "
+        + ("'Two hits, likely' has not been tested yet. " if untested else "")
+        + "The other answers carry no label; that does not mean they are validated."
+    )
+
+
+def _segment_text(segment: str, cn: tuple[float, float | None]) -> str:
+    total, minor = cn
+    alleles = "alleles not known" if minor is None else f"minor {_copies(minor)}"
+    return f"{segment} (total {_copies(total)}, {alleles})"
 
 
 def _cautions(results: AnalysisResults) -> list[str]:
@@ -358,16 +413,19 @@ def block_view(results: AnalysisResults) -> dict[str, object]:
             at = f"{span.start:,}-{span.end:,}"
             detail.append(f"Gene: chromosome {span.chromosome}, {at} ({results.build})")
         if g.segment_ids:
-            detail.append(f"Copy-number segments: {', '.join(g.segment_ids)}")
+            segments = map(_segment_text, g.segment_ids, g.segment_cn)
+            detail.append(f"Copy-number segments: {', '.join(segments)}")
+        on_x = g.reason == "chromosome_x" or (span is not None and span.chromosome not in AUTOSOMES)
         if g.copies_left is not None:
-            detail.append(f"Lowest copy number over the gene: {_copies(g.copies_left)}")
+            lost = g.copy_state == "copy_lost" and not on_x
+            where = "where a copy is lost" if lost else "over the gene"
+            detail.append(f"Lowest copy number {where}: {_copies(g.copies_left)}")
         detail += [
             f"Mutation: chromosome {r.chromosome}, "
             + (f"{r.position:,}" if r.end == r.position else f"{r.position:,}-{r.end:,}")
             for e in g.events
             for r in e.rows
         ]
-        on_x = g.reason == "chromosome_x" or (span is not None and span.chromosome not in AUTOSOMES)
         return {
             "gene": g.gene,
             "status": answer_status(g, block.assay, outside=outside),
@@ -379,9 +437,10 @@ def block_view(results: AnalysisResults) -> dict[str, object]:
         found = [g for g in block.genes if g.answer == answer and g.reason == reason]
         return [_group(answer, reason, [gene_view(g) for g in found])] if found else []
 
-    fixed = [s.format(n=len(block.genes)) for s in _FIXED]
+    fixed = [*(s.format(n=len(block.genes)) for s in _FIXED), _status_sentence()]
     if any(_clinvar_decided(g) for g in block.genes):
-        fixed.insert(-1, CLINVAR_CAUTION)
+        fixed.append(CLINVAR_CAUTION)
+    fixed.append(_SCOPE)
     return {
         "state": block.state,
         "heading": SECTION_HEADING,
@@ -410,11 +469,11 @@ def unescape(line: str) -> str:
 
 
 def _folded_lines(genes: Sequence[GeneView]) -> list[str]:
-    """Genes with the same evidence share a line; genes with none are only counted."""
+    """Genes with the same evidence share a line; genes with none are named on one line."""
     same: dict[str, list[str]] = {}
     for g in genes:
         same.setdefault(" ".join(g["evidence"]), []).append(g["gene"])
-    return [f"{', '.join(names)}: {text}" for text, names in same.items() if text]
+    return [", ".join(names) + (f": {text}" if text else "") for text, names in same.items()]
 
 
 def _long_list_lines(genes: Sequence[GeneView]) -> list[str]:

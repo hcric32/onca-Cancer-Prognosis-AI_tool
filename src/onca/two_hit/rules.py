@@ -45,11 +45,15 @@ def _is_loh(s: CopyNumberSegment) -> bool:
     return s.minor_cn is not None and s.minor_cn < GONE_CN and s.total_cn >= GONE_CN
 
 
-def copy_state(profile: TumourProfile, gene: PanelGene) -> CopyState:
-    segs = [s for _, s in _segments_over(profile, gene.chromosome, gene.start, gene.end)]
+def _covers(segs: Sequence[CopyNumberSegment], gene: PanelGene) -> bool:
     # Input segments never overlap each other, so their overlaps with the gene can be added up.
     covered = sum(overlap(s.start, s.end, gene.start, gene.end) for s in segs)
-    whole = covered == gene.end - gene.start + 1
+    return covered == gene.end - gene.start + 1
+
+
+def copy_state(profile: TumourProfile, gene: PanelGene) -> CopyState:
+    segs = [s for _, s in _segments_over(profile, gene.chromosome, gene.start, gene.end)]
+    whole = _covers(segs, gene)
     gone = [s.total_cn < GONE_CN for s in segs]
     if any(gone):
         return "deleted" if whole and all(gone) else "partly_deleted"
@@ -60,14 +64,17 @@ def copy_state(profile: TumourProfile, gene: PanelGene) -> CopyState:
     return "unknown"
 
 
-def mutated_copy_share(alt: int, ref: int, purity: float, total_cn: float) -> tuple[float, float]:
-    """(share of the tumour's copies that are mutated, its upper 95% Wilson limit).
+def mutated_copy_share(
+    alt: int, ref: int, purity: float, total_cn: float
+) -> tuple[float, float, float]:
+    """(share of the tumour's copies that are mutated, its upper and lower 95% Wilson limits).
 
     Assumes two copies in normal cells. Not capped at 1."""
     tumour = purity * total_cn
     scale = (tumour + 2 * (1 - purity)) / tumour
     reads = alt + ref
-    return alt / reads * scale, wilson(alt, reads)[1] * scale
+    low, high = wilson(alt, reads)
+    return alt / reads * scale, high * scale, low * scale
 
 
 def _is_counted(row: AnnotatedMutation) -> bool:
@@ -96,17 +103,17 @@ def _in_loh(profile: TumourProfile, gene: PanelGene, row: AnnotatedMutation) -> 
 
 def _share(
     profile: TumourProfile, gene: PanelGene, rows: Sequence[AnnotatedMutation]
-) -> tuple[float, float] | tuple[None, None]:
+) -> tuple[float, float, float] | tuple[None, None, None]:
     """The mutated-copy estimate from the row with most reads."""
     # On X, normal cells have one or two copies and Onca does not know which.
     if profile.purity is None or gene.chromosome not in AUTOSOMES:
-        return None, None
+        return None, None, None
     best = max(rows, key=_reads)
     segment = _segment_at(profile, gene, best)
     if best.alt_count is None or best.ref_count is None or _reads(best) == 0:
-        return None, None
+        return None, None, None
     if segment is None or segment.total_cn < GONE_CN:
-        return None, None
+        return None, None, None
     return mutated_copy_share(best.alt_count, best.ref_count, profile.purity, segment.total_cn)
 
 
@@ -127,7 +134,7 @@ def _events(
         counted = [r for r in rows if _is_counted(r)]
         candidates = counted or rows
         in_loh = [r for r in candidates if _in_loh(profile, gene, r)]
-        share, high = _share(profile, gene, (counted and in_loh) or candidates)
+        share, high, low = _share(profile, gene, (counted and in_loh) or candidates)
         events.append(
             MutationEvent(
                 rows=rows,
@@ -135,6 +142,7 @@ def _events(
                 in_loh=bool(in_loh),
                 mutated_share=share,
                 mutated_share_high=high,
+                mutated_share_low=low,
             )
         )
     return events
@@ -215,16 +223,24 @@ def compute_two_hit(
                 answer=answer,
                 reason=reason,
                 copy_state=state,
+                loh_whole_gene=_covers(lost, gene) if state == "copy_lost" else None,
                 copies_left=min((s.total_cn for s in lost or [s for _, s in hits]), default=None),
                 segment_ids=[segment_id(i) for i, _ in hits],
+                segment_cn=[(s.total_cn, s.minor_cn) for _, s in hits],
                 events=events,
                 filtered_hit=annotated is not None and gene.gene in annotated.filtered_hits,
                 unreadable_mutation=annotated is not None
                 and gene.gene in annotated.unreadable_genes,
             )
         )
+    file_reason: CantTell | None = None
+    if annotated is None:
+        file_reason = "no_mutation_file"
+    elif not annotated.usable:
+        file_reason = annotated.reason or "no_annotation"
     return TwoHitBlock(
         state="with_mutations" if usable else "without_mutations",
         assay=assay if assay in ("wgs", "exome", "panel") else "not_stated",
+        file_reason=file_reason,
         genes=genes,
     )

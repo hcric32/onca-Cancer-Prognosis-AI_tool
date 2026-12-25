@@ -33,6 +33,7 @@ class MutationEvent(BaseModel):
     in_loh: bool
     mutated_share: float | None  # mutated copies / total copies; read noise can put it above 1
     mutated_share_high: float | None  # upper 95% Wilson limit, same scale
+    mutated_share_low: float | None  # lower limit
 
 
 class GeneTwoHit(BaseModel):
@@ -42,8 +43,10 @@ class GeneTwoHit(BaseModel):
     answer: Answer
     reason: CantTell | None  # set only when the answer is "cant_tell"
     copy_state: CopyState
+    loh_whole_gene: bool | None  # False: only part of it; None unless a copy is lost
     copies_left: float | None  # lowest total over the gene (its LOH part if any)
     segment_ids: list[str]
+    segment_cn: list[tuple[float, float | None]]  # total and minor, in the order of segment_ids
     events: list[MutationEvent]
     filtered_hit: bool  # a mutation that would have counted was left out by the file's FILTER
     unreadable_mutation: bool  # the file has a mutation here that Onca could not place or judge
@@ -54,4 +57,5 @@ class TwoHitBlock(BaseModel):
 
     state: Literal["with_mutations", "without_mutations", "not_recomputed"]
     assay: Literal["wgs", "exome", "panel", "not_stated"]
+    file_reason: CantTell | None  # why no mutation could be used; None when the file was usable
     genes: list[GeneTwoHit]  # every panel suppressor, in panel order; [] when not recomputed

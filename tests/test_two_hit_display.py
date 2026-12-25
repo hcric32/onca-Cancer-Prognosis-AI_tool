@@ -7,6 +7,7 @@ from typing import Any, get_args
 import pytest
 
 from onca import two_hit_display as td
+from onca import validation_status as vs
 from onca.agent.grounding import POLICY
 from onca.analysis import CUSTOM_PARAMS_FLAG
 from onca.annotation import gene_panel
@@ -15,8 +16,7 @@ from onca.qc import QCCheck
 from onca.results import AnalysisResults
 from onca.subclonal_display import LOW_OVERLAP
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION
-from onca.two_hit.model import CantTell, GeneTwoHit, MutationEvent, TwoHitBlock
-from onca.validation_status import load_validation_status
+from onca.two_hit.model import Answer, CantTell, GeneTwoHit, MutationEvent, TwoHitBlock
 from tests.helpers import patch_validated
 from tests.test_subclonal_display import _ev, _results
 
@@ -25,9 +25,15 @@ FIXED = [
     "checked, so 'one hit' does not mean the other copy works.",
     "Small deletions, rearrangements and poorly covered regions can be missed.",
     "Onca checks 1 tumour suppressors in its panel, not every known one.",
-    "'Likely' means a copy is lost and a mutation expected or labelled as damaging was found. "
-    "It does not prove that no working copy remains.",
+    "'Likely' means that no copy of part of the gene was detected, or that a copy is lost and a "
+    "mutation expected or labelled as damaging was found. It does not prove that no working copy "
+    "remains.",
     "For some tumour suppressors one altered copy can matter; Onca does not judge this.",
+    "A gene listed here is not shown to have driven this tumour. One large deletion can remove "
+    "several neighbouring genes, and a tumour with many mutations can have hits by chance.",
+    "'Two hits' rests on Onca's deep-deletion call, which did not pass its check against GISTIC. "
+    "'Two hits, likely' has not been tested yet. The other answers carry no label; that does not "
+    "mean they are validated.",
     "Onca cannot assess diagnosis, prognosis or treatment from this.",
 ]
 CLINVAR = (
@@ -62,6 +68,7 @@ def _event(*rows: AnnotatedMutation, **kw: Any) -> MutationEvent:
         "in_loh": True,
         "mutated_share": 0.98,
         "mutated_share_high": 1.05,
+        "mutated_share_low": 0.88,
     }
     return MutationEvent(**(base | kw))
 
@@ -72,8 +79,10 @@ def _gene(answer: str = "likely", gene: str = "TP53", **kw: Any) -> GeneTwoHit:
         "answer": answer,
         "reason": None,
         "copy_state": "copy_lost",
+        "loh_whole_gene": True if kw.get("copy_state", "copy_lost") == "copy_lost" else None,
         "copies_left": 2.0,
         "segment_ids": ["seg00012"],
+        "segment_cn": [(2.0, 0.0)],
         "events": [_event()] if answer == "likely" else [],
         "filtered_hit": False,
         "unreadable_mutation": False,
@@ -81,9 +90,24 @@ def _gene(answer: str = "likely", gene: str = "TP53", **kw: Any) -> GeneTwoHit:
     return GeneTwoHit(**(base | kw))
 
 
-def _with(*genes: GeneTwoHit, assay: str = "exome", state: str = "with_mutations") -> Any:
-    block = TwoHitBlock(state=state, assay=assay, genes=list(genes))  # type: ignore[arg-type]
-    return _results(None, True).model_copy(update={"two_hit": block})
+def _with(
+    *genes: GeneTwoHit,
+    assay: str = "exome",
+    state: str = "with_mutations",
+    file_reason: str | None = None,
+    source_format: str = "ascat",
+) -> Any:
+    if state == "without_mutations" and file_reason is None:
+        file_reason = "no_mutation_file"
+    block = TwoHitBlock(
+        state=state,  # type: ignore[arg-type]
+        assay=assay,  # type: ignore[arg-type]
+        file_reason=file_reason,  # type: ignore[arg-type]
+        genes=list(genes),
+    )
+    return _results(None, True).model_copy(
+        update={"two_hit": block, "source_format": source_format}
+    )
 
 
 def _md(*genes: GeneTwoHit, **kw: Any) -> str:
@@ -99,7 +123,7 @@ def _one_of_each() -> list[GeneTwoHit]:
     lone = _event(in_loh=False, mutated_share=None, mutated_share_high=None)
     unsure = _event(_row(label="uncertain", classification="Missense_Mutation"), counted=False)
     return [
-        _gene("two_hits", "CDKN2A", copy_state="deleted", copies_left=0.1),
+        _gene("two_hits", "CDKN2A", copy_state="deleted", copies_left=0.1, segment_cn=[(0.1, 0.0)]),
         _gene("likely"),
         _gene("possible", "APC", copy_state="no_copy_lost", events=[lone, lone]),
         _gene("uncertain", "PTEN", events=[unsure]),
@@ -134,7 +158,7 @@ def test_clinvar_sentence_only_when_a_clinvar_label_decided() -> None:
 
 
 def test_shipped_status_entry() -> None:
-    entry = load_validation_status()["two_hit.likely"]
+    entry = vs.load_validation_status()["two_hit.likely"]
     assert entry.validated is False and entry.evidence == "checks H1-H5 not run"
     assert td.answer_status(_gene(), "exome") == "not validated"
 
@@ -156,7 +180,7 @@ def test_likely_validated_only_for_exome(monkeypatch: pytest.MonkeyPatch) -> Non
     both = _gene(events=[_event(_row(label="clinvar_and_hotspot"))])
     assert td.answer_status(both, "exome") == "validated"
     assert td.answer_status(_gene(copy_state="partly_deleted"), "exome") == "not validated"
-    untested = _event(mutated_share=None, mutated_share_high=None)
+    untested = _event(mutated_share=None, mutated_share_high=None, mutated_share_low=None)
     assert td.answer_status(_gene(events=[untested]), "exome") == "not validated"
     # A breaking change that decided nothing does not lend its status to a hotspot.
     for idle in (_event(in_loh=False), _event(mutated_share=0.4, mutated_share_high=0.5)):
@@ -185,8 +209,8 @@ def test_loh_line_gives_copies_left() -> None:
     line = "One parental copy lost; 2 copies of the other remain; no counted mutation found."
     assert line in _entries(_with(_gene("one_hit")))[0]["evidence"]
     assert line in _md(_gene("one_hit"))
-    part = _entries(_with(_gene("one_hit", copies_left=2.4567)))[0]["evidence"][0]
-    assert "; 2.46 copies of the other remain;" in part
+    mixed = _entries(_with(_gene("one_hit", copies_left=2.4567)))[0]["evidence"][0]
+    assert "copy lost; total copy number 2.46; no counted mutation found." in mixed
     single = _entries(_with(_gene("one_hit", copies_left=1.0)))[0]["evidence"][0]
     assert "; 1 copy of the other remains;" in single
 
@@ -203,18 +227,38 @@ def test_untested_share_is_said() -> None:
     assert "Not tested" not in _md(_gene())
 
 
-def test_share_above_one_is_never_printed() -> None:
-    md = _md(_gene(events=[_event(mutated_share=1.3, mutated_share_high=1.5)]))
-    assert "The reads fit a mutation on every remaining copy." in md
-    assert "130%" not in md and "1.3" not in md
-    low = _event(mutated_share=0.4, mutated_share_high=0.5)
-    md = _md(_gene("possible", events=[low]))
-    assert "about 40% of the remaining copies; some appear to be normal" in md
+def _share_line(share: float, low: float, high: float) -> str:
+    e = _event(mutated_share=share, mutated_share_low=low, mutated_share_high=high)
+    return str(_entries(_with(_gene(events=[e])))[0]["evidence"][-1])
 
 
-@pytest.mark.parametrize("answer", ["two_hits", "likely", "possible", "one_hit", "no_hit"])
+def test_share_line_gives_the_range() -> None:
+    start = (
+        "Averaged over the tumour cells, and using the purity given, the reads fit a mutation on "
+        "about "
+    )
+    rest = " of the remaining copies (95% range "
+    assert _share_line(0.9, 0.8, 0.95) == f"{start}90%{rest}80% to 95%); some may be normal."
+    assert _share_line(0.7, 0.6, 0.76) == f"{start}70%{rest}60% to 76%); some may be normal."
+    assert _share_line(0.4, 0.3, 0.5) == f"{start}40%{rest}30% to 50%); some appear to be normal."
+    assert _share_line(0.98, 0.88, 1.05) == f"{start}98%{rest}88% to over 100%)."
+    assert _share_line(0.6, 0.2, 1.1) == (
+        f"{start}60%{rest}20% to over 100%); there are too few reads to rule out every copy."
+    )
+
+
+def test_share_above_all_copies_says_what_may_be_wrong() -> None:
+    assert _share_line(1.3, 1.1, 1.5) == (
+        "The reads show at least as much mutation as expected if every remaining copy were "
+        "mutated (estimate 130%). An estimate far above 100% suggests that the purity or copy "
+        "number is wrong, or that the mutation is inherited."
+    )
+
+
+@pytest.mark.parametrize("answer", get_args(Answer))
 def test_filtered_hit_is_said(answer: str) -> None:
-    r = _with(_gene(answer, filtered_hit=True, unreadable_mutation=True))
+    reason = "copy_number_unknown" if answer == "cant_tell" else None
+    r = _with(_gene(answer, reason=reason, filtered_hit=True, unreadable_mutation=True))
     assert {td.FILTERED, td.UNREADABLE} <= set(_entries(r)[0]["evidence"])
     lines = [ln for ln in td.two_hit_markdown(r).splitlines() if "TP53" in ln]
     assert any(td.FILTERED in ln and td.UNREADABLE in ln for ln in lines)
@@ -234,7 +278,9 @@ def test_x_gene_is_never_worded_as_a_loss() -> None:
     text = " ".join(_entries(_with(lost))[0]["evidence"])
     assert "lost" not in text and "remaining" not in text and "Nonsense mutation" in text
     gone = _gene("cant_tell", "KDM6A", reason="chromosome_x", copy_state="deleted", copies_left=0)
-    assert "No copy of the gene detected" in " ".join(_entries(_with(gone))[0]["evidence"])
+    assert _entries(_with(gone))[0]["evidence"] == [
+        "No copy of the gene detected (deletion call not validated); lowest copy number 0."
+    ]
 
 
 def test_not_stated_assay_caution() -> None:
@@ -288,6 +334,10 @@ def test_without_file_asks_for_a_maf() -> None:
     r = _with(g, state="without_mutations")
     assert "add an annotated MAF to check the other genes" in td.two_hit_markdown(r)
     assert "CDKN2A" in td.two_hit_markdown(r)
+    # The block says why, even when no gene does.
+    r = _with(g, state="without_mutations", file_reason="no_passing_rows")
+    assert td.NO_PASSING_ROWS in td.two_hit_markdown(r) and td.NO_FILE not in td.cli_line(r)
+    r = _with(g, state="without_mutations", file_reason="vcf")
     assert "add an annotated MAF" in td.cli_line(r)
     assert "annotated MAF" not in _md(g)
 
@@ -296,7 +346,9 @@ def test_detail_holds_segments_and_positions_apart_from_evidence() -> None:
     e = _entries(_with(_gene()))[0]
     span = next(g for g in gene_panel(_results(None, True).build) if g.gene == "TP53")
     detail, evidence = " ".join(e["detail"]), " ".join(e["evidence"])
-    assert "seg00012" in detail and "7,670,000" in detail and f"{span.start:,}" in detail
+    assert "seg00012 (total 2, minor 0)" in detail
+    assert "Lowest copy number where a copy is lost: 2" in detail
+    assert "7,670,000" in detail and f"{span.start:,}" in detail
     assert "seg00012" not in evidence and "7,670,000" not in evidence
     assert "p.R213*" in evidence and "80 of 100 reads" in evidence
 
@@ -321,6 +373,7 @@ def test_no_policy_words() -> None:
         r = _with(*genes, state=state, assay="not_stated")
         for line in [*td.two_hit_markdown(r).splitlines(), td.cli_line(r)]:
             if FIXED[-1] not in line:
+                line = line.replace(td.BENIGN_OR_CONFLICTING, "")  # names the ClinVar label
                 assert POLICY.search(line) is None, line
     assert POLICY.search(td.NOT_AVAILABLE_OLD) is None
 
@@ -331,3 +384,84 @@ def test_cli_line_counts_every_answer() -> None:
         "two hits, likely 1 (not validated); possible 1; uncertain 1; can't tell 1; one hit 1; "
         "no hit found 1"
     )
+
+
+def test_partly_loh_gene() -> None:
+    g = _gene(
+        "one_hit",
+        loh_whole_gene=False,
+        copies_left=3.0,
+        segment_ids=["seg00012", "seg00013"],
+        segment_cn=[(3.0, 0.0), (2.0, None)],
+    )
+    e = _entries(_with(g))[0]
+    assert e["evidence"] == [
+        "One parental copy lost over part of the gene; 3 copies of the other remain; "
+        "no counted mutation found."
+    ]
+    assert "seg00012 (total 3, minor 0), seg00013 (total 2, alleles not known)" in str(e["detail"])
+    assert "Lowest copy number where a copy is lost: 3" in e["detail"]
+
+
+@pytest.mark.parametrize(
+    ("source_format", "status"),
+    [
+        ("ascat", "validated"),
+        ("gdc_ascat", "validated"),
+        ("facets", "not validated"),
+        ("generic", "not validated"),
+    ],
+)
+def test_likely_validated_only_for_array_input(
+    monkeypatch: pytest.MonkeyPatch, source_format: str, status: str
+) -> None:
+    patch_validated(monkeypatch, "two_hit.likely")
+    assert _entries(_with(_gene(), source_format=source_format))[0]["status"] == status
+
+
+def test_failed_input_quality_stops_validated(monkeypatch: pytest.MonkeyPatch) -> None:
+    patch_validated(monkeypatch, "two_hit.likely")
+    r = _with(_gene())
+    assert r.qc is not None and _entries(r)[0]["status"] == "validated"
+    r = r.model_copy(update={"qc": r.qc.model_copy(update={"verdict": "fails"})})
+    assert _entries(r)[0]["status"] == "not validated"
+
+
+def test_not_tested_yet_is_said_only_while_true(monkeypatch: pytest.MonkeyPatch) -> None:
+    status = dict(vs.load_validation_status())
+    entry = status["two_hit.likely"].model_copy(update={"evidence": "check H2 failed"})
+    monkeypatch.setattr(vs, "load_validation_status", lambda: status | {"two_hit.likely": entry})
+    md = _md(_gene())
+    assert "has not been tested yet" not in md
+    assert "check against GISTIC. The other answers carry no label;" in md
+
+
+@pytest.mark.parametrize("text", ["Benign", "Conflicting_interpretations_of_pathogenicity"])
+@pytest.mark.parametrize("answer", ["possible", "uncertain", "no_hit"])
+def test_blocking_clinvar_label_is_named(text: str, answer: str) -> None:
+    kw: dict[str, Any] = {"label": "uncertain", "classification": "Missense_Mutation"}
+    blocked = _event(_row(clinvar=text, **kw), counted=False, in_loh=False)
+    counted = [_event(in_loh=False)] if answer == "possible" else []
+    r = _with(_gene(answer, events=[*counted, blocked]))
+    assert "not counted, ClinVar's label is benign or conflicting" in " ".join(
+        _entries(r)[0]["evidence"]
+    )
+    assert CLINVAR in td.two_hit_markdown(r)
+    unclear = _event(_row(clinvar="Uncertain_significance", **kw), counted=False, in_loh=False)
+    r = _with(_gene(answer, events=[*counted, unclear]))
+    assert "not counted, no clear label as damaging" in str(_entries(r)[0])
+    assert CLINVAR not in td.two_hit_markdown(r)
+
+
+def test_prediction_scores_are_shown_only() -> None:
+    text = str(_entries(_with(_gene(events=[_event(_row(sift="deleterious(0)"))])))[0])
+    assert 'SIFT in the file: "deleterious(0)" (shown only; does not affect the answer)' in text
+
+
+@pytest.mark.parametrize("n", [3, 30])
+@pytest.mark.parametrize("answer", ["no_hit", "cant_tell"])
+def test_folded_groups_name_their_genes(answer: str, n: int) -> None:
+    reason = "vcf" if answer == "cant_tell" else None
+    kw: dict[str, Any] = {"reason": reason, "copy_state": "no_copy_lost"}
+    md = _md(*[_gene(answer, f"G{i}", **kw) for i in range(n)])
+    assert f"- {', '.join(f'G{i}' for i in range(n))}\n" in md

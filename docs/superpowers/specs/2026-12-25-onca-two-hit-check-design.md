@@ -200,8 +200,15 @@ Fixed sentences, held in one wording module as `subclonal_display.py` does:
   checked, so 'one hit' does not mean the other copy works."
 - "Small deletions, rearrangements and poorly covered regions can be missed."
 - "Onca checks {n} tumour suppressors in its panel, not every known one."
-- "'Likely' means a copy is lost and a mutation expected or labelled as damaging was found. It does
-  not prove that no working copy remains."
+- "'Likely' means that no copy of part of the gene was detected, or that a copy is lost and a mutation
+  expected or labelled as damaging was found. It does not prove that no working copy remains."
+  (Corrected while building: the first wording was false for partly deleted genes.)
+- "'Two hits' rests on Onca's deep-deletion call, which did not pass its check against GISTIC. 'Two
+  hits, likely' has not been tested yet. The other answers carry no label; that does not mean they are
+  validated." *(added while building)*
+- "A gene listed here is not shown to have driven this tumour. One large deletion can remove several
+  neighbouring genes, and a tumour with many mutations can have hits by chance." *(added while
+  building)*
 - "For some tumour suppressors one altered copy can matter; Onca does not judge this."
 - "Onca cannot assess diagnosis, prognosis or treatment from this."
 - When a ClinVar label decided an answer: "ClinVar labels come from your file. In files made with
@@ -242,6 +249,9 @@ over 1,000 mutations are left out of H2, H4 and H5, leaving 8,310.
   allele-specific array. Other input shows the existing "outside validation" flag. Partly deleted
   genes stay not validated.
 - An answer decided by a hotspot alone stays not validated: MC3 has no hotspot column.
+- *(Added while building, each stricter.)* "Likely" also stays not validated when it rests on a ClinVar
+  label alone, when the mutated-copy estimate could not be run, when the input-quality check fails, or
+  when the copy number is not in an ASCAT format.
 - The other answers describe what was found and carry no "validated" badge.
 
 | Check | Question | Proposed mark |

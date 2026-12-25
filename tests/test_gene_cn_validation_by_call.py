@@ -199,8 +199,15 @@ def test_old_results_without_flag_unchanged(monkeypatch: pytest.MonkeyPatch) -> 
     assert dumped.pop("type_panel") == [NO_TYPE_GIVEN]
     # And the subclonal evidence (2026-12-09); no mutation file is given here.
     assert dumped.pop("subclonal") == [NO_MUTATIONS]
+    # And the two-hit check (2026-12-25): its text, and its values, which all start "twohit:".
+    assert any("add an annotated MAF" in line for line in dumped.pop("two_hit"))
+    added = {k for k in dumped["values"] if k.startswith("twohit:")}
+    assert "twohit:count:two_hits" in added
+    dumped["values"] = {k: v for k, v in dumped["values"].items() if k not in added}
+    dumped["not_validated"] = [k for k in dumped["not_validated"] if k not in added]
     assert dumped == expected["summary"]
-    assert {k: v.validated for k, v in values.items()} == expected["validated"]
+    validated = {k: v.validated for k, v in values.items() if k not in added}
+    assert validated == expected["validated"]
 
 
 def test_new_results_keep_per_call_known_biology_lines() -> None:

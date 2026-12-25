@@ -220,8 +220,9 @@ Fixed sentences, held in one wording module as `subclonal_display.py` does:
 - "Small deletions, rearrangements and poorly covered regions can be missed."
 - "Onca checks {n} tumour suppressors in its panel, not every known one."
 - "'Likely' means that no copy of part of the gene was detected, or that a copy is lost and a mutation
-  expected or labelled as damaging was found. It does not prove that no working copy remains."
-  (Corrected while building: the first wording was false for partly deleted genes.)
+  expected or labelled as damaging, or labelled as a hotspot, was found. It does not prove that no
+  working copy remains." (Corrected twice while building: the first wording was false for partly
+  deleted genes, the second for genes with only a hotspot label.)
 - "'Two hits' rests on Onca's deep-deletion call, which did not pass its check against GISTIC. 'Two
   hits, likely' has not been tested yet. The other answers carry no label; that does not mean they are
   validated." *(added while building)*

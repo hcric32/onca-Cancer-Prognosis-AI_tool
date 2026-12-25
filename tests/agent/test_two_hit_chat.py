@@ -15,8 +15,9 @@ from onca import two_hit_display as td
 from onca.agent import summaries
 from onca.agent.audit import AuditLog
 from onca.agent.chat import ChatSession, TurnResult
-from onca.agent.consistency import source_calls
+from onca.agent.consistency import SourceCalls, source_calls, two_hit_conflict
 from onca.agent.egress import EgressGate
+from onca.agent.glossary import GlossaryEntry, load_glossary
 from onca.agent.grounding import (
     CONTRADICTS,
     MISPLACED_VALUE,
@@ -196,7 +197,10 @@ def test_genes_without_a_hit_are_named_but_have_no_value() -> None:
     summary, values = _summary(_block(*_one_of_each()))
     text = "\n".join(summary.two_hit)
     assert "no_hit, no validation label: NF1" in text
-    assert "cant_tell, no validation label, copy number or alleles are not known" in text
+    assert (
+        "cant_tell, no validation label, copy number or alleles are not known well enough, over "
+        "the gene or across the genome: BAP1"
+    ) in text
     assert "BAP1" in text
     assert not {"twohit:NF1", "twohit:BAP1", "twohit:KEAP1"} & set(values)
     assert summaries.TWO_HIT_NOT_NAMED in summary.two_hit
@@ -207,6 +211,67 @@ def test_x_gene_is_not_worded_as_a_loss() -> None:
     text = "\n".join(_summary(_block(lost))[0].two_hit)
     line = next(x for x in text.splitlines() if "KDM6A" in x)
     assert "chromosome X" in line and "copy lost" not in line and "nonsense mutation" in line
+    note = (
+        "Chromosome X: Onca does not know whether normal cells have one or two copies, so it does "
+        "not judge hits there. An apparent copy loss is not listed; a deletion call is not "
+        "validated."
+    )
+    assert note in text and note not in _summary(_block(_gene()))[0].two_hit
+
+
+def _line(gene: GeneTwoHit) -> str:
+    return next(x for x in _summary(_block(gene))[0].two_hit if f": {gene.gene}" in x)
+
+
+def test_evidence_says_why_an_answer_is_not_stronger() -> None:
+    many, normal = "more than one counted mutation", "some remaining copies appear normal"
+    outside = "outside the part where a copy is lost"
+    untested = "not tested whether every remaining copy is mutated"
+    unknown = {"mutated_share": None, "mutated_share_high": None, "mutated_share_low": None}
+    low = {"mutated_share": 0.4, "mutated_share_high": 0.5, "mutated_share_low": 0.3}
+    away, some, blind = _event(in_loh=False, **unknown), _event(**low), _event(**unknown)
+    for gene, said in (
+        (_gene(), set()),
+        (_gene(events=[blind]), {untested}),
+        (_gene(events=[blind, _event()]), {many}),
+        (_gene(events=[], copy_state="partly_deleted"), set()),
+        (_gene("possible", events=[away]), {outside}),
+        (_gene("possible", events=[some]), {normal}),
+        (_gene("possible", events=[away, some]), {many, outside, normal}),
+        (_gene("possible", copy_state="no_copy_lost", events=[away, away]), {many}),
+    ):
+        line = _line(gene)
+        assert {x for x in (many, normal, outside, untested) if x in line} == said, line
+
+
+@pytest.mark.parametrize(
+    ("state", "words"),
+    [("no_copy_lost", "no parental copy lost"), ("unknown", "copy loss not known")],
+)
+def test_at_least_one_hit_names_the_hit(state: str, words: str) -> None:
+    gene = _gene(
+        "cant_tell", "BAP1", reason="unreadable_mutation", copy_state=state, events=[_event()]
+    )
+    assert f"(at least one hit, a counted mutation; {words}; nonsense mutation" in _line(gene)
+
+
+def test_the_prompt_states_the_limits() -> None:
+    rules = " ".join(summaries.TWO_HIT_PROMPT.split())
+    for said in (
+        "An answer describes DNA only. Never say a gene is knocked out, inactivated or not "
+        "working, or that a pathway or repair process is deficient; say Onca did not measure this. "
+        "For likely, never add that both copies are lost or that the loss is biallelic.",
+        "Onca cannot tell whether a listed mutation is inherited or arose in the tumour. Say so if "
+        "asked.",
+        "The check does not show that both hits are in the same cells, or which came first.",
+        'Say "labelled as damaging by ClinVar" only where the gene\'s line says it; otherwise use '
+        "that line's own words.",
+        '"one parental copy of TP53 is lost"',
+        'If the list says a mutation was left out, then whenever you write "no hit found" or give '
+        "one hit, say this gene may be affected and point to the analysis page.",
+        "One parental copy lost does not mean one copy remains; the other may be duplicated.",
+    ):
+        assert said in rules, said
 
 
 def test_a_gene_name_not_in_the_panel_is_not_sent() -> None:
@@ -440,6 +505,27 @@ def test_a_typed_answer_key_is_removed(key: str, text: str) -> None:
         "BAP1 is a gene of note. Both of its copies are hit.",
         "BAP1 is a gene of note. Both copies are lost, as in RB1.",
         "This does not prove that no working copy of TP53 remains; both copies of BAP1 are hit.",
+        "TP53 is called {twohit:TP53}, so both copies are hit.",
+        "TP53 is called {twohit:TP53}, which fits biallelic loss.",
+        "BAP1 is inactivated.",
+        "BAP1 was probably inactivated.",
+        "BAP1 is knocked out.",
+        "BAP1 is non-functional.",
+        "BAP1 is not working.",
+        "CDKN2A is called {twohit:CDKN2A}, so CDKN2A is knocked out.",
+        "CDKN2A is called {twohit:CDKN2A}, so it has no working copy.",
+        "Both copies of RB1 are hit, though this is not validated.",
+        "Both copies of RB1, though this is not validated, are hit.",
+        "Both copies of BAP1 are hit, though it is unknown why.",
+        "Both copies of BAP1 are hit for unknown reasons.",
+        "It is unknown why, but BAP1 is inactivated.",
+        "RB1 is not known to drive this tumour, and both copies of RB1 are hit.",
+        "BAP1 is not deep-deleted, but both copies are hit.",
+        "Unlike NF1, BAP1 has both copies hit.",
+        "Both copies of BAP1 are not hit, and both copies of RB1 are hit.",
+        "Both copies of CDKN2A are mutated.",
+        "Biallelic inactivation of CDKN2A is seen.",
+        "CDKN2A is inactivated.",
     ],
 )
 def test_a_typed_claim_that_both_copies_are_hit_is_removed(text: str) -> None:
@@ -455,7 +541,7 @@ def test_a_typed_claim_that_both_copies_are_hit_is_removed(text: str) -> None:
         "It is not shown that RB1 has no working copy.",
         "The check asks whether both copies are hit.",
         "The check looks for genes with both copies hit.",
-        "TP53 is called {twohit:TP53}, so both copies are hit.",
+        "CDKN2A is called {twohit:CDKN2A}, so both copies are hit.",
         "CDKN2A is called {twohit:CDKN2A}, which fits biallelic loss.",
         "TP53 is called {twohit:TP53}, which does not prove that both copies are hit.",
         "Both copies of NF1 are present, while TP53 is noted.",
@@ -474,6 +560,18 @@ def test_a_typed_claim_that_both_copies_are_hit_is_removed(text: str) -> None:
         "Onca cannot tell whether BAP1 has one hit.",
         "TP53 was checked. The check asks whether both copies are hit.",
         "RB1 was checked. Both copies are not shown to be hit.",
+        "TP53 lies in copy-neutral LOH: both copies come from one parent, and the other parent's "
+        "copy was lost.",
+        "This does not mean that TP53 is inactivated.",
+        "Onca did not measure whether TP53 is inactivated.",
+        "Onca did not measure if TP53 is inactivated.",
+        "For BAP1, it is not known whether both copies are hit.",
+        "TP53 is not shown to be inactivated.",
+        "BAP1 is not knocked out.",
+        "Onca cannot tell whether the TP53 mutation is inherited or arose in the tumour.",
+        "The check does not show that both hits are in the same cells, or which came first.",
+        "One parental copy lost does not mean one copy remains; the other may be duplicated.",
+        "RB1 may be affected by a mutation that was left out; the analysis page says which gene.",
     ],
 )
 def test_other_sentences_about_copies_are_kept(text: str) -> None:
@@ -503,6 +601,9 @@ def test_other_sentences_about_copies_are_kept(text: str) -> None:
         "TP53 has one hit.",
         "RB1 and TP53 have one hit.",
         "BAP1 has only one hit.",
+        "NF1 has no hit found, and BAP1 has no hit found.",
+        "No hit found: NF1, no hit found: BAP1.",
+        "TP53 is not knocked out.",
     ],
 )
 def test_a_denied_hit_is_removed(text: str) -> None:
@@ -518,6 +619,7 @@ def test_a_denied_hit_is_removed(text: str) -> None:
         "Unlike TP53, no hit was found for NF1.",
         "NF1 has no hit found, while RB1 is called {twohit:RB1}.",
         "TP53 is called {twohit:TP53}, and NF1 has no hit found.",
+        "No hit was found for NF1, and no hit was found for NF1 before.",
         "The number of genes with no hit found is {twohit:count:no_hit}.",
     ],
 )
@@ -557,3 +659,48 @@ def test_comparison_does_not_use_saved_answers(tmp_path: Path) -> None:
 )
 def test_the_cautions_are_kept_whatever_the_state(text: str, state: str) -> None:
     assert _judge(text, state) is None
+
+
+def _deep(state: str, text: str) -> str | None:
+    """The reason to remove `text` when CDKN2A's own call is a deep deletion."""
+    ctx = _context("none" if state == "none" else "with")
+    call = replace(
+        ctx.calls[0], items=dict(ctx.calls[0].items) | {"CDKN2A": frozenset({"deep deletion"})}
+    )
+    if state == "comparison":
+        call = replace(call, two_hit=None)
+    said = Claim(section="answer", kind="observation", text=text, citations=["r1"])
+    return check_claim(said, replace(ctx, calls=(call,)))
+
+
+@pytest.mark.parametrize("state", ["with", "none", "comparison"])
+def test_a_deep_deletion_call_supports_its_own_wording(state: str) -> None:
+    for text in (
+        "CDKN2A has a homozygous deletion, a region where both copies have been lost.",
+        "Both copies of CDKN2A are deleted, but this call is not validated.",
+        "Biallelic loss of CDKN2A is seen.",
+        "Biallelic loss of CDKN2A",
+        "CDKN2A is homozygously lost.",
+        "Both copies of CDKN2A are gone.",
+    ):
+        assert _deep(state, text) is None, text
+    assert _deep(state, "Both copies of CDKN2A are not deleted.") == CONTRADICTS
+    for text in (
+        "Both copies of CDKN2A are hit.",
+        "Both copies of CDKN2A are deleted and mutated.",
+        "CDKN2A is inactivated.",
+        "Biallelic inactivation of CDKN2A is seen.",
+        "Both copies of CDKN2A are deleted, and both copies of BAP1 are lost.",
+    ):
+        assert _deep(state, text) == TYPED_ANSWER, text
+
+
+@pytest.mark.parametrize("entry", load_glossary(), ids=lambda e: e.id)
+def test_glossary_definitions_survive(entry: GlossaryEntry) -> None:
+    calls = [SourceCalls(items={"CDKN2A": frozenset({"deep deletion"})}, two_hit=x) for x in _RAN]
+    for call in calls:
+        for text in (f"CDKN2A: {entry.text}", f"For CDKN2A, {entry.text}"):
+            assert two_hit_conflict(text, [call]) is None
+
+
+_RAN: tuple[dict[str, str] | None, ...] = ({"CDKN2A": "two_hits"}, None)

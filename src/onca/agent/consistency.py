@@ -1,13 +1,15 @@
 """Whether a claim's plain statements agree with the analysis (review REP-2).
 
 Three checks used by ``onca.agent.grounding``: a statement that contradicts every analysis in the
-conversation ("TP53 is deep-deleted" when it is not), and a value slot written beside another
+conversation ("TP53 is deep-deleted" when it is not), a value slot written beside another
 item's name ("Ploidy is {aneuploidy.score}"), and an answer of the two-hit check typed instead of
 inserted, or denied ("BAP1 has both copies hit"). All are local.
 
 The first two must not remove a true sentence, so they judge only a few fixed forms whose subject
 is the arm or gene itself ("8q is gained", "there is loss of 3p"). An arm that only says where
-something lies ("CCND1 on 11q is gained") is not judged. They catch slips, not every error.
+something lies ("CCND1 on 11q is gained") is not judged. They catch slips, not every error. The
+third removes typed two-hit answers, wrong denials and wrong uses of "no hit found" for the panel's
+tumour suppressors; it is stricter on purpose, and can remove true sentences.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
+from itertools import zip_longest
 from typing import Literal
 
 from onca.annotation import gene_panel
@@ -383,8 +386,12 @@ _HIT_STATE = (
 _HIT_WORD = re.compile(_HIT_STATE, re.I)
 # Said of both copies, these are not a hit.
 _KEPT = (
-    r"\b(?:present|intact|normal|kept|retain\w*|remain\w*|gain\w*|amplif\w*|while|whereas|but)\b"
+    r"\b(?:present|intact|normal|kept|retain\w*|remain\w*|gain\w*|amplif\w*|while|whereas|but|"
+    r"the\s+other\b[^,;:]*\bcopy)\b"  # "both copies come from one parent; the other's was lost"
 )
+# A deep-deletion call supports these words, unless the clause says one of the others too.
+_GONE = re.compile(r"\b(?:delet\w*|lost|los(?:s|es|ing)|gone|missing)\b", re.I)
+_NOT_GONE = re.compile(r"\b(?:hits?|mutat\w*|inactivat\w*|alter\w*|disrupt\w*)\b", re.I)
 _BIALLELIC = re.compile(r"\bbi-?allelic\w*", re.I)
 _NO_WORKING_COPY = re.compile(
     r"\bno\s+(?:remaining\s+)?(?:working|functional|functioning|intact|normal)\s+cop(?:y|ies)\b",
@@ -395,10 +402,11 @@ _NO_HIT_FOUND = re.compile(
     re.I,
 )
 # What leaves the question open in this check. Shorter than `_HEDGED`: "BAP1 has LOH, so both
-# copies are hit" and "both copies may be hit" still state an answer.
+# copies are hit" and "both copies may be hit" still state an answer. Like a denial, it counts only
+# from before the claim in its own clause: "both copies are hit, though it is unknown why".
 _LEFT_OPEN = re.compile(
     r"\b(?:can(?:\s?not|'t)\s+tell|whether|not\s+known|unknown|not\s+checked|"
-    r"does\s+not\s+judge|asks\s+if)\b",
+    r"does\s+not\s+judge|asks\s+if|did\s+not\s+measure)\b",
     re.I,
 )
 # Cautions, not answers: "this does not mean that no hit was found", "no hit found does not mean
@@ -410,6 +418,8 @@ _CAUTION = re.compile(
     rf"{_NOT_MEANT}\s+that\s+{_NO_WORKING_COPY.pattern}",
     re.I,
 )
+# A denial excuses a claim only from inside its words or from before it in its own clause.
+_DENIAL_END = re.compile(r"[,;:]|\b(?:but|though|although|while|whereas)\b", re.I)
 _CLAUSE_BREAK = re.compile(r";|\b(?:while|whereas|but)\b", re.I)
 
 
@@ -429,11 +439,13 @@ def _both_copies() -> tuple[re.Pattern[str], re.Pattern[str]]:
 
 @cache
 def _gene_statements() -> tuple[re.Pattern[str], re.Pattern[str]]:
-    """("TP53 is fully inactivated", "TP53 has one hit"); each may be said of a list of genes."""
+    """("TP53 is fully lost" or "is inactivated", "TP53 has one hit"); each may be said of a list
+    of genes."""
     gene = rf"(?<![A-Za-z0-9-])(?-i:{_symbols(_suppressors())})(?![A-Za-z0-9-])"
     return re.compile(
-        rf"{gene}\s+(?:is|was|are|were)\s+(?:not\s+)?"
-        r"(?P<state>(?:fully|completely|homozygously)\s+(?:inactivated|lost))\b",
+        rf"{gene}\s+(?:is|was|are|were)\s+(?:not\s+)?(?:"
+        r"(?P<lost>(?:fully|completely|homozygously)\s+lost)|"
+        r"(?P<broken>(?:\w+ly\s+)*(?:inactivated|knocked\s+out|non-?\s?functional|not\s+working)))\b",
         re.I,
     ), re.compile(
         rf"(?P<items>{gene}(?:(?:\s*,\s*and|\s*,|\s+and)\s+{gene})*)\s+(?:has|have|had)\s+"
@@ -442,19 +454,48 @@ def _gene_statements() -> tuple[re.Pattern[str], re.Pattern[str]]:
     )
 
 
-def _says_both_hit(sentence: str) -> tuple[str, str] | None:
-    """(the words that say both copies are hit, the sentence without them), or None. Without
-    them because "alleles" and "no working copy" would themselves read as a hedge or a denial."""
+@dataclass(frozen=True)
+class _TypedHit:
+    """Words that say both copies are hit, or that the gene does not work."""
+
+    start: int
+    end: int
+    # The words without the claim itself: "alleles" and "no working copy" are not a denial.
+    inside: str
+    is_broken: bool = False  # it says the gene does not work, which no answer supports
+
+
+def _typed_hits(sentence: str) -> Iterator[_TypedHit]:
     both, both_hit = _both_copies()
-    if (m := both_hit.search(sentence)) is not None:
-        rest = _HIT_WORD.sub("~", both.sub("~", m[0]))
-        return m[0], sentence[: m.start()] + rest + sentence[m.end() :]
-    if (m := _gene_statements()[0].search(sentence)) is not None:
-        return m[0], sentence[: m.start("state")] + "~" + sentence[m.end("state") :]
-    for pattern in (_BIALLELIC, _NO_WORKING_COPY):
-        if (m := pattern.search(sentence)) is not None:
-            return m[0], pattern.sub("~", sentence)
-    return None
+    for m in both_hit.finditer(sentence):
+        yield _TypedHit(*m.span(), _HIT_WORD.sub("~", both.sub("~", m[0])))
+    for m in _gene_statements()[0].finditer(sentence):
+        state = "broken" if m["broken"] else "lost"
+        yield _TypedHit(*m.span(), sentence[m.start() : m.start(state)], state == "broken")
+    for m in _BIALLELIC.finditer(sentence):
+        yield _TypedHit(*m.span(), "~")
+    for m in _NO_WORKING_COPY.finditer(sentence):
+        yield _TypedHit(*m.span(), "~", True)
+
+
+def _clause(sentence: str, start: int, end: int) -> tuple[int, int]:
+    """Where the clause (or clauses) that hold the words from start to end begin and end."""
+    ends = list(_DENIAL_END.finditer(sentence))
+    first = max((m.end() for m in ends if m.end() <= start), default=0)
+    return first, min((m.start() for m in ends if m.start() >= end), default=len(sentence))
+
+
+def _is_left_open(sentence: str, start: int, end: int) -> bool:
+    """Whether the sentence says that the claim from start to end is not known."""
+    return _LEFT_OPEN.search(sentence[_clause(sentence, start, end)[0] : start]) is not None
+
+
+def _is_denied(sentence: str, claim: _TypedHit) -> bool:
+    """Whether a denial governs the claim. An aside inside its words ("both copies, though this
+    is not validated, are hit") does not."""
+    pieces = _DENIAL_END.split(claim.inside)
+    before = sentence[_clause(sentence, claim.start, claim.end)[0] : claim.start]
+    return any(_NEGATED.search(x) for x in (before, pieces[0], pieces[-1]))
 
 
 def _denies_hits(sentence: str, answers: Mapping[str, set[str]], own: Mapping[int, str]) -> bool:
@@ -463,17 +504,21 @@ def _denies_hits(sentence: str, answers: Mapping[str, set[str]], own: Mapping[in
     start = 0
     name = _gene_name(_suppressors())
     for end in [*(m.start() for m in _CLAUSE_BREAK.finditer(sentence)), len(sentence)]:
-        m = _NO_HIT_FOUND.search(sentence, start, end)
-        if m is not None:
-            before = [n[0] for n in name.finditer(sentence, start, m.start())]
-            after = [n[0] for n in name.finditer(sentence, m.end(), end)]
-            is_for = re.match(r"\s+(?:for|in|at)\b", sentence[m.end() : end]) is not None
-            said_of = after if after and (is_for or not before) else before
+        inserted = {g for at, g in own.items() if start <= at < end}
+        said = list(_NO_HIT_FOUND.finditer(sentence, start, end))
+        for m, following in zip_longest(said, said[1:]):
+            until = following.start() if following is not None else end
+            before = list(name.finditer(sentence, start, m.start()))
+            after = list(name.finditer(sentence, m.end(), until))
+            is_for = re.match(r"\s+(?:for|in|at)\b", sentence[m.end() : until]) is not None
+            is_after = bool(after) and (is_for or not before)
+            # The next "no hit found" is said of the genes named since this one's.
+            start = after[-1].end() if is_after else m.end()
+            genes = [n[0] for n in (after if is_after else before)]
             # A gene whose own answer is inserted in this clause is not the one meant, unless
             # it is the only one named.
-            inserted = {g for at, g in own.items() if start <= at < end}
-            said_of = [g for g in said_of if g not in inserted] or said_of
-            if any("no_hit" not in answers.get(g, set()) for g in said_of):
+            genes = [g for g in genes if g not in inserted] or genes
+            if any("no_hit" not in answers.get(g, set()) for g in genes):
                 return True
         start = end
     return False
@@ -494,6 +539,8 @@ def two_hit_conflict(
             answers.setdefault(gene, set()).add(answer)
     name = _gene_name(_suppressors())
     hit = {g for g, found in answers.items() if found & _BOTH_HIT}
+    two = {g for g, found in answers.items() if "two_hits" in found}
+    deep = {g for s in sources for g, calls in s.items.items() if "deep deletion" in calls}
     earlier: set[str] = set()  # the genes the sentence before names
     for raw in _SENTENCE_END.split(text):
         own = {s.start(): v[1] for s in SLOT_ID.finditer(raw) if (v := _ANSWER_ID.search(s[1]))}
@@ -505,27 +552,40 @@ def two_hit_conflict(
             if not ran or _denies_hits(sentence, answers, own):
                 return "contradicts", none[0]
             sentence = _NO_HIT_FOUND.sub("~", sentence)  # its "no" denies nothing else
-        is_open = _LEFT_OPEN.search(sentence) is not None
-        if sources and not is_open:
+        if sources:
             for one in _gene_statements()[1].finditer(sentence):
+                if _is_left_open(sentence, *one.span()):
+                    continue
                 genes = [n[0] for n in name.finditer(one["items"])]
                 if any("one_hit" not in answers.get(g, set()) for g in genes):
                     return "contradicts", one[0]
-        if is_open or (said := _says_both_hit(sentence)) is None:
-            continue
-        words, rest = said
-        unproven = named - (set(own.values()) & hit)
-        if _both_copies()[0].match(sentence) is not None and name.search(words) is None:
-            unproven |= before  # "TP53 is of note. Both of its copies are hit."
-        if not unproven:
-            continue
-        if _NEGATED.search(rest):
-            if unproven & hit:
+        starts_both = _both_copies()[0].match(sentence) is not None
+        for claim in _typed_hits(sentence):
+            if _is_left_open(sentence, claim.start, claim.end):
+                continue
+            words = sentence[claim.start : claim.end]
+            # "TP53 is of note. Both of its copies are hit."
+            carried = before if starts_both and name.search(words) is None else set()
+            inserted = set(own.values())
+            unproven = (named if claim.is_broken else named - (inserted & two)) | carried
+            if not unproven:
+                continue
+            start, end = _clause(sentence, claim.start, claim.end)
+            is_denied = _is_denied(sentence, claim)
+            clause = sentence[start:end]
+            if (
+                not claim.is_broken
+                and unproven <= deep
+                and _GONE.search(clause) is not None
+                and _NOT_GONE.search(clause) is None
+            ):  # the genes' own copy-number calls say so
+                if is_denied:
+                    return "contradicts", words
+                continue
+            if not is_denied:
+                return "typed", words
+            if claim.is_broken and re.search(_NOT_MEANT, sentence[start : claim.start], re.I):
+                continue  # "this does not mean that TP53 is inactivated"
+            if ((named - (inserted & hit)) | carried) & hit:
                 return "contradicts", words
-            continue
-        if "delet" in words.lower() and all(
-            any("deep deletion" in s.items.get(g, ()) for s in sources) for g in unproven
-        ):
-            continue  # the gene's own copy-number call says so
-        return "typed", words
     return None

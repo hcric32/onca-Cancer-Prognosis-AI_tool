@@ -26,8 +26,8 @@ FIXED = [
     "Small deletions, rearrangements and poorly covered regions can be missed.",
     "Onca checks 1 tumour suppressors in its panel, not every known one.",
     "'Likely' means that no copy of part of the gene was detected, or that a copy is lost and a "
-    "mutation expected or labelled as damaging was found. It does not prove that no working copy "
-    "remains.",
+    "mutation expected or labelled as damaging, or labelled as a hotspot, was found. It does not "
+    "prove that no working copy remains.",
     "For some tumour suppressors one altered copy can matter; Onca does not judge this.",
     "A gene listed here is not shown to have driven this tumour. One large deletion can remove "
     "several neighbouring genes, and a tumour with many mutations can have hits by chance.",
@@ -325,6 +325,7 @@ def test_old_and_not_recomputed_never_say_no_hit() -> None:
         (_with(state="not_recomputed"), td.NOT_RECOMPUTED),
     ):
         assert td.block_view(r)["lines"] == [line] and td.cli_line(r) == line
+        assert line.endswith("; run a new analysis to see it.")
         md = td.two_hit_markdown(r)
         assert line in md and "no hit" not in (md + td.cli_line(r)).lower()
 

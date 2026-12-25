@@ -28,10 +28,10 @@ SECTION_HEADING = "Tumour suppressors: are both copies hit?"
 CLI_PREFIX = "Tumour suppressor check: "
 NOT_AVAILABLE_OLD = (
     "Tumour suppressor check: not available for analyses saved before this feature; "
-    "re-run the analysis to see it."
+    "run a new analysis to see it."
 )
 NOT_RECOMPUTED = (
-    "Tumour suppressor check: not recomputed in this re-analysis. Run a new analysis to see it."
+    "Tumour suppressor check: not recomputed in this re-analysis; run a new analysis to see it."
 )
 NO_FILE = (
     "Without annotated mutations only deletions can be judged; add an annotated MAF to check the "
@@ -61,8 +61,8 @@ _FIXED = (
     "Small deletions, rearrangements and poorly covered regions can be missed.",
     "Onca checks {n} tumour suppressors in its panel, not every known one.",
     "'Likely' means that no copy of part of the gene was detected, or that a copy is lost and a "
-    "mutation expected or labelled as damaging was found. It does not prove that no working copy "
-    "remains.",
+    "mutation expected or labelled as damaging, or labelled as a hotspot, was found. It does not "
+    "prove that no working copy remains.",
     "For some tumour suppressors one altered copy can matter; Onca does not judge this.",
     "A gene listed here is not shown to have driven this tumour. One large deletion can remove "
     "several neighbouring genes, and a tumour with many mutations can have hits by chance.",
@@ -84,7 +84,9 @@ ANSWER_WORDS: dict[Answer, str] = {
 _LISTED: tuple[Answer, ...] = ("two_hits", "likely", "possible", "uncertain")
 _REASONS: dict[CantTell, str] = {
     "chromosome_x": "on chromosome X, where Onca does not judge the number of hits",
-    "copy_number_unknown": "copy number or alleles are not known over the whole gene",
+    "copy_number_unknown": (
+        "copy number or alleles are not known well enough, over the gene or across the genome"
+    ),
     "no_mutation_file": "no mutation file was given",
     "vcf": "the mutation file is a VCF; this check needs an annotated MAF",
     "no_annotation": "the mutation file has no usable gene and effect columns",

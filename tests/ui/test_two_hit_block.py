@@ -63,7 +63,8 @@ def test_every_answer_group_is_shown(ui_client: TestClient, tmp_path: Path) -> N
         "One hit: 1 gene",
         "No hit found: 1 gene",
         "Can't tell: 1 gene, on chromosome X, where Onca does not judge the number of hits",
-        "Can't tell: 2 genes, copy number or alleles are not known over the whole gene",
+        "Can't tell: 2 genes, copy number or alleles are not known well enough, over the gene or "
+        "across the genome",
     ):
         assert f'<details class="twohit-group"><summary>{line}</summary>' in text
     assert not re.search(r"<details[^>]*\sopen", raw)

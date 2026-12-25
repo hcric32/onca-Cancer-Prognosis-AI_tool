@@ -49,7 +49,15 @@ from onca.subclonal_display import (
 )
 from onca.tools.base import ToolResult, ToolStatus
 from onca.two_hit.model import CopyState, GeneTwoHit, MutationEvent
-from onca.two_hit_display import _CLASS_WORDS, _REASONS, _SCOPE, NOT_STATED, block_view
+from onca.two_hit.rules import MIN_SHARE_HIGH
+from onca.two_hit_display import (
+    _CLASS_WORDS,
+    _REASONS,
+    _SCOPE,
+    NOT_STATED,
+    _deciding,
+    block_view,
+)
 from onca.two_hit_display import ANSWER_WORDS as TWO_HIT_WORDS
 from onca.type_panel_display import (
     PANEL_QC_NOTE,
@@ -429,8 +437,13 @@ uncertain, one_hit, no_hit or cant_tell), its validation status, then genes with
 - Give an answer only by inserting {twohit:<GENE>} directly after that gene's own name, as in
   "TP53 is called {twohit:TP53}". Never type an answer or its key, and never type
   that both copies are hit or lost, or that a loss is biallelic, unless the same sentence inserts
-  that gene's own answer: Onca removes it.
+  that gene's own answer and its key is two_hits: Onca removes it.
   {twohit:count:<answer key>} is the number of genes with that answer.
+- An answer describes DNA only. Never say a gene is knocked out, inactivated or not working, or
+  that a pathway or repair process is deficient; say Onca did not measure this. For likely, never
+  add that both copies are lost or that the loss is biallelic.
+- The check does not show that both hits are in the same cells, or which came first. Onca cannot
+  tell whether a listed mutation is inherited or arose in the tumour. Say so if asked.
 - A gene under no_hit or cant_tell has no value of its own; never give it a hit answer. Under
   no_hit, write "no hit found" and cite twohit:count:no_hit; under cant_tell, write "can't tell"
   with the reason and cite twohit:count:cant_tell. A gene not named in the list was not checked:
@@ -439,8 +452,11 @@ uncertain, one_hit, no_hit or cant_tell), its validation status, then genes with
   "no hit found". A re-run never repeats the check: its answers are the original analysis's.
 - Never call an answer validated unless its line says "validated". Never say that a listed gene
   drove the tumour or caused it.
-- Write "labelled as damaging by ClinVar", and "one parental copy of TP53 is lost", never "TP53 is
-  lost", for a lost copy.
+- Say "labelled as damaging by ClinVar" only where the gene's line says it; otherwise use that
+  line's own words. Write "one parental copy of TP53 is lost", never "TP53 is lost", for a lost
+  copy. One parental copy lost does not mean one copy remains; the other may be duplicated.
+- If the list says a mutation was left out, then whenever you write "no hit found" or give one
+  hit, say this gene may be affected and point to the analysis page.
 - Positions, DNA and protein changes and read counts are not given to you: for those, point to
   the analysis page.
 """
@@ -457,6 +473,10 @@ TWO_HIT_POSSIBLE = (
     "more than one mutation counts, and they may be on the same copy or in different cells."
 )
 TWO_HIT_UNCERTAIN = "uncertain: a second hit depends on a change without a clear label as damaging."
+TWO_HIT_X = (
+    "Chromosome X: Onca does not know whether normal cells have one or two copies, so it does not "
+    "judge hits there. An apparent copy loss is not listed; a deletion call is not validated."
+)
 # The most lines with evidence, and the most kinds of mutation named for one gene. Past them the
 # genes are still named under their answer, so the text is bounded by the size of the panel.
 MAX_TWO_HIT_LINES = 25
@@ -490,7 +510,8 @@ def _mutation_kinds(events: list[MutationEvent]) -> list[str]:
 
 
 def _two_hit_evidence(g: GeneTwoHit) -> str:
-    """A gene's copy-number state and kinds of mutation. A copy lost on chromosome X can be a
+    """A gene's copy-number state and kinds of mutation, and why the answer is not stronger, in
+    words and never with a number. A copy lost on chromosome X can be a
     man's only X, so it is not worded as a loss."""
     on_x = g.reason == "chromosome_x"
     copies = _COPY_WORDS[g.copy_state]
@@ -498,10 +519,25 @@ def _two_hit_evidence(g: GeneTwoHit) -> str:
         copies += " over part of the gene"
     if g.answer == "no_hit" or (on_x and g.copy_state not in ("deleted", "partly_deleted")):
         copies = ""
+    counted = [e for e in g.events if e.counted]
     if g.answer == "cant_tell" and not on_x:
-        seen = g.copy_state == "copy_lost" or any(e.counted for e in g.events)
-        copies = f"at least one hit: {copies}" if seen else ""
-    return "; ".join([*([copies] if copies else []), *_mutation_kinds(g.events)])
+        if g.copy_state == "copy_lost":
+            copies = f"at least one hit: {copies}"
+        else:
+            copies = f"at least one hit, a counted mutation; {copies}" if counted else ""
+    limits = ["more than one counted mutation"] if len(counted) > 1 else []
+    if g.copy_state == "copy_lost" and g.answer == "possible":
+        if any(not e.in_loh for e in counted):
+            limits.append("a counted mutation is outside the part where a copy is lost")
+        if any(
+            e.in_loh and e.mutated_share_high is not None and e.mutated_share_high < MIN_SHARE_HIGH
+            for e in counted
+        ):
+            limits.append("some remaining copies appear normal")
+    is_untested = all(e.mutated_share_high is None for e in _deciding(g))
+    if g.copy_state == "copy_lost" and g.answer == "likely" and is_untested:
+        limits.append("not tested whether every remaining copy is mutated")
+    return "; ".join([*([copies] if copies else []), *_mutation_kinds(g.events), *limits])
 
 
 def _two_hit_values(
@@ -559,6 +595,7 @@ def _two_hit_values(
     notes += [c for c in view["cautions"] if c == NOT_STATED]
     if any(g.filtered_hit or g.unreadable_mutation for g in genes.values()):
         notes.append(TWO_HIT_LEFT_OUT)
+    notes += [TWO_HIT_X] if any(g.reason == "chromosome_x" for g in genes.values()) else []
     notes += [TWO_HIT_POSSIBLE] if statuses["possible"] else []
     notes += [TWO_HIT_UNCERTAIN] if statuses["uncertain"] else []
     # The page's own fixed sentences, without the one that holds a number and the scope line.

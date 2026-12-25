@@ -518,6 +518,7 @@ def test_a_typed_answer_key_is_removed(key: str, text: str) -> None:
         "Both copies of RB1, though this is not validated, are hit.",
         "Both copies of BAP1 are hit, though it is unknown why.",
         "Both copies of BAP1 are hit for unknown reasons.",
+        "BAP1 is not deep-deleted and both copies are hit.",
         "It is unknown why, but BAP1 is inactivated.",
         "RB1 is not known to drive this tumour, and both copies of RB1 are hit.",
         "BAP1 is not deep-deleted, but both copies are hit.",
@@ -565,6 +566,9 @@ def test_a_typed_claim_that_both_copies_are_hit_is_removed(text: str) -> None:
         "This does not mean that TP53 is inactivated.",
         "Onca did not measure whether TP53 is inactivated.",
         "Onca did not measure if TP53 is inactivated.",
+        "CDKN2A is deep-deleted, with both copies lost, while RB1 has lost one copy.",
+        "Biallelic loss of CDKN2A is seen, and RB1 has lost one copy.",
+        "TP53 is commonly inactivated in cancer.",
         "For BAP1, it is not known whether both copies are hit.",
         "TP53 is not shown to be inactivated.",
         "BAP1 is not knocked out.",
@@ -631,6 +635,26 @@ def test_no_hit_found_is_kept_where_it_is_the_answer(text: str) -> None:
 def test_no_hit_found_needs_a_check_that_ran(text: str) -> None:
     assert _judge(text, "none") == CONTRADICTS
     assert _judge("The check is not available for this analysis.", "none") is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "CDKN2A is deep-deleted, so both copies are lost, as in BAP1.",
+        "BAP1 is like CDKN2A, with both copies lost.",
+        "Biallelic loss of CDKN2A is seen, and BAP1 also shows it.",
+        "Biallelic loss of CDKN2A is seen, and biallelic loss of BAP1.",
+        "BAP1 and CDKN2A were checked, with both copies lost.",
+    ],
+)
+def test_one_genes_deep_deletion_does_not_excuse_another(text: str) -> None:
+    ctx = _context()
+    items = dict(ctx.calls[0].items) | {"CDKN2A": frozenset({"deep deletion"})}
+    ctx = replace(ctx, calls=(replace(ctx.calls[0], items=items),))
+    said = Claim(section="answer", kind="observation", text=text, citations=["r1"])
+    assert check_claim(said, ctx) is not None
+    alone = said.model_copy(update={"text": "Biallelic loss of CDKN2A is seen."})
+    assert check_claim(alone, ctx) is None
 
 
 def test_comparison_does_not_use_saved_answers(tmp_path: Path) -> None:

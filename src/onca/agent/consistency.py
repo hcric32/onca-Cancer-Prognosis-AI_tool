@@ -419,7 +419,9 @@ _CAUTION = re.compile(
     re.I,
 )
 # A denial excuses a claim only from inside its words or from before it in its own clause.
-_DENIAL_END = re.compile(r"[,;:]|\b(?:but|though|although|while|whereas)\b", re.I)
+_DENIAL_END = re.compile(r"[,;:]|\b(?:but|though|although|while|whereas|and(?=\s+both))\b", re.I)
+# Words that carry a claim over to another gene: "both copies are lost, as in BAP1".
+_SHARED = re.compile(r"\b(?:as|like|also|too|same|similar(?:ly)?|likewise)\b", re.I)
 _CLAUSE_BREAK = re.compile(r";|\b(?:while|whereas|but)\b", re.I)
 
 
@@ -445,7 +447,7 @@ def _gene_statements() -> tuple[re.Pattern[str], re.Pattern[str]]:
     return re.compile(
         rf"{gene}\s+(?:is|was|are|were)\s+(?:not\s+)?(?:"
         r"(?P<lost>(?:fully|completely|homozygously)\s+lost)|"
-        r"(?P<broken>(?:\w+ly\s+)*(?:inactivated|knocked\s+out|non-?\s?functional|not\s+working)))\b",
+        r"(?P<broken>(?:(?!(?:common|frequent|usual|typical)ly\b)\w+ly\s+)*(?:inactivated|knocked\s+out|non-?\s?functional|not\s+working)))\b",
         re.I,
     ), re.compile(
         rf"(?P<items>{gene}(?:(?:\s*,\s*and|\s*,|\s+and)\s+{gene})*)\s+(?:has|have|had)\s+"
@@ -573,9 +575,16 @@ def two_hit_conflict(
             start, end = _clause(sentence, claim.start, claim.end)
             is_denied = _is_denied(sentence, claim)
             clause = sentence[start:end]
+            # The genes it is said of: those in its clause, else those before it. All of the
+            # sentence's genes when neither names one, or when the claim is shared.
+            said_of = {n[0] for n in name.finditer(sentence, start, end)} or {
+                n[0] for n in name.finditer(sentence, 0, start)
+            }
+            if not said_of or _SHARED.search(sentence) is not None:
+                said_of = unproven
             if (
                 not claim.is_broken
-                and unproven <= deep
+                and said_of <= deep
                 and _GONE.search(clause) is not None
                 and _NOT_GONE.search(clause) is None
             ):  # the genes' own copy-number calls say so

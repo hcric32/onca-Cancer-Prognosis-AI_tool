@@ -15,6 +15,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from onca import subclonal_display as sd
+from onca import two_hit_display as td
 from onca.evidence.explain import (
     compact_measured,
     compact_sensitivity,
@@ -51,6 +52,7 @@ GENOME_KEY = "genome"
 GENOME_TITLE = "Genome-wide"
 GENOME_LOCATION = "genome-wide"
 SUBCLONAL_ID = "subclonal"
+_TWO_HIT_IDS = {"two_hits": "twohit_two_hits", "likely": "twohit_likely"}
 _GENOME_IDS = (
     "ploidy",
     "purity",
@@ -405,6 +407,38 @@ def _subclonal_entry(results: AnalysisResults) -> FindingEntry | None:
         ],
         genes=[],
     )
+
+
+def two_hit_entries(results: AnalysisResults) -> list[FindingEntry]:
+    """The genes called "two hits" and "two hits, likely", one entry each; none when empty.
+
+    For the analysis page only: the report names each changed gene in exactly one finding entry
+    (`check_report_genes`), and shows these answers in its own two-hit section."""
+    groups: list[td.GroupView] = td.block_view(results).get("groups", [])  # type: ignore[assignment]
+    entries = []
+    for g in groups:
+        if (finding_id := _TWO_HIT_IDS.get(g["answer"])) is None:
+            continue
+        names = [x["gene"] for x in g["genes"]]
+        more = len(names) - MAX_NAMED_GENES
+        validated = sum(x["status"] == "validated" for x in g["genes"])
+        status = "validated" if validated == len(names) else "not validated"
+        if 0 < validated < len(names):
+            status = f"{validated} of {len(names)} validated"
+        entries.append(
+            FindingEntry(
+                finding_id=finding_id,
+                title=g["line"],
+                location=GENOME_LOCATION,
+                figures=[],
+                evidence=", ".join(names[:MAX_NAMED_GENES])
+                + (f" and {more} more" if more > 0 else ""),
+                status=status,
+                detail=[f"genes: {', '.join(names)}", f"finding id: {finding_id}"],
+                genes=[],
+            )
+        )
+    return entries
 
 
 def _genome_group(bundle: EvidenceBundle, results: AnalysisResults) -> FindingGroup:

@@ -63,6 +63,7 @@ from onca.subclonal_display import cli_notes as subclonal_cli_notes
 from onca.tools.base import ToolStatus
 from onca.tools.cin_signatures import DrewsBackend
 from onca.tools.registry import default_tools
+from onca.two_hit_display import cli_line as two_hit_cli_line
 from onca.type_panel_display import cli_line as type_panel_cli_line
 from onca.type_panel_display import old_reference_comparisons
 
@@ -172,6 +173,7 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
         typer.echo(subclonal_cli_line(results))
     for note in subclonal_cli_notes(results):
         typer.echo(note)
+    typer.echo(two_hit_cli_line(results))
     for c in old_reference_comparisons(results):
         typer.echo("  " + reference_line(c, " (see caveat above)"))
 

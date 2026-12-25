@@ -62,6 +62,7 @@ from onca.params import PARAMS
 from onca.qc import check_table_markdown, not_run_line, purity_note_lines, verdict_line
 from onca.results import AnalysisResults
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
+from onca.two_hit_display import two_hit_markdown, unescape
 from onca.type_panel_display import old_reference_comparisons, panel_markdown
 
 REPORT_MODEL = "claude-opus-5-5"
@@ -268,6 +269,7 @@ class ReportDocument(BaseModel):
     evolution: list[str]
     panel_title: str
     panel: list[str]
+    two_hit: list[str]
     quality: list[str]
     limits: list[str]
     checks: list[str]
@@ -684,6 +686,7 @@ def report_document(
         evolution=evolution_markdown(results.evolution)[2:],  # without its heading
         panel_title=_panel_title(results),
         panel=panel_markdown(results),
+        two_hit=two_hit_markdown(results).splitlines(),
         quality=quality,
         limits=report_limits(results, bundle),
         checks=known_biology_checks(results),
@@ -780,7 +783,7 @@ def document_markdown(doc: ReportDocument) -> str:
     lines += [f"- {a.text}" for a in doc.assumptions] if doc.assumptions else [NO_ASSUMPTIONS]
     lines += ["", f"## {FINDINGS_TITLE}", "", *_findings_markdown(doc.findings)]
     lines += [f"## {EVOLUTION_TITLE}", "", *doc.evolution]
-    lines += [f"## {doc.panel_title}", "", *doc.panel]
+    lines += [f"## {doc.panel_title}", "", *doc.panel, *doc.two_hit, ""]
     lines += [f"## {QUALITY_TITLE}", "", *doc.quality, ""]
     lines += [f"## {LIMITS_TITLE}", ""]
     lines += [f"- {t}" for t in doc.limits] if doc.limits else [EMPTY_SECTION]
@@ -863,7 +866,7 @@ def render_html(
         no_assumptions=NO_ASSUMPTIONS,
         direction_closing=DIRECTION_CLOSING,
         evolution=_line_blocks(doc.evolution),
-        panel=_line_blocks(doc.panel),
+        panel=_line_blocks([*doc.panel, *map(unescape, doc.two_hit)]),
         quality=_line_blocks(doc.quality),
     )
 

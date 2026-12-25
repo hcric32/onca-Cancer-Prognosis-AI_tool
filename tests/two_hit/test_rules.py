@@ -180,6 +180,11 @@ def test_loh_without_a_mutation_is_one_hit() -> None:
     assert (out.answer, out.copy_state, out.copies_left) == ("one_hit", "copy_lost", 2)
 
 
+def test_copies_left_describes_the_part_that_lost_a_copy() -> None:
+    out = _gene(_halves((3, 3, 0), NORMAL), _set())
+    assert (out.copy_state, out.copies_left) == ("copy_lost", 3)
+
+
 def test_four_copies_to_three_is_not_a_copy_lost() -> None:
     out = _gene(_whole((3, 2, 1)), _set())
     assert (out.answer, out.copy_state) == ("no_hit", "no_copy_lost")

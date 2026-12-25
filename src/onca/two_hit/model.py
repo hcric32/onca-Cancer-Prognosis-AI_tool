@@ -42,7 +42,7 @@ class GeneTwoHit(BaseModel):
     answer: Answer
     reason: CantTell | None  # set only when the answer is "cant_tell"
     copy_state: CopyState
-    copies_left: float | None  # lowest total copy number over the gene; None without a segment
+    copies_left: float | None  # lowest total over the gene (its LOH part if any)
     segment_ids: list[str]
     events: list[MutationEvent]
     filtered_hit: bool  # a mutation that would have counted was left out by the file's FILTER

@@ -27,6 +27,7 @@ from onca.agent.report import (
     ReportDraft,
     ReportError,
     deterministic_caveats,
+    document_markdown,
     ground_report,
     render_html,
     render_markdown,
@@ -1097,3 +1098,36 @@ def test_methods_hold_the_validation_details_the_limits_point_to(tmp_path: Path)
     assert any("details under Methods" in x for x in doc.limits)
     title = results.tool_results["gene_cn"].title
     assert f"{title}:{gene_cn_call_note()}" in doc.methods
+
+
+# --- the two-hit section ----------------------------------------------------------------------
+
+
+def test_two_hit_section_follows_the_tcga_comparison() -> None:
+    from onca.two_hit_display import SECTION_HEADING
+    from tests.test_two_hit_display import _event, _gene, _row, _with
+
+    results, bundle = _pair()
+    row = _row(label="clinvar", clinvar="<b>x_y</b>")
+    block = _with(_gene(events=[_event(row)])).two_hit
+    results = results.model_copy(update={"two_hit": block})
+    doc = report_document(_fake_report(), results, bundle)
+    md = document_markdown(doc)
+    panel, section, quality = (
+        md.index(f"## {t}") for t in (doc.panel_title, SECTION_HEADING, "Input quality")
+    )
+    assert panel < section < quality
+    assert r"p.R213\*" in md and r"\<b\>x\_y\</b\>" in md
+    html = render_html(doc)
+    assert f"<h3>{SECTION_HEADING.replace(chr(39), '&#39;')}</h3>" in html
+    assert "p.R213*" in html and "&lt;b&gt;x_y&lt;/b&gt;" in html
+    assert "\\*" not in html and "<b>x" not in html
+
+
+def test_two_hit_section_for_an_old_analysis_is_one_line() -> None:
+    from onca.two_hit_display import NOT_AVAILABLE_OLD, SECTION_HEADING
+
+    results, bundle = _pair()
+    old = results.model_copy(update={"two_hit": None})
+    md = document_markdown(report_document(_fake_report(), old, bundle))
+    assert f"### {SECTION_HEADING}\n\n{NOT_AVAILABLE_OLD}\n\n## Input quality" in md

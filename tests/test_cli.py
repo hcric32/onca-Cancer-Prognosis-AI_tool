@@ -18,6 +18,7 @@ from onca.subclonal import backend
 from onca.tools.base import Param, Tool, ToolOutput
 from onca.tools.cin_signatures import CinSignatureTool
 from onca.tools.genome_state import PloidyTool, WgdTool
+from onca.two_hit_display import cli_line as two_hit_cli_line
 from tests.agent.test_report import _fake_report, _pair
 from tests.helpers import busy_profile
 from tests.test_analysis_subclonal import Fake
@@ -470,6 +471,7 @@ def test_analyse_saves_the_two_hit_check_for_the_chosen_sample(
     # T2's PTEN row is not used
     assert {g.gene for g in saved.two_hit.genes if g.events} == {"TP53"}
     assert OUTSIDE_NOTE in saved.ingest_notes
+    assert result.output.splitlines().count(two_hit_cli_line(saved)) == 1
 
 
 def test_analyse_without_mutations_saves_the_two_hit_check(
@@ -481,3 +483,4 @@ def test_analyse_without_mutations_saves_the_two_hit_check(
     assert result.exit_code == 0, result.output
     saved = read_results(tmp_path / "out" / "results.json")
     assert saved.two_hit is not None and saved.two_hit.state == "without_mutations"
+    assert result.output.splitlines().count(two_hit_cli_line(saved)) == 1

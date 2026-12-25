@@ -205,6 +205,8 @@ def compute_two_hit(
             continue
         hits = _segments_over(profile, gene.chromosome, gene.start, gene.end)
         state = copy_state(profile, gene)
+        # Where a copy is lost, "copies left" describes that part, not the rest of the gene.
+        lost = [s for _, s in hits if state == "copy_lost" and _is_loh(s)]
         events = _events(profile, gene, by_gene.get(gene.gene, []))
         answer, reason = _answer(gene, state, events, annotated, assay, qc)
         genes.append(
@@ -213,7 +215,7 @@ def compute_two_hit(
                 answer=answer,
                 reason=reason,
                 copy_state=state,
-                copies_left=min((s.total_cn for _, s in hits), default=None),
+                copies_left=min((s.total_cn for s in lost or [s for _, s in hits]), default=None),
                 segment_ids=[segment_id(i) for i, _ in hits],
                 events=events,
                 filtered_hit=annotated is not None and gene.gene in annotated.filtered_hits,

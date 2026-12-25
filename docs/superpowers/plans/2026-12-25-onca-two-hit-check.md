@@ -1,7 +1,7 @@
 # Onca Two-Hit Check Implementation Plan
 
-> **DRAFT. Do not build.** The design is not approved. This plan assumes the recommended answer to
-> each decision in §12 of the spec; "If Harry decides otherwise" below lists what changes.
+> **Approved by Harry on 2026-12-25** ("all your picks, start building"), with the recommended answer
+> to every decision in §12 of the spec. "If Harry decides otherwise" below is kept as a record.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development, with
 > Onca's own agents (`docs/how-the-agents-work.md`): `onca-fixer` builds a task, `onca-tester`

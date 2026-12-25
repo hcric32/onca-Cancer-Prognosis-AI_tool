@@ -1,9 +1,9 @@
 # Onca: two-hit check for tumour suppressors (design)
 
-Status: **DRAFT, not approved.** Written 2026-12-25 while Harry was away, then revised after a builder
-check and a science review (§13). Nothing here is built.
-Items marked **[Harry]** need Harry's decision (listed in §12). Items marked *(call)* are Claude's
-proposals. Everything else was agreed with Harry on 2026-12-25.
+Status: **approved by Harry on 2026-12-25**, taking the recommended answer to all six decisions in
+§12, including the pass marks in §10. Written the same day, then revised after a builder check and a
+science review (§13). Items marked **[Harry]** were those decisions; items marked *(call)* were
+Claude's proposals, approved with the rest.
 
 ## 1. Intent and why
 
@@ -263,7 +263,7 @@ Order: reader and name table; answers; saving; command line and report; page and
 chat; tests on real data. Built with Onca's agents, one task at a time. The label starts as "not
 validated". Module names, layout details and test arrangement are the builder's choice.
 
-## 12. Decisions for Harry
+## 12. Decisions for Harry (all settled 2026-12-25: the recommended answers)
 
 1. **Approach** (§4). Recommended: A, its own step beside subclonal evidence.
 2. **Mutated copies** (§6). Recommended: use the purity-based test, so "likely" becomes "possible"

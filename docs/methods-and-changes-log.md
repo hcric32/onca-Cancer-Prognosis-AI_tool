@@ -1481,3 +1481,7 @@ tumours with LOH, 89% were called likely. Details: `docs/validation/two-hit-chec
 - How much of the TP53 signal is general instability: H2's difference fell from 30.0 to 16.6 points when tumours were
   also matched on LOH elsewhere.
 - Why head and neck cancers and lower-grade gliomas so often show a breaking TP53 mutation without LOH.
+- A deeper-sequenced dataset outside TCGA, for tumours with two or more TP53 copies left. At PCAWG's depth a mutation on
+  one of two copies passes the mutated-copy test about 60% of the time, so PCAWG cannot test them.
+
+**PCAWG check drafted (2026-12-27, not approved, not run):** `docs/validation/two-hit-checks-pcawg.md`.

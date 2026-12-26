@@ -1484,4 +1484,8 @@ tumours with LOH, 89% were called likely. Details: `docs/validation/two-hit-chec
 - A deeper-sequenced dataset outside TCGA, for tumours with two or more TP53 copies left. At PCAWG's depth a mutation on
   one of two copies passes the mutated-copy test about 60% of the time, so PCAWG cannot test them.
 
-**PCAWG check drafted (2026-12-27, not approved, not run):** `docs/validation/two-hit-checks-pcawg.md`.
+**PCAWG check (approved by Harry and run 2026-12-27): V1-V4 all passed** on 1,740 whole genomes outside TCGA. With a
+breaking TP53 mutation and one TP53 copy left, 79 of 79 were called "two hits, likely"; LOH was strongly linked to the
+mutation (odds ratio 46, matched on cancer type and LOH elsewhere); TP53's mutation passed the mutated-copy test more
+often than other SNVs on the same segment (100% against 89.2%). An unmarked table had a script fault, since corrected.
+The label is unchanged until Harry confirms. Details: `docs/validation/two-hit-checks-pcawg.md`.

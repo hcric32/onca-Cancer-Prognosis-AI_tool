@@ -449,7 +449,7 @@ def without_a_mark(cases: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "two_copies_left": copies(True),
         "three_or_more_copies_left": copies(False),
         "other_genes": {
-            g: {**_share(found), "left_out": out}
+            g: {**_share(found, g), "left_out": out}
             for g in OTHER_GENES
             for found, out in (one_copy_group(cases, g),)
         },

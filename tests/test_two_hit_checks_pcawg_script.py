@@ -156,6 +156,14 @@ def test_read_maf_keeps_a_readable_row_and_few_nameless_ones() -> None:
     assert [r[0] for r in kept["a"]] == ["Unknown", "ZZZ9"] and count["a"] == 4
 
 
+def test_other_genes_are_judged_by_their_own_answer() -> None:
+    c = case(0)
+    c["views"]["VHL"] = c["views"][m.GENE] | {"answer": "likely"}
+    c["views"][m.GENE] = c["views"][m.GENE] | {"breaking": False, "answer": "one_hit"}
+    vhl = m.without_a_mark([c])["other_genes"]["VHL"]
+    assert (vhl["tumours"], vhl["likely"]) == (1, 1)
+
+
 def test_h2_figure_does_not_count_a_partly_deleted_gene_as_likely() -> None:
     r = m.h2_figure([case(0), case(1, state="partly_deleted"), case(2, state="unknown")])
     assert (r["tumours"], r["likely"], r["ceiling_with_loh"]) == (2, 1, 0.5)

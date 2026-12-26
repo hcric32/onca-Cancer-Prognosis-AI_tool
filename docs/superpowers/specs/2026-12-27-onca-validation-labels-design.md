@@ -1,7 +1,7 @@
 # Onca: splitting the "validated" label (design)
 
-Status: **draft, not approved.** On 2026-12-27 Harry agreed to split the label and to do it before the
-order-of-gains feature. No label has changed. **[Harry]** marks a decision still needed.
+Status: **approved by Harry on 2026-12-27, as drafted**, taking the proposed answer to every decision in
+§6. No label has changed yet.
 
 ## 1. Why
 

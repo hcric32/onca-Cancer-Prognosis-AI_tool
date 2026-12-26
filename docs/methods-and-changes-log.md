@@ -1469,3 +1469,15 @@ that would have counted, and of genes with a mutation that Onca could not place 
 
 **Correction.** MC3 mutations had been joined with ASCAT copy number before, to time gains
 (`scripts/validation/mutation_timing.py`), but without gene names or effects.
+
+**Why tumours missed H2 (exploratory, 2026-12-27).** At most 79% could have been called likely, because 207 of 988
+had no TP53 LOH in ABSOLUTE. ASCAT finds LOH in 51 of those 207, and 112 have some sign of a second hit. Among
+tumours with LOH, 89% were called likely. Details: `docs/validation/two-hit-checks.md`. No rule or result changed.
+
+**To do later (Harry, 2026-12-27).**
+- A new registered check of "two hits, likely" on tumours outside TCGA. PCAWG's open ICGC genomes are already on disk
+  (`validation/pcawg`): 192 cohort tumours have a breaking TP53 mutation, counted from mutations only and not yet compared
+  with copy number. Set the marks first, and judge Onca's rule among tumours with LOH apart from how often LOH is found.
+- How much of the TP53 signal is general instability: H2's difference fell from 30.0 to 16.6 points when tumours were
+  also matched on LOH elsewhere.
+- Why head and neck cancers and lower-grade gliomas so often show a breaking TP53 mutation without LOH.

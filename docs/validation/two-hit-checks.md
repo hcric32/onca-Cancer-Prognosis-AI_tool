@@ -286,3 +286,18 @@ Answers over all genes and tumours (each gene's counts are in summary.json):
 | cant_tell | 139998 |
 | one_hit | 340935 |
 | no_hit | 1120119 |
+
+### Why tumours missed H2 (looked at on 2026-12-27, after the result; not registered)
+
+The registered result stays: H2 failed, 70.3% against 75%. Script: `scripts/validation/two_hit_h2_misses.py`.
+
+- **Ceiling.** 781 of 988 tumours (79%) had TP53 LOH in ABSOLUTE, so no more could be called likely by
+  that route. Onca called 695 of those 781 likely (89%).
+- **No LOH, 207 tumours.** Copy number was known in all of them. ASCAT finds LOH in 51 of the 188 it
+  covers; 58 have a second counted TP53 mutation; in 40 the read counts suggest that at least 75% of
+  copies are mutated. 112 have at least one of these signs, 95 have none. Over half (108) are head and
+  neck cancers (72 of 154) and lower-grade gliomas (36 of 55).
+- **LOH but not likely, 86 tumours.** Median purity 0.76, and about half of the TP53 copies are estimated to be
+  mutated, against 0.94 in tumours called likely. ASCAT also finds LOH in 77 of them. This fits a
+  mutation that is not on every remaining copy, so it gives no reason to loosen the 0.75 cut.
+- ABSOLUTE and ASCAT can each be wrong; neither is the truth here.

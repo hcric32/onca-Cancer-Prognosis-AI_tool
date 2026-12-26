@@ -1,5 +1,127 @@
 {
   "$defs": {
+    "AnnotatedMutation": {
+      "properties": {
+        "alt_count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Alt Count"
+        },
+        "chromosome": {
+          "title": "Chromosome",
+          "type": "string"
+        },
+        "classification": {
+          "title": "Classification",
+          "type": "string"
+        },
+        "clinvar": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Clinvar"
+        },
+        "end": {
+          "title": "End",
+          "type": "integer"
+        },
+        "file_symbol": {
+          "title": "File Symbol",
+          "type": "string"
+        },
+        "gene": {
+          "title": "Gene",
+          "type": "string"
+        },
+        "label": {
+          "enum": [
+            "breaking",
+            "clinvar",
+            "hotspot",
+            "clinvar_and_hotspot",
+            "uncertain"
+          ],
+          "title": "Label",
+          "type": "string"
+        },
+        "polyphen": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Polyphen"
+        },
+        "position": {
+          "title": "Position",
+          "type": "integer"
+        },
+        "protein_change": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Protein Change"
+        },
+        "ref_count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ref Count"
+        },
+        "sift": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sift"
+        }
+      },
+      "required": [
+        "gene",
+        "file_symbol",
+        "chromosome",
+        "position",
+        "end",
+        "classification",
+        "protein_change",
+        "label",
+        "clinvar",
+        "sift",
+        "polyphen",
+        "ref_count",
+        "alt_count"
+      ],
+      "title": "AnnotatedMutation",
+      "type": "object"
+    },
     "ArmBar": {
       "additionalProperties": false,
       "properties": {
@@ -306,6 +428,144 @@
       "title": "EvolutionReading",
       "type": "object"
     },
+    "GeneTwoHit": {
+      "additionalProperties": false,
+      "properties": {
+        "answer": {
+          "enum": [
+            "two_hits",
+            "likely",
+            "possible",
+            "uncertain",
+            "cant_tell",
+            "one_hit",
+            "no_hit"
+          ],
+          "title": "Answer",
+          "type": "string"
+        },
+        "copies_left": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Copies Left"
+        },
+        "copy_state": {
+          "enum": [
+            "deleted",
+            "partly_deleted",
+            "copy_lost",
+            "no_copy_lost",
+            "unknown"
+          ],
+          "title": "Copy State",
+          "type": "string"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/MutationEvent"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "filtered_hit": {
+          "title": "Filtered Hit",
+          "type": "boolean"
+        },
+        "gene": {
+          "title": "Gene",
+          "type": "string"
+        },
+        "loh_whole_gene": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Loh Whole Gene"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "chromosome_x",
+                "copy_number_unknown",
+                "no_mutation_file",
+                "vcf",
+                "no_annotation",
+                "no_passing_rows",
+                "panel_may_not_cover",
+                "unreadable_mutation",
+                "input_quality"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "segment_cn": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Segment Cn",
+          "type": "array"
+        },
+        "segment_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Segment Ids",
+          "type": "array"
+        },
+        "unreadable_mutation": {
+          "title": "Unreadable Mutation",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "gene",
+        "answer",
+        "reason",
+        "copy_state",
+        "loh_whole_gene",
+        "copies_left",
+        "segment_ids",
+        "segment_cn",
+        "events",
+        "filtered_hit",
+        "unreadable_mutation"
+      ],
+      "title": "GeneTwoHit",
+      "type": "object"
+    },
     "GenomeBuild": {
       "enum": [
         "GRCh37",
@@ -322,6 +582,70 @@
       ],
       "title": "InputField",
       "type": "string"
+    },
+    "MutationEvent": {
+      "additionalProperties": false,
+      "description": "One or more rows of the mutation file within 10 bases of each other.",
+      "properties": {
+        "counted": {
+          "title": "Counted",
+          "type": "boolean"
+        },
+        "in_loh": {
+          "title": "In Loh",
+          "type": "boolean"
+        },
+        "mutated_share": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mutated Share"
+        },
+        "mutated_share_high": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mutated Share High"
+        },
+        "mutated_share_low": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mutated Share Low"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/AnnotatedMutation"
+          },
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "rows",
+        "counted",
+        "in_loh",
+        "mutated_share",
+        "mutated_share_high",
+        "mutated_share_low"
+      ],
+      "title": "MutationEvent",
+      "type": "object"
     },
     "NextEvent": {
       "additionalProperties": false,
@@ -1326,6 +1650,67 @@
       "title": "ToolStatus",
       "type": "string"
     },
+    "TwoHitBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "assay": {
+          "enum": [
+            "wgs",
+            "exome",
+            "panel",
+            "not_stated"
+          ],
+          "title": "Assay",
+          "type": "string"
+        },
+        "file_reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "chromosome_x",
+                "copy_number_unknown",
+                "no_mutation_file",
+                "vcf",
+                "no_annotation",
+                "no_passing_rows",
+                "panel_may_not_cover",
+                "unreadable_mutation",
+                "input_quality"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "File Reason"
+        },
+        "genes": {
+          "items": {
+            "$ref": "#/$defs/GeneTwoHit"
+          },
+          "title": "Genes",
+          "type": "array"
+        },
+        "state": {
+          "enum": [
+            "with_mutations",
+            "without_mutations",
+            "not_recomputed"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "assay",
+        "file_reason",
+        "genes"
+      ],
+      "title": "TwoHitBlock",
+      "type": "object"
+    },
     "TypeGainTiming": {
       "additionalProperties": false,
       "description": "The cancer type's own timing of one gain: the share of doubled tumours with it before and\nafter doubling (of all doubled tumours of the type), for the chromosome-map figure.",
@@ -1636,6 +2021,18 @@
       },
       "title": "Tool Results",
       "type": "object"
+    },
+    "two_hit": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TwoHitBlock"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Two-hit check of the panel's tumour suppressors; None for analyses made before it existed. Sensitive: holds mutation positions, protein changes and read counts"
     },
     "type_panel": {
       "anyOf": [

@@ -21,8 +21,15 @@ method, a cutoff or a "validated" label. Keep the file under about 40 lines.
   validated. Source: `src/onca/data/validation_status.json`; `src/onca/subclonal/evidence.py`.
 - Subclonal evidence needs a depth (nrpcc) of at least 10 (Harry, 2026-12-10). Check S2 tuned and
   tested it at 6, so older entries say 6. Source: `src/onca/data/subclonal_cutoffs.json`.
+- Gene deep-deletion calls are **not validated** (kappa 0.286 against GISTIC, bar 0.40). Source:
+  `src/onca/data/validation_status.json`, `gene_cn.deep_deletion`.
 - Arm calls use the whole arm length as the denominator; Harry confirmed keeping this on
   2026-12-24. Source: log, "Arm-length denominator kept".
+- Two-hit check: "two hits, likely" is **not validated**. Check H2 (TP53) failed on 2026-12-27, 70.3%
+  against a mark of 75%; H1, H3, H4 and H5 passed. Do not change the 0.75 mutated-copy cut because
+  0.65 would have passed. Source: `docs/validation/two-hit-checks.md`.
+- ABSOLUTE's `Modal_Total_CN` is a separate estimate, capped at 7, and often differs from the sum of
+  the two alleles. Do not mix the two. Source: same file, amendment of 2026-12-27.
 
 ## Safety
 
@@ -35,4 +42,4 @@ method, a cutoff or a "validated" label. Keep the file under about 40 lines.
   2026-12-25 not to change it for now. Source: `docs/superpowers/plans/2026-12-25-onca-agent-tree.md`,
   Task 6.
 
-Last checked against the sources: 2026-12-25.
+Last checked against the sources: 2026-12-27.

@@ -22,14 +22,17 @@ from onca.findings_display import (
     figures_for,
     region_title,
     top_cin,
+    two_hit_entries,
 )
 from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.models import TumourProfile
 from onca.results import AnalysisResults
 from onca.subclonal.evidence import SubclonalEvidence
 from onca.tools.registry import default_tools
+from onca.two_hit.model import GeneTwoHit, TwoHitBlock
 from tests.helpers import SegmentSpec, busy_profile, make_profile, uniform_profile
 from tests.test_cin_signatures import FakeBackend
+from tests.test_two_hit_display import _gene
 
 ARM_6P_END = 58_500_000  # GRCh38 arm table
 
@@ -178,6 +181,53 @@ def test_subclonal_entry_closes_the_genome_group() -> None:
     assert entry.evidence == (
         "Evidence of a subclonal population: yes; approximate clonal fraction 0.62 (not validated)"
     )
+
+
+def test_two_hit_entries_are_separate_and_absent_when_empty() -> None:
+    results, _ = _busy()
+    hits = [_gene("two_hits", g, copy_state="deleted", copies_left=0.0) for g in ("PTEN", "RB1")]
+    likely = [_gene("likely", f"GENE{i}") for i in range(10)]
+
+    def entries(*genes: GeneTwoHit) -> list[FindingEntry]:
+        block = TwoHitBlock(
+            state="with_mutations", assay="exome", file_reason=None, genes=list(genes)
+        )
+        return two_hit_entries(results.model_copy(update={"two_hit": block}))
+
+    two, maybe = entries(*likely, *hits)
+    assert (two.finding_id, two.title) == ("twohit_two_hits", "Two hits: 2 genes")
+    assert two.evidence == "PTEN, RB1"
+    assert (maybe.finding_id, maybe.title) == ("twohit_likely", "Two hits, likely: 10 genes")
+    assert maybe.evidence == ", ".join(f"GENE{i}" for i in range(8)) + " and 2 more"
+    assert "GENE9" in maybe.detail[0]
+    assert two.status == maybe.status == "not validated"
+    assert two.figures == maybe.figures == []
+    assert [e.finding_id for e in entries(*hits)] == ["twohit_two_hits"]
+    assert [e.finding_id for e in entries(*likely)] == ["twohit_likely"]
+    assert entries(_gene("no_hit", copy_state="no_copy_lost")) == []
+    assert two_hit_entries(results.model_copy(update={"two_hit": None})) == []
+
+
+def test_two_hit_entry_with_mixed_statuses_counts_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "onca.two_hit_display.answer_status",
+        lambda g, assay, *, outside: "validated" if g.gene == "TP53" else "not validated",
+    )
+    genes = [_gene("likely", "TP53"), _gene("likely", "RB1")]
+    block = TwoHitBlock(state="with_mutations", assay="exome", file_reason=None, genes=genes)
+    (entry,) = two_hit_entries(_busy()[0].model_copy(update={"two_hit": block}))
+    assert entry.status == "1 of 2 validated"
+
+
+def test_report_builds_when_a_changed_gene_has_two_hits() -> None:
+    from onca.agent.report import check_report_builds
+
+    results, bundle = _busy()
+    changed = [str(g["symbol"]) for g in bundle.tables["genes"] if g.get("shown_in")]
+    assert changed
+    hit = _gene("two_hits", changed[0], copy_state="deleted", copies_left=0.0)
+    block = TwoHitBlock(state="with_mutations", assay="exome", file_reason=None, genes=[hit])
+    check_report_builds(results.model_copy(update={"two_hit": block}), bundle)
 
 
 def test_chromosome_groups_hold_arm_then_region_entries() -> None:

@@ -34,6 +34,7 @@ from onca.evidence.placement import (
 from onca.evidence.segments import segments_table
 from onca.evidence.sensitivity import add_sensitivity
 from onca.evolution.reading import assess_evolution
+from onca.ingest.annotated import AnnotatedSet
 from onca.ingest.mutations import MutationSet
 from onca.models import TumourProfile
 from onca.qc import QCVerdict, assess_quality, finding_warnings
@@ -50,6 +51,7 @@ from onca.tools.base import (
     execute_tool_with_evidence,
 )
 from onca.tools.genome_state import ploidy_and_baseline
+from onca.two_hit.rules import compute_two_hit
 from onca.type_panel import load_type_panel
 from onca.type_panel_compute import amplification_count, compute_type_panel
 
@@ -471,11 +473,13 @@ def run_analysis_with_evidence(
     *,
     bundle: bool = True,
     mutations: MutationSet | None = None,
+    annotated: AnnotatedSet | None = None,
     assay: str = "not_stated",
     user_purity: bool = False,
     quality: QCVerdict | Literal["assess"] | None = "assess",
 ) -> tuple[AnalysisResults, EvidenceBundle]:
     """``user_purity``: the profile's purity was given by the user (it wins over the caller's).
+    ``annotated``: the same mutation file read for the two-hit check, which runs without it too.
     ``quality``: a verdict to use instead of assessing ``profile`` (a chat re-run on some
     chromosomes keeps the whole input's; None when that input was never checked)."""
     collected: dict[str, ToolEvidence | None] = {}
@@ -547,6 +551,15 @@ def run_analysis_with_evidence(
         )
         if snv_table is not None:
             snv_rows = _snv_rows(snv_table)
+    results = results.model_copy(
+        update={
+            "two_hit": compute_two_hit(profile, annotated, assay, qc),
+            "ingest_notes": [
+                *results.ingest_notes,
+                *(annotated.notes if annotated is not None else ()),
+            ],
+        }
+    )
     if reference is not None:
         results = results.model_copy(
             update={

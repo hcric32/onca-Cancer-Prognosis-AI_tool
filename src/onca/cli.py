@@ -45,6 +45,7 @@ from onca.formatting import (
     tool_status_line,
 )
 from onca.genome import parse_build
+from onca.ingest.annotated import read_annotated
 from onca.ingest.formats import load_profile
 from onca.ingest.mutations import read_mutations
 from onca.params import ParamError, load_params_file, parse_set, resolve_user_params
@@ -62,6 +63,7 @@ from onca.subclonal_display import cli_notes as subclonal_cli_notes
 from onca.tools.base import ToolStatus
 from onca.tools.cin_signatures import DrewsBackend
 from onca.tools.registry import default_tools
+from onca.two_hit_display import cli_line as two_hit_cli_line
 from onca.type_panel_display import cli_line as type_panel_cli_line
 from onca.type_panel_display import old_reference_comparisons
 
@@ -171,6 +173,7 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
         typer.echo(subclonal_cli_line(results))
     for note in subclonal_cli_notes(results):
         typer.echo(note)
+    typer.echo(two_hit_cli_line(results))
     for c in old_reference_comparisons(results):
         typer.echo("  " + reference_line(c, " (see caveat above)"))
 
@@ -312,13 +315,14 @@ def analyse(
     except ValueError as exc:
         raise _input_problem(str(exc)) from exc
 
-    mutation_set = None
+    mutation_set = annotated = None
     if mutations is not None:
         warn_about_location(mutations)
         try:
             mutation_set = read_mutations(mutations, mutation_sample, build=profile.build)
         except InputError as exc:
             raise _input_problem(str(exc), exc.problems) from exc
+        annotated = read_annotated(mutations, mutation_sample, build=profile.build)
         # Saved with the analysis notes, as the browser does; the report prints them.
         profile = profile.model_copy(
             update={"ingest_notes": [*profile.ingest_notes, *mutation_set.notes]}
@@ -336,6 +340,7 @@ def analyse(
         reference=store,
         params=user_params,
         mutations=mutation_set,
+        annotated=annotated,
         assay=assay.value,
         user_purity=purity is not None,
     )

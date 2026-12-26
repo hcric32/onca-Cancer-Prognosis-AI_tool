@@ -1,5 +1,13 @@
 {% extends "base.html" %}
 {% block title %}{{ view.header["Sample"] }} - Onca{% endblock %}
+{% macro two_hit_genes(genes) %}
+<ul class="twohit-genes">
+{% for g in genes %}<li><strong>{{ g.gene }}</strong>{% if g.status %} <span class="badge">{{ g.status }}</span>{% endif %}{% for line in g.evidence %} {{ line }}{% endfor %}
+{% if g.detail %}<details class="twohit-gene"><summary>{{ g.gene }}: detail</summary>
+<ul>{% for line in g.detail %}<li>{{ line }}</li>{% endfor %}</ul>
+</details>{% endif %}</li>
+{% endfor %}</ul>
+{% endmacro %}
 {% block content %}
 <p><a href="/">&larr; All analyses</a></p>
 <div class="analysis-layout">
@@ -91,8 +99,38 @@
 {% endif %}
 </section>
 
+<section id="twohit">
+<h2>{{ view.two_hit.heading }}</h2>
+{% for line in view.two_hit.lines %}<p class="muted">{{ line }}</p>{% endfor %}
+{% if view.two_hit.prompt %}<p>{{ view.two_hit.prompt }}</p>{% endif %}
+{% for line in view.two_hit.cautions %}<p>{{ line }}</p>
+{% endfor %}
+{% for group in view.two_hit.groups %}
+{% if group.is_folded %}
+<details class="twohit-group"><summary>{{ group.line }}</summary>
+{{ two_hit_genes(group.genes) }}</details>
+{% else %}
+<h3>{{ group.line }}</h3>
+{{ two_hit_genes(group.genes) }}
+{% endif %}
+{% endfor %}
+{% for group in view.two_hit.folded %}
+<details class="twohit-group"><summary>{{ group.line }}</summary>
+{{ two_hit_genes(group.genes) }}</details>
+{% endfor %}
+{% if view.two_hit.fixed %}
+<ul class="muted">{% for line in view.two_hit.fixed %}<li>{{ line }}</li>
+{% endfor %}</ul>
+{% endif %}
+</section>
+
 <section id="findings">
 <h2>Findings</h2>
+{% if view.two_hit_findings %}
+<h3>{{ view.two_hit.heading }}</h3>
+<ul>{% for e in view.two_hit_findings %}<li id="{{ e.finding_id }}"><a href="#twohit">{{ e.title }}</a>: {{ e.evidence }} <span class="badge">{{ e.status }}</span></li>
+{% endfor %}</ul>
+{% endif %}
 {% if view.evidence_error %}
 <p class="banner" role="alert" id="evidence-banner">{{ view.evidence_error }}</p>
 {% else %}

@@ -13,11 +13,16 @@ from onca.formatting import percentile_ordinal
 from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
 from onca.models import InputField, TumourProfile
 from onca.reference.manifest import ReferenceManifest
+from onca.results import read_results
+from onca.subclonal import backend
 from onca.tools.base import Param, Tool, ToolOutput
 from onca.tools.cin_signatures import CinSignatureTool
 from onca.tools.genome_state import PloidyTool, WgdTool
+from onca.two_hit_display import cli_line as two_hit_cli_line
 from tests.agent.test_report import _fake_report, _pair
 from tests.helpers import busy_profile
+from tests.test_analysis_subclonal import Fake
+from tests.test_analysis_two_hit import OUTSIDE_NOTE, two_hit_maf
 from tests.test_cin_signatures import FakeBackend
 
 runner = CliRunner()
@@ -447,3 +452,35 @@ def test_earlier_report_that_cannot_be_moved_is_named(
     assert (out / "report.md").read_text(encoding="utf-8") == ONCA_REPORT["report.md"]
     assert not [p for p in out.iterdir() if p.name.startswith("earlier-")]
     assert "WARNING" in output and "report.md" in output and "earlier analysis" in output
+
+
+def test_analyse_saves_the_two_hit_check_for_the_chosen_sample(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(backend, "run_pyclone", Fake())
+    seg = write_segments(tmp_path / "s.tsv", busy_profile())
+    out = tmp_path / "out"
+    maf = two_hit_maf(tmp_path / "m.maf")
+    args = [*analyse_args(seg, out), "--mutations", str(maf), "--mutation-sample", "T1"]
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 0, result.output
+    saved = read_results(out / "results.json")
+    assert saved.two_hit is not None
+    assert saved.two_hit.state == "with_mutations"
+    # T2's PTEN row is not used
+    assert {g.gene for g in saved.two_hit.genes if g.events} == {"TP53"}
+    assert OUTSIDE_NOTE in saved.ingest_notes
+    assert result.output.splitlines().count(two_hit_cli_line(saved)) == 1
+
+
+def test_analyse_without_mutations_saves_the_two_hit_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))
+    seg = write_segments(tmp_path / "s.tsv", busy_profile())
+    result = CliRunner().invoke(app, analyse_args(seg, tmp_path / "out"))
+    assert result.exit_code == 0, result.output
+    saved = read_results(tmp_path / "out" / "results.json")
+    assert saved.two_hit is not None and saved.two_hit.state == "without_mutations"
+    assert result.output.splitlines().count(two_hit_cli_line(saved)) == 1

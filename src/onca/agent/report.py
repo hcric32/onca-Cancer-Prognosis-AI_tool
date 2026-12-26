@@ -32,7 +32,7 @@ from onca.agent.grounding import (
 from onca.agent.index import build_index
 from onca.agent.model import ModelRequest, strict_json_schema
 from onca.agent.pseudonyms import Pseudonyms
-from onca.agent.summaries import AnalysisSummary, build_summary, ref_statuses
+from onca.agent.summaries import TWO_HIT_PROMPT, AnalysisSummary, build_summary, ref_statuses
 from onca.atomic import write_files
 from onca.evidence.model import EvidenceBundle, param_text
 from onca.evolution.display import (
@@ -62,6 +62,8 @@ from onca.params import PARAMS
 from onca.qc import check_table_markdown, not_run_line, purity_note_lines, verdict_line
 from onca.results import AnalysisResults
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
+from onca.two_hit_display import SECTION_HEADING as TWO_HIT_TITLE
+from onca.two_hit_display import two_hit_markdown, unescape
 from onca.type_panel_display import old_reference_comparisons, panel_markdown
 
 REPORT_MODEL = "claude-opus-5-5"
@@ -103,11 +105,12 @@ HELD_FIXED_LIMIT = (
 )
 NOT_VALIDATED_LIMIT = "Not validated: {tools}; details under Methods and in results.json."
 # Link labels for value citations that point at a part of the report, not a finding entry:
-# value-id prefix -> (link id, label, figure).
-VALUE_LINKS: dict[str, tuple[str, str, int]] = {
+# value-id prefix -> (link id, label, figure if it has one).
+VALUE_LINKS: dict[str, tuple[str, str, int | None]] = {
     "typepanel:": ("typepanel", "TCGA comparison", 8),
     "subclonal:": ("subclonal", "Subclonal evidence", 9),
     "evolution.": ("evolution", "Evolution path", 5),
+    "twohit:": ("twohit", TWO_HIT_TITLE, None),
 }
 # Fixed Onca caveat text for every QC flag a tool can emit (the two validation flags,
 # method_not_validated and input_outside_validation, are worded from validation_status).
@@ -153,7 +156,8 @@ FOOTER = (
     "Generated locally by Onca (research use only). Only pseudonymised summaries were sent to "
     "the language model; every request is recorded in the local audit log (`onca egress log`)."
 )
-REPORT_SYSTEM = """\
+REPORT_SYSTEM = (
+    """\
 You are Onca's report writer. Onca is research software that analyses a tumour's
 copy-number profile. You write for a scientist checking their own data.
 
@@ -170,7 +174,7 @@ Write the report as claims:
 - Every claim cites at least one tool reference (such as r1), value ID or glossary ID
   that supports it.
 - Every claim also cites at least one finding ID from `index`, or a value ID that starts
-  with "typepanel:", "subclonal:" or "evolution."; Onca links the claim to those findings
+  with "typepanel:", "subclonal:", "evolution." or "twohit:"; Onca links the claim to those findings
   and removes a claim that cites none.
 - Use kind "observation" for what the data show and "interpretation" for what it may
   mean; interpretations cite the glossary entries they rest on.
@@ -204,6 +208,11 @@ Formatting rules that Onca checks mechanically (a claim that breaks them is remo
   amplified, deleted or neutral, or that the genome is doubled, against the calls is removed.
 - Put a gene's, arm's or measure's value beside its own name, never beside another's.
 """
+    + TWO_HIT_PROMPT
+    + """\
+- Use `two_hit` in "summary" only, not in "direction".
+"""
+)
 
 
 class ReportError(Exception):
@@ -268,6 +277,7 @@ class ReportDocument(BaseModel):
     evolution: list[str]
     panel_title: str
     panel: list[str]
+    two_hit: list[str]
     quality: list[str]
     limits: list[str]
     checks: list[str]
@@ -573,7 +583,7 @@ def claim_links(
             label = _with_figure(entries[target].title, entries[target].figures)
         elif prefix := next((p for p in VALUE_LINKS if c.startswith(p)), None):
             target, name, fig = VALUE_LINKS[prefix]
-            label = f"{name}, Fig {fig}"
+            label = _with_figure(name, [fig] if fig is not None else [])
         elif c in titles:
             label = _with_figure(titles[c], figures_for(c))
         if label is None:
@@ -684,6 +694,7 @@ def report_document(
         evolution=evolution_markdown(results.evolution)[2:],  # without its heading
         panel_title=_panel_title(results),
         panel=panel_markdown(results),
+        two_hit=two_hit_markdown(results).splitlines(),
         quality=quality,
         limits=report_limits(results, bundle),
         checks=known_biology_checks(results),
@@ -780,7 +791,7 @@ def document_markdown(doc: ReportDocument) -> str:
     lines += [f"- {a.text}" for a in doc.assumptions] if doc.assumptions else [NO_ASSUMPTIONS]
     lines += ["", f"## {FINDINGS_TITLE}", "", *_findings_markdown(doc.findings)]
     lines += [f"## {EVOLUTION_TITLE}", "", *doc.evolution]
-    lines += [f"## {doc.panel_title}", "", *doc.panel]
+    lines += [f"## {doc.panel_title}", "", *doc.panel, *doc.two_hit, ""]
     lines += [f"## {QUALITY_TITLE}", "", *doc.quality, ""]
     lines += [f"## {LIMITS_TITLE}", ""]
     lines += [f"- {t}" for t in doc.limits] if doc.limits else [EMPTY_SECTION]
@@ -863,7 +874,7 @@ def render_html(
         no_assumptions=NO_ASSUMPTIONS,
         direction_closing=DIRECTION_CLOSING,
         evolution=_line_blocks(doc.evolution),
-        panel=_line_blocks(doc.panel),
+        panel=_line_blocks([*doc.panel, *map(unescape, doc.two_hit)]),
         quality=_line_blocks(doc.quality),
     )
 

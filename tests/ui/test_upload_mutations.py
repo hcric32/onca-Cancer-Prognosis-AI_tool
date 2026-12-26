@@ -8,10 +8,14 @@ from typing import Any
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
+from typer.testing import CliRunner
 
+from onca.cli import app
 from onca.results import read_results
 from onca.subclonal import backend
 from onca.ui.chat import stored_input
+from tests.test_analysis_two_hit import OUTSIDE_NOTE, two_hit_maf
+from tests.test_cli import analyse_args
 from tests.ui.test_analyse import finish, segments_bytes
 
 DATA = Path(__file__).parent.parent / "data"
@@ -214,3 +218,37 @@ def test_attaching_a_segments_file_keeps_the_stored_mutations(
     assert stored_input(ui_client.app.state.settings, name) is None  # type: ignore[attr-defined]
     page = ui_client.get(f"/comparison/{comparison}").text
     assert page.count('<span class="badge">attached</span>') == 1
+
+
+def test_cli_and_upload_give_the_same_block(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backend, "run_pyclone", Fake())
+    maf = two_hit_maf(tmp_path / "m.maf")
+    resp = post(
+        ui_client,
+        tmp_path,
+        ("m.maf", maf.read_bytes()),
+        assay="exome",
+        purity="0.6",
+        mutation_sample="T1",
+    )
+    assert resp.status_code == 200, resp.text
+    job = finish(ui_client, resp.json()["job"])
+    assert job.state == "done", job.error
+    name = (job.redirect or "").removeprefix("/analysis/")
+    uploaded = read_results(tmp_path / "analyses" / name / "results.json")
+
+    seg = tmp_path / "cli.tsv"
+    seg.write_bytes(segments_bytes(tmp_path))
+    out = tmp_path / "cli-out"
+    args = [*analyse_args(seg, out), "--mutations", str(maf), "--mutation-sample", "T1"]
+    result = CliRunner().invoke(app, [*args, "--assay", "exome", "--purity", "0.6"])
+    assert result.exit_code == 0, result.output
+    typed = read_results(out / "results.json")
+
+    assert uploaded.two_hit is not None
+    assert uploaded.two_hit.state == "with_mutations"
+    assert any(g.events for g in uploaded.two_hit.genes)
+    assert uploaded.two_hit == typed.two_hit
+    assert OUTSIDE_NOTE in uploaded.ingest_notes and OUTSIDE_NOTE in typed.ingest_notes

@@ -25,6 +25,7 @@ from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
 from onca.formatting import ploidy_problem, purity_problem
 from onca.genome import GenomeBuild, parse_build
+from onca.ingest.annotated import read_annotated
 from onca.ingest.formats import SampleChoiceError, load_profile
 from onca.ingest.mutations import read_mutations
 from onca.params import PARAMS, ParamError, number_text, parse_set, resolve_user_params
@@ -300,9 +301,10 @@ def _analyse_stored(
         if isinstance(exc, InputError):
             raise
         raise InputError(str(exc)) from exc
-    mutation_set = None
+    mutation_set = annotated = None
     if stored_mutations is not None:
         mutation_set = read_mutations(stored_mutations, mutation_sample, build=build)
+        annotated = read_annotated(stored_mutations, mutation_sample, build=build)
         # Keep the mutation reader's notes with the analysis notes, as the CLI does.
         profile = profile.model_copy(
             update={"ingest_notes": [*profile.ingest_notes, *mutation_set.notes]}
@@ -318,6 +320,7 @@ def _analyse_stored(
         reference=store,
         params=user_params,
         mutations=mutation_set,
+        annotated=annotated,
         assay=assay,
         user_purity=purity is not None,
     )

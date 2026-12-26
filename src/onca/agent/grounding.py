@@ -14,12 +14,17 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from onca.agent.consistency import SourceCalls, contradiction, misplaced_value
+from onca.agent.consistency import (
+    SourceCalls,
+    contradiction,
+    misplaced_value,
+    two_hit_conflict,
+)
 from onca.agent.summaries import RefStatus, Value
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
 
-RULESET_VERSION = "7"
+RULESET_VERSION = "8"
 SLOT = re.compile(r"\{([A-Za-z0-9_.:\-]+)\}")
 # "genome_state", "reference_comparison" and "caveats" stay so older report.json files load.
 Section = Literal[
@@ -146,7 +151,8 @@ DETACHED_LABEL = "timing label not next to its event"
 NO_LINK = "no link to a finding"
 CONTRADICTS = "contradicts the analysis"
 MISPLACED_VALUE = "value beside another item's name"
-LINK_VALUE_PREFIXES = ("typepanel:", "subclonal:", "evolution.")
+TYPED_ANSWER = "two-hit answer not inserted by Onca"
+LINK_VALUE_PREFIXES = ("typepanel:", "subclonal:", "evolution.", "twohit:")
 REMOVAL_REASONS = frozenset(
     {
         UNSUPPORTED_CHARACTER,
@@ -162,6 +168,7 @@ REMOVAL_REASONS = frozenset(
         NO_LINK,
         CONTRADICTS,
         MISPLACED_VALUE,
+        TYPED_ANSWER,
     }
 )
 # Shown once in a chat answer when a removed claim mentioned prognosis, treatment or similar.
@@ -257,7 +264,7 @@ class GroundingContext:
 
 def linkable(citation: str, ctx: GroundingContext) -> bool:
     """A citation that links a claim to a finding: a finding id, or a value id with a
-    typepanel/subclonal/evolution prefix."""
+    typepanel/subclonal/evolution/twohit prefix."""
     return citation in ctx.finding_ids or (
         citation in ctx.values and citation.startswith(LINK_VALUE_PREFIXES)
     )
@@ -397,6 +404,8 @@ def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None
         return MISPLACED_VALUE, vid
     if (what := contradiction(t, ctx.calls, ctx.gene_symbols, ctx.builds)) is not None:
         return CONTRADICTS, what
+    if (conflict := two_hit_conflict(t, ctx.calls)) is not None:
+        return TYPED_ANSWER if conflict[0] == "typed" else CONTRADICTS, conflict[1]
     return None
 
 

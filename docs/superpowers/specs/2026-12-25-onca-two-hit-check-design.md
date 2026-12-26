@@ -225,7 +225,8 @@ Fixed sentences, held in one wording module as `subclonal_display.py` does:
   deleted genes, the second for genes with only a hotspot label.)
 - "'Two hits' rests on Onca's deep-deletion call, which did not pass its check against GISTIC. 'Two
   hits, likely' has not been tested yet. The other answers carry no label; that does not mean they are
-  validated." *(added while building)*
+  validated." *(added while building; since the checks of 2026-12-27 the middle sentence says that
+  'two hits, likely' did not pass all of its checks)*
 - "A gene listed here is not shown to have driven this tumour. One large deletion can remove several
   neighbouring genes, and a tumour with many mutations can have hits by chance." *(added while
   building)*
@@ -248,7 +249,8 @@ warnings appear beside the block, including that deep deletions may be missed at
   subclonal test, `mutations_given is None`, would mislabel files saved this month.) The committed
   schema is regenerated, and old files must still load.
 - Chat re-runs have no mutation file: the whole block says "not recomputed", including deletions.
-- Sent to the AI model: gene names, answers, copy-number state, mutation class and label source. Not
+- Sent to the AI model: gene names, answers, copy-number state, mutation class and label source, and
+  which genes had a mutation left out by the file's FILTER, or one that Onca could not place or judge *(added 2026-12-27, agreed with Harry)*. Not
   sent: genomic positions, bases, protein change, read counts or file names. A test inspects the
   actual request for this.
 - Chat needs three small changes in `src/onca/agent/grounding.py`: `twohit:` added to

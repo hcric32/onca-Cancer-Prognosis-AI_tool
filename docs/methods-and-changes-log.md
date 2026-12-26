@@ -1437,3 +1437,35 @@ suppressors are at a hotspot or have a clean ClinVar pathogenic label; in MC3, f
 PRKN, AFDN, MRE11) never appear under the panel's name; 8,789 tumours have both PASS mutations in MC3 and an ABSOLUTE
 purity, 479 of them with over 1,000 mutations. MC3 mutations have not been compared with copy loss gene by gene (corrected the same day: they were joined with ASCAT copy number earlier, to time gains), so the proposed
 pass marks were set without seeing a result.
+
+## 2026-12-27: two-hit check, built and tested; one of five checks failed
+
+**What it does.** For each of 196 tumour suppressors, Onca says whether both copies appear to be hit, from the
+segments and an annotated MAF. Rules: `docs/superpowers/specs/2026-12-25-onca-two-hit-check-design.md`. It is in
+`results.json`, the report, the analysis page and chat. Chat's rules are now ruleset version 8: a two-hit answer must
+be inserted from the saved result, and typed two-hit claims are checked against it.
+
+**Definitions amended before the run (approved by Harry).** Counting refused tumours first showed that ABSOLUTE's
+`Modal_Total_CN` differs from the sum of its two allele columns in 128,855 of 1,520,172 segments; Onca's reader refuses
+such rows, which would have left out 7,012 of 8,265 tumours. The total is now the sum of the alleles, as in ASCAT
+files. No two-hit answer had been computed. No mark changed.
+
+**Registered result (8,265 TCGA tumours, code 5ef03c7).**
+
+| Check | Result | Mark | |
+|---|---|---|---|
+| H1 independent recount | 1,619,940 of 1,619,940 answers equal | 99.9% | pass |
+| H2 TP53 called "likely" | 70.3% (695 of 988), 30.0 points above the TP53 LOH rate in matched tumours without such a mutation | 75% and 30 points | **fail** |
+| H3 ABSOLUTE against ASCAT | kappa 0.87, and 0.85 without heavily mutated tumours | 0.70 | pass |
+| H4 LOH with a breaking mutation | 7 of 8 genes (not VHL, p 0.0014) | 6 of 8 | pass |
+| H5 silent mutations | odds ratio 0.73, upper limit 0.80 | at most 1.25 | pass |
+
+So "two hits, likely" stays **not validated**, and the page, report and chat now say it did not pass. Of the 293 tumours
+missed in H2, 207 had no TP53 LOH. The
+mutated-copy cut stays at 0.75: 0.65 would have passed H2, but choosing it after seeing that would not be a fair test.
+
+**Sent to the AI model (agreed with Harry).** The names of genes where the file's FILTER column left out a mutation
+that would have counted, and of genes with a mutation that Onca could not place or judge. Nothing else about the mutation is sent.
+
+**Correction.** MC3 mutations had been joined with ASCAT copy number before, to time gains
+(`scripts/validation/mutation_timing.py`), but without gene names or effects.

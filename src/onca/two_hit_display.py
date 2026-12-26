@@ -369,11 +369,19 @@ def _prompt(results: AnalysisResults) -> str:
 def _status_sentence() -> str:
     """What each answer's label, or its lack of one, means."""
     entry = validation_status.load_validation_status().get("two_hit.likely")
-    untested = entry is None or "not run" in entry.evidence
+    if entry is None or "not run" in entry.evidence:
+        likely = "'Two hits, likely' has not been tested yet. "
+    elif not entry.validated:  # no digit here: the chat drops a fixed sentence that holds one
+        likely = (
+            "'Two hits, likely' did not pass all of its checks: too few TCGA tumours with a "
+            "damaging mutation in one well-known gene got this answer. "
+        )
+    else:
+        likely = ""
     return (
         "'Two hits' rests on Onca's deep-deletion call, which did not pass its check against "
         "GISTIC. "
-        + ("'Two hits, likely' has not been tested yet. " if untested else "")
+        + likely
         + "The other answers carry no label; that does not mean they are validated."
     )
 

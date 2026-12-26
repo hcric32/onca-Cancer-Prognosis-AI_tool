@@ -32,8 +32,9 @@ FIXED = [
     "A gene listed here is not shown to have driven this tumour. One large deletion can remove "
     "several neighbouring genes, and a tumour with many mutations can have hits by chance.",
     "'Two hits' rests on Onca's deep-deletion call, which did not pass its check against GISTIC. "
-    "'Two hits, likely' has not been tested yet. The other answers carry no label; that does not "
-    "mean they are validated.",
+    "'Two hits, likely' did not pass all of its checks: too few TCGA tumours with a damaging "
+    "mutation in one well-known gene got this answer. The other answers carry no label; that does "
+    "not mean they are validated.",
     "Onca cannot assess diagnosis, prognosis or treatment from this.",
 ]
 CLINVAR = (
@@ -159,7 +160,7 @@ def test_clinvar_sentence_only_when_a_clinvar_label_decided() -> None:
 
 def test_shipped_status_entry() -> None:
     entry = vs.load_validation_status()["two_hit.likely"]
-    assert entry.validated is False and entry.evidence == "checks H1-H5 not run"
+    assert entry.validated is False and entry.evidence.startswith("check H2 FAILED")
     assert td.answer_status(_gene(), "exome") == "not validated"
 
 
@@ -428,12 +429,11 @@ def test_failed_input_quality_stops_validated(monkeypatch: pytest.MonkeyPatch) -
     assert _entries(r)[0]["status"] == "not validated"
 
 
-def test_not_tested_yet_is_said_only_while_true(monkeypatch: pytest.MonkeyPatch) -> None:
-    status = dict(vs.load_validation_status())
-    entry = status["two_hit.likely"].model_copy(update={"evidence": "check H2 failed"})
-    monkeypatch.setattr(vs, "load_validation_status", lambda: status | {"two_hit.likely": entry})
+def test_a_failed_check_is_not_said_once_validated(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert "'Two hits, likely' did not pass all of its checks" in _md(_gene())
+    patch_validated(monkeypatch, "two_hit.likely")
     md = _md(_gene())
-    assert "has not been tested yet" not in md
+    assert "has not been tested yet" not in md and "did not pass all of its checks" not in md
     assert "check against GISTIC. The other answers carry no label;" in md
 
 
@@ -486,3 +486,11 @@ def test_rounded_limit_never_contradicts_its_ending() -> None:
     assert _share_line(0.6, 0.5, 0.748).endswith(
         "50% to just under 75%); some appear to be normal."
     )
+
+
+def test_untested_likely_answers_say_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    status = dict(vs.load_validation_status())
+    entry = status["two_hit.likely"].model_copy(update={"evidence": "checks H1-H5 not run"})
+    for shown in (status | {"two_hit.likely": entry}, {}):
+        monkeypatch.setattr(vs, "load_validation_status", lambda shown=shown: shown)
+        assert "'Two hits, likely' has not been tested yet." in td._status_sentence()

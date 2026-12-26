@@ -445,7 +445,7 @@ def _gene_statements() -> tuple[re.Pattern[str], re.Pattern[str]]:
     of genes."""
     gene = rf"(?<![A-Za-z0-9-])(?-i:{_symbols(_suppressors())})(?![A-Za-z0-9-])"
     return re.compile(
-        rf"{gene}\s+(?:is|was|are|were)\s+(?:not\s+)?(?:"
+        rf"{gene}\s+(?:is|was|are|were|(?:has|have)\s+(?:not\s+)?been)\s+(?:not\s+)?(?:"
         r"(?P<lost>(?:fully|completely|homozygously)\s+lost)|"
         r"(?P<broken>(?:(?!(?:common|frequent|usual|typical)ly\b)\w+ly\s+)*(?:inactivated|knocked\s+out|non-?\s?functional|not\s+working)))\b",
         re.I,

@@ -174,4 +174,115 @@ and H2 and H4 do not fully separate a second hit from generally high LOH.
 Explanations of H1 differences and any dated notes go below this line. The text above it does not
 change after approval.
 
-Not run yet.
+**The five checks did not all pass: H2 failed, so "two hits, likely" stays "not validated".**
+
+Before the run, the count of refused tumours found that `Modal_Total_CN` could not be used (see the
+amendment above). With the amended definitions, approved by Harry and in commit 5ef03c7, the one used
+for the run, no tumour was refused. H1 found no
+differences, so there is nothing to explain.
+
+**H2.** 695 of 988 tumours with a breaking TP53 mutation were answered "two hits, likely": 70.3%,
+below the mark of 75%. The difference from the comparison group was 30.0 points (30.05 before
+rounding, from the run's `summary.json`), only just at the mark of 30.
+
+*Looked at after the result, so not registered.* Of the 293 not called likely, 207 had
+no TP53 LOH (H4's table) and about 86 did. So even without the mutated-copy test, at most 79% could
+have been called likely. The 86 fit that test holding them at "possible". Whether it is too strict, or
+is right about these tumours, cannot be told from this run.
+
+*Planned before the run, but without a mark.* A mutated-copy cut of 0.65 would have given 75.8%.
+Choosing it now, because it passes, would not be a fair test. When tumours were also matched on LOH elsewhere, the difference fell to 16.6 points, so much of it goes
+with generally high LOH. H4 held when matched the same way.
+
+VHL is the one H4 gene that missed its mark (p 0.0014 against 0.001): only 3 of its 94 mutated
+tumours had no LOH.
+
+The script's own report follows, unchanged.
+
+Run 2026-12-27, definitions approved in 5ef03c7, code 5ef03c7. 8265 tumours.
+
+| Check | Mark | Result | Status |
+|---|---|---|---|
+| H1 recount | at least 99.9% equal, all explained | 100.0000% of 1619940 pairs equal, 0 different; 100.0000% of 31525 pairs with a mutation; 0 tumours refused | pass |
+| H2 TP53 | at least 75% likely and 30 points above | 70.3% likely (695 of 988); where compared 70.3% against 40.3%, difference 30.0 points; 0 mutated tumours (0.0%) had no comparison group; copy number unknown in 1 mutated and 18 comparison tumours | fail |
+| H3 repeatability | kappa at least 0.70, 500 pairs, both times | all tumours: kappa 0.874 (0.863 to 0.883), 10130 pairs; without those above 1000 mutations: kappa 0.851 (0.839 to 0.863), 7217 pairs | pass |
+| H4 enrichment | 6 of 8 genes | 7 of 8 genes pass | pass |
+| H5 control | upper limit at most 1.25, 1,000 pairs | odds ratio 0.73; upper limit 0.799 usual, 0.804 resampled; 2825 pairs with a silent mutation | pass |
+
+All five pass: no.
+
+H4, gene by gene:
+
+| Gene | Odds ratio (95%) | p | Breaking: LOH / not | None: LOH / not | Passes |
+|---|---|---|---|---|---|
+| TP53 | 3.73 (3.07 to 4.52) | 5.4e-47 | 781 / 207 | 2103 / 3940 | yes |
+| RB1 | 9.32 (6.30 to 13.80) | 1.3e-41 | 201 / 38 | 2241 / 5272 | yes |
+| PTEN | 5.16 (3.73 to 7.15) | 3.0e-34 | 189 / 127 | 1535 / 5729 | yes |
+| APC | 2.30 (1.56 to 3.41) | 1.3e-06 | 147 / 172 | 1581 / 5942 | yes |
+| VHL | 6.04 (1.65 to 22.02) | 1.4e-03 | 91 / 3 | 2098 / 5650 | no |
+| NF1 | 7.34 (5.01 to 10.74) | 3.6e-32 | 108 / 83 | 1348 / 6294 | yes |
+| SMAD4 | 8.62 (3.85 to 19.28) | 4.9e-12 | 55 / 6 | 1957 / 5721 | yes |
+| BAP1 | 16.13 (6.28 to 41.40) | 7.3e-17 | 85 / 7 | 2398 / 5375 | yes |
+
+Left out:
+
+| From | Counted in | Reason and number |
+|---|---|---|
+| All checks | tumours | no PASS mutation in MC3: 854; not in MC3: 183 |
+| All checks, refused | tumours | none |
+| H2, H4, H5 | tumours | more than 1000 PASS mutations: 371; no cancer type: 0 |
+| H3 | tumours | no primary ASCAT case with QC Pass: 720; ASCAT segments refused by Onca's reader: 0 |
+| H2, mutated | tumours | copy-number state unknown: 1; no known alleles on the other autosomes: 0 |
+| H2, comparison | tumours | another PASS TP53 mutation: 1946; a filtered TP53 mutation that would have counted: 5; copy-number state unknown: 18; deleted: 22; partly deleted: 6; no known alleles on the other autosomes: 0 |
+| H3 | pairs | can't tell in either: 103; partly deleted in either: 10 |
+| H3, up to 1000 mutations | pairs | can't tell in either: 64; partly deleted in either: 9 |
+| H4, TP53 | tumours | copy-number state unknown: 22; deleted: 23; partly deleted: 6; only a ClinVar label counts the mutation: 812; no known alleles on the other autosomes: 0 |
+| H4, RB1 | tumours | copy-number state unknown: 41; deleted: 19; partly deleted: 79; only a ClinVar label counts the mutation: 3; no known alleles on the other autosomes: 0 |
+| H4, PTEN | tumours | copy-number state unknown: 34; deleted: 99; partly deleted: 122; only a ClinVar label counts the mutation: 59; no known alleles on the other autosomes: 0 |
+| H4, APC | tumours | copy-number state unknown: 39; deleted: 9; partly deleted: 4; only a ClinVar label counts the mutation: 0; no known alleles on the other autosomes: 0 |
+| H4, VHL | tumours | copy-number state unknown: 28; deleted: 6; partly deleted: 0; only a ClinVar label counts the mutation: 18; no known alleles on the other autosomes: 0 |
+| H4, NF1 | tumours | copy-number state unknown: 35; deleted: 5; partly deleted: 18; only a ClinVar label counts the mutation: 3; no known alleles on the other autosomes: 0 |
+| H4, SMAD4 | tumours | copy-number state unknown: 54; deleted: 52; partly deleted: 17; only a ClinVar label counts the mutation: 32; no known alleles on the other autosomes: 0 |
+| H4, BAP1 | tumours | copy-number state unknown: 9; deleted: 16; partly deleted: 3; only a ClinVar label counts the mutation: 1; no known alleles on the other autosomes: 0 |
+| H5 | pairs | counted mutation in the gene: 7671; copy-number state unknown: 30625; deleted: 4375; partly deleted: 2033; stratum adds no information: 1317866 |
+| Notes | see each | tumours without a PASS mutation whose other MC3 aliquot has one: 0; tumours used that have several MC3 aliquots: 0; tumours used with ABSOLUTE segments left out (no place or total): 0; ABSOLUTE segments left out in the tumours used: 0; further primary ASCAT cases of the tumours used: 0; MC3 rows with FILTER '.', empty or NA in the tumours used, not counted as PASS: 0 |
+
+Reported without a mark:
+
+| Variant | Check | Result |
+|---|---|---|
+| mutated-copy cut 0.65 | H2 | 75.8% likely (749 of 988); where compared 75.8% against 40.3%, difference 35.5 points; 0 mutated tumours (0.0%) had no comparison group; copy number unknown in 1 mutated and 18 comparison tumours |
+| mutated-copy cut 0.65 | H3 | all tumours: kappa 0.884 (0.874 to 0.894), 10130 pairs; without those above 1000 mutations: kappa 0.858 (0.844 to 0.870), 7217 pairs |
+| mutated-copy cut 0.85 | H2 | 64.8% likely (640 of 988); where compared 64.8% against 40.3%, difference 24.5 points; 0 mutated tumours (0.0%) had no comparison group; copy number unknown in 1 mutated and 18 comparison tumours |
+| mutated-copy cut 0.85 | H3 | all tumours: kappa 0.870 (0.859 to 0.880), 10130 pairs; without those above 1000 mutations: kappa 0.849 (0.838 to 0.861), 7217 pairs |
+| ClinVar-only mutations not counted | H2 | 70.3% likely (695 of 988); where compared 70.3% against 40.3%, difference 30.0 points; 0 mutated tumours (0.0%) had no comparison group; copy number unknown in 1 mutated and 18 comparison tumours |
+| ClinVar-only mutations not counted | H3 | all tumours: kappa 0.876 (0.865 to 0.887), 9032 pairs; without those above 1000 mutations: kappa 0.857 (0.844 to 0.870), 6221 pairs |
+| ClinVar-only mutations not counted | H4 | 7 of 8 genes pass |
+| ClinVar-only mutations not counted | H5 | odds ratio 0.73; upper limit 0.798 usual, 0.802 resampled; 2841 pairs with a silent mutation |
+| also split by LOH elsewhere | H2 | 70.3% likely (695 of 988); where compared 70.2% against 53.6%, difference 16.6 points; 35 mutated tumours (3.5%) had no comparison group; copy number unknown in 1 mutated and 18 comparison tumours |
+| also split by LOH elsewhere | H4 | 8 of 8 genes pass |
+
+H4 also split by LOH elsewhere:
+
+| Gene | Odds ratio (95%) | p | Breaking: LOH / not | None: LOH / not | Passes |
+|---|---|---|---|---|---|
+| TP53 | 2.61 (2.12 to 3.22) | 2.5e-21 | 781 / 207 | 2103 / 3940 | yes |
+| RB1 | 9.85 (6.40 to 15.15) | 2.0e-35 | 201 / 38 | 2241 / 5272 | yes |
+| PTEN | 11.75 (7.41 to 18.63) | 5.0e-47 | 189 / 127 | 1535 / 5729 | yes |
+| APC | 1.99 (1.31 to 3.04) | 1.2e-04 | 147 / 172 | 1581 / 5942 | yes |
+| VHL | 6.33 (1.74 to 23.06) | 8.3e-04 | 91 / 3 | 2098 / 5650 | yes |
+| NF1 | 9.32 (5.94 to 14.63) | 9.4e-29 | 108 / 83 | 1348 / 6294 | yes |
+| SMAD4 | 8.95 (3.56 to 22.52) | 4.7e-09 | 55 / 6 | 1957 / 5721 | yes |
+| BAP1 | 18.18 (6.32 to 52.31) | 6.3e-16 | 85 / 7 | 2398 / 5375 | yes |
+
+Answers over all genes and tumours (each gene's counts are in summary.json):
+
+| Answer | Pairs |
+|---|---|
+| two_hits | 4463 |
+| likely | 5869 |
+| possible | 1553 |
+| uncertain | 7003 |
+| cant_tell | 139998 |
+| one_hit | 340935 |
+| no_hit | 1120119 |

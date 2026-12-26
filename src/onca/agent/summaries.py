@@ -455,8 +455,11 @@ uncertain, one_hit, no_hit or cant_tell), its validation status, then genes with
 - Say "labelled as damaging by ClinVar" only where the gene's line says it; otherwise use that
   line's own words. Write "one parental copy of TP53 is lost", never "TP53 is lost", for a lost
   copy. One parental copy lost does not mean one copy remains; the other may be duplicated.
-- If the list says a mutation was left out, then whenever you write "no hit found" or give one
-  hit, say this gene may be affected and point to the analysis page.
+- If the list names a gene as having a mutation left out by the file's FILTER column, say so
+  whenever you give that gene's answer. That mutation was not counted: never call it a hit. For
+  no hit found or one hit, say the answer could differ if that mutation is real, and point to the
+  analysis page. Do the same for a gene with a mutation that Onca could not place or judge. Write
+  about each such gene in its own sentence.
 - Positions, DNA and protein changes and read counts are not given to you: for those, point to
   the analysis page.
 """
@@ -464,10 +467,9 @@ TWO_HIT_NOT_COMPARED = "The tumour suppressor check is not part of a comparison.
 TWO_HIT_NO_ANSWERS = "There is no answer for any gene; this does not mean that no hit was found."
 TWO_HIT_NOT_NAMED = "Every gene checked is named below; a gene not named was not checked."
 TWO_HIT_DETAIL_LEFT_OUT = "evidence is on the analysis page"
-TWO_HIT_LEFT_OUT = (
-    "For at least one gene the file has a mutation that its FILTER column left out, or that Onca "
-    "could not place or judge; the analysis page says which gene."
-)
+# Followed by gene names only, never anything about the mutation (agreed with Harry, 2026-12-27).
+TWO_HIT_FILTERED = "A mutation that would have counted was left out by the file's FILTER column, in"
+TWO_HIT_UNREADABLE = "The file has a mutation that Onca could not place or judge, in"
 TWO_HIT_POSSIBLE = (
     "possible: a copy is lost and a mutation counts, but it may not be on every remaining copy; or "
     "more than one mutation counts, and they may be on the same copy or in different cells."
@@ -593,8 +595,10 @@ def _two_hit_values(
     notes = [view["prompt"]] if view["prompt"] else []
     # The other cautions are already sent, in `quality` and `subclonal`.
     notes += [c for c in view["cautions"] if c == NOT_STATED]
-    if any(g.filtered_hit or g.unreadable_mutation for g in genes.values()):
-        notes.append(TWO_HIT_LEFT_OUT)
+    if filtered := [g.gene for g in genes.values() if g.filtered_hit]:
+        notes.append(f"{TWO_HIT_FILTERED}: {', '.join(filtered)}.")
+    if unreadable := [g.gene for g in genes.values() if g.unreadable_mutation]:
+        notes.append(f"{TWO_HIT_UNREADABLE}: {', '.join(unreadable)}.")
     notes += [TWO_HIT_X] if any(g.reason == "chromosome_x" for g in genes.values()) else []
     notes += [TWO_HIT_POSSIBLE] if statuses["possible"] else []
     notes += [TWO_HIT_UNCERTAIN] if statuses["uncertain"] else []

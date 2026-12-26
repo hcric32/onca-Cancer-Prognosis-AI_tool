@@ -223,6 +223,31 @@ def _line(gene: GeneTwoHit) -> str:
     return next(x for x in _summary(_block(gene))[0].two_hit if f": {gene.gene}" in x)
 
 
+def test_genes_with_a_filtered_or_unreadable_mutation_are_named() -> None:
+    """Harry, 2026-12-27: the model may be told the genes, and nothing else about the mutation."""
+    named = "A mutation that would have counted was left out by the file's FILTER column, in: "
+    genes = [
+        _gene("one_hit", "RB1", filtered_hit=True),
+        _gene("no_hit", "SMAD4", filtered_hit=True),
+        _gene("cant_tell", "NF1", reason="unreadable_mutation", unreadable_mutation=True),
+        _gene("no_hit", "PTEN"),
+        _gene("no_hit", "NOT_IN_PANEL", filtered_hit=True),
+    ]
+    lines = _summary(_block(*genes))[0].two_hit
+    assert f"{named}RB1, SMAD4." in lines
+    assert f"{summaries.TWO_HIT_UNREADABLE}: NF1." in lines
+    assert "NOT_IN_PANEL" not in "\n".join(lines)
+    plain = "\n".join(_summary(_block(_gene("no_hit", "PTEN")))[0].two_hit)
+    assert named not in plain and summaries.TWO_HIT_UNREADABLE not in plain
+
+
+def test_a_filtered_mutation_can_be_said(tmp_path: Path) -> None:
+    genes = [*_one_of_each(), _gene("no_hit", "SMAD4", filtered_hit=True)]
+    said = "A mutation in SMAD4 was left out by the file's FILTER column and was not counted."
+    turn = _ask(tmp_path, said, "twohit:count:no_hit", genes=genes)
+    assert [c.text for c in turn.claims] == [said]
+
+
 def test_evidence_says_why_an_answer_is_not_stronger() -> None:
     many, normal = "more than one counted mutation", "some remaining copies appear normal"
     outside = "outside the part where a copy is lost"
@@ -267,8 +292,12 @@ def test_the_prompt_states_the_limits() -> None:
         'Say "labelled as damaging by ClinVar" only where the gene\'s line says it; otherwise use '
         "that line's own words.",
         '"one parental copy of TP53 is lost"',
-        'If the list says a mutation was left out, then whenever you write "no hit found" or give '
-        "one hit, say this gene may be affected and point to the analysis page.",
+        "If the list names a gene as having a mutation left out by the file's FILTER column, say "
+        "so whenever you give that gene's answer. That mutation was not counted: never "
+        "call it a hit. For no hit found or one hit, say the answer could differ if that mutation "
+        "is real, and point to the analysis page.",
+        "Do the same for a gene with a mutation that Onca could not place or judge. Write about "
+        "each such gene in its own sentence.",
         "One parental copy lost does not mean one copy remains; the other may be duplicated.",
     ):
         assert said in rules, said
@@ -509,6 +538,7 @@ def test_a_typed_answer_key_is_removed(key: str, text: str) -> None:
         "TP53 is called {twohit:TP53}, which fits biallelic loss.",
         "BAP1 is inactivated.",
         "BAP1 was probably inactivated.",
+        "BAP1 has been inactivated.",
         "BAP1 is knocked out.",
         "BAP1 is non-functional.",
         "BAP1 is not working.",
@@ -556,6 +586,7 @@ def test_a_typed_claim_that_both_copies_are_hit_is_removed(text: str) -> None:
         "BAP1 was not checked for biallelic loss.",
         "This does not prove that no working copy of TP53 remains.",
         "RB1 is not fully inactivated.",
+        "RB1 has not been inactivated.",
         "RB1 has one hit.",
         "BAP1 has at least one hit.",
         "Onca cannot tell whether BAP1 has one hit.",

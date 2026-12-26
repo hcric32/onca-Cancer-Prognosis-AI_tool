@@ -1,6 +1,6 @@
 # Two-hit check on whole genomes outside TCGA: checks V1-V5
 
-**Definitions and marks approved by Harry on 2026-12-27**, before the run, as they stood at commit 0967eb4.
+**Definitions approved by Harry on 2026-12-27**, with their marks, before the run, as they stood at commit 0967eb4.
 
 Question: when a tumour has a breaking TP53 mutation and only one TP53 copy left, is Onca right to say
 "two hits, likely"?
@@ -114,3 +114,7 @@ always-"likely" rule has a difference of 0 and fails.
 ## Results
 
 Not run.
+
+**Note, 2026-12-27, before the run.** Testing the script showed that 64 of 80 gives a lower limit of 69.96%,
+just under the 70% mark. So with 80 tumours V2 needs 65 (81.3%), and a true rate of 70% would pass about 2
+times in 100, not 3. The marks are unchanged.

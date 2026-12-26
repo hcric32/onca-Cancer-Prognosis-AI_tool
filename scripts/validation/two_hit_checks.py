@@ -180,12 +180,14 @@ def kappa(both_no: float, only_second: float, only_first: float, both_yes: float
     return ((both_no + both_yes) / n - chance) / (1 - chance) if chance < 1 else math.nan
 
 
-def resampled_limits(n: int, statistic: Callable[[np.ndarray], float]) -> tuple[float, float, int]:
+def resampled_limits(
+    n: int, statistic: Callable[[np.ndarray], float], seed: int = SEED
+) -> tuple[float, float, int]:
     """(low, high, resamples with no value). ``statistic`` gets how often each of the n tumours
     was drawn."""
     if n == 0:
         return math.nan, math.nan, RESAMPLES
-    rng = np.random.default_rng(SEED)
+    rng = np.random.default_rng(seed)
     drawn = np.array(
         [statistic(np.bincount(rng.integers(0, n, n), minlength=n)) for _ in range(RESAMPLES)]
     )
@@ -1189,7 +1191,7 @@ def _definitions(text: bytes) -> str:
     return re.split(r"^## Results[ \t]*$", whole, maxsplit=1, flags=re.MULTILINE)[0]
 
 
-def approved_commit(commit: str, root: Path) -> str:
+def approved_commit(commit: str, root: Path, definitions: str = DEFINITIONS) -> str:
     """The full hash of the approved commit, or a refusal."""
     name = f"{commit}^{{commit}}"
     found = _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", name)
@@ -1198,22 +1200,22 @@ def approved_commit(commit: str, root: Path) -> str:
     full = found.stdout.decode().strip()
     if _git(root, "merge-base", "--is-ancestor", full, "HEAD").returncode:
         raise SystemExit("Refused: the approved commit is not in the current history.")
-    then = _git(root, "show", f"{full}:{DEFINITIONS}")
+    then = _git(root, "show", f"{full}:{definitions}")
     if then.returncode:
-        raise SystemExit(f"Refused: the approved commit does not contain {DEFINITIONS}.")
+        raise SystemExit(f"Refused: the approved commit does not contain {definitions}.")
     approved = _definitions(then.stdout)
     if not re.search(r"^\*\*Definitions approved by Harry on 20\d", approved, re.MULTILINE):
-        raise SystemExit(f"Refused: {DEFINITIONS} does not state Harry's approval in that commit.")
+        raise SystemExit(f"Refused: {definitions} does not state Harry's approval in that commit.")
     if re.search(r"\bneeds?\s+Harry's\s+approval", approved, re.IGNORECASE):
-        raise SystemExit(f"Refused: {DEFINITIONS} says in that commit that approval is needed.")
-    later = _git(root, "log", "--format=%H", f"{full}..HEAD", "--", DEFINITIONS)
+        raise SystemExit(f"Refused: {definitions} says in that commit that approval is needed.")
+    later = _git(root, "log", "--format=%H", f"{full}..HEAD", "--", definitions)
     versions = [
-        _git(root, "show", f"{c}:{DEFINITIONS}").stdout for c in later.stdout.decode().split()
+        _git(root, "show", f"{c}:{definitions}").stdout for c in later.stdout.decode().split()
     ]
-    file = root / DEFINITIONS
+    file = root / definitions
     versions.append(file.read_bytes() if file.exists() else b"")
     if later.returncode or any(_definitions(v) != approved for v in versions):
-        raise SystemExit(f"Refused: {DEFINITIONS} has changed since the approved commit.")
+        raise SystemExit(f"Refused: {definitions} has changed since the approved commit.")
     return full
 
 

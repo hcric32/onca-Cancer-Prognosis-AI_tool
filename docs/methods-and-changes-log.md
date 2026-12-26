@@ -1494,3 +1494,18 @@ often than other SNVs on the same segment (100% against 89.2%). An unmarked tabl
 Harry confirmed the label the same day: "two hits, likely" is now shown as validated only for a breaking TP53 mutation
 with one TP53 copy left, in whole genomes with ASCAT-format input. Onca cannot tell consensus copy number from a single
 caller's, so the page, report and chat say that a single caller was not tested. Details: `docs/validation/two-hit-checks-pcawg.md`.
+
+## 2026-12-27 (later): drafts only, no change to Onca (local branch `order-and-labels-drafts`)
+
+- **GitHub's tests on f9b5c22 passed** (about 32 minutes).
+- **Order of gains without doubling, decided by Harry:** an order only with whole-genome mutations; pairs compared, with
+  "can't be separated" as an answer; both arms of a chromosome timed together with the assumption stated; no order
+  without a matched normal; orders hidden if T1, T2 or T3 fails. Draft design
+  `docs/superpowers/specs/2026-12-27-onca-order-without-doubling-design.md`, reviewed by a builder check and the
+  science adviser and corrected. Not yet approved as a whole.
+- **Input counts (no timing run):** 1,310 non-doubled PCAWG tumours not failing QC; 1,916 arms at 2:1 or 2:0 with 20+ SNVs
+  and nrpcc 5+, in 657 tumours; 360 tumours have two or more such gains once whole chromosomes are merged.
+- **Splitting the "validated" label:** agreed by Harry, to be done before the order feature. The design is a draft
+  (`2026-12-27-onca-validation-labels-design.md`); no label has changed.
+- **Also drafted:** proposed marks (`docs/validation/order-of-gains-checks.md`, not registered), an expert brief, release
+  readiness, and a scoping note for primary against relapse.

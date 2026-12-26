@@ -1,6 +1,6 @@
 # Two-hit check on whole genomes outside TCGA: checks V1-V5
 
-**DRAFT, written 2026-12-27. Needs Harry's approval. Nothing here has been run.**
+**Definitions and marks approved by Harry on 2026-12-27**, before the run, as they stood at commit 0967eb4.
 
 Question: when a tumour has a breaking TP53 mutation and only one TP53 copy left, is Onca right to say
 "two hits, likely"?

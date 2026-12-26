@@ -241,6 +241,14 @@ def test_genes_with_a_filtered_or_unreadable_mutation_are_named() -> None:
     assert named not in plain and summaries.TWO_HIT_UNREADABLE not in plain
 
 
+def test_the_model_is_told_what_validated_covers() -> None:
+    gene = _gene(copies_left=1.0, segment_cn=[(1.0, 0.0)])
+    lines = _summary(_block(gene, assay="wgs"))[0].two_hit
+    assert any(x.startswith("likely, validated: TP53") for x in lines)
+    assert summaries.TWO_HIT_NARROW in lines
+    assert summaries.TWO_HIT_NARROW not in _summary(_block(gene))[0].two_hit
+
+
 def test_a_filtered_mutation_can_be_said(tmp_path: Path) -> None:
     genes = [*_one_of_each(), _gene("no_hit", "SMAD4", filtered_hit=True)]
     said = "A mutation in SMAD4 was left out by the file's FILTER column and was not counted."

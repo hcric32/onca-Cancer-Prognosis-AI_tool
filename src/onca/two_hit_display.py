@@ -70,6 +70,17 @@ _FIXED = (
 _SCOPE = "Onca cannot assess diagnosis, prognosis or treatment from this."
 # "Two hits, likely" rests on an allele-specific array check (design section 10).
 _ARRAY_FORMATS = ("ascat", "gdc_ascat")
+# The one case that passed its checks (docs/validation/two-hit-checks-pcawg.md, V1-V4): a breaking
+# TP53 mutation with one TP53 copy left, in a whole genome.
+NARROW_KEY = "two_hit.likely.tp53_one_copy_wgs"
+NARROW_GENE = "TP53"
+ONE_COPY = 1.5  # total copy number below this: one copy left
+NARROW = (
+    "'Two hits, likely' is marked validated only for a breaking TP53 mutation with one copy of "
+    "TP53 left, in whole-genome data. There it passed later checks, on copy number agreed by several "
+    "programs; copy number from a single program was not tested. 'Validated' means that the answer "
+    "fits known TP53 patterns, not that both copies are proven hit."
+)
 FOLD_ABOVE = 25  # a longer list of genes starts folded
 
 ANSWER_WORDS: dict[Answer, str] = {
@@ -164,13 +175,19 @@ def answer_status(gene: GeneTwoHit, assay: str, *, outside: bool = False) -> str
     analysis is outside the validated settings or input (see `_outside`)."""
     if gene.answer not in ("two_hits", "likely"):
         return ""
+    narrow = (
+        assay == "wgs"
+        and gene.gene == NARROW_GENE
+        and bool(gene.segment_cn)
+        and all(total < ONE_COPY for total, _ in gene.segment_cn)
+        and feature_validated(NARROW_KEY)
+    )
     # "Two hits" rests on the deep-deletion call, which failed its own check.
     validated = (
         gene.answer == "likely"
         and gene.copy_state == "copy_lost"
-        and assay == "exome"
         and not outside
-        and feature_validated("two_hit.likely")
+        and (narrow or (assay == "exome" and feature_validated("two_hit.likely")))
         and any(
             e.mutated_share_high is not None and any(r.label == "breaking" for r in e.rows)
             for e in _deciding(gene)
@@ -455,6 +472,7 @@ def block_view(results: AnalysisResults) -> dict[str, object]:
         return [_group(answer, reason, [gene_view(g) for g in found])] if found else []
 
     fixed = [*(s.format(n=len(block.genes)) for s in _FIXED), _status_sentence()]
+    fixed += [NARROW] if feature_validated(NARROW_KEY) else []
     if any(_clinvar_decided(g) for g in block.genes):
         fixed.append(CLINVAR_CAUTION)
     fixed.append(_SCOPE)

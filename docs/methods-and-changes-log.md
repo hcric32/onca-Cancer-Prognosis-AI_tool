@@ -1488,4 +1488,6 @@ tumours with LOH, 89% were called likely. Details: `docs/validation/two-hit-chec
 breaking TP53 mutation and one TP53 copy left, 79 of 79 were called "two hits, likely"; LOH was strongly linked to the
 mutation (odds ratio 46, matched on cancer type and LOH elsewhere); TP53's mutation passed the mutated-copy test more
 often than other SNVs on the same segment (100% against 89.2%). An unmarked table had a script fault, since corrected.
-The label is unchanged until Harry confirms. Details: `docs/validation/two-hit-checks-pcawg.md`.
+Harry confirmed the label the same day: "two hits, likely" is now shown as validated only for a breaking TP53 mutation
+with one TP53 copy left, in whole genomes with ASCAT-format input. Onca cannot tell consensus copy number from a single
+caller's, so the page, report and chat say that a single caller was not tested. Details: `docs/validation/two-hit-checks-pcawg.md`.

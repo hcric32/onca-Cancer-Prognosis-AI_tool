@@ -113,7 +113,8 @@ always-"likely" rule has a difference of 0 and fails.
 
 ## Results
 
-**V1-V4 all passed in the registered run (2026-12-27).** The label has not been changed: Harry confirms first.
+**V1-V4 all passed in the registered run (2026-12-27).** Harry confirmed the
+narrow TP53 label the same day.
 
 Run 2026-12-27, definitions approved in 6cbb92b, code 6cbb92b. 1740 tumours. Left out: grey-listed: 48; no usable mutation: 0; over 75000 PASS mutations: 42.
 

@@ -470,10 +470,10 @@ TWO_HIT_DETAIL_LEFT_OUT = "evidence is on the analysis page"
 # The page's own sentence names the gene, and a fixed sentence with a digit is not sent.
 TWO_HIT_NARROW = (
     "Where a line says validated, that covers only a breaking mutation of that gene with one copy "
-    "left, in whole-genome data. It passed its checks on copy number agreed by several "
-    "programs; copy number from a single program was not tested. Validated means the answer fits known "
-    "patterns, not that both copies are proven hit. Say this whenever you call the "
-    "answer validated."
+    "left, in whole-genome data. It passed its checks on copy number agreed by several programs; "
+    "copy number from a single program was not tested. With one copy left the mutated-copy test "
+    "rarely says no. Validated means the answer fits known patterns, not that both copies are "
+    "proven hit. Say this whenever you call the answer validated."
 )
 # Followed by gene names only, never anything about the mutation (agreed with Harry, 2026-12-27).
 TWO_HIT_FILTERED = "A mutation that would have counted was left out by the file's FILTER column, in"

@@ -77,10 +77,15 @@ NARROW_GENE = "TP53"
 ONE_COPY = 1.5  # total copy number below this: one copy left
 NARROW = (
     "'Two hits, likely' is marked validated only for a breaking TP53 mutation with one copy of "
-    "TP53 left, in whole-genome data. There it passed later checks, on copy number agreed by several "
-    "programs; copy number from a single program was not tested. 'Validated' means that the answer "
-    "fits known TP53 patterns, not that both copies are proven hit."
+    "TP53 left, in whole-genome data, where the mutated-copy test could be run. There it passed "
+    "later checks, on copy number agreed by several programs; copy number from a single program "
+    "was not tested. All 79 such tumours got this answer, but the mutated-copy test rarely says no "
+    "with one copy left: about 89% of other mutations on the same segments passed it too. "
+    "'Validated' means that the answer fits known TP53 patterns, not that both copies are proven "
+    "hit."
 )
+# Beside a short "validated" label, where the full sentences are not shown.
+NARROW_SHORT = "validated for TP53 in whole genomes only, with limits; see the full check"
 FOLD_ABOVE = 25  # a longer list of genes starts folded
 
 ANSWER_WORDS: dict[Answer, str] = {
@@ -570,5 +575,8 @@ def cli_line(results: AnalysisResults) -> str:
         elif kinds:
             note = f" ({status.count('validated')} of {len(genes)} validated)"
         parts.append(f"{words} {len(genes)}{note}")
+    likely = [g for g in block.genes if g.answer == "likely"]
+    if any(answer_status(g, block.assay, outside=outside) == "validated" for g in likely):
+        parts.append(NARROW_SHORT)
     prompt = _prompt(results)
     return CLI_PREFIX + "; ".join(parts) + (f". {prompt}" if prompt else "")

@@ -113,6 +113,10 @@ always-"likely" rule has a difference of 0 and fails.
 
 ## Results
 
+**Note, 2026-12-27, before the run.** Testing the script showed that 64 of 80 gives a lower limit of 69.95%,
+just under the 70% mark. So with 80 tumours V2 needs 65 (81.3%), and a true rate of 70% would pass about 2
+times in 100, not 3. The marks are unchanged.
+
 **V1-V4 all passed in the registered run (2026-12-27).** Harry confirmed the
 narrow TP53 label the same day.
 
@@ -136,18 +140,22 @@ All four pass: yes.
   segments passed it too. So V2 alone says little, and V4's gap (10.8 points) is real but small.
 - V3: the link is strong, also when matched on purity thirds (odds ratio 43). Without pancreatic cancers only
   77 mutated tumours lie in informative strata, below the minimum of 100, with an odds ratio of 93.
-- H2's own figure is 93.5% here, against 70.3% on TCGA, because 94.1% of the mutated tumours had LOH, against
-  79%. The cancer types and the copy-number method both differ, so the two cannot be compared directly.
+- H2's own figure is 93.5% here, against 70.3% on TCGA, partly because more mutated tumours
+  had LOH (94.1% against 79%), and partly because more of those with LOH were called likely (99% against 89%). The cancer types and the copy-number method both differ, so the two cannot be compared directly.
   PCAWG's copy number may also have used some of these mutations.
 - Two copies left (74 tumours): 98.6% likely, but a mutation on one copy only would pass about 60% of the time, so
   this is not evidence. Three or more (20): all likely, where such a mutation would pass about 2% of the time.
+
+**Other results without a mark.** V2 was 100% in every cancer type, below 30 reads (27 tumours) and from 30 reads
+(52), with cuts of 0.65 and 0.85, and without pancreatic cancers (50 of 50). V4's difference was 32.5 points with two
+copies left and 61.6 with three or more. Of the 11 tumours without LOH, 1 has a second counted mutation and in 2
+the reads suggest that most copies are mutated.
+
+**Commits.** Harry approved the definitions as at 0967eb4, recorded in 3ba3bbb. The run used 6cbb92b, which adds only
+script fixes, the note above and a corrected title ("V1-V4", not "V1-V5"); no definition or mark differs.
 
 **Correction, same day.** The script's unmarked table for the other seven genes read TP53's answer instead of
 each gene's own, and gave rates such as 0 of 35 for VHL. This was a script fault, not Onca's. It was fixed, with a test, and the
 data were run again: V1-V4 were identical. Corrected, still without a mark: VHL 35 of 35, RB1 9 of 9, APC 10 of 10,
 BAP1 8 of 8, NF1 2 of 2, SMAD4 32 of 34, PTEN 19 of 21. The first output is kept in `summary.json` and the
 corrected table in `other_genes_corrected.json`.
-
-**Note, 2026-12-27, before the run.** Testing the script showed that 64 of 80 gives a lower limit of 69.96%,
-just under the 70% mark. So with 80 tumours V2 needs 65 (81.3%), and a true rate of 70% would pass about 2
-times in 100, not 3. The marks are unchanged.

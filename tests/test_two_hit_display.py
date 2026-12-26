@@ -192,6 +192,8 @@ def test_validated_for_the_one_case_that_passed() -> None:
         assert td.answer_status(gene, assay) == "not validated"
     assert td.answer_status(_one_copy(), "wgs", outside=True) == "not validated"
     assert _entries(_with(_one_copy(), assay="wgs"))[0]["status"] == "validated"
+    assert td.NARROW_SHORT in td.cli_line(_with(_one_copy(), assay="wgs"))
+    assert td.NARROW_SHORT not in td.cli_line(_with(_one_copy()))
     other = _with(_one_copy(), assay="wgs", source_format="generic")
     assert _entries(other)[0]["status"] == "not validated"
 

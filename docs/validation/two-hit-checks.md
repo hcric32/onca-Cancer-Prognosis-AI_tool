@@ -11,6 +11,15 @@ claim narrower: the 500-pair minimum in H3, the "more than half left out" rule i
 pass both with and without heavily mutated tumours, the limit on refused tumours in H1, and keeping answers that rest on a ClinVar label
 "not validated".
 
+**Amended, and the amendment approved by Harry, on 2026-12-27, before the run and before any two-hit
+answer was computed.** The definitions first approved (commit 797a0e7) took the total from
+`Modal_Total_CN`. The count of refused tumours, made first, showed that this is a separate estimate,
+capped at 7, that often differs from the sum of the two alleles: in 128,855 of 1,520,172 segments
+(3.5% of the autosomes in the average tumour). Onca's reader refuses such rows, so 7,012 of 8,265
+tumours would have been left out. The total is now the sum of the two alleles, as in ASCAT files;
+with it none is refused. In 3,109 segments the sum is 0 but `Modal_Total_CN` is not: these now count
+as deleted. In 4,515 the sum is above 0 but `Modal_Total_CN` is 0: these now do not. No mark changed.
+
 MC3 mutations were joined with ASCAT copy number earlier, to time gains, without gene names or
 effects (`scripts/validation/mutation_timing.py`). No gene-level comparison of mutations with copy
 loss had been made when this was written, so no two-hit result had been seen. Nothing here changes
@@ -21,7 +30,7 @@ after the run; a mistake found later is added as a dated note, and both results 
 | Data | File, under `ONCA_DATA_DIR` |
 |---|---|
 | Mutations | `validation/mc3/mc3.v0.2.8.PUBLIC.maf.gz` (GRCh37, exome) |
-| Copy number and purity, main | ABSOLUTE: `validation/pancanatlas/TCGA_mastercalls.abs_segtabs.fixed.txt` (`Modal_HSCN_1`, `Modal_HSCN_2`, `Modal_Total_CN`) and `TCGA_mastercalls.abs_tables_JSedit.fixed.txt` |
+| Copy number and purity, main | ABSOLUTE: `validation/pancanatlas/TCGA_mastercalls.abs_segtabs.fixed.txt` (`Modal_HSCN_1`, `Modal_HSCN_2`; the total is their sum) and `TCGA_mastercalls.abs_tables_JSedit.fixed.txt` |
 | Copy number and purity, second (H3 only) | ASCAT: `reference/raw/ascat_tcga_hg19` |
 | Cancer type | `Type` in `validation/pancanatlas/PANCAN_ArmCallsAndAneuploidyScore_092817.txt` |
 
@@ -37,7 +46,7 @@ after the run; a mistake found later is added as a dated note, and both results 
 - ASCAT cases for H3: QC "Pass", matched by patient, with ASCAT's own purity.
   Only primary tumours (barcode type 01) are used. If a patient has several, the first by barcode
   order is taken.
-- ABSOLUTE segments without a position or a total copy number are left out for both programs, and
+- ABSOLUTE segments without a position or both allele copy numbers are left out for both programs, and
   counted, because Onca's input cannot hold them. The number of tumours affected, and H2's unknown
   pairs in each group, are reported.
 - Tumours Onca's readers refuse are left out of every check, and counted by reason. Any refusal keeps

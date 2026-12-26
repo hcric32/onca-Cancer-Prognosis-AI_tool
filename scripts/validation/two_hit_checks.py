@@ -901,13 +901,16 @@ def read_mc3(path: Path, wanted: set[str]) -> tuple[list[str], dict[str, Aliquot
 def read_absolute_segments(
     path: Path, wanted: set[str]
 ) -> tuple[dict[str, pd.DataFrame], dict[str, int]]:
-    """(segments by sample, segments left out by sample for want of a place or a total)."""
+    """(segments by sample, segments left out by sample for want of a place or a total).
+
+    The total is the sum of the two alleles, as in ASCAT files. ABSOLUTE's own Modal_Total_CN is a
+    separate estimate, capped at 7, that often differs from it.
+    """
     use = {
         "Sample": "sample",
         "Chromosome": "chromosome",
         "Start": "start",
         "End": "end",
-        "Modal_Total_CN": "total",
         "Modal_HSCN_1": "hscn1",
         "Modal_HSCN_2": "hscn2",
     }
@@ -917,8 +920,9 @@ def read_absolute_segments(
     ):
         parts.append(chunk[chunk["Sample"].astype(str).str[:15].isin(wanted)])
     table = pd.concat(parts, ignore_index=True).rename(columns=use)
-    for column in ("start", "end", "total", "hscn1", "hscn2"):
+    for column in ("start", "end", "hscn1", "hscn2"):
         table[column] = pd.to_numeric(table[column], errors="coerce")
+    table["total"] = table["hscn1"] + table["hscn2"]
     complete = table[["chromosome", "start", "end", "total"]].notna().all(axis=1)
     dropped = table.loc[~complete, "sample"].str[:15].value_counts().to_dict()
     table = table[complete].astype({"start": "int64", "end": "int64"})

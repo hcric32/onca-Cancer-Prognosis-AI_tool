@@ -857,6 +857,23 @@ def write_inputs(n: int) -> None:
         pd.DataFrame(rows).to_csv(out, sep="\t", index=False)
 
 
+def test_absolute_total_is_the_sum_of_the_alleles(tmp_path: Path) -> None:
+    """ABSOLUTE's own total is a separate estimate, capped at 7, that may not equal the sum."""
+    file = tmp_path / "segments.txt"
+    rows = [
+        ("TCGA-AA-0001-01", "1", 1, 100, 1, 7, 7),  # capped
+        ("TCGA-AA-0001-01", "1", 101, 200, 0, 0, 1),
+        ("TCGA-AA-0001-01", "1", 201, 300, 1, 1, None),
+        ("TCGA-AA-0001-01", "1", 301, 400, 1, None, 2),  # no sum: left out
+    ]
+    columns = ["Sample", "Chromosome", "Start", "End"]
+    columns += ["Modal_HSCN_1", "Modal_HSCN_2", "Modal_Total_CN"]
+    pd.DataFrame(rows, columns=columns).to_csv(file, sep="\t", index=False)
+    found, dropped = m.read_absolute_segments(file, {"TCGA-AA-0001-01"})
+    assert found["TCGA-AA-0001-01"]["total"].tolist() == [8, 0, 2]
+    assert dropped == {"TCGA-AA-0001-01": 1}
+
+
 @pytest.fixture
 def run(repo, monkeypatch, tmp_path):
     monkeypatch.setenv("ONCA_DATA_DIR", str(tmp_path / "data"))

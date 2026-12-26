@@ -1,4 +1,4 @@
-# Two-hit check on whole genomes outside TCGA: checks V1-V5
+# Two-hit check on whole genomes outside TCGA: checks V1-V4
 
 **Definitions approved by Harry on 2026-12-27**, with their marks, before the run, as they stood at commit 0967eb4.
 

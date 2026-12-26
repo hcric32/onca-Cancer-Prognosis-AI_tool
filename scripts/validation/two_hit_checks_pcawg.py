@@ -68,22 +68,35 @@ def read_maf(
     lines: Iterable[str], wanted: set[str]
 ) -> tuple[list[str], dict[str, list[list[str]]], dict[str, list[Snv]], Counter[str]]:
     """(columns, rows that could matter to a panel gene, SNVs on TP53's chromosome, rows per
-    tumour). The first row Onca can read is kept too, as in the TCGA script."""
+    tumour). The first row with a gene and an effect Onca knows is kept too, as in the TCGA
+    script. A row without a gene name matters only inside a panel suppressor."""
     text = iter(lines)
     names = [RENAMED.get(n, n) for n in next(text).rstrip("\r\n").split("\t")]
     columns = [c for c in tcga.MAF_COLUMNS if c in names]
     at = [names.index(c) for c in columns]
-    i_name, i_chrom, i_start, i_effect, i_kind, i_sample, i_alt, i_ref = (
+    i_name, i_chrom, i_start, i_effect, i_kind, i_sample, i_alt, i_ref, i_ref_base = (
         names.index(c)
         for c in (
             *("Hugo_Symbol", "Chromosome", "Start_Position", "Variant_Classification"),
             *("Variant_Type", "Tumor_Sample_Barcode", "t_alt_count", "t_ref_count"),
+            "Reference_Allele",
         )
     )
     chromosome = next(g.chromosome for g in ALL_PANEL if g.gene == GENE)
     rows: dict[str, list[list[str]]] = defaultdict(list)
     snvs: dict[str, list[Snv]] = defaultdict(list)
     count: Counter[str] = Counter()
+    places: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    for g in tcga.PANEL:
+        places[g.chromosome].append((g.start - reader.FLANK, g.end + reader.FLANK))
+
+    def inside(f: Sequence[str]) -> bool:
+        start = reader._whole_number(f[i_start])
+        if start is None:
+            return True  # Onca's reader decides
+        end = start + len(f[i_ref_base])
+        return any(a <= end and start <= b for a, b in places.get(_strip_chr(f[i_chrom]), ()))
+
     seen: dict[str, bool] = {}
     judged: set[str] = set()
     for line in text:
@@ -95,10 +108,13 @@ def read_maf(
         symbol = f[i_name].strip()
         if (matters := seen.get(symbol)) is None:
             matters = seen[symbol] = tcga._could_matter(symbol)
-        if not matters and sample not in judged and f[i_effect].strip() in reader._RECOGNISED:
-            matters = symbol.lower() not in reader._NO_SYMBOL
-        if matters:
+        nameless = symbol.lower() in reader._NO_SYMBOL
+        witness = (
+            sample not in judged and not nameless and f[i_effect].strip() in reader._RECOGNISED
+        )
+        if witness:
             judged.add(sample)
+        if witness or (matters and (not nameless or inside(f))):
             rows[sample].append([f[i] for i in at])
         if f[i_kind] == "SNP" and _strip_chr(f[i_chrom]) == chromosome:
             alt, ref = reader._whole_number(f[i_alt]), reader._whole_number(f[i_ref])
@@ -358,6 +374,21 @@ def check_v4(cases: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     return {"status": status, **r}
 
 
+def h2_figure(cases: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """H2's own share, where a partly deleted gene is not "likely", and its ceiling."""
+    views = [c["views"][GENE] for c in cases]
+    known = [v for v in views if v["breaking"] and v["state"] != "unknown"]
+    lost = [v for v in known if v["state"] == "copy_lost"]
+    likely = sum(v["answer"] == "likely" for v in lost)
+    n = len(known)
+    return {
+        "tumours": n,
+        "likely": likely,
+        "share": likely / n if n else math.nan,
+        "ceiling_with_loh": len(lost) / n if n else math.nan,
+    }
+
+
 def without_a_mark(cases: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     group, _ = one_copy_group(cases)
     mutated = [c for c in cases if c["views"][GENE]["breaking"]]
@@ -404,8 +435,17 @@ def without_a_mark(cases: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 
     no_pancreas = [c for c in cases if c["type"] != "Panc-AdenoCa"]
     return {
-        "h2_figure": _share(known),
-        "ceiling_share_with_loh": len(lost) / len(known) if known else math.nan,
+        "h2_figure": h2_figure(cases),
+        "v3_mutated_left_out": dict(
+            Counter(
+                "no known alleles elsewhere"
+                if math.isnan(c["loh_elsewhere"])
+                else c["views"][GENE]["state"]
+                for c in mutated
+                if math.isnan(c["loh_elsewhere"])
+                or c["views"][GENE]["state"] not in ("copy_lost", "no_copy_lost")
+            )
+        ),
         "two_copies_left": copies(True),
         "three_or_more_copies_left": copies(False),
         "other_genes": {
@@ -498,6 +538,7 @@ def markdown(s: Mapping[str, Any]) -> str:
             v4["status"],
         ),
     ]
+    h2 = s["without_a_mark"]["h2_figure"]
     left = "; ".join(f"{k}: {v}" for k, v in (s["left_out"] | s["refused"]).items())
     return "\n".join(
         [
@@ -505,6 +546,10 @@ def markdown(s: Mapping[str, Any]) -> str:
             f"{s['head'][:7]}. {s['tumours']} tumours. Left out: {left}.",
             "",
             *tcga._rows(("Check", "Result", "Status"), rows),
+            f"Beside V2, H2's own figure here: {pct(h2['share'])} of all "
+            f"{h2['tumours']} tumours with a "
+            f"breaking TP53 mutation were answered likely; {pct(h2['ceiling_with_loh'])} had LOH.",
+            "",
             f"V2 left out: {'; '.join(f'{k}: {v}' for k, v in v2['left_out'].items())}.",
             "",
             f"All four pass: {'yes' if s['all_pass'] else 'no'}.",

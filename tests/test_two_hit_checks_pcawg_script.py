@@ -137,6 +137,30 @@ def test_read_maf_renames_positions_and_counts_every_row() -> None:
     assert snvs == {"a": [m.Snv(7577000, 9, 11), m.Snv(100, 3, 7)]} and count == {"a": 4}
 
 
+def test_read_maf_keeps_a_readable_row_and_few_nameless_ones() -> None:
+    gene = tcga.PANEL[tcga.INDEX["TP53"]]
+    names = ["Hugo_Symbol", "Chromosome", "Start_position", "End_position"]
+    names += ["Variant_Classification", "Variant_Type", "Reference_Allele", "Tumor_Seq_Allele2"]
+    names += ["Tumor_Sample_Barcode", "t_alt_count", "t_ref_count"]
+
+    def row(symbol: str, at: int, effect: str) -> str:
+        return "\t".join([symbol, "17", *[str(at)] * 2, effect, "SNP", "G", "A", "a", "9", "9"])
+
+    rows = [
+        row("Unknown", 100, "IGR"),
+        row("Unknown", gene.start + 1, "IGR"),
+        row("ZZZ9", 200, "Intron"),
+        row("ZZZ9", 300, "Intron"),
+    ]
+    _, kept, _, count = m.read_maf(["\t".join(names), *rows], {"a"})
+    assert [r[0] for r in kept["a"]] == ["Unknown", "ZZZ9"] and count["a"] == 4
+
+
+def test_h2_figure_does_not_count_a_partly_deleted_gene_as_likely() -> None:
+    r = m.h2_figure([case(0), case(1, state="partly_deleted"), case(2, state="unknown")])
+    assert (r["tumours"], r["likely"], r["ceiling_with_loh"]) == (2, 1, 0.5)
+
+
 def test_segments_become_the_shared_form(tmp_path: Path) -> None:
     file = tmp_path / "s.txt"
     columns = ["sample", "chr", "startpos", "endpos", "nMajor", "nMinor"]
@@ -154,12 +178,15 @@ def test_summary_text_and_unmarked_results() -> None:
     }
     extra = m.without_a_mark(cases)
     assert extra["two_copies_left"]["tumours"] == extra["three_or_more_copies_left"]["tumours"]
-    assert extra["ceiling_share_with_loh"] == 1 and extra["other_genes"]["RB1"]["tumours"] == 0
+    assert (
+        extra["h2_figure"]["ceiling_with_loh"] == 1 and extra["other_genes"]["RB1"]["tumours"] == 0
+    )
     assert math.isnan(extra["other_genes"]["RB1"]["share"])
     text = m.markdown(
         {
             **{"date": "x", "approved_definitions": "a" * 9, "head": "b" * 9, "tumours": 240},
             **{"left_out": {"grey-listed": 1}, "refused": {}, "checks": checks, "all_pass": False},
+            "without_a_mark": extra,
         }
     )
     assert "All four pass: no." in text and "T00" not in text

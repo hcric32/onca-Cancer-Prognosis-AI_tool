@@ -1509,3 +1509,7 @@ caller's, so the page, report and chat say that a single caller was not tested. 
   (`2026-12-27-onca-validation-labels-design.md`); no label has changed.
 - **Also drafted:** proposed marks (`docs/validation/order-of-gains-checks.md`, not registered), an expert brief, release
   readiness, and a scoping note for primary against relapse.
+- **Science adviser on the label and marks drafts:** nine findings, all accepted. Main ones: some sources share ABSOLUTE;
+  TP53 has support in different tumours but no separate answer; marks must hold for each pair of states. In the best
+  case 303 chromosomes (T2) and 371 tumours (T3) could show a gap of 0.4. Counting scripts and tables:
+  `ONCA_DATA_DIR/scratch/order_of_gains_counts`.

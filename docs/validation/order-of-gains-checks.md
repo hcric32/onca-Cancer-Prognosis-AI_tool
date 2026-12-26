@@ -19,7 +19,8 @@ computes an order. Design: `docs/superpowers/specs/2026-12-27-onca-order-without
 | 10 | 2:0 | 0.50 | 0.32 | 0.22 | 0.16 | 0.11 |
 
 Real data will do worse. **20 SNVs is too few to order most 2:1 gains, and many tumours will only
-show "can't be separated".** The median timeable arm has about 165 SNVs.
+show "can't be separated".** In the best case, 302 of the 360 tumours with two or more gains have a pair
+that could show a gap of 0.4, and 148 one of 0.2. The median timeable arm has about 165 SNVs.
 
 ## Proposed marks **[Harry]**
 
@@ -30,11 +31,18 @@ show "can't be separated".** The median timeable arm has about 165 SNVs.
 | T1c true position inside the 95% range | at least 90% | 400 gains |
 | T1d correct order given when gap is 0.4+, both arms 100+ SNVs, nrpcc 10+ | at least 50% | 200 pairs |
 | T2 two arms of one chromosome called clearly different (real) | at most 10% | 200 chromosomes able to show a gap of 0.4 |
-| T3 2:1 and 2:0 arms called clearly different in doubled tumours (real) | at most 10% of tumours | 100 such tumours |
+| T3 2:1 and 2:0 arms called clearly different in doubled tumours (real) | at most 10% of tumours; one counts if any eligible pair is called different | 100 tumours with a 2:1/2:0 pair able to show a gap of 0.4 |
 | T4 same order as GRITIC, where both state one | at least 90% | 50 pairs, 30 tumours |
 
-Below the minimum the result is "not enough data", never a pass. T1a-T1d are also shown for each pair
-of states and by SNV count; T2-T4 by cancer type.
+"Able to show a gap of 0.4" means 80% power for one pair, worked out from SNV count, depth, purity and
+state only. In the best case, 303 of 440 chromosomes (T2) and 371 of 385 tumours (T3) qualify. Real
+numbers will be lower.
+
+T1a and T1c must be met separately for 2:1/2:1, 2:0/2:0 and 2:1/2:0 pairs (T1c: for 2:1 and 2:0
+gains), each with its own minimum. Limits are found by resampling whole tumours, because pairs from one
+tumour are not independent. T1c, T2 and T3 also report a 95% limit.
+
+Below the minimum the result is "not enough data", never a pass. T1a-T1d are also shown by SNV count; T2-T4 by cancer type.
 
 **Why these numbers.** 5% is the error the method claims to hold. T1d is set below the best case above
 because it must also allow for several pairs per tumour. T2 and T3 allow for arms that really were

@@ -21,7 +21,9 @@ which ones have outside support.
 | **Independent evidence** | Does it agree with a source that didn't use Onca's input copy number? | agrees / disagrees / not tested |
 
 The second label always names its source, because sources differ in strength:
-1. another program on the same tumours (ABSOLUTE, GISTIC, Taylor);
+1. another program on the same tumours and the same arrays (ABSOLUTE, GISTIC, Taylor). This tests
+   the calling, not the measurement. Several of these sources share ABSOLUTE, so they are not separate
+   lines of evidence;
 2. simulated tumours with a known answer;
 3. different tumours (PCAWG).
 
@@ -34,21 +36,23 @@ None of these is proof about a patient's tumour, and the help text says so.
 | Ploidy | yes (ASCAT, r 0.999) | **disagrees** (ABSOLUTE, r 0.50) |
 | Genome doubling | yes (ASCAT, 99.6%) | **disagrees** (ABSOLUTE, 82.6%; below its mark) |
 | CIN signatures, unrounded input | yes (authors' own values, rho 1.00) | **not tested** |
+| CIN signatures, whole-number input (already not validated) | no (rho 0.76; CX7 and CX14 withheld) | not tested |
 | LOH fraction | yes (ASCAT, r 1.00) | **not tested** genome-wide |
 | Whole-arm LOH | not recorded | agrees (ABSOLUTE, kappa 0.95) |
 | Aneuploidy score and arm calls | not recorded | agrees (Taylor, kappa 0.85 for arms) |
 | Gene amplification | not recorded | agrees, narrowly (GISTIC, kappa 0.529; mark 0.50) |
-| wGII | not recorded | agrees (ABSOLUTE), in tumours where both agree on doubling |
-| Fraction of genome altered | not recorded | agrees (two published sets) |
+| wGII | recount made from ASCAT segments; direct match to be recorded | agrees (ABSOLUTE), in tumours where both agree on doubling |
+| Fraction of genome altered | not recorded | agrees on ranking (two published sets; one came from ABSOLUTE) |
 | Share of genome with 2+ copies of one allele | not recorded | agrees (ABSOLUTE), same limit as wGII |
 | Subclones present | not recorded | agrees (simulated tumours only) |
-| TP53 two hits, one copy left | not recorded | agrees (PCAWG, checks V1-V4) |
+| TP53 two hits, one copy left | yes (V1 recount) | supported in different tumours (PCAWG, V2-V4); no separate answer to compare with |
 
 Results now "not validated" stay so. Where a check exists and failed, the label says "disagrees".
 
 So **four results lose their plain "validated" label**: ploidy, genome doubling, CIN signatures and LOH
 fraction. "Not recorded" may only mean the recount was not written into the status file.
-`scripts/validation/independent_recount.py` should be checked before anything is marked "not tested".
+`independent_recount.py` can't fill these gaps, since it reads ABSOLUTE only. New recounts from ASCAT
+segments would need their own registered check.
 
 ## 4. Approaches
 
@@ -60,7 +64,10 @@ fraction. "Not recorded" may only mean the recount was not written into the stat
 
 - Each recorded check gets a `tests` field: `calculation` or `independent`. The existing `kind` field
   can't be used: `caller` covers both ASCAT and ABSOLUTE.
-- Both labels are worked out from the checks. Nobody types them in. Ploidy and doubling then need no
+- Both labels are worked out from the checks, once missing check records are added (the two-hit and
+  subclonal results have none, so they would wrongly read "not tested"). A recorded owner decision can
+  lower a label, never raise it: gain timing passed two checks and must stay not validated. A
+  comparison that used Onca's own copy number is not independent. Ploidy and doubling then need no
   owner exception, because the disagreement is shown.
 - Some code uses `validated` to decide what counts. **That behaviour stays the same in this change**;
   only what users read changes. Deciding what should count is a separate question.
@@ -75,3 +82,8 @@ fraction. "Not recorded" may only mean the recount was not written into the stat
 2. Do you accept that ploidy and genome doubling will say "disagrees"? They stay usable: much of the
    gap is ASCAT and ABSOLUTE choosing different doubling solutions, and the text would say that.
 3. Should simulated tumours count as independent evidence if clearly named? Proposed: yes.
+4. TP53 two hits has support in different tumours but no separate answer to compare with. Is
+   "supported in different tumours" acceptable as its own wording? Proposed: yes.
+
+Checked by the science adviser on 2026-12-27; its findings are included. What Taylor's arm calls were
+built from is not recorded and should be confirmed from the paper before the table is final.

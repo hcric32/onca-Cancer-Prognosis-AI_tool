@@ -1483,6 +1483,9 @@ tumours with LOH, 89% were called likely. Details: `docs/validation/two-hit-chec
 - Why head and neck cancers and lower-grade gliomas so often show a breaking TP53 mutation without LOH.
 - A deeper-sequenced dataset outside TCGA, for tumours with two or more TP53 copies left. At PCAWG's depth a mutation on
   one of two copies passes the mutated-copy test about 60% of the time, so PCAWG cannot test them.
+- Onca can't tell whether copy number was agreed by several programs (as in PCAWG) or came from just one, so the
+  validated TP53 label can appear for either. Options: ask the user where it came from, and/or run a new registered
+  check on single-program whole genomes outside TCGA.
 
 **PCAWG check (approved by Harry and run 2026-12-27): V1-V4 all passed** on 1,740 whole genomes outside TCGA. With a
 breaking TP53 mutation and one TP53 copy left, 79 of 79 were called "two hits, likely"; LOH was strongly linked to the

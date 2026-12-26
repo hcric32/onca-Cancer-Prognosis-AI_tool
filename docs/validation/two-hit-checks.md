@@ -3,8 +3,10 @@
 Design: `docs/superpowers/specs/2026-12-25-onca-two-hit-check-design.md`, section 10.
 
 **Marks approved by Harry on 2026-12-25** ("all your picks"). The definitions below fill in what the
-design left open. **The definitions still need Harry's approval before the run.** The date is then
-recorded here, and the commit under Results. They include five things the design does not have, each making a pass harder or a
+design left open.
+
+**Definitions approved by Harry on 2026-12-27**, before the run, as they stood at commit b52f321. The
+commit is recorded under Results. They include five things the design does not have, each making a pass harder or a
 claim narrower: the 500-pair minimum in H3, the "more than half left out" rule in H2, H3 having to
 pass both with and without heavily mutated tumours, the limit on refused tumours in H1, and keeping answers that rest on a ClinVar label
 "not validated".

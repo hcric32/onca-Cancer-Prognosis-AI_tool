@@ -1469,3 +1469,25 @@ that would have counted, and of genes with a mutation that Onca could not place 
 
 **Correction.** MC3 mutations had been joined with ASCAT copy number before, to time gains
 (`scripts/validation/mutation_timing.py`), but without gene names or effects.
+
+**Why tumours missed H2 (exploratory, 2026-12-27).** At most 79% could have been called likely, because 207 of 988
+had no TP53 LOH in ABSOLUTE. ASCAT finds LOH in 51 of those 207, and 112 have some sign of a second hit. Among
+tumours with LOH, 89% were called likely. Details: `docs/validation/two-hit-checks.md`. No rule or result changed.
+
+**To do later (Harry, 2026-12-27).**
+- A new registered check of "two hits, likely" on tumours outside TCGA. PCAWG's open ICGC genomes are already on disk
+  (`validation/pcawg`): 192 cohort tumours have a breaking TP53 mutation, counted from mutations only and not yet compared
+  with copy number. Set the marks first, and judge Onca's rule among tumours with LOH apart from how often LOH is found.
+- How much of the TP53 signal is general instability: H2's difference fell from 30.0 to 16.6 points when tumours were
+  also matched on LOH elsewhere.
+- Why head and neck cancers and lower-grade gliomas so often show a breaking TP53 mutation without LOH.
+- A deeper-sequenced dataset outside TCGA, for tumours with two or more TP53 copies left. At PCAWG's depth a mutation on
+  one of two copies passes the mutated-copy test about 60% of the time, so PCAWG cannot test them.
+
+**PCAWG check (approved by Harry and run 2026-12-27): V1-V4 all passed** on 1,740 whole genomes outside TCGA. With a
+breaking TP53 mutation and one TP53 copy left, 79 of 79 were called "two hits, likely"; LOH was strongly linked to the
+mutation (odds ratio 46, matched on cancer type and LOH elsewhere); TP53's mutation passed the mutated-copy test more
+often than other SNVs on the same segment (100% against 89.2%). An unmarked table had a script fault, since corrected.
+Harry confirmed the label the same day: "two hits, likely" is now shown as validated only for a breaking TP53 mutation
+with one TP53 copy left, in whole genomes with ASCAT-format input. Onca cannot tell consensus copy number from a single
+caller's, so the page, report and chat say that a single caller was not tested. Details: `docs/validation/two-hit-checks-pcawg.md`.

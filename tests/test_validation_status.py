@@ -95,6 +95,8 @@ VALIDATED_2026_11_21 = {"evolution.arm_loh"}
 # It was validated again on 2026-12-03 under rule B and withdrawn on 2026-12-24: check 1w cannot
 # show a wrong history (docs/validation/evolution-checks.md, correction of 2026-12-24).
 VALIDATED_2026_12_09 = {"subclonal.presence"}  # check S2 (presence only) passed
+# Checks V1-V4 passed; Harry confirmed this one case (docs/validation/two-hit-checks-pcawg.md).
+VALIDATED_2026_12_27 = {"two_hit.likely.tp53_one_copy_wgs"}
 
 
 def test_shipped_status_matches_owner_decision_2026_10_01() -> None:
@@ -110,6 +112,7 @@ def test_shipped_status_matches_owner_decision_2026_10_01() -> None:
         *VALIDATED_2026_11_10,
         *VALIDATED_2026_11_21,
         *VALIDATED_2026_12_09,
+        *VALIDATED_2026_12_27,
     }
     assert {"gene_cn", "wgii", "cin_signatures"} <= set(status)
     for name in ("ploidy", "wgd"):
@@ -379,6 +382,7 @@ def test_packaged_validated_set_unchanged_and_nothing_blocks() -> None:
         *VALIDATED_2026_11_10,
         *VALIDATED_2026_11_21,
         *VALIDATED_2026_12_09,
+        *VALIDATED_2026_12_27,
     }
     assert all(not vs.blocking_checks(e) for e in s.values() if e.validated)
     # deep deletion stays unvalidated: its GISTIC check still blocks

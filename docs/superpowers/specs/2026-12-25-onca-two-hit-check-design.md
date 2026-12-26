@@ -226,7 +226,8 @@ Fixed sentences, held in one wording module as `subclonal_display.py` does:
 - "'Two hits' rests on Onca's deep-deletion call, which did not pass its check against GISTIC. 'Two
   hits, likely' has not been tested yet. The other answers carry no label; that does not mean they are
   validated." *(added while building; since the checks of 2026-12-27 the middle sentence says that
-  'two hits, likely' did not pass all of its checks)*
+  'two hits, likely' did not pass all of its checks, and
+  a further sentence states the one validated case, TP53 with one copy left in whole genomes)*
 - "A gene listed here is not shown to have driven this tumour. One large deletion can remove several
   neighbouring genes, and a tumour with many mutations can have hits by chance." *(added while
   building)*

@@ -25,7 +25,10 @@ method, a cutoff or a "validated" label. Keep the file under about 40 lines.
   `src/onca/data/validation_status.json`, `gene_cn.deep_deletion`.
 - Arm calls use the whole arm length as the denominator; Harry confirmed keeping this on
   2026-12-24. Source: log, "Arm-length denominator kept".
-- Two-hit check: "two hits, likely" is **not validated**. Check H2 (TP53) failed on 2026-12-27, 70.3%
+- Two-hit check: "two hits, likely" is validated **only** for a breaking TP53 mutation with one TP53
+  copy left in whole genomes (checks V1-V4, 2026-12-27; consensus copy number, a single caller was
+  not tested; `docs/validation/two-hit-checks-pcawg.md`).
+  Everywhere else it is **not validated**: check H2 (TP53) failed on 2026-12-27, 70.3%
   against a mark of 75%; H1, H3, H4 and H5 passed. Do not change the 0.75 mutated-copy cut because
   0.65 would have passed. Source: `docs/validation/two-hit-checks.md`.
 - ABSOLUTE's `Modal_Total_CN` is a separate estimate, capped at 7, and often differs from the sum of

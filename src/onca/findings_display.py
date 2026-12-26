@@ -434,7 +434,11 @@ def two_hit_entries(results: AnalysisResults) -> list[FindingEntry]:
                 evidence=", ".join(names[:MAX_NAMED_GENES])
                 + (f" and {more} more" if more > 0 else ""),
                 status=status,
-                detail=[f"genes: {', '.join(names)}", f"finding id: {finding_id}"],
+                detail=[
+                    f"genes: {', '.join(names)}",
+                    *([td.NARROW_SHORT] if validated else []),
+                    f"finding id: {finding_id}",
+                ],
                 genes=[],
             )
         )

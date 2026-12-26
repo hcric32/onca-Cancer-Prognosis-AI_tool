@@ -467,6 +467,14 @@ TWO_HIT_NOT_COMPARED = "The tumour suppressor check is not part of a comparison.
 TWO_HIT_NO_ANSWERS = "There is no answer for any gene; this does not mean that no hit was found."
 TWO_HIT_NOT_NAMED = "Every gene checked is named below; a gene not named was not checked."
 TWO_HIT_DETAIL_LEFT_OUT = "evidence is on the analysis page"
+# The page's own sentence names the gene, and a fixed sentence with a digit is not sent.
+TWO_HIT_NARROW = (
+    "Where a line says validated, that covers only a breaking mutation of that gene with one copy "
+    "left, in whole-genome data. It passed its checks on copy number agreed by several programs; "
+    "copy number from a single program was not tested. With one copy left the mutated-copy test "
+    "rarely says no. Validated means the answer fits known patterns, not that both copies are "
+    "proven hit. Say this whenever you call the answer validated."
+)
 # Followed by gene names only, never anything about the mutation (agreed with Harry, 2026-12-27).
 TWO_HIT_FILTERED = "A mutation that would have counted was left out by the file's FILTER column, in"
 TWO_HIT_UNREADABLE = "The file has a mutation that Onca could not place or judge, in"
@@ -600,6 +608,7 @@ def _two_hit_values(
     if unreadable := [g.gene for g in genes.values() if g.unreadable_mutation]:
         notes.append(f"{TWO_HIT_UNREADABLE}: {', '.join(unreadable)}.")
     notes += [TWO_HIT_X] if any(g.reason == "chromosome_x" for g in genes.values()) else []
+    notes += [TWO_HIT_NARROW] if "validated" in statuses["likely"] else []
     notes += [TWO_HIT_POSSIBLE] if statuses["possible"] else []
     notes += [TWO_HIT_UNCERTAIN] if statuses["uncertain"] else []
     # The page's own fixed sentences, without the one that holds a number and the scope line.

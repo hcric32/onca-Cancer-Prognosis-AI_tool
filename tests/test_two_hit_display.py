@@ -35,6 +35,7 @@ FIXED = [
     "'Two hits, likely' did not pass all of its checks: too few TCGA tumours with a damaging "
     "mutation in one well-known gene got this answer. The other answers carry no label; that does "
     "not mean they are validated.",
+    td.NARROW,
     "Onca cannot assess diagnosis, prognosis or treatment from this.",
 ]
 CLINVAR = (
@@ -168,6 +169,33 @@ def test_two_hits_is_never_validated(monkeypatch: pytest.MonkeyPatch) -> None:
     patch_validated(monkeypatch, "two_hit.likely", "gene_cn.deep_deletion")
     g = _gene("two_hits", copy_state="deleted", copies_left=0.0, events=[_event()])
     assert td.answer_status(g, "exome") == "not validated"
+
+
+def _one_copy(gene: str = "TP53", **kw: Any) -> GeneTwoHit:
+    return _gene(gene=gene, **({"copies_left": 1.0, "segment_cn": [(1.0, 0.0)]} | kw))
+
+
+def test_validated_for_the_one_case_that_passed() -> None:
+    assert td.answer_status(_one_copy(), "wgs") == "validated"
+    untested = _event(mutated_share=None, mutated_share_high=None, mutated_share_low=None)
+    for gene, assay in (
+        (_one_copy(), "exome"),
+        (_one_copy(), "panel"),
+        (_one_copy(), "not_stated"),
+        (_one_copy("RB1"), "wgs"),
+        (_gene(), "wgs"),  # two copies left
+        (_one_copy(segment_cn=[(1.0, 0.0), (2.0, 0.0)]), "wgs"),
+        (_one_copy(copy_state="partly_deleted"), "wgs"),
+        (_one_copy(events=[untested]), "wgs"),
+        (_one_copy(events=[_event(_row(label="clinvar_and_hotspot"))]), "wgs"),
+    ):
+        assert td.answer_status(gene, assay) == "not validated"
+    assert td.answer_status(_one_copy(), "wgs", outside=True) == "not validated"
+    assert _entries(_with(_one_copy(), assay="wgs"))[0]["status"] == "validated"
+    assert td.NARROW_SHORT in td.cli_line(_with(_one_copy(), assay="wgs"))
+    assert td.NARROW_SHORT not in td.cli_line(_with(_one_copy()))
+    other = _with(_one_copy(), assay="wgs", source_format="generic")
+    assert _entries(other)[0]["status"] == "not validated"
 
 
 def test_likely_validated_only_for_exome(monkeypatch: pytest.MonkeyPatch) -> None:

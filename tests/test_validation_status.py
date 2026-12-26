@@ -340,9 +340,19 @@ def test_packaged_status_records_existing_caller_checks() -> None:
     ir = {
         c.id
         for k, e in s.items()
-        if not k.startswith("evolution.")
+        if not k.startswith(("evolution.", "subclonal.", "two_hit."))
         for c in e.checks
         if c.kind == "independent_reference"
+    }
+    # Written up in docs/validation and recorded here for the label split (2026-12-27).
+    written_up = {
+        c.id for k, e in s.items() if k.startswith(("subclonal.", "two_hit.")) for c in e.checks
+    }
+    assert written_up == {
+        "subclonal_s2",
+        "subclonal_s1c",
+        *(f"two_hit_h{i}" for i in range(1, 6)),
+        *(f"two_hit_v{i}" for i in range(1, 5)),
     }
     approved = {c.id for c in active_ir_checks(load_ir_checks()) if c.approval_commit}
     assert ir == approved

@@ -32,6 +32,12 @@ FAILED_CHECK_NOTE = (
 
 
 CheckKind = Literal["caller", "independent_reference"]
+# What a check tests (label split, 2026-12-27). "shared_input": the comparison used Onca's own copy
+# number, so it supports neither label. ``kind`` cannot say this: "caller" covers ASCAT, whose copy
+# number Onca starts from, and ABSOLUTE, a separate program.
+CheckTests = Literal["calculation", "independent", "different_tumours", "shared_input"]
+CalculationLabel = Literal["yes", "no", "not recorded"]
+IndependentAnswer = Literal["agrees", "disagrees", "supported in different tumours", "not tested"]
 
 
 class RecordedCheck(BaseModel):
@@ -57,6 +63,8 @@ class RecordedCheck(BaseModel):
     superseded_reason: str | None = None
     approval_commit: str | None = None
     owner_exception: str | None = None
+    tests: CheckTests | None = None
+    source_name: str | None = None  # what Onca was compared with, as a reader sees it
 
 
 class FeatureStatus(BaseModel):
@@ -322,6 +330,57 @@ def _feature_entry(feature: str) -> FeatureStatus | None:
 def feature_validated(feature: str) -> bool:
     entry = _feature_entry(feature)
     return entry is not None and entry.validated
+
+
+class IndependentLabel(BaseModel):
+    """Whether evidence Onca did not start from agrees with a result, and which evidence."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    answer: IndependentAnswer
+    sources: list[str]
+
+
+def _label_checks(feature: str, *tests: CheckTests) -> list[RecordedCheck]:
+    """The feature's checks of these kinds that bear on its labels. An owner exception is not
+    looked at: it may keep a status, but it never hides a failed comparison."""
+    entry = _feature_entry(feature)
+    if entry is None:
+        return []
+    return [
+        c
+        for c in entry.checks
+        if c.tests in tests
+        and c.counts_toward_status
+        and c.superseded_by is None
+        and c.status != "not checked"
+    ]
+
+
+def calculation_label(feature: str) -> CalculationLabel:
+    """ "Calculated correctly": does Onca get the expected value from the same input?"""
+    checks = _label_checks(feature, "calculation")
+    if not checks:
+        return "not recorded"
+    return "no" if any(c.status == "failed" for c in checks) else "yes"
+
+
+def independent_label(feature: str) -> IndependentLabel:
+    """ "Independent evidence", with the sources behind the answer, each named once. Any failed
+    comparison gives "disagrees"."""
+
+    def named(answer: IndependentAnswer, found: list[RecordedCheck]) -> IndependentLabel:
+        names = dict.fromkeys(c.source_name or c.id for c in found)
+        return IndependentLabel(answer=answer, sources=list(names))
+
+    checks = _label_checks(feature, "independent", "different_tumours")
+    if failed := [c for c in checks if c.status == "failed"]:
+        return named("disagrees", failed)
+    if agreed := [c for c in checks if c.tests == "independent"]:
+        return named("agrees", agreed)
+    if checks:
+        return named("supported in different tumours", checks)
+    return named("not tested", [])
 
 
 # Gene copy-number calls are validated by call type (spec §5.2): each gene call reads the

@@ -225,7 +225,7 @@ def test_x_gene_is_not_worded_as_a_loss() -> None:
     note = (
         "Chromosome X: Onca does not know whether normal cells have one or two copies, so it does "
         "not judge hits there. An apparent copy loss is not listed; deletion calls failed "
-        "their check against independent evidence."
+        "their check against GISTIC."
     )
     assert note in text and note not in _summary(_block(_gene()))[0].two_hit
 

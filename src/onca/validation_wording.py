@@ -24,6 +24,11 @@ PREDATES_LABELS = (
     '"independent evidence"), so its results keep the old label, which did not mean that '
     "independent evidence agreed; run the analysis again to see the new ones."
 )
+# What the labels are about, wherever they are explained to a reader.
+LABELS_SCOPE = (
+    "The labels describe checks of each method across many tumours, real or simulated, not a "
+    "check of this tumour's results. Neither label is proof that a result here is right."
+)
 SUPPLIED_PLOIDY = "ploidy was supplied, so neither label applies to it"
 # Tools whose result holds more than one labelled thing: each key as a reader names it.
 _PARTS: dict[str, dict[str, str]] = {
@@ -81,6 +86,7 @@ def saved_before_labels(results: AnalysisResults) -> bool:
 # A result no check covers at all, such as a share of one chromosome.
 NO_CHECK = join_labels("not recorded", "not tested")
 SUPPLIED = "supplied by you"
+NO_RESULT = "no result, so no label applies"
 _VARIES = "differs by "
 
 
@@ -96,6 +102,21 @@ def is_varied(words: str) -> bool:
 def said_calculated(words: str) -> bool:
     """Whether a label says that the calculation passed its check."""
     return words.startswith((f"{_CALCULATED}yes", "validated"))
+
+
+def rank_label(words: str) -> str:
+    """The label of a CIN signature's activity shown with its rank among TCGA tumours: the check
+    of the activity does not cover the rank."""
+    if not said_calculated(words):
+        return words
+    _, _, independent = words.partition(f"; {_INDEPENDENT}")
+    return join_labels("activity yes, rank not recorded", independent)
+
+
+def disagreeing_sources(words: str) -> str | None:
+    """What independent evidence disagrees, from a label ("ABSOLUTE"); None when none does."""
+    m = re.search(rf"{_INDEPENDENT}disagrees \(([^()]*)\)", words)
+    return None if m is None else m[1]
 
 
 def result_label(r: ToolResult, key: str | None = None) -> str:

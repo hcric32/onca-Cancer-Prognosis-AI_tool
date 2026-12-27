@@ -89,53 +89,52 @@ Left for Task 4: `subclonal_display.py` (its badge is also in the report), `vali
   and the log.
 - [ ] Full offline suite and lint; the three agents; findings and result to Harry before any merge.
 
-## Review of stages 3-5 (2026-12-27, commit 4c9c680): not yet fixed
+## Review of stages 3-5 (2026-12-27, commit 4c9c680): fixed 2026-12-28
 
 Both reviewers read the code and ran nothing. Reproduce each code finding with a failing test first.
 
 **Code, to fix before merging**
 
-- [ ] 1. `label_conflict` (consistency.py) skips a claim with no labelled item: a finding ID, a glossary
+- [x] 1. `label_conflict` (consistency.py) skips a claim with no labelled item: a finding ID, a glossary
   entry or a figure alone lets "ploidy is validated" through. Give finding IDs their `saved_label`;
   a figure must not count as support; definitions must still pass.
-- [ ] 2. An old "validated" status is accepted as "independent evidence agrees" or "calculated correctly".
+- [x] 2. An old "validated" status is accepted as "independent evidence agrees" or "calculated correctly".
   It may support only the word "validated".
-- [ ] 3. `ComparisonSession._labels` returns "" when one side is pre-split, which drops the new side's
+- [x] 3. `ComparisonSession._labels` returns "" when one side is pre-split, which drops the new side's
   "disagrees". Return "" only when every side is old. No mixed old/new test exists.
-- [ ] 4. Overclaims that pass: a "not" in an earlier sentence; "calculated correctly: yes" (regex
+- [x] 4. Overclaims that pass: a "not" in an earlier sentence; "calculated correctly: yes" (regex
   backtracking); "independent evidence from ABSOLUTE agrees"; a swapped "only X is supported, Y is not".
   Judge each sentence, and each clause with its own slots.
-- [ ] 5. After a re-run, the original and re-run values share a name, so the closing line loses one
+- [x] 5. After a re-run, the original and re-run values share a name, so the closing line loses one
   label. Key by (name, remark) and mark the re-run's name.
-- [ ] 6. Correct sentences removed: "X is supported, while Y is a supplied value"; "not proven, confirmed
+- [x] 6. Correct sentences removed: "X is supported, while Y is a supplied value"; "not proven, confirmed
   or validated"; "calculated correctly is not recorded".
-- [ ] 7. agent_eval `digit_provenance`: a label's digits are allowed anywhere. Strip Onca's brackets
+- [x] 7. agent_eval `digit_provenance`: a label's digits are allowed anywhere. Strip Onca's brackets
   first, then check the rest against display values only.
-- [ ] 8. Smaller: some old analyses show new labels (lookups.py `NO_CHECK`, `is_labelled` with no
+- [x] 8. Smaller: some old analyses show new labels (lookups.py `NO_CHECK`, `is_labelled` with no
   events); findings that are not ok show old words; evolution `row["badge"]` is sent unstripped.
 
 **Wording, no decision needed**
 
-- [ ] 9. No page or report text says the labels describe checks on other tumours, not this sample
+- [x] 9. No page or report text says the labels describe checks on other tumours, not this sample
   (design section 2 requires it). Add it to both.
-- [ ] 10. LABEL_PROMPT: "does not say which is correct" is wrong for simulated tumours (the truth is
+- [x] 10. LABEL_PROMPT: "does not say which is correct" is wrong for simulated tumours (the truth is
   known) and for two-hit TP53. Explain "agrees" (always give its limit) and "supported in different
   tumours". "Not tested" also covers too little data and shared input.
-- [ ] 11. The rank of a CIN signature takes the activity's "calculated correctly: yes"; no check covers
+- [x] 11. The rank of a CIN signature takes the activity's "calculated correctly: yes"; no check covers
   the rank.
-- [ ] 12. The report's Limits line reads as if this tumour was compared, and leaves out the clonal
+- [x] 12. The report's Limits line reads as if this tumour was compared, and leaves out the clonal
   fraction and "two hits, likely".
-- [ ] 13. Smaller: TWO_HIT_X should name GISTIC; "unvalidated" remains in formatting.py:27 and
+- [x] 13. Smaller: TWO_HIT_X should name GISTIC; "unvalidated" remains in formatting.py:27 and
   report.py:345; the figure 8 key drops limits; agent-notes.md and the log are out of date.
 
 **Wording, decided by Harry 2026-12-28: do all three as recommended**
 
-- [ ] A. Report note. Group by label ("independent evidence disagrees: ploidy; not tested: ...") in place
+- [x] A. Report note. Group by label ("independent evidence disagrees: ploidy; not tested: ...") in place
   of "has not, or not fully, confirmed", which hides disagreement. Leave out supplied values.
-- [ ] B. Gain-timing note. "Has not been tested" hides that GRITIC agreed on 67% of 348 gains.
-- [ ] C. "Well-supported timing". Untrue for analyses saved while gain timing was marked validated
+- [x] B. Gain-timing note. "Has not been tested" hides that GRITIC agreed on 67% of 348 gains.
+- [x] C. "Well-supported timing". Untrue for analyses saved while gain timing was marked validated
   (2026-12-03 to 2026-12-24).
 
-**State at the end of 2026-12-28 (unfinished commit):** code written for 1, 2, 3, 4, 5, 6, 7 and A;
-the last edit (`render_claim`, "differs by measure" left out of the closing line) is not yet tested, and 3
-has no mixed old/new test. Not started: 8 to 13, B, C.
+**State, 2026-12-28:** all items above are written and tested; see the log. Left: the three agents on this
+review's fixes, a look at the pages, and Harry's decision on merging.

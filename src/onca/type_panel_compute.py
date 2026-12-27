@@ -23,7 +23,7 @@ from onca.type_panel import (
     arm_state,
     percentile_with_range,
 )
-from onca.validation_wording import label_words
+from onca.validation_wording import label_words, rank_label
 
 if TYPE_CHECKING:
     from onca.results import AnalysisResults
@@ -102,11 +102,12 @@ def _status_key(measure: str) -> str:
 
 
 def _labels(measure: str, result: ToolResult | None) -> str:
-    return label_words(
+    words = label_words(
         _status_key(measure),
         outside=result is not None and INPUT_OUTSIDE_VALIDATION in result.qc_flags,
         partly_rounded=result is not None and partly_rounded(result.summary),
     )
+    return rank_label(words) if measure.startswith(CIN) else words
 
 
 def _badge(measure: str, result: ToolResult | None) -> tuple[bool, str | None]:

@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from onca import validation_status
-from onca.evolution.display import COUNTED_ONLY
+from onca.evolution.display import PASSED_CHECK, WAS_VALIDATED
 from onca.formatting import reference_line
 from onca.type_panel import MEASURE_NAMES, load_type_panel, share_with_range
 from onca.validation_wording import supported
@@ -118,11 +118,15 @@ def doubling_line(r: TypePanel) -> str:
 # TypePanel.departures_missing -> the words every surface uses.
 DEPARTURES_MISSING = {
     "no_path": "not available, because this cancer type has no evolution path",
-    "no_validated_label": (
-        "not counted, because no arm event of this tumour has well-supported timing"
-    ),
+    "no_validated_label": (f"not counted, because no arm event of this tumour has {PASSED_CHECK}"),
     "no_arm_called": "not counted, because no chromosome arm of this tumour could be called",
 }
+
+
+def _counted_only(r: TypePanel) -> str:
+    """Which events the departures count, in a panel saved with or before the two labels."""
+    is_old = any(row.labels is None for row in r.rows)
+    return f"counting only events with {WAS_VALIDATED if is_old else PASSED_CHECK}"
 
 
 def departures_line(r: TypePanel) -> str:
@@ -135,12 +139,12 @@ def departures_line(r: TypePanel) -> str:
                 "departures are measured against the doubled path)"
             )
         return "Departures from the type's path: not available"
-    return f"Departures from the type's path: {r.departures} ({COUNTED_ONLY}; no percentile)"
+    return f"Departures from the type's path: {r.departures} ({_counted_only(r)}; no percentile)"
 
 
 def departures_value(r: TypePanel) -> str:
     """The departures count as a value for the model's slot: no brackets, because the model
-    often wraps a slot in its own ("0, counting ... only"). The panel line keeps
+    often wraps a slot in its own ("0, counting only ..."). The panel line keeps
     its bracketed basis (departures_line)."""
     if r.departures is None:
         if r.departures_missing is not None:
@@ -151,7 +155,7 @@ def departures_value(r: TypePanel) -> str:
                 "doubled path"
             )
         return "not available"
-    return f"{r.departures}, counting {COUNTED_ONLY}"
+    return f"{r.departures}, {_counted_only(r)}"
 
 
 def panel_unavailable(results: AnalysisResults, *, name_type: bool = True) -> str | None:

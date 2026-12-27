@@ -116,6 +116,11 @@ def saved_label(f: Finding) -> str:
     return validation_word(f) if is_new or v.input == "supplied" else ""
 
 
+def has_labels(bundle: EvidenceBundle) -> bool:
+    """Whether an analysis was saved with the two labels. A supplied value has none either way."""
+    return any(f.validation.calculated_correctly is not None for f in bundle.findings)
+
+
 def predates_labels(f: Finding) -> bool:
     """Whether a finding should carry the two labels but was saved before they existed."""
     v = f.validation

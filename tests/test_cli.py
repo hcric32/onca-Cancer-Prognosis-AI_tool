@@ -238,7 +238,7 @@ def test_cin_caveat_licence_and_old_percentiles_outside_panel_are_printed(
     assert not cx1
     assert "Compared with TCGA BRCA:" in result.stdout
     assert vs.tool_caveat("cin_signatures") in result.stdout
-    assert ploidy and not any("(unvalidated)" in line for line in ploidy)
+    assert ploidy and not any("(not validated)" in line for line in ploidy)
 
 
 def test_demo_without_qualifying_case_exits_1(

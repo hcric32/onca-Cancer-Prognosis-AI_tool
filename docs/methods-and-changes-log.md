@@ -1535,3 +1535,19 @@ caller's, so the page, report and chat say that a single caller was not tested. 
   their evidence hashes are the same as with the published code. Those hashes already differed from the ones in their
   reports before this change, so the page treats both reports as out of date. Not investigated.
 - **Still "validated":** the web page, figures, comparisons, subclonal section and some caveats (stage 4); the chat (stage 5).
+
+## 2026-12-28: label split, stages 4 to 6 (local branch `label-split`; not merged)
+
+- **Every display now shows the two labels:** page, figures, comparisons, subclonal and two-hit blocks, chat and report.
+  What counts did not change, and no check was re-run.
+- **Claims are checked against the labels.** A sentence saying that a result is validated, calculated correctly or backed by
+  independent evidence is removed unless the labels of that result say so.
+- **Harry's decisions (2026-12-28):** report notes are grouped by label; the gain-timing note gives GRITIC's 67% of 348
+  gains; "well-supported timing" became "timing that passed an independent check". An analysis whose gains were marked
+  validated when saved (3 to 24 December) says that, and that gain timing has since lost the mark.
+- **Labels now say less where checks cover less:** the rank of a CIN signature no longer takes the activity's "calculated
+  correctly: yes"; a finding without a result carries no label; the Limits section also names the clonal fraction and "two
+  hits, likely" when independent evidence disagrees.
+- **Old analyses keep old words everywhere,** including with a supplied ploidy or no evolution event. In a comparison of an
+  old and a new analysis, the new one's label is kept.
+- **The page and the report say what the labels describe:** checks across many tumours, not of this tumour's results.

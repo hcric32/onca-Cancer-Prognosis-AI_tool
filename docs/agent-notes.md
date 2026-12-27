@@ -12,6 +12,9 @@ method, a cutoff or a "validated" label. Keep the file under about 40 lines.
 
 ## Science
 
+- Results show two labels, "calculated correctly" and "independent evidence" (since 2026-12-28). All their
+  wording is in `src/onca/validation_wording.py`; never write it elsewhere. "Validated" below is the
+  internal status that decides what counts; readers see it only in analyses saved before the labels.
 - Gain timing is **not validated** (Harry, 2026-12-24). Older log entries say it is. Source: log,
   "Gain timing is no longer marked validated".
 - CIN signatures need at least 20 copy-number events, counted the Drews package's way; 20 to 24

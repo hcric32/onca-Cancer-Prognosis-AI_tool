@@ -125,7 +125,8 @@ def _reading() -> EvolutionReading:
 def test_summary_counts_validated_events_only():
     # 8q gain validated; 17p loss not; 3q gain untested state; 2p gain validated -> 1 uncommon
     assert differs_summary(_reading()) == (
-        "1 timing departure, 1 uncommon event (events with well-supported timing only)"
+        "1 timing departure, 1 uncommon event "
+        "(counting only events with timing marked validated when the analysis was saved)"
     )
     r = placed(
         events=[
@@ -139,9 +140,9 @@ def test_summary_counts_validated_events_only():
             ]
         ),
     )
-    assert (
-        differs_summary(r)
-        == "1 timing departure, 0 uncommon events (events with well-supported timing only)"
+    assert differs_summary(r) == (
+        "1 timing departure, 0 uncommon events "
+        "(counting only events with timing marked validated when the analysis was saved)"
     )
 
 
@@ -158,16 +159,16 @@ def test_summary_when_no_label_is_validated_is_not_a_count_of_zero():
     assert len(departure_rows(r)) == 2
     summary = (
         "iming departures and uncommon events are not counted, because no arm event of this "
-        "tumour has well-supported timing"
+        "tumour has timing that passed an independent check"
     )
     assert differs_summary(r) == f"T{summary}"
     assert validated_departure_counts(r) is None  # so the type panel does not show "0"
     assert differs_cli_line(r) == f"Differs from TCGA STAD: t{summary}"
     # validated labels but no departure: a real count of zero
     ok = placed(events=[_ev("7p_gain", "gain", "after", True)], departures=_dep(uncommon=[]))
-    assert (
-        differs_summary(ok)
-        == "0 timing departures, 0 uncommon events (events with well-supported timing only)"
+    assert differs_summary(ok) == (
+        "0 timing departures, 0 uncommon events "
+        "(counting only events with timing marked validated when the analysis was saved)"
     )
 
 

@@ -143,7 +143,9 @@ def test_doubling_line():
 
 def test_departures_line():
     assert departures_line(_tp()) == (
-        "Departures from the type's path: 2 (events with well-supported timing only; no percentile)"
+        "Departures from the type's path: 2 "
+        "(counting only events with timing marked validated when the analysis was "
+        "saved; no percentile)"
     )
     assert departures_line(_tp(departures=None)) == (
         "Departures from the type's path: not available"
@@ -288,7 +290,10 @@ def test_report_panel_lists_only_strongest_cin_signatures(results):
 
 def test_doubled_tumour_without_a_departures_count_says_why():
     tp = _tp(departures=None, departures_missing="no_validated_label")
-    why = "not counted, because no arm event of this tumour has well-supported timing"
+    why = (
+        "not counted, "
+        "because no arm event of this tumour has timing that passed an independent check"
+    )
     assert departures_line(tp) == f"Departures from the type's path: {why}"
     assert departures_value(tp) == why
     tp = _tp(departures=None, departures_missing="no_path")

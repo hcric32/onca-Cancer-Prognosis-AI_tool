@@ -24,7 +24,7 @@ def reference_line(c: ReferenceComparison, caveat_note: str) -> str:
     return (
         f"{c.feature} = {c.value:g}: {percentile_ordinal(c.percentile)} percentile of "
         f"{c.cancer_type} (n={c.cohort_size})"
-        + ("" if c.validated else " (unvalidated)")
+        + ("" if c.validated else " (not validated)")
         + (caveat_note if c.caveat else "")
     )
 

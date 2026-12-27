@@ -23,11 +23,11 @@ from onca.agent.summaries import (
     RefStatus,
     Value,
     differs_values,
-    is_labelled,
     outbound_reading,
 )
 from onca.evidence.explain import (
     finding_row,
+    has_labels,
     margin_kind,
     readable_point,
     saved_label,
@@ -52,7 +52,7 @@ from onca.evolution.display import (
 from onca.evolution.reading import EvolutionReading
 from onca.genome import AUTOSOMES
 from onca.precision import Kind, display
-from onca.validation_wording import NO_CHECK, label_for_model, varies
+from onca.validation_wording import NO_CHECK, NO_RESULT, label_for_model, varies
 
 CHROMOSOMES: tuple[str, ...] = (*AUTOSOMES, "X")
 
@@ -207,16 +207,30 @@ class Lookups:
         self.ref_status: dict[str, RefStatus] = {}
         self._n = 0
         self._tools: tuple[str, ...] = ()  # the tools behind the lookup being built
+        self._unlabelled = False  # whether that lookup has no result to label
 
     def _open(
-        self, name: str, validated: bool, tools: tuple[str, ...] = (), *, labels: str = ""
+        self,
+        name: str,
+        validated: bool,
+        tools: tuple[str, ...] = (),
+        *,
+        labels: str = "",
+        unlabelled: bool = False,
     ) -> tuple[str, str]:
-        """Start a lookup. Its result and every value put until the next `_open` record `tools`."""
+        """Start a lookup. Its result and every value put until the next `_open` record `tools`
+        and ``unlabelled`` (a finding with no result, so no label applies)."""
         self._n += 1
         self._tools = tools
+        self._unlabelled = unlabelled
         ref = self.pseudonyms.result_ref(f"lookup-{self._n}")
         self.ref_status[ref] = RefStatus(
-            validated=validated, labels=labels, exploratory=False, name=name, tools=tools
+            validated=validated,
+            labels=labels,
+            unlabelled=unlabelled,
+            exploratory=False,
+            name=name,
+            tools=tools,
         )
         return f"e{self._n}:", ref
 
@@ -239,6 +253,7 @@ class Lookups:
             display=shown,
             validated=validated,
             labels=labels,
+            unlabelled=self._unlabelled,
             result_id="",
             name=name,
             descriptive=descriptive,
@@ -336,8 +351,9 @@ class Lookups:
             raise ToolInputError(
                 f"No such finding {finding!r}." + (f" Nearest: {', '.join(near)}." if near else "")
             )
-        validated, labels = f.validation.validated, saved_label(f)
-        prefix, ref = self._open(f.title, validated, (f.tool,), labels=labels)
+        is_ok = f.status == "ok"
+        validated, labels = f.validation.validated, saved_label(f) if is_ok else NO_RESULT
+        prefix, ref = self._open(f.title, validated, (f.tool,), labels=labels, unlabelled=not is_ok)
         values: dict[str, str] = {}
         p = f"{prefix}{f.id}."
         units: Kind = margin_kind(f.margin_units)
@@ -478,7 +494,7 @@ class Lookups:
             citation=self.slot_text(
                 values, f"{p}citation.", f.source.citation, name=f"{f.title}: source"
             ),
-            labels=label_for_model(validation_word(f)),
+            labels=label_for_model(validation_word(f)) if is_ok else NO_RESULT,
             borderline=f.borderline,
             side=side,
             sensitivity=self._sensitivity(values, p, f.sensitivity, f.title),
@@ -508,7 +524,7 @@ class Lookups:
         c = chromosome.removeprefix("chr").upper()
         if c not in CHROMOSOMES:
             raise ToolInputError(f"No such chromosome {chromosome!r}; use 1-22 or X.")
-        labels = NO_CHECK if any(saved_label(f) for f in bundle.findings) else ""
+        labels = NO_CHECK if has_labels(bundle) else ""
         prefix, ref = self._open(f"Chromosome {c} measures", False, labels=labels)
         values: dict[str, str] = {}
         m = chromosome_measures(bundle, c)
@@ -578,12 +594,14 @@ class Lookups:
             values=values,
         )
 
-    def evolution(self, reading: EvolutionReading | None) -> EvolutionOut:
+    def evolution(self, reading: EvolutionReading | None, *, labelled: bool) -> EvolutionOut:
         """The evolution-path reading: each event's label, badge and reason, and the exploratory
-        next-event shares. Onca-written text only; numbers travel as slots, no sample label."""
+        next-event shares. ``labelled``: the analysis was saved with the two labels. Onca-written
+        text only; numbers travel as slots, no sample label."""
         reading = outbound_reading(reading)
-        is_new = reading is None or is_labelled(reading)
-        prefix, ref = self._open("Evolution path", False, labels=varies("event") if is_new else "")
+        prefix, ref = self._open(
+            "Evolution path", False, labels=varies("event") if labelled else ""
+        )
         values: dict[str, str] = {}
         if reading is None:
             return EvolutionOut(
@@ -609,7 +627,7 @@ class Lookups:
                 EvolutionEventOut(
                     event=row["event"],
                     vs_doubling=VS_DOUBLING[e.label],
-                    badge=row["badge"],
+                    badge=label_for_model(row["badge"]),
                     reason=reason,
                 )
             )
@@ -622,7 +640,7 @@ class Lookups:
                 f"{row['percent']:g}%",
                 name=f"Evolution path: next event {row['event']}",
                 validated=False,
-                labels=NO_CHECK if is_new else "",
+                labels=NO_CHECK if labelled else "",
                 exploratory=True,
             )
             self.put(
@@ -682,11 +700,11 @@ class Lookups:
         for x, row in zip(d.timing_unlike, departure_rows(reading), strict=True):
             out.append(
                 f"Timing unlike its type: {row['event']} is {row['this_tumour']} in this tumour "
-                f"({row['badge']}); {within}, {row['event']} is "
+                f"({label_for_model(row['badge'])}); {within}, {row['event']} is "
                 f"{slots[('departure', x.event_id)]}."
             )
         badges = {
-            e.event_id: (VS_DOUBLING[e.label], row["badge"])
+            e.event_id: (VS_DOUBLING[e.label], label_for_model(row["badge"]))
             for e, row in zip(reading.events, evidence_table_rows(reading), strict=True)
         }
         for event_id in d.matches:
@@ -699,7 +717,7 @@ class Lookups:
             out.append(text + ".")
         for u, row in zip(d.uncommon, uncommon_rows(reading), strict=True):
             out.append(
-                f"Uncommon in its type ({row['badge']}): {row['event']}, "
+                f"Uncommon in its type ({label_for_model(row['badge'])}): {row['event']}, "
                 f"{slots[('prevalence', u.event_id)]}."
             )
         return out

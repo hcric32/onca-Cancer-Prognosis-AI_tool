@@ -20,7 +20,7 @@ from onca.tools.base import INPUT_OUTSIDE_VALIDATION
 from onca.two_hit.model import Answer, CantTell, GeneTwoHit, MutationEvent
 from onca.two_hit.rules import MIN_SHARE_HIGH
 from onca.validation_status import feature_validated
-from onca.validation_wording import label_words, short_label
+from onca.validation_wording import disagreeing_sources, label_words, short_label
 
 if TYPE_CHECKING:
     from onca.results import AnalysisResults
@@ -215,6 +215,21 @@ def answer_labels(gene: GeneTwoHit, assay: str, *, outside: bool = False) -> str
     uncovered = outside or assay not in ("exome", "wgs")
     deleted = gene.answer == "two_hits" or gene.copy_state != "copy_lost"
     return label_words("gene_cn.deep_deletion" if deleted else "two_hit.likely", outside=uncovered)
+
+
+def two_hit_disagreements(results: AnalysisResults) -> list[str]:
+    """The "two hits, likely" answers that independent evidence disagrees with, and which
+    evidence, as one item for a list; empty when there are none."""
+    if (block := results.two_hit) is None:
+        return []
+    outside = _outside(results)
+    found = {
+        source
+        for g in block.genes
+        if g.answer == "likely"
+        and (source := disagreeing_sources(answer_labels(g, block.assay, outside=outside)))
+    }
+    return [f'"two hits, likely" answers ({"; ".join(sorted(found))})'] if found else []
 
 
 def _low_overlap(results: AnalysisResults) -> bool:

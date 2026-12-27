@@ -55,7 +55,7 @@ from onca.type_panel_display import (
     panel_unavailable,
 )
 from onca.ui.library import AnalysisEntry
-from onca.validation_wording import NO_LABEL, PREDATES_LABELS, saved_before_labels
+from onca.validation_wording import LABELS_SCOPE, NO_LABEL, PREDATES_LABELS, saved_before_labels
 
 KINDS = ("arm", "gene", "region", "cin", "value")
 FAILED_CHECK_BADGE = "failed known-biology check"
@@ -319,7 +319,7 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
         evolution_message=_evolution_message(results),
         evolution_rows=evidence_table_rows(results.evolution),
         evolution_table_notes=table_notes(results.evolution),
-        labels_note=PREDATES_LABELS if saved_before_labels(results) else "",
+        labels_note=PREDATES_LABELS if saved_before_labels(results) else LABELS_SCOPE,
         next_rows=next_event_rows(results.evolution),
         next_heading=next_events_heading(results.evolution) if results.evolution else "",
         evolution_notes=evolution_notes(results.evolution) if results.evolution else [],

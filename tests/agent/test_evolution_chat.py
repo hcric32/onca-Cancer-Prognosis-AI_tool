@@ -70,7 +70,7 @@ def test_lookup_gives_reason_for_ambiguous_gain() -> None:
             }
         ]
     )
-    out = lookups.evolution(reading)
+    out = lookups.evolution(reading, labelled=False)
     assert out.events[0].reason == "more than one route explains this state"
     assert out.events[0].badge == "ambiguous"
     nxt = out.next_events[0]
@@ -83,7 +83,7 @@ def test_lookup_gives_reason_for_ambiguous_gain() -> None:
 
 
 def test_lookup_not_run() -> None:
-    out = Lookups(Pseudonyms()).evolution(None)
+    out = Lookups(Pseudonyms()).evolution(None, labelled=True)
     assert out.message == NOT_RUN_TEXT and out.events == []
 
 
@@ -222,7 +222,8 @@ def test_summary_carries_departure_tier_prevalence_values() -> None:
     ]
     assert "How this tumour differs from doubled TCGA STAD (n = 219)" in summary.evolution
     assert (
-        "1 timing departure, 1 uncommon event (events with well-supported timing only)"
+        "1 timing departure, 1 uncommon event "
+        "(counting only events with timing marked validated when the analysis was saved)"
         in summary.evolution
     )
     i = summary.evolution.index("How this tumour differs from doubled TCGA STAD (n = 219)")
@@ -252,7 +253,7 @@ def test_summary_without_departures_has_no_differs_values() -> None:
 
 def test_lookup_returns_differs() -> None:
     lookups = Lookups(Pseudonyms())
-    out = lookups.evolution(_differs_results().evolution)
+    out = lookups.evolution(_differs_results().evolution, labelled=False)
     dump = json.dumps(out.model_dump(exclude={"values"}))
     assert LABEL not in dump
     # numbers travel as slots
@@ -278,11 +279,11 @@ def test_lookup_returns_differs() -> None:
     assert lookups.values["e1:evolution.differs.source.1"].display == "1"
     assert GAIN_TIMING_CAVEAT not in joined
     # placed but saved before departures: "not available", not an empty list
-    assert Lookups(Pseudonyms()).evolution(with_reading().evolution).differs == [
+    assert Lookups(Pseudonyms()).evolution(with_reading().evolution, labelled=True).differs == [
         DIFFERS_UNAVAILABLE
     ]
     unplaced = placed(status="labels_only", message="Cancer-type path not available.")
-    assert Lookups(Pseudonyms()).evolution(unplaced).differs == []
+    assert Lookups(Pseudonyms()).evolution(unplaced, labelled=True).differs == []
 
 
 def _ask_differs(tmp_path: Path, *texts: str, lookup: bool = False):

@@ -78,6 +78,8 @@ from onca.validation_wording import (
     label_words,
     labels_for_model,
     result_label,
+    said_calculated,
+    saved_before_labels,
     short_label,
     supported,
     varies,
@@ -198,7 +200,7 @@ class Labelled(BaseModel):
 
     validated: bool
     labels: str = ""
-    unlabelled: bool = False  # a figure: no label applies, so it supports no claim
+    unlabelled: bool = False  # a figure or a finding without a result: it supports no claim
 
     @property
     def status(self) -> str:
@@ -206,8 +208,9 @@ class Labelled(BaseModel):
 
     @property
     def remark(self) -> str:
-        """What running text says beside it; "" when independent evidence agrees."""
-        return "" if supported(self.status) else short_label(self.status)
+        """What running text says beside it; "" when independent evidence agrees or no label
+        applies."""
+        return "" if self.unlabelled or supported(self.status) else short_label(self.status)
 
 
 class Value(Labelled):
@@ -473,10 +476,19 @@ and names that evidence in brackets.
 - Onca writes the label beside the value or under the answer, so do not copy labels out.
 - Never call a result validated, proven or confirmed. If asked how far a result can be trusted, say
   in words what its own labels say, and cite the value ID they belong to.
-- "Disagrees" means that Onca's results fell short of a mark set in advance when they were compared
-  with that evidence across many tumours. It does not say which of them is correct, or that
-  this tumour's value is wrong. "Not tested" means that there was no such comparison. "Not recorded"
-  means that no check of the calculation is on record.
+- "Agrees" means that Onca's results met a mark set in advance when they were compared with that
+  evidence across many tumours. If the label adds a limit ("only in ...", "narrowly"), always give
+  it.
+- "Disagrees" means that they fell short of that mark. When the evidence is another program or data
+  set, this does not say which of them is correct. When it is simulated tumours, the true answer is
+  known, so Onca fell short of it. When it names one gene, too few tumours showed the pattern that
+  known biology predicts. None of these says that this tumour's value is wrong.
+- "Supported in different tumours" means that a pattern was seen again in tumours other than those
+  the method was made on. There was no separate answer to compare each result with, so it is weaker
+  than "agrees".
+- "Not tested" means that no such comparison counts: none was made, it had too little data, or it
+  started from the same copy number as Onca. "Not recorded" means that no check of the calculation
+  is on record.
 - Neither label is proof about this tumour.
 - A label that reads "validated" or "not validated" comes from an analysis saved before the two
   labels. It did not mean that independent evidence agreed.
@@ -541,7 +553,7 @@ TWO_HIT_UNCERTAIN = "uncertain: a second hit depends on a change without a clear
 TWO_HIT_X = (
     "Chromosome X: Onca does not know whether normal cells have one or two copies, so it does not "
     "judge hits there. An apparent copy loss is not listed; deletion calls "
-    "failed their check against independent evidence."
+    "failed their check against GISTIC."
 )
 # The most lines with evidence, and the most kinds of mutation named for one gene. Past them the
 # genes are still named under their answer, so the text is bounded by the size of the panel.
@@ -766,11 +778,6 @@ class DiffersValue(NamedTuple):
     name: str
 
 
-def is_labelled(r: EvolutionReading) -> bool:
-    """Whether the reading was saved with the two labels (or has no event to label)."""
-    return all(e.labels is not None for e in r.events)
-
-
 def differs_values(r: EvolutionReading | None) -> list[DiffersValue]:
     """The departure, tier and prevalence values of a placed reading with saved departures, in
     display order (timing unlike, matches, uncommon). Each is validated as its event's label. A
@@ -779,7 +786,7 @@ def differs_values(r: EvolutionReading | None) -> list[DiffersValue]:
     if r is None or d is None or r.status != "placed":
         return []
 
-    is_new = is_labelled(r)
+    is_new = any(e.labels is not None for e in r.events)
 
     def labels(event_id: str, kind: str) -> tuple[bool, str]:
         e = next((e for e in r.events if e.event_id == event_id and e.kind == kind), None)
@@ -854,7 +861,7 @@ def _evolution_values(
             id=vid,
             display=next_event_display(r, row),
             validated=False,
-            labels=NO_CHECK if is_labelled(r) else "",
+            labels="" if saved_before_labels(results) else NO_CHECK,
             result_id="",
             exploratory=True,
             name=f"Evolution path: next event {row['event']}",
@@ -881,10 +888,11 @@ def _evolution_values(
 
 def feature_labels(results: AnalysisResults, feature: str) -> str:
     """The labels of a reference percentile: those of the measure that is ranked. No check covers
-    the rank of a ploidy the user supplied; the rank itself was not supplied."""
+    the rank of a CIN signature, or of a ploidy the user supplied."""
     r = results.tool_results.get(feature.split(".", 1)[0])
     words = "" if r is None else value_labels(r, feature)
-    return NO_CHECK if words == SUPPLIED else words
+    is_unchecked_rank = feature.startswith("cin_signatures.") and said_calculated(words)
+    return NO_CHECK if words == SUPPLIED or is_unchecked_rank else words
 
 
 def build_summary(

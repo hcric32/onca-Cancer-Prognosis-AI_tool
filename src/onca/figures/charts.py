@@ -13,11 +13,13 @@ from onca.annotation import TAYLOR_ARMS
 from onca.evolution.departures import Departures
 from onca.evolution.display import (
     DIFFERS_UNAVAILABLE,
+    GAIN_LOST_MARK,
     VS_DOUBLING,
     cohort_text,
     evidence_table_rows,
     evolution_notes,
     label_validated,
+    lost_gain_mark,
     next_event_rows,
     next_events_heading,
 )
@@ -724,15 +726,16 @@ def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
 MAP_TITLE = "Evolution map"
 MAP_KEY = (
     f"Tumour row: colour is timing against doubling; + gain, {D.LOSS_SIGN} loss; thick outline: "
-    "timing unlike its type; faded: timing not well supported; dot: copy-neutral LOH on the arm"
+    "timing unlike its type; faded: timing passed no independent check; dot: copy-neutral LOH on "
+    "the arm"
 )
-WEAK_TIMING = "timing not well supported"
+WEAK_TIMING = "no independent check passed"
 _TIMING = ["before", "after", "ambiguous", "none"]
 _TIMING_WORDS = ["before doubling", "after doubling", "ambiguous", "no timed gain or loss"]
 _SIDES = ["before", "after"]
 
 
-TYPE_TIMING_NOTE = "The type's gain timing is not well supported."
+TYPE_TIMING_NOTE = "The type's gain timing passed no independent check."
 
 
 def map_caption(d: Departures) -> str:
@@ -969,7 +972,8 @@ def evolution_map_chart(t: D.FigureTables, opts: Options) -> Chart:
         notes = [] if isinstance(ev, D.Gap) else evolution_notes(ev)
         return gap_chart(gap, opts).properties(title=title_block(t, opts, MAP_TITLE, notes))
     assert not isinstance(ev, D.Gap) and ev.departures is not None  # map_gap checked both
-    extra = [MAP_KEY, map_caption(ev.departures), *evolution_notes(ev)]
+    lost = [GAIN_LOST_MARK] if lost_gain_mark(ev) else []
+    extra = [MAP_KEY, map_caption(ev.departures), *lost, *evolution_notes(ev)]
     title = title_block(t, opts, MAP_TITLE, extra)
     return evolution_map_body(ev, opts, t.chromosomes).properties(title=title)
 
@@ -1005,10 +1009,11 @@ ARM_BARS_NOT_CALLED_NOTE = (
 STRIPS_TITLE = "Where each measure sits in its TCGA type"
 STRIPS_KEY = (
     "Faint ticks: TCGA tumours of the type (every percentile); large mark: this tumour, dark "
-    "when {dark}, grey when {grey}"
+    "when {dark}, grey when {grey}{limits}"
 )
 # What the large mark's two shades mean, and the same for a panel saved before the labels.
 STRIP_SHADES = ("independent evidence agrees", "it disagrees or was not tested")
+STRIP_LIMITS = "; the report's Methods give any limits to that agreement"
 OLD_STRIP_SHADES = ("validated", "not validated")
 
 
@@ -1231,7 +1236,8 @@ def panel_strips_chart(t: D.FigureTables, opts: Options) -> Chart:
         gap = panel if isinstance(panel, D.Gap) else D.Gap(NO_PANEL_ROWS)
         return gap_chart(gap, opts).properties(title=title_block(t, opts, STRIPS_TITLE, []))
     dark, grey = strip_shades(panel)
-    key = STRIPS_KEY.format(dark=dark, grey=grey)
+    limits = STRIP_LIMITS if dark == STRIP_SHADES[0] else ""
+    key = STRIPS_KEY.format(dark=dark, grey=grey, limits=limits)
     extra = [panel_heading(panel), key, *_panel_extra(t, panel)]
     if panel.rows and not t.panel_values:
         extra.append(strips_missing_note(panel.panel_version))

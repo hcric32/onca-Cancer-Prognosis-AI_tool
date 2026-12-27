@@ -213,15 +213,12 @@ def _shared_lines(placed: list[Tumour]) -> list[str]:
     ]
 
 
-COUNTED_EVENTS = "Well-supported timed events"
-
-
 def _not_in_baseline(base: Tumour, t: Tumour, have: set[str]) -> str:
     """The counted events of t that the baseline does not have, and those it was not assessed
     for."""
     counted = _counted(t)
     if not counted:
-        return f"not assessed (no timed event in {t.label} is well supported)"
+        return f"not assessed (no event in {t.label} counts)"
     absent: list[str] = []
     unknown: list[str] = []
     for e in counted:
@@ -265,7 +262,7 @@ def evolution_lines(ts: TumourSet) -> list[str]:
             if not _has_labels(t):
                 continue
             lines.append(
-                f"{COUNTED_EVENTS} in {t.label} and not in {base.label}: "
+                f"Events that count in {t.label} and not in {base.label}: "
                 f"{_not_in_baseline(base, t, have)}"
             )
     if len(placed := _placed(ts)) >= 2:

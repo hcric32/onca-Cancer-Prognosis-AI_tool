@@ -847,12 +847,17 @@ def test_departures_value_has_no_brackets() -> None:
         assert "(" not in value and ")" not in value
         assert departures_line(r).startswith("Departures from the type's path: ")
     r = tp.model_copy(update={"departures": 0})
-    assert departures_value(r) == "0, counting events with well-supported timing only"
-    assert departures_line(r).endswith("0 (events with well-supported timing only; no percentile)")
+    assert (
+        departures_value(r)
+        == "0, counting only events with timing that passed an independent check"
+    )
+    assert departures_line(r).endswith(
+        "0 (counting only events with timing that passed an independent check; no percentile)"
+    )
     _, values = build_summary(results.model_copy(update={"type_panel": r}), Pseudonyms())
     assert (
         values["typepanel:departures"].display
-        == "0, counting events with well-supported timing only"
+        == "0, counting only events with timing that passed an independent check"
     )
 
 
@@ -1014,7 +1019,7 @@ def test_limits_name_the_unvalidated_gene_call_types_not_the_whole_tool() -> Non
     assert feature_method_validated(GENE_CALL_KEYS["amplification"])
     assert not feature_method_validated(GENE_CALL_KEYS["gain"])
     assert "gene gain and loss calls" in line and "deep-deletion" not in line
-    disagrees = next(x for x in report_limits(results, bundle) if x.startswith("Independent"))
+    disagrees = next(x for x in report_limits(results, bundle) if x.startswith("Across many"))
     assert "deep-deletion calls (GISTIC), amplified regions (ABSOLUTE)" in disagrees
     assert "amplification" not in line
     # every gene finding the line leaves out has a validated method, and vice versa

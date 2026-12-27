@@ -11,6 +11,7 @@ from onca.evolution.model import PathEvent
 from onca.evolution.paths import load_evolution_paths
 from onca.evolution.reading import TIMING_KEYS, EvolutionReading
 from onca.evolution.registry import load_evolution_registry
+from onca.validation_status import feature_validated
 from onca.validation_wording import NO_LABEL, label_words, short_label, supported
 
 NOT_RUN_TEXT = "evolution path not run"
@@ -24,8 +25,12 @@ DRIVERS_NOTE = "Driver amplifications are not yet added to the evolution path."
 # Harry's scope: one note under the evolution table (report, browser page) and one chat closing
 # line when an answer cites a gain's timing.
 GAIN_TIMING_CAVEAT = (
-    "Gain timing has not been tested against independent evidence: it assumes the simplest order "
-    "of events, and another order may be the true one."
+    "Gain timing assumes the simplest order of events, and another order may be the true one. In a "
+    "comparison that was not a registered check, GRITIC, a method that weighs other orders, agreed "
+    "with Onca on 67% of 348 gains."
+)
+GAIN_LOST_MARK = (
+    "Gain timing was marked validated when this analysis was saved; it has since lost that mark."
 )
 TIMED = ("before", "after")
 
@@ -37,15 +42,24 @@ def gain_timing_note(r: EvolutionReading | None) -> str | None:
     return GAIN_TIMING_CAVEAT
 
 
+def lost_gain_mark(r: EvolutionReading | None) -> bool:
+    """Whether a saved gain shows as validated though gain timing no longer is (analyses saved
+    3 to 24 December 2026)."""
+    was = (
+        any(e.kind == "gain" and e.validated and e.labels is None for e in r.events) if r else False
+    )
+    return was and not feature_validated(TIMING_KEYS["gain"])
+
+
 EXPLORATORY = "exploratory"
 UNTESTED_BADGE = "untested allele state"
 AMBIGUOUS_NOT_VALIDATED = "ambiguous; not validated"
 # What makes an event count: its saved ``validated`` flag, which the labels do not change.
-WELL_SUPPORTED = "well-supported before/after timing"
-COUNTED_ONLY = "events with well-supported timing only"
+PASSED_CHECK = "timing that passed an independent check"
+WAS_VALIDATED = "timing marked validated when the analysis was saved"  # before the two labels
 SECTION_TITLE = "Evolution path"
 DEPARTURES_LIST_HEADING = (
-    "Timing unlike its type (including events whose timing is not well supported):"
+    "Timing unlike its type (including events whose timing passed no independent check):"
 )
 VS_DOUBLING = {
     "before": "before doubling",
@@ -54,6 +68,13 @@ VS_DOUBLING = {
     "present": "present",
 }
 _KIND_WORDS = {"loss": "loss", "gain": "gain", "loh": "LOH", "amplification": "amplification"}
+
+
+def counted_basis(r: EvolutionReading) -> str:
+    """What the timing of the reading's counted events has behind it. An event without labels was
+    saved before the split, when "validated" did not mean an independent check."""
+    is_old = any(e.validated and e.labels is None and e.kind != "amplification" for e in r.events)
+    return WAS_VALIDATED if is_old else PASSED_CHECK
 
 
 def event_name(event_id: str) -> str:
@@ -74,7 +95,7 @@ def evolution_line(r: EvolutionReading | None) -> str:
             return r.message
         return f"Evolution path: {r.message}"
     n, k = len(r.events), sum(1 for e in r.events if e.counts and e.label in TIMED)
-    basis = WELL_SUPPORTED
+    basis = counted_basis(r) if k else PASSED_CHECK
     if k:
         verbs = ("has", "counts") if k == 1 else ("have", "count")
         return (
@@ -149,7 +170,8 @@ def labels_note(r: EvolutionReading | None) -> str | None:
 
 def table_notes(r: EvolutionReading | None) -> list[str]:
     """The notes under the evolution table."""
-    return [n for n in (labels_note(r), gain_timing_note(r)) if n is not None]
+    lost = GAIN_LOST_MARK if lost_gain_mark(r) else None
+    return [n for n in (labels_note(r), gain_timing_note(r), lost) if n is not None]
 
 
 DIFFERS_UNAVAILABLE = (
@@ -234,13 +256,14 @@ def differs_summary(r: EvolutionReading) -> str | None:
     if r.status == "placed" and r.departures is not None and _nothing_can_count(r):
         return (
             "Timing departures and uncommon events are not counted, because no arm event of this "
-            "tumour has well-supported timing"
+            f"tumour has {PASSED_CHECK}"
         )
     counts = validated_departure_counts(r)
     if counts is None:
         return None
     k, m = counts
-    return f"{_plural(k, 'timing departure')}, {_plural(m, 'uncommon event')} ({COUNTED_ONLY})"
+    counted = f"counting only events with {counted_basis(r)}"
+    return f"{_plural(k, 'timing departure')}, {_plural(m, 'uncommon event')} ({counted})"
 
 
 def tier_text(fraction: float, ci_low: float, ci_high: float, n_timed: int, side: str) -> str:
@@ -453,7 +476,7 @@ def differs_markdown(r: EvolutionReading) -> list[str]:
         return [DIFFERS_UNAVAILABLE, ""]
     lines = [f"### {heading}", "", f"{differs_source(r)}", "", f"{differs_summary(r)}", ""]
     if rows := departure_rows(r):
-        # The summary counts well-supported events only; the list also shows the others.
+        # The summary counts only some events; the list also shows the others.
         counted_only = differs_summary(r) is not None
         lines += [DEPARTURES_LIST_HEADING if counted_only else "Timing unlike its type:", ""]
         lines += [

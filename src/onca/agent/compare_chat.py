@@ -102,7 +102,7 @@ from onca.compare.output import (
 )
 from onca.compare.tumourset import CompareError, Tumour, TumourSet, load_tumour_set
 from onca.evidence.bundle import write_bundle
-from onca.evidence.explain import margin_kind, saved_label
+from onca.evidence.explain import has_labels, margin_kind, saved_label
 from onca.evidence.model import EvidenceBundle
 from onca.evolution.reading import EvolutionReading
 from onca.genome import AUTOSOMES
@@ -736,10 +736,14 @@ class ComparisonSession(ChatSession):
     def _labels(self, *sides: tuple[ChatTumour, list[str]]) -> str:
         """The label the named findings share, or that they differ; "" when all were saved
         before the labels."""
-        hits = [f for t, ids in sides for f in t.bundle.findings if f.id in ids]
-        found = {saved_label(f) for f in hits}
+        found = {
+            saved_label(f)
+            for t, ids in sides
+            for f in t.bundle.findings
+            if f.id in ids and f.status == "ok"
+        }
         if not found:
-            return NO_CHECK
+            return NO_CHECK if any(has_labels(t.bundle) for t, _ in sides) else ""
         if len(found) == 1:
             return found.pop()
         # One tumour saved before the labels must not hide what the other's label says.

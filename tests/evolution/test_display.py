@@ -111,7 +111,7 @@ def test_evolution_lines():
     # only validated events that count are tallied: 9p LOH (after) here
     assert evolution_line(placed()) == (
         "Evolution path: placed on the TCGA LUAD path "
-        "(1 of its 4 events has well-supported before/after timing and counts)"
+        "(1 of its 4 events has timing marked validated when the analysis was saved and counts)"
     )
     r = placed(status="no_doubling", message="no doubling detected.")
     assert evolution_line(r) == "Evolution path: no doubling detected."
@@ -131,10 +131,10 @@ def test_line_says_not_placed_when_no_event_counts():
     ambiguous = _ev("1q_gain", "gain", "ambiguous", False)
     start = "Evolution path: compared with the TCGA LUAD path but not placed on it "
     assert evolution_line(placed(events=[unvalidated, ambiguous])) == (
-        start + "(none of its 2 events has well-supported before/after timing)"
+        start + "(none of its 2 events has timing that passed an independent check)"
     )
     assert evolution_line(placed(events=[ambiguous])) == (
-        start + "(its 1 event does not have well-supported before/after timing)"
+        start + "(its 1 event does not have timing that passed an independent check)"
     )
     assert evolution_line(placed(events=[])) == start + "(no events called)"
 
@@ -143,7 +143,7 @@ def test_line_counts_more_than_one_event():
     r = placed(events=[_ev(f"{a}_loh", "loh", "before", True) for a in ("3p", "9p", "17p")])
     assert evolution_line(r) == (
         "Evolution path: placed on the TCGA LUAD path "
-        "(3 of its 3 events have well-supported before/after timing and count)"
+        "(3 of its 3 events have timing marked validated when the analysis was saved and count)"
     )
 
 
@@ -298,13 +298,13 @@ def test_next_events_wording_is_prevalence_not_prediction():
 
 
 def test_gain_timing_caveat_sits_under_the_table_only():
-    # Harry's scope (2026-12-03) and wording (2026-12-24): one note under the evolution table when
+    # Harry's scope (2026-12-03) and wording (2026-12-28): one note under the evolution table when
     # the table shows a gain timed before or after doubling; not among the general notes, so the
     # command line, comparisons and figures do not repeat it.
     assert GAIN_TIMING_CAVEAT == (
-        "Gain timing has not been tested against independent evidence: it assumes "
-        "the simplest order of events, and another "
-        "order may be the true one."
+        "Gain timing assumes the simplest order of events, and another order may be the true one. "
+        "In a comparison that was not a registered check, GRITIC, a method that weighs other "
+        "orders, agreed with Onca on 67% of 348 gains."
     )
     timed = placed(events=[*placed().events, _ev("8q_gain", "gain", "before", True)])
     assert gain_timing_note(timed) == GAIN_TIMING_CAVEAT
@@ -331,11 +331,13 @@ def test_departure_list_heading_when_counts_validated_only():
     from tests.evolution.test_display_departures import _reading
 
     r = _reading()
-    assert departure_rows(r) and "(events with well-supported timing only)" in (
+    assert departure_rows(
+        r
+    ) and "(counting only events with timing marked validated when the analysis was saved)" in (
         differs_summary(r) or ""
     )
     md = differs_markdown(r)
     assert DEPARTURES_LIST_HEADING in md and "Timing unlike its type:" not in md
     assert DEPARTURES_LIST_HEADING == (
-        "Timing unlike its type (including events whose timing is not well supported):"
+        "Timing unlike its type (including events whose timing passed no independent check):"
     )

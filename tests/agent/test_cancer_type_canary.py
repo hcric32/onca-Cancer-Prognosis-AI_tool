@@ -124,13 +124,13 @@ def test_comparison_chat_never_sends_the_typed_cancer_type(tmp_path: Path, relat
 def test_evolution_lookup_keeps_a_tcga_code_but_not_other_text() -> None:
     _, results, _ = _case()
     assert results.evolution is not None
-    out = Lookups(Pseudonyms()).evolution(results.evolution).model_dump_json()
+    out = Lookups(Pseudonyms()).evolution(results.evolution, labelled=True).model_dump_json()
     assert "CANARY" not in out.upper()
     assert "Cancer-type path not available" in out
     uvm = results.evolution.model_copy(
         update={"cancer_type": "ACC", "message": "Cancer-type path not available: TCGA ACC."}
     )
-    assert "TCGA ACC" in Lookups(Pseudonyms()).evolution(uvm).model_dump_json()
+    assert "TCGA ACC" in Lookups(Pseudonyms()).evolution(uvm, labelled=True).model_dump_json()
 
 
 def test_local_output_still_shows_the_typed_cancer_type(tmp_path: Path) -> None:

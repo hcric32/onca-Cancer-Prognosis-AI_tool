@@ -72,9 +72,16 @@ from onca.qc import check_table_markdown, not_run_line, purity_note_lines, verdi
 from onca.results import AnalysisResults
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
 from onca.two_hit_display import SECTION_HEADING as TWO_HIT_TITLE
-from onca.two_hit_display import two_hit_markdown, unescape
+from onca.two_hit_display import two_hit_disagreements, two_hit_markdown, unescape
 from onca.type_panel_display import old_reference_comparisons, panel_markdown
-from onca.validation_wording import GENE_CN_PARTS, PREDATES_LABELS, SUPPLIED, saved_before_labels
+from onca.validation_wording import (
+    GENE_CN_PARTS,
+    LABELS_SCOPE,
+    PREDATES_LABELS,
+    SUPPLIED,
+    disagreeing_sources,
+    saved_before_labels,
+)
 
 REPORT_MODEL = "claude-opus-5-5"
 ReportSection = Literal["summary", "direction"]
@@ -116,7 +123,11 @@ HELD_FIXED_LIMIT = (
 NO_PASSED_CHECK_LIMIT = (
     "No passed check covers: {tools}; details under Methods and in results.json."
 )
-DISAGREES_LIMIT = "Independent evidence disagrees with: {tools}."
+LABELS_LIMIT = LABELS_SCOPE
+DISAGREES_LIMIT = (
+    "Across many tumours, independent evidence disagreed with Onca on: {tools}. This does not show "
+    "whether the results for this tumour are right."
+)
 # Not "unvalidated": gain timing passed its later checks, and Harry withdrew its status.
 # For reports of analyses saved before the two labels.
 RESTS_ON = "rests on calls whose checks failed, fell short or do not exist"
@@ -395,8 +406,7 @@ def report_limits(results: AnalysisResults, bundle: EvidenceBundle | None = None
         limits.insert(0, NO_PASSED_CHECK_LIMIT.format(tools=", ".join(unvalidated)))
     if disagrees := _disagreeing(results):
         limits.insert(0, DISAGREES_LIMIT.format(tools=", ".join(disagrees)))
-    if saved_before_labels(results):
-        limits.insert(0, PREDATES_LABELS)
+    limits.insert(0, PREDATES_LABELS if saved_before_labels(results) else LABELS_LIMIT)
     if bundle is not None:
         cns = [_cn(s.get("total_cn")) for s in bundle.tables.get("segments", [])]
         if cns and all(c is not None and float(c).is_integer() for c in cns):
@@ -431,7 +441,14 @@ def _disagreeing(results: AnalysisResults) -> list[str]:
         if label.answer == "disagrees":
             name = "Ploidy" if r.tool_name == "ploidy" else r.title  # its title names two results
             names.append(f"{name} ({'; '.join(label.sources)})")
-    return names
+    ev = results.subclonal
+    if (
+        ev is not None
+        and ev.clonal_fraction is not None
+        and (found := disagreeing_sources(ev.clonal_fraction_labels or "")) is not None
+    ):
+        names.append(f"approximate clonal fraction ({found})")
+    return names + two_hit_disagreements(results)
 
 
 def _unvalidated_names(results: AnalysisResults, title: str) -> list[str]:

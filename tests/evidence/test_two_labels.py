@@ -135,9 +135,9 @@ def test_tool_results_carry_their_labels() -> None:
 
 def test_limits_name_results_independent_evidence_disagrees_with() -> None:
     results, bundle = _busy()
-    line = next(x for x in report_limits(results, bundle) if x.startswith("Independent evidence"))
+    line = next(x for x in report_limits(results, bundle) if x.startswith("Across many tumours"))
     # "Ploidy and genome alteration" would blame the fraction altered, which agrees.
-    assert "with: Ploidy (ABSOLUTE), Whole-genome doubling (ABSOLUTE), " in line
+    assert "on: Ploidy (ABSOLUTE), Whole-genome doubling (ABSOLUTE), " in line
     assert "deep-deletion calls (GISTIC)" in line and "gain and loss" not in line
     ploidy = results.tool_results["ploidy"].labels or []
     assert "disagrees" in ploidy[0] and "agrees (Thorsson" in ploidy[1]

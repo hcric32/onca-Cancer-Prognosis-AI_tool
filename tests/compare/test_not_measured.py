@@ -119,7 +119,7 @@ def test_the_same_through_a_whole_analysis_with_gains_counted(
             "8q_gain"
         ]
         lines = build_comparison(ts, PARAMS).evolution
-        assert f"Well-supported timed events in B and not in A: {expected}" in lines
+        assert f"Events that count in B and not in A: {expected}" in lines
 
 
 def test_an_arm_the_baseline_called_the_same_or_neutral(tmp_path: Path) -> None:

@@ -181,7 +181,7 @@ def test_reference_line_shows_caveat_text() -> None:
     plain = ReferenceComparison(**fields)
     assert (
         reference_line(plain, " (note)")
-        == "fga = 0.25: 72nd percentile of BRCA (n=50) (unvalidated)"
+        == "fga = 0.25: 72nd percentile of BRCA (n=50) (not validated)"
     )
     caveated = ReferenceComparison(**fields, caveat="small cohort")
     assert reference_line(caveated, " (caveat: small cohort)").endswith("(caveat: small cohort)")

@@ -70,7 +70,14 @@ from onca.analysis import params_from_results
 from onca.errors import InsufficientDataError
 from onca.evidence.build import run_analysis_with_evidence
 from onca.evidence.model import EvidenceBundle, param_text
-from onca.evolution.display import GAIN_TIMING_CAVEAT, RESEARCH_LINE, TIMED, evolution_notes
+from onca.evolution.display import (
+    GAIN_LOST_MARK,
+    GAIN_TIMING_CAVEAT,
+    RESEARCH_LINE,
+    TIMED,
+    evolution_notes,
+    lost_gain_mark,
+)
 from onca.evolution.reading import EvolutionReading
 from onca.genome import AUTOSOMES
 from onca.models import TumourProfile
@@ -81,7 +88,7 @@ from onca.tools.base import Param, Tool
 from onca.tools.genome_state import ploidy_and_baseline
 from onca.tools.registry import default_tools
 from onca.two_hit.model import TwoHitBlock
-from onca.validation_wording import NO_CHECK, labels_for_model
+from onca.validation_wording import NO_CHECK, labels_for_model, saved_before_labels
 
 CHAT_MODEL = "claude-opus-5-5"
 MAX_TOOL_CALLS_PER_TURN = 6
@@ -681,6 +688,10 @@ class ChatSession:
         lines = [RESEARCH_LINE, *notes]
         if any(self._timed_gain_value(i) for i in ids):
             lines.append(GAIN_TIMING_CAVEAT)
+            lost = [name for name, reading in sources if lost_gain_mark(reading)]
+            if lost:
+                named = ", ".join(dict.fromkeys(name for name in lost if name is not None))
+                lines.append(f"{named}: {GAIN_LOST_MARK}" if named else GAIN_LOST_MARK)
         return lines
 
     def _evolution_reading(self, vid: str) -> EvolutionReading | None:
@@ -722,7 +733,9 @@ class ChatSession:
         if call.name == "evolution_path":
             self._evolution_used = True
             try:
-                evo = self.lookups.evolution(self.results.evolution)
+                evo = self.lookups.evolution(
+                    self.results.evolution, labelled=not saved_before_labels(self.results)
+                )
             except ValidationError as exc:  # built from data: never "Invalid arguments"
                 raise RuntimeError("evolution output") from exc
             self.values.update(self.lookups.values)

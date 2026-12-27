@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from onca.type_panel_compute import PanelRow, TypePanel
 
 CIN = "cin_signatures."
+CIN_NAME = "CIN signature "  # how measure_name starts for a signature
 UNAVAILABLE_HEADING = "How this tumour compares with TCGA"
 NOT_AVAILABLE_OLD = (
     f"{UNAVAILABLE_HEADING}: not available for analyses saved before this feature; "
@@ -43,7 +44,7 @@ def _value(x: float) -> str:
 
 def measure_name(measure: str) -> str:
     if measure.startswith(CIN):
-        return f"CIN signature {measure.removeprefix(CIN)}"
+        return f"{CIN_NAME}{measure.removeprefix(CIN)}"
     return MEASURE_NAMES.get(measure, measure)
 
 

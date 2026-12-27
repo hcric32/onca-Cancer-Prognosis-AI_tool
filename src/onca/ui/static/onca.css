@@ -20,7 +20,8 @@ main {
 .chat-column { flex: 0 0 22rem; }
 .header-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 1rem; }
 .header-facts dd { margin: 0; overflow-wrap: anywhere; }
-.badge { border: 1px solid #a60; border-radius: 0.6rem; padding: 0 0.5rem; font-size: 0.85em; }
+/* inline-block: a long label wraps inside one outline, not one per line */
+.badge { display: inline-block; border: 1px solid #a60; border-radius: 0.6rem; padding: 0 0.5rem; font-size: 0.85em; }
 .banner { border: 1px solid #a60; background: #fff4e0; padding: 0.6rem; }
 pre.evidence { white-space: pre-wrap; background: #f4f4f4; padding: 0.6rem; }
 table { border-collapse: collapse; }

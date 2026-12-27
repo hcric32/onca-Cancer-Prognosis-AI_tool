@@ -7,11 +7,12 @@ from pathlib import Path
 
 import vl_convert as vlc
 
-from onca.compare.model import ComparisonFile
+from onca.compare.model import ComparisonFile, PanelSide
 from onca.compare.output import (
     PANEL_TITLE,
     build_comparison,
     comparison_tables,
+    panel_lines,
     panel_table,
     summary_text,
     write_comparison,
@@ -111,3 +112,28 @@ def test_comparison_fig6_stacks_each_tumour(tmp_path: Path) -> None:
     assert "A - TCGA BRCA, baseline" in text
     assert f"OLD: {NOT_AVAILABLE_OLD}" in text
     assert vlc.vegalite_to_svg(spec)
+
+
+def _cin_side(*badges: str) -> PanelSide:
+    names = [f"CIN signature CX{i}" for i in range(1, len(badges) + 1)]
+    return PanelSide(
+        label="A",
+        header="TCGA BRCA (n = 9)",
+        available=True,
+        cells={"LOH fraction": "85th", **dict.fromkeys(names, "10th")},
+        badges={"LOH fraction": "not validated", **dict(zip(names, badges, strict=True))},
+    )
+
+
+def test_a_label_shared_by_every_cin_signature_is_said_once_in_the_summary() -> None:
+    lines = panel_lines([_cin_side("not validated", "not validated", "not validated")])
+    assert "    LOH fraction: 85th (not validated)" in lines
+    at = lines.index("    All CIN signatures below: not validated")
+    assert lines[at + 1 : at + 4] == [f"    CIN signature CX{i}: 10th" for i in (1, 2, 3)]
+
+
+def test_cin_signatures_with_different_labels_each_keep_their_own() -> None:
+    lines = panel_lines([_cin_side("not validated", "validated", "not validated")])
+    assert not any("All CIN signatures" in line for line in lines)
+    assert "    CIN signature CX1: 10th (not validated)" in lines
+    assert "    CIN signature CX2: 10th" in lines

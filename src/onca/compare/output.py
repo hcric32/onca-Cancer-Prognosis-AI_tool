@@ -55,6 +55,7 @@ from onca.subclonal_display import (
     subclonal_lines,
 )
 from onca.type_panel_display import (
+    CIN_NAME,
     PANEL_QC_NOTE,
     departures_line,
     doubling_line,
@@ -327,11 +328,15 @@ def panel_lines(sides: list[PanelSide]) -> list[str]:
             lines.append(f"  {s.label}: {s.header}")
             continue
         lines.append(f"  {s.label}: {s.header}" + (f" - {s.qc_note}" if s.qc_note else ""))
-        lines += [
-            f"    {m}: {cell}"
-            + ("" if supported(s.badges[m]) else f" ({short_label(s.badges[m])})")
-            for m, cell in s.cells.items()
-        ]
+        # A label shared by every CIN signature is said once, above the first of them.
+        cin = [m for m in s.cells if m.startswith(CIN_NAME)]
+        shared = {s.badges[m] for m in cin}
+        is_shared = len(cin) > 1 and len(shared) == 1 and not supported(*shared)
+        for m, cell in s.cells.items():
+            if is_shared and m == cin[0]:
+                lines.append(f"    All CIN signatures below: {short_label(s.badges[m])}")
+            is_said = supported(s.badges[m]) or (is_shared and m in cin)
+            lines.append(f"    {m}: {cell}" + ("" if is_said else f" ({short_label(s.badges[m])})"))
         lines += [f"    {s.doubling}", f"    {s.departures}"]
     sources = list(dict.fromkeys(s.source for s in sides if s.source))
     return lines + [f"  {x}" for x in sources]

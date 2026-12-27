@@ -72,6 +72,9 @@ def _pair(
     return make_results_and_bundle(label, with_reference, cancer_type)
 
 
+RESTS_ON = "rests on calls whose checks failed, fell short or do not exist"
+
+
 def agent(tmp_path: Path, *responses: str) -> tuple[ReportAgent, FakeModel]:
     fake = FakeModel([text_response(r) for r in responses])
     return ReportAgent(EgressGate(fake, AuditLog(tmp_path / "audit"))), fake
@@ -431,8 +434,8 @@ def test_model_line_carries_finding_links_and_one_label(tmp_path: Path) -> None:
     assert len(labels) == len(set(labels))
     md = render_markdown(_fake_report([claim_]), results, bundle)
     line = next(x for x in md.splitlines() if x.startswith("- Evidence of change."))
-    assert line.count("(rests on unvalidated") == 1
-    assert line.endswith("] (rests on unvalidated calls: fraction altered, ploidy)")
+    assert line.count(f"({RESTS_ON}") == 1
+    assert line.endswith(f"] ({RESTS_ON}: fraction altered, ploidy)")
 
 
 def test_payload_carries_index_not_new_fields(tmp_path: Path) -> None:
@@ -454,11 +457,11 @@ def test_validation_notes_collapse_to_one_limits_line(monkeypatch: pytest.Monkey
     patch_unvalidated(monkeypatch, "wgii")
     results = make_results()
     limits = report_limits(results)
-    collapsed = [x for x in limits if x.startswith("Not validated: ")]
+    collapsed = [x for x in limits if x.startswith("No passed check covers: ")]
     assert len(collapsed) == 1
     wgii = results.tool_results["wgii"].title
     # gene_cn is named by its unvalidated call types, not as a whole tool
-    assert wgii in collapsed[0] and "region calls" in collapsed[0]
+    assert wgii in collapsed[0] and "gene gain and loss calls" in collapsed[0]
     assert collapsed[0].endswith("; details under Methods and in results.json.")
     for note in (NOT_VALIDATED_NOTE, OUTSIDE_VALIDATED_INPUT_NOTE, gene_cn_call_note()):
         assert not any(note.strip() in x for x in limits)
@@ -773,11 +776,11 @@ def test_closing_label_names_each_tool_once() -> None:
             "Amplification regions among TCGA LIHC",
         ]
     ) == (
-        "(rests on unvalidated calls: Gene-level copy number: amplified, IRF2, deep deleted; "
-        "Amplification regions among TCGA LIHC)"
+        f"({RESTS_ON}: Gene-level copy number: amplified, IRF2, "
+        "deep deleted; Amplification regions among TCGA LIHC)"
     )
     assert closing_label(["fraction altered", "ploidy"]) == (
-        "(rests on unvalidated calls: fraction altered, ploidy)"
+        f"({RESTS_ON}: fraction altered, ploidy)"
     )
     assert closing_label([]) is None
 
@@ -979,15 +982,19 @@ def test_limits_name_the_unvalidated_gene_call_types_not_the_whole_tool() -> Non
     from onca.validation_status import GENE_CALL_KEYS, feature_method_validated
 
     results, bundle = _pair()
-    line = next(x for x in report_limits(results, bundle) if x.startswith("Not validated: "))
+    line = next(
+        x for x in report_limits(results, bundle) if x.startswith("No passed check covers: ")
+    )
     gene_cn = results.tool_results["gene_cn"].title
     assert gene_cn not in line
     # the same status the findings' method reads (registry today: amplification validated)
     assert feature_method_validated(GENE_CALL_KEYS["amplification"])
     assert not feature_method_validated(GENE_CALL_KEYS["gain"])
-    assert "gene deep-deletion, gain and loss calls, region calls" in line
+    assert "gene gain and loss calls" in line and "deep-deletion" not in line
+    disagrees = next(x for x in report_limits(results, bundle) if x.startswith("Independent"))
+    assert "deep-deletion calls (GISTIC), amplified regions (ABSOLUTE)" in disagrees
     assert "amplification" not in line
-    # every gene finding the line calls validated has a validated method, and vice versa
+    # every gene finding the line leaves out has a validated method, and vice versa
     for f in bundle.findings:
         if f.id.startswith("gene:") and f.call in ("amplification", "gain", "loss"):
             named = f.call in ("gain", "loss")

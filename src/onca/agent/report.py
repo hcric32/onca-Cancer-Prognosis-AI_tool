@@ -65,6 +65,7 @@ from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
 from onca.two_hit_display import SECTION_HEADING as TWO_HIT_TITLE
 from onca.two_hit_display import two_hit_markdown, unescape
 from onca.type_panel_display import old_reference_comparisons, panel_markdown
+from onca.validation_wording import GENE_CN_PARTS, PREDATES_LABELS
 
 REPORT_MODEL = "claude-opus-5-5"
 ReportSection = Literal["summary", "direction"]
@@ -103,7 +104,12 @@ WHOLE_NUMBER_LIMIT = (
 HELD_FIXED_LIMIT = (
     "Ploidy tests move the ploidy with the segments held fixed; they do not re-fit the profile."
 )
-NOT_VALIDATED_LIMIT = "Not validated: {tools}; details under Methods and in results.json."
+NO_PASSED_CHECK_LIMIT = (
+    "No passed check covers: {tools}; details under Methods and in results.json."
+)
+DISAGREES_LIMIT = "Independent evidence disagrees with: {tools}."
+# Not "unvalidated": gain timing passed its later checks, and Harry withdrew its status.
+RESTS_ON = "rests on calls whose checks failed, fell short or do not exist"
 # Link labels for value citations that point at a part of the report, not a finding entry:
 # value-id prefix -> (link id, label, figure if it has one).
 VALUE_LINKS: dict[str, tuple[str, str, int | None]] = {
@@ -116,8 +122,8 @@ VALUE_LINKS: dict[str, tuple[str, str, int | None]] = {
 # method_not_validated and input_outside_validation, are worded from validation_status).
 QC_CAVEATS: dict[str, str] = {
     "custom_parameters": (
-        "Custom analysis parameters were used for this tool; results are outside the validated "
-        "settings and have no reference percentiles."
+        "Custom analysis parameters were used for this tool; no check covers its "
+        "results, and they have no reference percentiles."
     ),
     "low_genome_coverage": (
         "the input covers less of the genome than Onca expects, so this result may not "
@@ -254,7 +260,9 @@ class ReportItem(BaseModel):
 
     text: str
     links: list[RenderedLink]
-    closing: str | None = None  # "(rests on unvalidated calls: ...)"
+    closing: str | None = (
+        None  # "(rests on calls whose checks failed, fell short or do not exist: ...)"
+    )
 
     def markdown(self) -> str:
         line = self.text
@@ -374,7 +382,12 @@ def report_limits(results: AnalysisResults, bundle: EvidenceBundle | None = None
         for (source, body), tools in shared.items()
     ]
     if unvalidated:
-        limits.insert(0, NOT_VALIDATED_LIMIT.format(tools=", ".join(unvalidated)))
+        # Those that failed against independent evidence are in the line above this one.
+        limits.insert(0, NO_PASSED_CHECK_LIMIT.format(tools=", ".join(unvalidated)))
+    if disagrees := _disagreeing(results):
+        limits.insert(0, DISAGREES_LIMIT.format(tools=", ".join(disagrees)))
+    if _saved_before_labels(results):
+        limits.insert(0, PREDATES_LABELS)
     if bundle is not None:
         cns = [_cn(s.get("total_cn")) for s in bundle.tables.get("segments", [])]
         if cns and all(c is not None and float(c).is_integer() for c in cns):
@@ -382,6 +395,39 @@ def report_limits(results: AnalysisResults, bundle: EvidenceBundle | None = None
         if any(f.flip_point is not None for f in bundle.findings):
             limits.append(HELD_FIXED_LIMIT)
     return limits
+
+
+def _saved_before_labels(results: AnalysisResults) -> bool:
+    ok = [r for r in results.tool_results.values() if r.status is ToolStatus.OK]
+    return any(r.labels is None for r in ok)
+
+
+def _disagreeing(results: AnalysisResults) -> list[str]:
+    """Each tool whose independent evidence disagrees, with the source, as "Ploidy (ABSOLUTE)".
+    Not those with custom settings, input no check covers or a supplied ploidy, whose labels say
+    so instead. gene_cn is named by call type."""
+    from onca.analysis import CUSTOM_PARAMS_FLAG  # local: onca.analysis imports the tools
+
+    names = []
+    for r in results.tool_results.values():
+        if r.status is not ToolStatus.OK or {CUSTOM_PARAMS_FLAG, INPUT_OUTSIDE_VALIDATION} & set(
+            r.qc_flags
+        ):
+            continue
+        if r.tool_name == "ploidy" and r.data.get("ploidy_source") == "caller":
+            continue
+        if r.tool_name == "gene_cn":
+            names += [
+                f"{part} ({'; '.join(label.sources)})"
+                for key, part in GENE_CN_PARTS.items()
+                if (label := validation_status.independent_label(key)).answer == "disagrees"
+            ]
+            continue
+        label = validation_status.independent_label(r.tool_name)
+        if label.answer == "disagrees":
+            name = "Ploidy" if r.tool_name == "ploidy" else r.title  # its title names two results
+            names.append(f"{name} ({'; '.join(label.sources)})")
+    return names
 
 
 def _unvalidated_names(results: AnalysisResults, title: str) -> list[str]:
@@ -398,7 +444,7 @@ def _unvalidated_names(results: AnalysisResults, title: str) -> list[str]:
         and INPUT_OUTSIDE_VALIDATION not in r.qc_flags
         and CUSTOM_PARAMS_FLAG not in r.qc_flags
     ):
-        return validation_status.gene_cn_unvalidated_calls()
+        return validation_status.gene_cn_unchecked_calls()
     return [title]
 
 
@@ -611,8 +657,8 @@ def claim_links(
 
 
 def closing_label(unvalidated: Sequence[str]) -> str | None:
-    """ "(rests on unvalidated calls: Gene-level copy number: amplified, IRF2; ...)": each tool
-    named once, with what of it the line rests on."""
+    """The note after a line that rests on calls without full support: each tool named once, with
+    what of it the line rests on ("Gene-level copy number: amplified, IRF2; ...")."""
     if not unvalidated:
         return None
     parts: dict[str, list[str]] = {}
@@ -622,11 +668,13 @@ def closing_label(unvalidated: Sequence[str]) -> str | None:
         if what and what not in items:
             items.append(what)
     if all(not items for items in parts.values()):
-        return f"(rests on unvalidated calls: {', '.join(parts)})"
+        return (
+            f"(rests on calls whose checks failed, fell short or do not exist: {', '.join(parts)})"
+        )
     text = "; ".join(
         f"{tool}: {', '.join(items)}" if items else tool for tool, items in parts.items()
     )
-    return f"(rests on unvalidated calls: {text})"
+    return f"({RESTS_ON}: {text})"
 
 
 def _items(
@@ -660,9 +708,12 @@ def _with_pointer(verdict: str) -> str:
 
 def _validation_details(results: AnalysisResults) -> str:
     """The full validation caveat of every tool that Limits only names ("details under
-    Methods")."""
+    Methods"), then every tool's two labels."""
     texts = dict.fromkeys(t for _, source, t in _caveat_items(results) if source == "validation")
-    return f" Validation: {' '.join(texts)}" if texts else ""
+    out = f" Validation: {' '.join(texts)}" if texts else ""
+    ran = results.tool_results.values()
+    labels = [f"{r.title}: {' | '.join(r.labels)}." for r in ran if r.labels]
+    return out + (f" Labels: {' '.join(labels)}" if labels else "")
 
 
 def report_document(

@@ -89,7 +89,7 @@ def test_sex_chromosome_region_not_validated(monkeypatch: pytest.MonkeyPatch) ->
         results,
         bundle,
     )
-    assert "not validated method (not validated on chrX/Y)" in md
+    assert "independent evidence: not tested (no check covers sex-chromosome regions)" in md
 
 
 def test_custom_params_region_not_validated(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -103,7 +103,8 @@ def test_custom_params_region_not_validated(monkeypatch: pytest.MonkeyPatch) -> 
 
 def test_call_note_mentions_regions() -> None:
     note = vs.gene_cn_call_note()
-    assert "Amplification and deep-deletion regions are not validated" in note
+    for kind in ("Amplification", "Deep-deletion"):
+        assert f"{kind} regions failed their check against ABSOLUTE." in note
     assert (
         "Regions are judged against an independent recount from ABSOLUTE segments; "
         "gene calls against GISTIC." in note

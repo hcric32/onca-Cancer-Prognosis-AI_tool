@@ -1520,10 +1520,18 @@ caller's, so the page, report and chat say that a single caller was not tested. 
   comparison of the status file before and after stage 1 found no earlier result, mark or `validated` value changed.
 - **Tags corrected:** the two rescaled ABSOLUTE checks and two-hit H3 are not independent (they used ASCAT's ploidy, or
   Onca's rule on both sides). H2, H4, H5 and next events against relapse have a new tag, "expected pattern": a failure
-  shows, a pass never reads "agrees". Harry has not confirmed the new tag; no label differs because of it.
+  shows, a pass never reads "agrees". Harry confirmed the new tag the same day; no label differs because of it.
 - **Taylor 2018's arm calls came from ABSOLUTE** (checked in the paper), and the source name now says so.
 - **Limits** in the approved table now travel with "agrees", for example wGII only where ASCAT and ABSOLUTE agree on doubling.
 - **Records:** approval commits added to the two-hit checks; S2 says it was tested at depth 6 while Onca requires 10;
   re-recording a check keeps its tag.
 - **Stage 2:** `src/onca/validation_wording.py` holds the only wording of the two labels. No display uses it yet.
 - **Outside expert:** Harry will write to someone they don't know, and prefers academic use. No licence chosen.
+- **Stage 3:** findings, tool results, the command line and the report show the two labels. Checked by all three agents.
+  Harry confirmed the "expected pattern" tag. The doubling finding uses the doubling call's own record (disagrees), not
+  the better-supported share of the genome; ploidy and fraction altered are labelled apart; failed calls are named apart
+  from calls no check covers; partly rounded CIN input reads "not tested". 2,684 related tests passed; full suite not run.
+- **Saved analyses** keep the old label with a line saying so. The two saved analyses (TCGA demo, PCAWG liver) load, and
+  their evidence hashes are the same as with the published code. Those hashes already differed from the ones in their
+  reports before this change, so the page treats both reports as out of date. Not investigated.
+- **Still "validated":** the web page, figures, comparisons, subclonal section and some caveats (stage 4); the chat (stage 5).

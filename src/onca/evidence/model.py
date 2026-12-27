@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
 from onca import params as P
 from onca.precision import DECIMALS, Kind, basis, display
@@ -94,6 +94,20 @@ class Validation(BaseModel):
     biology_passed: int = 0
     biology_total: int = 0
     input: Literal["supplied", "computed"] = "computed"
+    # The two labels (onca.validation_wording); None for a supplied value, and for every finding
+    # of an analysis saved before they replaced "validated" (2026-12-27).
+    calculated_correctly: str | None = None
+    independent_evidence: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_absent_labels(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """An analysis saved before the labels existed is written exactly as it was: a saved
+        report is shown only while its evidence's hash matches."""
+        out: dict[str, Any] = handler(self)
+        for key in ("calculated_correctly", "independent_evidence"):
+            if out.get(key) is None:
+                out.pop(key, None)
+        return out
 
 
 class Source(BaseModel):

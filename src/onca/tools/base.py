@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
 from onca import __version__
 from onca.errors import BackendUnavailableError, InsufficientDataError, ToolError
@@ -116,6 +116,19 @@ class ToolResult(BaseModel):
     summary: str | None
     qc_flags: list[str]
     provenance: Provenance
+    # The two labels as shown (onca.validation_wording.result_labels); None when there is no
+    # result, or it was saved before the labels replaced "validated" (2026-12-27).
+    labels: list[str] | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_absent_labels(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """An analysis saved before the labels existed is written exactly as it was: a saved
+        report is shown only while its evidence's hash matches."""
+        out: dict[str, Any] = handler(self)
+        for key in ("labels",):
+            if out.get(key) is None:
+                out.pop(key, None)
+        return out
 
 
 class Tool(Protocol):

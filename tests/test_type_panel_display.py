@@ -185,7 +185,7 @@ def test_markdown_outside_input_row_says_not_validated_once(results):
     md = "\n".join(panel_markdown(results.model_copy(update={"type_panel": tp})))
     assert (
         "- wGII: 0.42 — 82nd percentile (55th-96th) of 12 TCGA UVM tumours "
-        "(not validated: input outside what the method was validated on)"
+        "(not validated: input outside what the method was checked on)"
     ) in md
     assert md.count("not validated") == 1
 

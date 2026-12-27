@@ -369,12 +369,10 @@ def test_status_word_replaces_inline_tags() -> None:
                 assert e.status == ""  # no result, so nothing to call validated (REP-12)
                 continue
             assert "(not validated)" not in e.evidence
-            assert e.status.startswith(
-                ("validated method", "not validated method", "supplied by you")
-            )
+            assert e.status.startswith(("calculated correctly: ", "supplied by you"))
     results, bundle = _busy()
     cin = _entry(build_findings(bundle, results), "cin:CX1")
-    assert cin.status.startswith("not validated method")
+    assert cin.status.startswith("calculated correctly: no (whole-number")
 
 
 def test_build_findings_is_deterministic() -> None:

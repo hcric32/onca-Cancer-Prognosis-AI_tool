@@ -19,12 +19,17 @@ NOT_VALIDATED_NOTE = (
     "(see docs/validation/concordance-thresholds.md)."
 )
 OUTSIDE_VALIDATED_INPUT_NOTE = (
+    " The method's passed checks do not cover this result, because of the kind of input "
+    "(see the caveat and docs/validation/concordance-thresholds.md)."
+)
+# As saved by analyses made before the label split (2026-12-27).
+OLD_OUTSIDE_VALIDATED_INPUT_NOTE = (
     " This result is not validated: the input is outside what the method was validated on "
     "(see the caveat and docs/validation/concordance-thresholds.md)."
 )
 CUSTOM_PARAMS_NOTE = (
-    " This result used custom parameters (see the methods), which are outside the validated "
-    "settings; reference percentiles are withheld for it."
+    " This result used custom parameters (see the methods), which no check covers; reference "
+    "percentiles are withheld for it."
 )
 FAILED_CHECK_NOTE = (
     " This result failed a known-biology check (see docs/validation/known-biology-checks.md)."
@@ -506,57 +511,59 @@ _LIMIT_CALL_NAMES = {
 }
 
 
-def gene_cn_unvalidated_calls() -> list[str]:
-    """The gene_cn call types whose method is not validated, read from the same keys and helper
-    that set each gene and region finding's ``validation.method``: e.g. ["gene deep-deletion,
-    gain and loss calls", "region calls"]; [] when every call type is validated."""
-    open_keys = [k for k in _LIMIT_CALL_NAMES if not feature_method_validated(k)]
-    genes = [n for k in open_keys for n in _LIMIT_CALL_NAMES[k]]
-    regions = [n for k, n in _REGION_KEY_NAMES.items() if not feature_method_validated(k)]
-    parts = [f"gene {_join(genes)} calls"] if genes else []
-    if len(regions) == len(_REGION_KEY_NAMES):
-        parts.append("region calls")
-    elif regions:
-        parts.append(f"{_join(regions)} region calls")
-    return parts
+def gene_cn_unchecked_calls() -> list[str]:
+    """The gene_cn call types whose method is not validated and that no independent evidence
+    disagrees with either: those no check covers. The report names the rest as disagreeing."""
+    names = {
+        **{k: f"gene {_join(n)} calls" for k, n in _LIMIT_CALL_NAMES.items()},
+        **{k: f"{n} region calls" for k, n in _REGION_KEY_NAMES.items()},
+    }
+    return [
+        n
+        for k, n in names.items()
+        if not feature_method_validated(k) and independent_label(k).answer != "disagrees"
+    ]
 
 
 def gene_cn_call_note() -> str:
-    """The gene_cn summary's note on which call types are validated, built from the call keys'
+    """The gene_cn summary's note on which call types passed their checks, built from the call keys'
     statuses; a validated key's reason is its evidence's lead clause (up to the first "; ")."""
     status = load_validation_status()
     keys = list(_CALL_KEY_NAMES)
     yes = [k for k in keys if (e := status.get(k)) is not None and e.validated]
     no = [k for k in keys if k not in yes]
     parts = [
-        f"{_CALL_KEY_NAMES[k].capitalize()} calls are validated: "
+        f"{_CALL_KEY_NAMES[k].capitalize()} calls passed their check: "
         f"{status[k].evidence.split('; ', 1)[0]}."
         for k in yes
     ]
-    if no:
-        names = _join([_CALL_KEY_NAMES[k] for k in no])
-        names = names[0].upper() + names[1:]
-        parts.append(f"{names} calls are not validated (see {_CONCORDANCE_DOC}).")
-    else:
-        parts[-1] = parts[-1][:-1] + f" (see {_CONCORDANCE_DOC})."
+    parts += _unpassed([(k, f"{_CALL_KEY_NAMES[k]} calls") for k in no])
+    parts[-1] = parts[-1][:-1] + f" (see {_CONCORDANCE_DOC})."
     parts.append(_region_note(status))
     return " " + " ".join(parts)
+
+
+def _unpassed(keys: Sequence[tuple[str, str]]) -> list[str]:
+    """Sentences for call types without a passed check, telling a failed one from none."""
+    failed = [(k, n) for k, n in keys if independent_label(k).answer == "disagrees"]
+    out = []
+    for key, name in failed:
+        sources = ", ".join(independent_label(key).sources)
+        out.append(f"{name[0].upper()}{name[1:]} failed their check against {sources}.")
+    if open_ := [n for k, n in keys if (k, n) not in failed]:
+        out.append(f"No check covers {_join(open_)}.")
+    return out
 
 
 def _region_note(status: dict[str, FeatureStatus]) -> str:
     yes = [
         n for k, n in _REGION_KEY_NAMES.items() if (e := status.get(k)) is not None and e.validated
     ]
-    no = [n for n in _REGION_KEY_NAMES.values() if n not in yes]
-    bits = []
-    if yes:
-        bits.append(f"{_join(yes)} regions are validated")
-    if no:
-        bits.append(f"{_join(no)} regions are not validated")
-    text = "; ".join(bits)
-    return (
-        text[0].upper() + text[1:] + ". Regions are judged against an independent recount from "
-        "ABSOLUTE segments; gene calls against GISTIC."
+    bits = [f"{_join(yes).capitalize()} regions passed their check."] if yes else []
+    bits += _unpassed([(k, f"{n} regions") for k, n in _REGION_KEY_NAMES.items() if n not in yes])
+    return " ".join(bits) + (
+        " Regions are judged against an independent recount from ABSOLUTE segments; gene calls "
+        "against GISTIC."
     )
 
 

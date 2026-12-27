@@ -93,4 +93,4 @@ Checked by the science adviser on 2026-12-27; its findings are included.
   ABSOLUTE)". It is not separate evidence from ABSOLUTE.
 - Checks that look for a pattern known biology predicts, with no separate answer for each result (two-hit
   H2, H4 and H5; next events against relapse), have their own tag. A failure reads "disagrees"; a pass
-  never reads "agrees". Claude's choice, for Harry to confirm; it changes no label today.
+  never reads "agrees". Confirmed by Harry 2026-12-27; it changes no label today.

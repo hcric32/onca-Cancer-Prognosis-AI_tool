@@ -38,6 +38,9 @@ VALIDATED_IDS = {
 }
 # With the stand-in CIN back-end, so the count is the same with and without the R package.
 TOTAL_FINDINGS = 695
+ARM_LABELS = (
+    "calculated correctly: not recorded; independent evidence: agrees (Taylor 2018 (from ABSOLUTE))"
+)
 
 
 def _bundle(profile, params=None):  # type: ignore[no-untyped-def]
@@ -100,7 +103,9 @@ def test_gene_amplification_validated_gain_not() -> None:
     gained = next(f for f in b.findings if f.id.startswith("gene:") and f.call == "gain")
     assert gained.validation.method == "not_validated"
     assert gained.validation.method_reason == "gene gain calls are not validated"
-    assert status_text(gained).startswith("not validated method (gene gain calls")
+    assert status_text(gained).startswith(
+        "calculated correctly: not recorded; independent evidence: not tested"
+    )
 
 
 def test_failed_check_goes_to_biology_not_method(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -116,7 +121,7 @@ def test_failed_check_goes_to_biology_not_method(monkeypatch: pytest.MonkeyPatch
     assert f.validation.method == "validated" and f.validation.validated is False
     assert (f.validation.biology_passed, f.validation.biology_total) == (0, 1)
     assert "biology checks failed:" in status_text(f)
-    assert status_text(f).startswith("validated method")
+    assert status_text(f).startswith(ARM_LABELS)
 
 
 def test_biology_counts_shown_when_all_passed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -182,7 +187,7 @@ def test_real_loader_failed_tool_check_is_biology_not_method(
     assert f.validation.validated is False
     assert f.validation.method == "validated" and f.validation.method_reason is None
     assert (f.validation.biology_passed, f.validation.biology_total) == (0, 1)
-    assert status_text(f).startswith("validated method · biology checks failed: 11q check")
+    assert status_text(f).startswith(f"{ARM_LABELS} · biology checks failed: 11q check")
 
 
 def test_real_loader_failed_gene_cn_check_is_biology_not_method(

@@ -1579,6 +1579,21 @@
           "title": "Data",
           "type": "object"
         },
+        "labels": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Labels"
+        },
         "provenance": {
           "$ref": "#/$defs/Provenance"
         },

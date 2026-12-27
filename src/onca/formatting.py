@@ -61,7 +61,7 @@ def custom_params_note(params: Mapping[str, Mapping[str, Param]]) -> str | None:
     listed = "; ".join(f"{k} = {_param_text(v)}" for ov in params.values() for k, v in ov.items())
     if not listed:
         return None
-    return f"Note: custom parameters in use: {listed}. Results are outside validated settings."
+    return f"Note: custom parameters in use: {listed}. No check covers results made with them."
 
 
 def tool_status_line(r: ToolResult) -> str:

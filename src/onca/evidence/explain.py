@@ -13,6 +13,7 @@ from onca.evidence.build import live_failed_checks
 from onca.evidence.model import EvidenceBundle, Finding, Pointer, param_text
 from onca.params import PARAMS
 from onca.precision import Kind, display
+from onca.validation_wording import PREDATES_LABELS, join_labels
 
 _MAX_KEYS = 10
 NL = chr(10)
@@ -96,13 +97,24 @@ def validation_word(f: Finding) -> str:
     return "validated, see caveat" if v.caveat else "validated"
 
 
+def predates_labels(f: Finding) -> bool:
+    """Whether a finding should carry the two labels but was saved before they existed."""
+    v = f.validation
+    applies = f.status == "ok" and v.input != "supplied" and v.method != "not_applicable"
+    return applies and v.calculated_correctly is None
+
+
 def status_text(f: Finding) -> str:
-    """The finding's status in three parts that say something, joined with " · ": the method,
-    the known-biology checks, and whether the value was supplied."""
+    """The finding's status in the parts that say something, joined with " · ": its two labels
+    (the old "validated method" wording for an analysis saved before them), or that the value was
+    supplied; then the known-biology checks."""
     v = f.validation
     parts: list[str] = []
     if v.input == "supplied":
         parts.append("supplied by you")
+    elif v.calculated_correctly is not None and v.independent_evidence is not None:
+        words = join_labels(v.calculated_correctly, v.independent_evidence)
+        parts.append(f"{words}; see caveat" if v.caveat else words)
     elif v.method == "validated":
         parts.append("validated method, see caveat" if v.caveat else "validated method")
     elif v.method == "not_validated":
@@ -282,6 +294,8 @@ def format_finding(f: Finding, bundle: EvidenceBundle) -> str:
     notes = [t for t in (f.validation.caveat, f.validation.note) if t]
     if notes:
         lines.append(f"Validation: {' '.join(notes)}")
+    if predates_labels(f):
+        lines.append(PREDATES_LABELS)
     if failed := live_failed_checks(f, bundle):
         lines.append(f"Failed known-biology checks: {'; '.join(failed)}")
     lines += [f"Input quality warning: {w}" for w in f.qc_warnings]

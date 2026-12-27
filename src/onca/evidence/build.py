@@ -50,10 +50,12 @@ from onca.tools.base import (
     ToolStatus,
     execute_tool_with_evidence,
 )
+from onca.tools.cin_signatures import PARTLY_ROUNDED_INPUT_NOTE
 from onca.tools.genome_state import ploidy_and_baseline
 from onca.two_hit.rules import compute_two_hit
 from onca.type_panel import load_type_panel
 from onca.type_panel_compute import amplification_count, compute_type_panel
+from onca.validation_wording import label_pair, not_tested, result_labels
 
 DEFAULT_BASELINE = 2
 DERIVATION_FAILED = "Evidence could not be derived for this tool."
@@ -100,7 +102,22 @@ def _label(tool: Tool, result: ToolResult, overrides: Mapping[str, Param]) -> To
         result = validation_status.mark_unvalidated(result, validation_status.FAILED_CHECK_NOTE)
     if caveat := validation_status.tool_caveat(tool.name):
         result = validation_status.add_caveat(result, caveat)
+    if result.status is ToolStatus.OK:
+        supplied = tool.name == "ploidy" and result.data.get("ploidy_source") == "caller"
+        labels = result_labels(
+            tool.name,
+            result.qc_flags,
+            supplied=supplied,
+            partly_rounded=_partly_rounded(result),
+        )
+        result = result.model_copy(update={"labels": labels})
     return result
+
+
+def _partly_rounded(r: ToolResult) -> bool:
+    """Whether the CIN tool said only some copy numbers are whole: it sets the same flags as for
+    whole-number input, the case a check covered."""
+    return PARTLY_ROUNDED_INPUT_NOTE in (r.summary or "")
 
 
 def _numeric_params(params: Mapping[str, Param]) -> dict[str, float]:
@@ -264,6 +281,37 @@ def _method(
     return "not_validated", None
 
 
+def _label_key(f: Finding) -> str:
+    """The status key whose recorded checks a finding's labels come from. Not
+    ``finding_feature``: the "wgd" finding is the doubling call, though its value is the share of
+    the genome with two or more copies of one allele, which has better support; and the CIN
+    check covered every signature under the tool's own key."""
+    kind = f.id.partition(":")[0]
+    if f.tool == "gene_cn" and f.call is not None:
+        if kind == "region":
+            return validation_status.REGION_CALL_KEYS.get(f.call, f.tool)
+        if kind == "gene":
+            return validation_status.GENE_CALL_KEYS.get(f.call, f.tool)
+    return FINDING_FEATURES["fga"] if f.id == "fga" else f.tool
+
+
+def _finding_labels(
+    f: Finding, r: ToolResult, input_: str, note: str | None
+) -> tuple[str | None, str | None]:
+    """ "Calculated correctly" and "independent evidence" for one finding; none without a result
+    or for a supplied value."""
+    if f.status != "ok" or input_ == "supplied":
+        return None, None
+    if note == validation_status.SEX_CHROMOSOME_REGION_NOTE:
+        return not_tested(note)
+    return label_pair(
+        _label_key(f),
+        custom=CUSTOM_PARAMS_FLAG in r.qc_flags,
+        outside=INPUT_OUTSIDE_VALIDATION in r.qc_flags,
+        partly_rounded=_partly_rounded(r),
+    )
+
+
 def _check_counts(f: Finding, region_genes: Mapping[str, Sequence[str]]) -> tuple[int, int]:
     """(passed, total) known-biology checks that concern a finding (the places and scoping of
     ``_failed_checks``)."""
@@ -325,6 +373,7 @@ def finalise_findings(
         method, method_reason = _method(f, r, region_genes or {}, input_, note)
         # The tool's biology checks say nothing about a value the user supplied.
         passed, total = (0, 0) if input_ == "supplied" else _check_counts(f, region_genes or {})
+        calculated, independent = _finding_labels(f, r, input_, note)
         validation = f.validation.model_copy(
             update={
                 "validated": _finding_validated(f, r, failed, region_genes or {}),
@@ -336,6 +385,8 @@ def finalise_findings(
                 "biology_passed": passed,
                 "biology_total": total,
                 "input": input_,
+                "calculated_correctly": calculated,
+                "independent_evidence": independent,
             }
         )
         out.append(

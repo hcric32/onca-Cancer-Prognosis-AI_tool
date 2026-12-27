@@ -61,8 +61,11 @@ both answers with the reason they don't apply. Whole-number CIN input reads "cal
 **Files:** `src/onca/evidence/{model,build,explain}.py`, `src/onca/agent/report.py`,
 `report_template.html`, `src/onca/formatting.py`, their tests
 
-- [ ] Add the two labels to each finding as optional fields; absent means saved before the split.
-- [ ] Change the wording; keep every existing caveat; commit each file group separately.
+- [x] Add the two labels to each finding as optional fields; absent means saved before the split.
+- [x] Change the wording; keep every existing caveat; commit each file group separately.
+
+Left for Task 4: `subclonal_display.py` (its badge is also in the report), `validation_word` in
+`explain.py`, and the word "validated" in the status file's caveats and tool citations.
 
 ### Task 4: web page, figures and comparisons
 

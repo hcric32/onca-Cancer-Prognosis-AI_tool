@@ -229,20 +229,23 @@ def test_report_prints_call_note_for_new_results() -> None:
 def test_gene_cn_summary_carries_call_note() -> None:
     results, _ = _run()
     r = results.tool_results["gene_cn"]
-    assert "Amplification calls are validated" in (r.summary or "")
+    assert "Amplification calls passed their check" in (r.summary or "")
     assert (r.summary or "").endswith(vs.gene_cn_call_note())
     assert vs.NOT_VALIDATED_NOTE not in (r.summary or "")
     assert "method_not_validated" in r.qc_flags  # the tool as a whole is mixed
     summary, _ = build_summary(results, Pseudonyms())
     tool = next(t for t in summary.tools if t.tool == "gene_cn")
-    assert "Amplification calls are validated" in (tool.summary or "")
+    assert "Amplification calls passed their check" in (tool.summary or "")
 
 
 def test_call_note_wording() -> None:
     note = vs.gene_cn_call_note()
-    assert note.startswith(" Amplification calls are validated")
+    assert note.startswith(" Amplification calls passed their check")
     assert "kappa 0.529" in note
-    assert "Deep-deletion and gain/loss calls are not validated" in note
+    assert (
+        "Deep-deletion calls failed their check against GISTIC. No check covers gain/loss calls"
+        in note
+    )
     assert "(see docs/validation/concordance-thresholds.md)." in note
     assert note.endswith("gene calls against GISTIC.")
 
@@ -342,11 +345,11 @@ def test_input_outside_validation_gets_the_outside_note() -> None:
     )
     out = _label(tool, base, {})
     assert out.summary == "Base." + vs.OUTSIDE_VALIDATED_INPUT_NOTE
-    assert "Amplification calls are validated" not in (out.summary or "")
+    assert "Amplification calls passed their check" not in (out.summary or "")
     results = results.model_copy(update={"tool_results": {**results.tool_results, "gene_cn": out}})
     caveats = deterministic_caveats(results)
     assert f"{out.title}:{vs.OUTSIDE_VALIDATED_INPUT_NOTE}" in caveats
-    assert not any("Amplification calls are validated" in c for c in caveats)
+    assert not any("Amplification calls passed their check" in c for c in caveats)
 
 
 def test_failed_amplification_check_stays_on_amplification_calls(

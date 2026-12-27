@@ -196,7 +196,7 @@ def test_run_notes_match_cli_lines(
     view = analysis_view(analysis_by_name(settings(tmp_path), "t1"))
     assert view.notes[0] == (
         "Note: custom parameters in use: arm.gain_offset = 0.6. "
-        "Results are outside validated settings."
+        "No check covers results made with them."
     )
     _report(read_results(path), show_capability=False)
     cli = capsys.readouterr().out.splitlines()

@@ -3,31 +3,92 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
+from onca.tools.base import INPUT_OUTSIDE_VALIDATION
 from onca.validation_status import calculation_label, independent_label
 
 CUSTOM_REASON = "custom settings, which no check covers"
 OUTSIDE_REASON = "input of a kind no check covers"
 # The only input outside validation that a check did cover: it failed (cin_whole_number).
 WHOLE_NUMBER_CIN = "no (whole-number copy number loses detail the method needs)"
+PARTLY_ROUNDED_REASON = "some copy numbers are rounded; fully rounded input failed its check"
+PREDATES_LABELS = (
+    'Saved before Onca replaced "validated" with two labels ("calculated correctly" and '
+    '"independent evidence"), so its results keep the old label, which did not mean that '
+    "independent evidence agreed; run the analysis again to see the new ones."
+)
+SUPPLIED_PLOIDY = "ploidy was supplied, so neither label applies to it"
+# Tools whose result holds more than one labelled thing: each key as a reader names it.
+_PARTS: dict[str, dict[str, str]] = {
+    "ploidy": {
+        "ploidy": "ploidy",
+        "ploidy.fraction_genome_altered": "fraction of genome altered",
+    },
+    "gene_cn": {
+        "gene_cn.amplification": "amplification calls",
+        "gene_cn.deep_deletion": "deep-deletion calls",
+        "gene_cn.gain_loss": "gain and loss calls",
+        "gene_cn.regions.amplification": "amplified regions",
+        "gene_cn.regions.deep_deletion": "deep-deleted regions",
+    },
+}
+
+GENE_CN_PARTS = _PARTS["gene_cn"]
 
 
-def _words(calculation: str, independent: str) -> str:
+def join_labels(calculation: str, independent: str) -> str:
     return f"calculated correctly: {calculation}; independent evidence: {independent}"
 
 
-def label_words(key: str, *, custom: bool = False, outside: bool = False) -> str:
-    """Both labels for a tool or feature key. ``custom``: the result used custom settings;
-    ``outside``: its input is outside what the method was checked on. Neither may read as a pass."""
+def not_tested(reason: str) -> tuple[str, str]:
+    """Both labels when no check covers the result, with why."""
+    return "not tested", f"not tested ({reason})"
+
+
+def label_pair(
+    key: str, *, custom: bool = False, outside: bool = False, partly_rounded: bool = False
+) -> tuple[str, str]:
+    """The answers to "calculated correctly" and "independent evidence" for a tool or feature key.
+    ``custom``: the result used custom settings; ``outside``: its input is outside what the method
+    was checked on (``partly_rounded``: only some of its copy numbers are whole). None of these may
+    read as a pass."""
     if custom:
-        return _words("not tested", f"not tested ({CUSTOM_REASON})")
+        return not_tested(CUSTOM_REASON)
     if outside:
+        if partly_rounded:
+            return not_tested(PARTLY_ROUNDED_REASON)
         if key.split(".", 1)[0] == "cin_signatures":
-            return _words(WHOLE_NUMBER_CIN, "not tested")
-        return _words("not tested", f"not tested ({OUTSIDE_REASON})")
+            return WHOLE_NUMBER_CIN, "not tested"
+        return not_tested(OUTSIDE_REASON)
     label = independent_label(key)
     text: str = label.answer
     if label.sources:
         text += f" ({'; '.join(label.sources)})"
     if label.limit:
         text += f", {label.limit}"
-    return _words(calculation_label(key), text)
+    return calculation_label(key), text
+
+
+def label_words(key: str, *, custom: bool = False, outside: bool = False) -> str:
+    """``label_pair`` as one line."""
+    return join_labels(*label_pair(key, custom=custom, outside=outside))
+
+
+def result_labels(
+    tool: str, qc_flags: Collection[str], *, supplied: bool = False, partly_rounded: bool = False
+) -> list[str]:
+    """The labels of one tool's result, a line each: gene_cn has one per call type, and
+    ploidy one more for the fraction of genome altered. ``supplied``: the user gave the ploidy."""
+    from onca.analysis import CUSTOM_PARAMS_FLAG  # local: onca.analysis imports the tools
+
+    custom = CUSTOM_PARAMS_FLAG in qc_flags
+    outside = INPUT_OUTSIDE_VALIDATION in qc_flags
+    parts = _PARTS.get(tool)
+    if parts is None or custom or outside:
+        pair = label_pair(tool, custom=custom, outside=outside, partly_rounded=partly_rounded)
+        return [join_labels(*pair)]
+    lines = {key: f"{name}: {label_words(key)}" for key, name in parts.items()}
+    if supplied:
+        lines["ploidy"] = SUPPLIED_PLOIDY
+    return list(lines.values())

@@ -294,4 +294,7 @@ def test_a_finding_without_a_result_carries_no_validation_status() -> None:
     f = wgd.model_copy(update={"status": "skipped", "reason": "No alleles.", "display": ""})
     text = format_finding(f, bundle)
     assert text.splitlines()[:2] == ["Whole-genome doubling", "Status: skipped — No alleles."]
-    assert "(validated method" in format_finding(wgd, bundle).splitlines()[0]
+    assert (
+        "(calculated correctly: yes; independent evidence: disagrees (ABSOLUTE)"
+        in format_finding(wgd, bundle).splitlines()[0]
+    )

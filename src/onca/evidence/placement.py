@@ -163,6 +163,8 @@ def other_genes_findings(genes: Sequence[Mapping[str, Any]]) -> list[Finding]:
                 validated=False,
                 method="not_validated",
                 method_reason="gene gain/loss calls are not validated",
+                calculated_correctly="see each gene",
+                independent_evidence="see each gene",
             ),
         )
         for chrom, symbols in by_chrom.items()

@@ -205,8 +205,11 @@ def panel_markdown(results: AnalysisResults) -> list[str]:
 
 def _reason(reason: str) -> str:
     # The full note is in the report's caveats; the row carries only the short reason.
-    if reason == validation_status.OUTSIDE_VALIDATED_INPUT_NOTE.strip():
-        return ": input outside what the method was validated on"
+    if reason in (
+        validation_status.OUTSIDE_VALIDATED_INPUT_NOTE.strip(),
+        validation_status.OLD_OUTSIDE_VALIDATED_INPUT_NOTE.strip(),
+    ):
+        return ": input outside what the method was checked on"
     return f": {reason}" if reason else ""
 
 

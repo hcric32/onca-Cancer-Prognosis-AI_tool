@@ -128,10 +128,14 @@ Both reviewers read the code and ran nothing. Reproduce each code finding with a
 - [ ] 13. Smaller: TWO_HIT_X should name GISTIC; "unvalidated" remains in formatting.py:27 and
   report.py:345; the figure 8 key drops limits; agent-notes.md and the log are out of date.
 
-**Wording, Harry to decide**
+**Wording, decided by Harry 2026-12-28: do all three as recommended**
 
 - [ ] A. Report note. Group by label ("independent evidence disagrees: ploidy; not tested: ...") in place
   of "has not, or not fully, confirmed", which hides disagreement. Leave out supplied values.
 - [ ] B. Gain-timing note. "Has not been tested" hides that GRITIC agreed on 67% of 348 gains.
 - [ ] C. "Well-supported timing". Untrue for analyses saved while gain timing was marked validated
   (2026-12-03 to 2026-12-24).
+
+**State at the end of 2026-12-28 (unfinished commit):** code written for 1, 2, 3, 4, 5, 6, 7 and A;
+the last edit (`render_claim`, "differs by measure" left out of the closing line) is not yet tested, and 3
+has no mixed old/new test. Not started: 8 to 13, B, C.

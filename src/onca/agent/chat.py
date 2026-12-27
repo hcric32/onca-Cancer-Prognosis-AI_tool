@@ -1040,7 +1040,10 @@ class ChatSession:
         summary, values = build_summary(
             rerun, self.pseudonyms, id_prefix=f"{name}:", exploratory=True
         )
-        self.values.update(values)
+        # Named after the re-run, so that a closing line tells them from the analysis's own.
+        self.values.update(
+            {k: v.model_copy(update={"name": f"{name}: {v.name}"}) for k, v in values.items()}
+        )
         self.ref_status.update(ref_statuses(rerun, self.pseudonyms, exploratory=True))
         ref = self.pseudonyms.result_ref(f"run-{name}")
         self.ref_status[ref] = RefStatus(
@@ -1125,7 +1128,10 @@ class ChatSession:
         self.gate.record_local("chat", f"figure written: {index}")
         ref = self.pseudonyms.result_ref(f"draw-{folder.name}")
         self.ref_status[ref] = RefStatus(
-            validated=True, exploratory=args.run is not None, name=f"Figure {', '.join(figures)}"
+            validated=True,
+            unlabelled=True,
+            exploratory=args.run is not None,
+            name=f"Figure {', '.join(figures)}",
         )
         options = {k: option_text(v) for k, v in style.items()}
         local.drawings.append(drawing_card(index, args, options))

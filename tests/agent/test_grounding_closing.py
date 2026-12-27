@@ -1,5 +1,7 @@
 """Closing-line labels (wider-chat spec §8) and the comparison evolution check (§5)."""
 
+from dataclasses import replace
+
 import pytest
 
 from onca.agent.grounding import (
@@ -187,3 +189,67 @@ def test_supplied_value_is_not_called_validated() -> None:
     ctx = _labelled()
     ctx.values["a"] = ctx.values["a"].model_copy(update={"labels": SUPPLIED})
     assert check_claim(_claim("Ploidy {a} is validated.", ["a"]), ctx) == OVERSTATED
+
+
+@pytest.mark.parametrize(
+    ("text", "cites"),
+    [
+        # nothing that carries a label is cited
+        ("Ploidy is validated.", ["g1"]),
+        ("The ploidy call is supported by independent evidence.", ["fig1"]),
+        # a "not" in another sentence excuses nothing
+        ("This is not proof. Ploidy {a} is supported by independent evidence.", ["a"]),
+        ("FGA {b}: calculated correctly: yes.", ["b"]),
+        ("Independent evidence from ABSOLUTE agrees with ploidy {a}.", ["a"]),
+        ("Independent evidence (ABSOLUTE) agrees with ploidy {a}.", ["a"]),
+        # the right labels, the wrong way round
+        ("Only ploidy {a} is supported by independent evidence; wGII {c} is not.", ["a", "c"]),
+    ],
+)
+def test_reviewed_overclaims_are_removed(text: str, cites: list[str]) -> None:
+    assert check_claim(_claim(text, cites), _reviewed()) == OVERSTATED
+
+
+@pytest.mark.parametrize(
+    ("text", "cites"),
+    [
+        (
+            "wGII {c} is supported by independent evidence, while ploidy {a} is a supplied value.",
+            ["c"],
+        ),
+        ("FGA {b} is not proven, confirmed or validated.", ["b"]),
+        ("For FGA {b}, calculated correctly is not recorded.", ["b"]),
+        ("Ploidy {a} is not supported by independent evidence, but wGII {c} is.", ["a", "c"]),
+        ("Neither ploidy {a} nor FGA {b} is supported by independent evidence.", ["a", "b"]),
+    ],
+)
+def test_reviewed_true_sentences_are_kept(text: str, cites: list[str]) -> None:
+    assert check_claim(_claim(text, cites), _reviewed()) is None
+
+
+def _reviewed() -> GroundingContext:
+    """`_labelled` with a glossary entry and a figure, which carry no label."""
+    ctx = _labelled()
+    figure = RefStatus(validated=True, exploratory=False, name="Figure 1", unlabelled=True)
+    return replace(
+        ctx,
+        glossary_ids=frozenset({"g1"}),
+        result_refs=ctx.result_refs | {"fig1"},
+        ref_status={**ctx.ref_status, "fig1": figure},
+    )
+
+
+def test_an_old_label_supports_only_its_own_word() -> None:
+    ctx = _ctx()  # wGII {c} was saved as "validated" before the split
+    assert check_claim(_claim("wGII {c} is validated.", ["c"]), ctx) is None
+    for words in ("supported by independent evidence", "calculated correctly"):
+        assert check_claim(_claim(f"wGII {{c}} is {words}.", ["c"]), ctx) == OVERSTATED
+
+
+def test_one_name_with_two_labels_keeps_both() -> None:
+    ctx = _labelled(labels="closing_line")
+    ctx.values["x1:a"] = ctx.values["a"].model_copy(update={"id": "x1:a", "labels": SUPPLIED})
+    rendered, _ = ground([_claim("Ploidy is {x1:a} instead of {a}.", ["a"])], ctx)
+    line = closing_line(rendered)
+    assert line is not None and "disagrees (ABSOLUTE) - Ploidy" in line
+    assert "Supplied by you - Ploidy" in line

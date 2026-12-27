@@ -96,11 +96,10 @@ def test_closing_line_names_unvalidated_items(tmp_path: Path) -> None:
     turn = s.ask("Ploidy and FGA?")
     assert "independent evidence" not in turn.claims[0].text
     [line] = [c for c in turn.closing if "ndependent evidence" in c]
-    # Independent evidence agrees with the fraction altered, so only ploidy and the cited result
-    # are named.
+    # Independent evidence agrees with the fraction altered, so only ploidy is named. The
+    # cited result's "differs by measure" would add nothing.
     assert line == (
-        "Independent evidence: disagrees (ABSOLUTE) - Ploidy and genome alteration: ploidy. "
-        "Independent evidence: differs by measure - Ploidy and genome alteration."
+        "Independent evidence: disagrees (ABSOLUTE) - Ploidy and genome alteration: ploidy."
     )
 
 

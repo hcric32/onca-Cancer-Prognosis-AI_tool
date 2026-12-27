@@ -15,7 +15,7 @@ tumour suppressors; it is stricter on purpose, and can remove true sentences.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
 from itertools import zip_longest
@@ -24,7 +24,7 @@ from typing import Literal
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
 from onca.results import AnalysisResults
-from onca.validation_wording import is_varied, said_calculated, supported
+from onca.validation_wording import is_old_label, is_varied, said_calculated, supported
 
 SLOT_ID = re.compile(r"\{([A-Za-z0-9_.:\-]+)\}")
 _ARM = r"(?:1[0-9]|2[0-2]|[1-9]|X)[pq]"
@@ -601,30 +601,80 @@ def two_hit_conflict(
     return None
 
 
-# A claim that independent evidence agrees, or that the calculation passed its check.
-_SAYS_SUPPORTED = re.compile(
-    r"(?<![\w-])validated\b(?!\s+(?:settings|parameters))|"
-    r"\bindependent\s+evidence:?\s+(?:also\s+|fully\s+)?(?:agrees|supports|confirms|backs)\b|"
-    r"\b(?:agrees?|confirmed|supported|backed)\s+(?:with|by)\s+independent\s+evidence\b",
-    re.I,
+# Statements of support, each with the test a label must pass to back it. "Validated" is the word
+# of analyses saved before the two labels, so their status backs that word and nothing more.
+_SUPPORT: tuple[tuple[re.Pattern[str], Callable[[str], bool]], ...] = (
+    (re.compile(r"(?<![\w-])validated\b(?!\s+(?:settings|parameters))", re.I), supported),
+    (
+        re.compile(
+            r"\bindependent\s+evidence(?:\s*\([^()]*\)|\s+(?:from|in|by)\s+[^.;:]{1,40}?)?:?\s+"
+            r"(?:also\s+|fully\s+|broadly\s+)?(?:agrees|supports|confirms|backs)\b|"
+            r"\b(?:agrees?|confirmed|supported|backed)\s+(?:with|by)\s+independent\s+evidence\b",
+            re.I,
+        ),
+        lambda words: supported(words) and not is_old_label(words),
+    ),
+    (
+        re.compile(r"\b(?:calculated|computed)\s+correctly\b", re.I),
+        lambda words: said_calculated(words) and not is_old_label(words),
+    ),
 )
-_SAYS_CALCULATED = re.compile(r"\b(?:calculated|computed)\s+correctly\b(?!\s*:\s*(?!yes))", re.I)
-# The claim tells its items apart: "wGII is supported by independent evidence; ploidy is not".
-_TELLS_APART = re.compile(r"\b(?:not|disagrees?|untested|unlike|except|only)\b", re.I)
+_PART_BREAK = re.compile(r";|\b(?:but|while|whereas|although|though)\b", re.I)
+_SET_ASIDE = re.compile(r"\b(?:unlike|in\s+contrast\s+to|except(?:\s+for)?)\b[^,;]*,", re.I)
+_VERB = re.compile(r"\b(?:is|are|was|were|has|have|had)\b", re.I)
+# "calculated correctly: no", "calculated correctly is not recorded"
+_DENIED_AFTER = re.compile(
+    r"^['\"]?\s*(?::|is\b|was\b|reads\b)?\s*['\"]?(?:no|not|differs|untested)\b", re.I
+)
+# A sentence about the words themselves, not about a result.
+_DEFINES = re.compile(r"\b(?:means?|says|describes?|labels?|labelled|called)\b", re.I)
 
 
-def label_conflict(text: str, statuses: Sequence[str]) -> str | None:
-    """Words that claim more support than the labels of what the claim rests on, or None. A denied
-    or open statement is no claim. An item whose parts have different labels counts only when
-    nothing more exact is cited."""
-    exact = [s for s in statuses if not is_varied(s)] or list(statuses)
-    plain = SLOT_ID.sub("~", text)
-    for pattern, holds in ((_SAYS_SUPPORTED, supported), (_SAYS_CALCULATED, said_calculated)):
-        kept = [holds(s) for s in exact]
-        if all(kept) or (any(kept) and _TELLS_APART.search(plain)):
-            continue
-        for m in pattern.finditer(plain):
-            before = plain[_clause(plain, *m.span())[0] : m.start()]
-            if not (_NEGATED.search(before) or _LEFT_OPEN.search(before)):
-                return m[0]
+def label_conflict(text: str, inserted: Mapping[str, str], cited: Sequence[str]) -> str | None:
+    """Words that claim more support than the labels of what they are said of, or None.
+
+    ``inserted``: the label of each value the text inserts, by id; ``cited``: the labels of
+    everything the claim rests on. Each statement is judged by the values in its own part of its
+    own sentence, or by all of ``cited`` when that part inserts none. With nothing labelled to
+    rest on, only a definition may use the words. A denied or open statement claims nothing."""
+    for sentence in _SENTENCE_END.split(text):
+        slots = [(m.start(), m[1]) for m in SLOT_ID.finditer(sentence)]
+        plain = SLOT_ID.sub(lambda m: "~".ljust(len(m[0])), sentence)  # same positions, no ids
+        plain = _SET_ASIDE.sub(lambda m: " " * len(m[0]), plain)
+        for pattern, holds in _SUPPORT:
+            for m in pattern.finditer(plain):
+                breaks = list(_PART_BREAK.finditer(plain))
+                start = max((b.end() for b in breaks if b.end() <= m.start()), default=0)
+                end = min((b.start() for b in breaks if b.start() >= m.end()), default=len(plain))
+                if _is_unclaimed(plain, start, m):
+                    continue
+                own = [
+                    (at, inserted[i])
+                    for at, i in slots
+                    if start <= at < end and i in inserted and plain[at] == "~"
+                ]
+                before = [words for at, words in own if at < m.start()]
+                after = [words for at, words in own if at >= m.end()]
+                leads = m[0].lower().startswith("independent")  # "... agrees with wGII"
+                labels = (after or before) if leads else (before or after)
+                if not labels:
+                    # A result whose parts differ counts only when nothing more exact is cited.
+                    labels = [w for w in cited if not is_varied(w)] or list(cited)
+                    if not labels and _DEFINES.search(plain):
+                        continue
+                if not labels or not all(holds(words) for words in labels):
+                    return m[0]
     return None
+
+
+def _is_unclaimed(plain: str, start: int, m: re.Match[str]) -> bool:
+    """Whether the statement ``m`` is denied or left open. A comma ends the reach of an earlier
+    "not" only when a new statement follows it: "not proven, confirmed or validated" is one."""
+    comma = plain.rfind(",", start, m.start())
+    is_whole = m[0].lower().startswith("independent")
+    if comma >= 0 and (is_whole or _VERB.search(plain, comma, m.start())):
+        start = comma
+    before = plain[start : m.start()]
+    return any(p.search(before) for p in (_NEGATED, _LEFT_OPEN)) or (
+        _DENIED_AFTER.search(plain[m.end() :]) is not None
+    )

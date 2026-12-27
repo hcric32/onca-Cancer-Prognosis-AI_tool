@@ -72,7 +72,7 @@ def _pair(
     return make_results_and_bundle(label, with_reference, cancer_type)
 
 
-RESTS_ON = "rests on calls that independent evidence has not, or not fully, confirmed"
+RESTS_ON = "rests on calls whose checks failed, fell short or do not exist"
 
 
 def agent(tmp_path: Path, *responses: str) -> tuple[ReportAgent, FakeModel]:
@@ -419,7 +419,9 @@ def test_model_line_carries_finding_links_and_one_label(tmp_path: Path) -> None:
     line = next(x for x in _section(md, "Summary").splitlines() if x.startswith("- "))
     assert line.startswith("- Ploidy is 2.67. [") and ", Fig 1] (" in line
     # Independent evidence disagrees with ploidy, so the line says so.
-    assert line.endswith(f"({RESTS_ON}: Ploidy and genome alteration: ploidy)")
+    assert line.endswith(
+        "(independent evidence: disagrees (ABSOLUTE) - Ploidy and genome alteration: ploidy)"
+    )
     # A line resting on several unvalidated items names them once, at its end.
     claim_ = RenderedClaim(
         section="direction",
@@ -437,7 +439,7 @@ def test_model_line_carries_finding_links_and_one_label(tmp_path: Path) -> None:
     md = render_markdown(_fake_report([claim_]), results, bundle)
     line = next(x for x in md.splitlines() if x.startswith("- Evidence of change."))
     assert line.count(f"({RESTS_ON}") == 1
-    assert line.endswith(f"] ({RESTS_ON}: fraction altered, ploidy)")
+    assert line.endswith(f"] ({RESTS_ON} - fraction altered, ploidy)")
 
 
 def test_payload_carries_index_not_new_fields(tmp_path: Path) -> None:
@@ -766,25 +768,41 @@ def test_link_labels_never_show_raw_ids() -> None:
     assert all("nonsense" not in x for x in labels)
 
 
-def test_closing_label_names_each_tool_once() -> None:
+def test_closing_label_groups_by_label_and_names_each_tool_once() -> None:
     from onca.agent.report import closing_label
 
-    assert closing_label(
-        [
-            "Gene-level copy number: amplified",
-            "Gene-level copy number: IRF2",
-            "Gene-level copy number: deep deleted",
-            "Gene-level copy number",
-            "Amplification regions among TCGA LIHC",
-        ]
+    def note(remarks: dict[str, list[str]], names: list[str] | None = None) -> str | None:
+        return closing_label(
+            RenderedClaim(
+                section="direction",
+                kind="observation",
+                text="x",
+                citations=[],
+                not_validated=True,
+                unvalidated=list(remarks) if names is None else names,
+                remarks=remarks,
+            )
+        )
+
+    disagrees, untested = (
+        "independent evidence: disagrees (GISTIC)",
+        "independent evidence: not tested",
+    )
+    assert note(
+        {
+            "Gene-level copy number: IRF2": [disagrees],
+            "Gene-level copy number: deep deleted": [disagrees],
+            "Ploidy": ["supplied by you"],
+            "Loss of heterozygosity": [untested],
+        }
     ) == (
-        f"({RESTS_ON}: Gene-level copy number: amplified, IRF2, "
-        "deep deleted; Amplification regions among TCGA LIHC)"
+        f"({disagrees} - Gene-level copy number: IRF2, deep deleted; "
+        f"{untested} - Loss of heterozygosity)"
     )
-    assert closing_label(["fraction altered", "ploidy"]) == (
-        f"({RESTS_ON}: fraction altered, ploidy)"
-    )
-    assert closing_label([]) is None
+    assert note({"Ploidy": ["supplied by you"]}) is None
+    assert note({}) is None
+    # A report saved before the labels has names without remarks.
+    assert note({}, ["ploidy"]) == f"({RESTS_ON} - ploidy)"
 
 
 def test_html_model_and_assumption_lines_link_to_entries() -> None:

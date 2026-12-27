@@ -24,6 +24,7 @@ from onca.agent.consistency import (
 from onca.agent.summaries import RefStatus, Value
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
+from onca.validation_wording import is_varied
 
 RULESET_VERSION = "9"
 OLD_REMARK = "not validated"  # the remark of an analysis saved before the two labels
@@ -238,7 +239,7 @@ class RenderedClaim(BaseModel):
     # Names of items this claim rests on whose remark is not said inline.
     unvalidated: list[str] = Field(default_factory=list)
     # Those names -> what independent evidence says of each; absent in older reports.
-    remarks: dict[str, str] = Field(default_factory=dict)
+    remarks: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class RemovedClaim(BaseModel):
@@ -257,6 +258,8 @@ class GroundingContext:
     labels: Literal["per_claim", "closing_line"] = "per_claim"
     evolution_words: bool = False
     finding_ids: frozenset[str] = frozenset()
+    # The label of each finding that has one: what a claim citing only the finding rests on.
+    finding_status: Mapping[str, str] = field(default_factory=dict)
     require_link: bool = False
     # The genome builds of the analyses the claims are about; empty: not checked.
     builds: frozenset[str] = frozenset()
@@ -412,8 +415,9 @@ def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None
         return CONTRADICTS, what
     if (conflict := two_hit_conflict(t, ctx.calls)) is not None:
         return TYPED_ANSWER if conflict[0] == "typed" else CONTRADICTS, conflict[1]
-    statuses = [x.status for x in _rests_on(claim, t, ctx).values()]
-    if (said := label_conflict(t, statuses)) is not None:
+    labels = {i: x.status for i, x in _rests_on(claim, t, ctx).items() if not x.unlabelled}
+    cited = [*labels.values(), *(ctx.finding_status.get(i, "") for i in claim.citations)]
+    if (said := label_conflict(t, labels, [words for words in cited if words])) is not None:
         return OVERSTATED, said
     return None
 
@@ -469,14 +473,20 @@ def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
     text = _ascii_text(claim.text)
     if text is None:
         raise ValueError("render_claim called on an unchecked claim: unsupported character")
-    remarks: dict[str, str] = {}  # reader's name -> remark, for the closing line
+    remarks: dict[str, list[str]] = {}  # reader's name -> its remarks, for the closing line
     is_hidden = False
     if ctx.labels == "closing_line":
-        remarked = {i: x for i, x in _rests_on(claim, text, ctx).items() if x.remark}
+        rests_on = _rests_on(claim, text, ctx)
+        remarked = {i: x for i, x in rests_on.items() if x.remark}
+        exact = {t for x in rests_on.values() if not is_varied(x.status) for t in x.tools}
         values = [i for i in remarked if i in ctx.values]
         # Values first, then results, as a reader meets them.
         for i in [*values, *(i for i in remarked if i not in ctx.values)]:
-            remarks.setdefault(remarked[i].name or i, remarked[i].remark)
+            if is_varied(remarked[i].status) and exact.intersection(remarked[i].tools):
+                continue  # "differs by measure" adds nothing beside one measure's exact label
+            said_of = remarks.setdefault(remarked[i].name or i, [])
+            if remarked[i].remark not in said_of:
+                said_of.append(remarked[i].remark)
         # Inline only when the claim rests on exactly one value with a remark and no bare
         # reference with one; otherwise the closing line names everything.
         is_hidden = not (len(values) == 1 and len(remarked) == 1)
@@ -595,15 +605,20 @@ def ground(
 CLOSING = "Not yet validated against a truth set: "
 
 
+def names_by_remark(rendered: Sequence[RenderedClaim]) -> dict[str, list[str]]:
+    """Each remark -> the names it is said of, in the order a reader meets them."""
+    groups: dict[str, dict[str, None]] = {}
+    for c in rendered:
+        for name in c.unvalidated:
+            for remark in c.remarks.get(name, [OLD_REMARK]):
+                groups.setdefault(remark, {})[name] = None
+    return {remark: list(names) for remark, names in groups.items()}
+
+
 def closing_line(rendered: Sequence[RenderedClaim]) -> str | None:
     """Onca's one line giving the label of each item the answer rests on that independent
     evidence does not fully support (spec section 8), each label once."""
-    groups: dict[str, list[str]] = {}
-    for c in rendered:
-        for name in c.unvalidated:
-            names = groups.setdefault(c.remarks.get(name, OLD_REMARK), [])
-            if name not in names:
-                names.append(name)
+    groups = names_by_remark(rendered)
     parts = [
         f"{CLOSING}{'; '.join(names)}."
         if remark == OLD_REMARK

@@ -198,6 +198,7 @@ class Labelled(BaseModel):
 
     validated: bool
     labels: str = ""
+    unlabelled: bool = False  # a figure: no label applies, so it supports no claim
 
     @property
     def status(self) -> str:

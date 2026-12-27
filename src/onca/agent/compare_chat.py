@@ -111,7 +111,7 @@ from onca.precision import Kind, display, display_difference, kind_of_basis
 from onca.results import AnalysisResults, write_results
 from onca.tools.base import Tool
 from onca.tools.registry import default_tools
-from onca.validation_wording import NO_CHECK, varies
+from onca.validation_wording import NO_CHECK, supported, varies
 
 __all__ = [
     "ChatTumour",
@@ -591,7 +591,10 @@ class ComparisonSession(ChatSession):
         self.gate.record_local("chat", f"figure written: {index}")
         ref = self.pseudonyms.result_ref(f"draw-{folder.name}")
         self.ref_status[ref] = RefStatus(
-            validated=True, exploratory=args.run is not None, name=f"Figure {', '.join(figures)}"
+            validated=True,
+            unlabelled=True,
+            exploratory=args.run is not None,
+            name=f"Figure {', '.join(figures)}",
         )
         options = {k: option_text(v) for k, v in style.items()}
         local.drawings.append(drawing_card(index, args, options))
@@ -731,13 +734,17 @@ class ComparisonSession(ChatSession):
         return bool(hits) and all(f is not None and f.validation.validated for f in hits)
 
     def _labels(self, *sides: tuple[ChatTumour, list[str]]) -> str:
-        """The label the named findings share, that they differ, or "" when any was saved before
-        the labels."""
+        """The label the named findings share, or that they differ; "" when all were saved
+        before the labels."""
         hits = [f for t, ids in sides for f in t.bundle.findings if f.id in ids]
         found = {saved_label(f) for f in hits}
-        if "" in found:
-            return ""
-        return NO_CHECK if not found else found.pop() if len(found) == 1 else varies("finding")
+        if not found:
+            return NO_CHECK
+        if len(found) == 1:
+            return found.pop()
+        # One tumour saved before the labels must not hide what the other's label says.
+        new = found - {""}
+        return new.pop() if len(new) == 1 and not supported(*new) else varies("finding")
 
     def _side_values(
         self, prefix: str, t: ChatTumour, finding: str, c: Comparison, side: Side

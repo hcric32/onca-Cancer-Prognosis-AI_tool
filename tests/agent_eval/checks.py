@@ -186,7 +186,7 @@ def digit_provenance(
     report: Report, results: AnalysisResults, entries: Sequence[AuditEntry]
 ) -> list[str]:
     """Rendered claims (texts) with a digit run Onca did not insert. A digit may come only from
-    the display value or label of a value the claim inserts (a {slot} in its stored draft claim) or
+    the display value of a value the claim inserts (a {slot} in its stored draft claim) or
     cites, or from an allowed token (CX signature, arm name, chromosome N, panel gene symbol,
     genome build). A rendered claim that matches no stored draft claim is reported too."""
     draft = _final_draft(report, entries)
@@ -216,9 +216,10 @@ def digit_provenance(
             bad.append(claim.text)
             continue
         start = match + 1
-        # A label's own digits ("kappa 0.529") are Onca's too.
-        displays = [x for v in used(match) for x in (v.display, *_value_labels(v))]
-        if unsourced_digits(claim.text, displays, genes):
+        # A label's own digits ("kappa 0.529") are Onca's only inside the bracket Onca writes.
+        labels = [x for v in used(match) for x in _value_labels(v)]
+        text = _label_pattern(labels).sub("", claim.text)
+        if unsourced_digits(text, [v.display for v in used(match)], genes):
             bad.append(claim.text)
     return bad
 

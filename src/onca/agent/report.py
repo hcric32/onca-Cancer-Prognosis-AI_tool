@@ -19,6 +19,7 @@ from onca.agent.consistency import source_calls
 from onca.agent.egress import EgressGate, OutboundPayload
 from onca.agent.glossary import GlossaryEntry, load_glossary
 from onca.agent.grounding import (
+    OLD_REMARK,
     RULESET_VERSION,
     Claim,
     GroundingContext,
@@ -27,6 +28,7 @@ from onca.agent.grounding import (
     RenderedClaim,
     apply_cin_names,
     ground,
+    names_by_remark,
     panel_symbols,
 )
 from onca.agent.index import build_index
@@ -40,6 +42,7 @@ from onca.agent.summaries import (
     ref_statuses,
 )
 from onca.atomic import write_files
+from onca.evidence.explain import validation_word
 from onca.evidence.model import EvidenceBundle, param_text
 from onca.evolution.display import (
     RESEARCH_LINE,
@@ -71,7 +74,7 @@ from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
 from onca.two_hit_display import SECTION_HEADING as TWO_HIT_TITLE
 from onca.two_hit_display import two_hit_markdown, unescape
 from onca.type_panel_display import old_reference_comparisons, panel_markdown
-from onca.validation_wording import GENE_CN_PARTS, PREDATES_LABELS, saved_before_labels
+from onca.validation_wording import GENE_CN_PARTS, PREDATES_LABELS, SUPPLIED, saved_before_labels
 
 REPORT_MODEL = "claude-opus-5-5"
 ReportSection = Literal["summary", "direction"]
@@ -115,7 +118,8 @@ NO_PASSED_CHECK_LIMIT = (
 )
 DISAGREES_LIMIT = "Independent evidence disagrees with: {tools}."
 # Not "unvalidated": gain timing passed its later checks, and Harry withdrew its status.
-RESTS_ON = "rests on calls that independent evidence has not, or not fully, confirmed"
+# For reports of analyses saved before the two labels.
+RESTS_ON = "rests on calls whose checks failed, fell short or do not exist"
 # Link labels for value citations that point at a part of the report, not a finding entry:
 # value-id prefix -> (link id, label, figure if it has one).
 VALUE_LINKS: dict[str, tuple[str, str, int | None]] = {
@@ -267,9 +271,7 @@ class ReportItem(BaseModel):
 
     text: str
     links: list[RenderedLink]
-    closing: str | None = (
-        None  # "(rests on calls that independent evidence has not, or not fully, confirmed: ...)"
-    )
+    closing: str | None = None  # "(independent evidence: disagrees (ABSOLUTE) - ...)"
 
     def markdown(self) -> str:
         line = self.text
@@ -477,6 +479,7 @@ def report_context(
         ref_status=ref_statuses(results, pseudonyms),
         labels="closing_line",
         finding_ids=frozenset(f.id for f in bundle.findings),
+        finding_status={f.id: validation_word(f) for f in bundle.findings if f.status == "ok"},
         require_link=True,
         builds=frozenset({str(results.build)}),
         calls=(source_calls(results),),
@@ -658,23 +661,31 @@ def claim_links(
     return links
 
 
-def closing_label(unvalidated: Sequence[str]) -> str | None:
-    """The note after a line that rests on calls without full support: each tool named once, with
-    what of it the line rests on ("Gene-level copy number: amplified, IRF2; ...")."""
-    if not unvalidated:
-        return None
+def closing_label(claim: RenderedClaim) -> str | None:
+    """The note after a line that rests on calls without full support, grouped by label:
+    "(independent evidence: disagrees (GISTIC) - Gene-level copy number: IRF2; ...)". A value the
+    user supplied needs no note: neither label applies to it."""
+    notes = [
+        f"{RESTS_ON if remark == OLD_REMARK else remark} - {_by_tool(names)}"
+        for remark, names in names_by_remark([claim]).items()
+        if remark != SUPPLIED
+    ]
+    return f"({'; '.join(notes)})" if notes else None
+
+
+def _by_tool(names: Sequence[str]) -> str:
+    """Each tool once, with what of it is meant ("Gene-level copy number: amplified, IRF2")."""
     parts: dict[str, list[str]] = {}
-    for name in unvalidated:
+    for name in names:
         tool, _, what = name.partition(": ")
         items = parts.setdefault(tool, [])
         if what and what not in items:
             items.append(what)
     if all(not items for items in parts.values()):
-        return f"({RESTS_ON}: {', '.join(parts)})"
-    text = "; ".join(
+        return ", ".join(parts)
+    return "; ".join(
         f"{tool}: {', '.join(items)}" if items else tool for tool, items in parts.items()
     )
-    return f"({RESTS_ON}: {text})"
 
 
 def _items(
@@ -684,7 +695,7 @@ def _items(
         ReportItem(
             text=c.text,
             links=claim_links(c, view, bundle),
-            closing=closing_label(c.unvalidated),
+            closing=closing_label(c),
         )
         for c in report.claims
         if c.section == section

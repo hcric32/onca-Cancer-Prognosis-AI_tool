@@ -226,12 +226,12 @@ def test_map_marks_timing_not_validated() -> None:
     assert _row(rows, "17p")["validated"] is False  # loss timing is not validated
     assert _row(rows, "2q")["validated"] is False  # gain in an untested allele state
     tips = _tooltips(C.evolution_map_chart(_tables(_stad()), OPTS).to_dict())
-    assert "not validated" in tips["17p"] and "not validated" in tips["2q"]
-    assert "not validated" not in tips["8q"] and "not validated" not in tips["7p"]
+    assert "not well supported" in tips["17p"] and "not well supported" in tips["2q"]
+    assert "not well supported" not in tips["8q"] and "not well supported" not in tips["7p"]
     assert "copy-neutral LOH" in tips["9p"] and "LOH" not in tips["3p"]
     notes = {line.split(" ")[0]: line for line in C.map_note_lines(_stad())}
-    assert "not validated" in notes["17p"] and "not validated" in notes["2q"]
-    assert "not validated" not in notes["8q"] and "not validated" not in notes["7p"]
+    assert "not well supported" in notes["17p"] and "not well supported" in notes["2q"]
+    assert "not well supported" not in notes["8q"] and "not well supported" not in notes["7p"]
     assert "Copy-neutral LOH on: 9p" in C.map_note_lines(_stad())
 
 
@@ -334,4 +334,4 @@ def test_map_says_the_types_gain_timing_is_not_validated(monkeypatch: pytest.Mon
     assert d is not None
     for validated in (False, True):
         monkeypatch.setattr(C, "feature_validated", lambda key, v=validated: v)
-        assert ("The type's gain timing is not validated" in C.map_caption(d)) is not validated
+        assert ("The type's gain timing is not well supported" in C.map_caption(d)) is not validated

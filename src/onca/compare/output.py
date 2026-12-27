@@ -62,6 +62,14 @@ from onca.type_panel_display import (
     ordinal,
     panel_source,
     panel_unavailable,
+    row_labels,
+)
+from onca.validation_wording import (
+    NO_LABEL,
+    PREDATES_LABELS,
+    is_old_label,
+    short_label,
+    supported,
 )
 
 RELATED_TEXT = "Declared related by the user; Onca has not tested this."
@@ -93,8 +101,10 @@ _CALLS = {
     "b_margin": "b's signed distance from its deciding cutoff",
 }
 _STATUS = {
-    "a_validation": "validation status of a's call; empty when a has no call",
-    "b_validation": "validation status of b's call; empty when b has no call",
+    "a_validation": "the labels of a's call (calculated correctly; independent evidence); "
+    "empty when a has no call",
+    "b_validation": "the labels of b's call (calculated correctly; independent evidence); "
+    "empty when b has no call",
 }
 _VERDICT = {
     "verdict": "shared, only_in, different, partly_overlapping, shared_split, not_comparable "
@@ -154,10 +164,10 @@ def _placed(ts: TumourSet) -> list[Tumour]:
 
 
 def _shared_badge(badges: dict[str, str]) -> str:
-    """ " (not validated)" when every tumour's event carries that badge; each tumour's badge
-    when they differ; nothing when all are validated."""
+    """ " (independent evidence: not tested)" when every tumour's event carries that badge; each
+    tumour's badge when they differ; nothing when none needs a remark."""
     kinds = set(badges.values())
-    if kinds == {"validated"}:
+    if all(supported(k) for k in kinds):
         return ""
     if len(kinds) == 1:
         return f" ({kinds.pop()})"
@@ -180,7 +190,7 @@ def _shared_lines(placed: list[Tumour]) -> list[str]:
             for x in r.departures.timing_unlike:
                 pairs = unlike.setdefault(x.event_id, [])
                 if all(lab != t.label for lab, _, _ in pairs):
-                    badge = own.get(x.event_id, "not validated")
+                    badge = own.get(x.event_id, NO_LABEL)
                     pairs.append((t.label, r.departures.cancer_type, badge))
     events = [
         f"{event_name(i)} {VS_DOUBLING[side]} ({', '.join(badges)}){_shared_badge(badges)}"
@@ -202,7 +212,7 @@ def _shared_lines(placed: list[Tumour]) -> list[str]:
     ]
 
 
-COUNTED_EVENTS = "Validated timed events"
+COUNTED_EVENTS = "Well-supported timed events"
 
 
 def _not_in_baseline(base: Tumour, t: Tumour, have: set[str]) -> str:
@@ -210,7 +220,7 @@ def _not_in_baseline(base: Tumour, t: Tumour, have: set[str]) -> str:
     for."""
     counted = _counted(t)
     if not counted:
-        return f"not assessed (no timed event in {t.label} is validated yet)"
+        return f"not assessed (no timed event in {t.label} is well supported)"
     absent: list[str] = []
     unknown: list[str] = []
     for e in counted:
@@ -286,10 +296,7 @@ def panel_side(t: Tumour) -> PanelSide:
         cells={
             measure_name(row.measure): _range_cell(row.percentile, row.lo, row.hi) for row in r.rows
         },
-        badges={
-            measure_name(row.measure): "validated" if row.validated else "not validated"
-            for row in r.rows
-        },
+        badges={measure_name(row.measure): row_labels(row) for row in r.rows},
         doubling=doubling_line(r),
         departures=departures_line(r),
         source=panel_source(r),
@@ -321,7 +328,8 @@ def panel_lines(sides: list[PanelSide]) -> list[str]:
             continue
         lines.append(f"  {s.label}: {s.header}" + (f" - {s.qc_note}" if s.qc_note else ""))
         lines += [
-            f"    {m}: {cell}" + ("" if s.badges[m] == "validated" else f" ({s.badges[m]})")
+            f"    {m}: {cell}"
+            + ("" if supported(s.badges[m]) else f" ({short_label(s.badges[m])})")
             for m, cell in s.cells.items()
         ]
         lines += [f"    {s.doubling}", f"    {s.departures}"]
@@ -501,7 +509,7 @@ NO_EVENTS = {
     "gene": "no copy-number change in either tumour; copy-neutral LOH is not compared by gene",
     "region": "no amplified or deep-deleted region called in either tumour",
 }
-NOT_RECORDED = "validation not recorded"  # comparison files made before it was
+NOT_RECORDED = NO_LABEL  # comparison files made before labels were saved
 
 
 def _status_words(sides: list[tuple[str, bool, str]]) -> str:
@@ -514,7 +522,7 @@ def _status_words(sides: list[tuple[str, bool, str]]) -> str:
 
 
 def status_words(c: Comparison) -> str:
-    """The validation status of the calls behind a verdict; "" when no verdict was made."""
+    """The labels of the calls behind a verdict; "" when no verdict was made."""
     if c.verdict == "not_assessed":
         return ""
     return _status_words([(s.label, bool(s.finding_ids), s.validation) for s in (c.a, c.b)])
@@ -526,14 +534,33 @@ def value_status_words(p: Pair, v: ValuePair) -> str:
     )
 
 
-def _unless_validated(words: str, *sides: str) -> str:
-    """The status for running text: said only when some call is not validated."""
-    return "" if sides and all(x.startswith("validated") for x in sides) else words
+def _note_words(sides: list[tuple[str, bool, str]]) -> str:
+    """The short labels for running text: "" when no call needs a remark."""
+    words = [word for _, called, word in sides if called]
+    if words and all(supported(w) for w in words):
+        return ""
+    return _status_words([(label, called, short_label(word)) for label, called, word in sides])
 
 
 def status_note(c: Comparison) -> str:
-    """``status_words`` for running text and hover text: "" when every call is validated."""
-    return _unless_validated(status_words(c), *(s.validation for s in (c.a, c.b) if s.finding_ids))
+    """``status_words`` cut short for running text and hover text: "" when independent evidence
+    agrees with every call."""
+    if c.verdict == "not_assessed":
+        return ""
+    return _note_words([(s.label, bool(s.finding_ids), s.validation) for s in (c.a, c.b)])
+
+
+def value_status_note(p: Pair, v: ValuePair) -> str:
+    return _note_words(
+        [(p.a, v.a is not None, v.a_validation), (p.b, v.b is not None, v.b_validation)]
+    )
+
+
+def has_old_labels(cf: ComparisonFile) -> bool:
+    """Whether the comparison shows any status from before the two labels."""
+    sides = [s.validation for p in cf.pairs for c in p.comparisons for s in (c.a, c.b)]
+    sides += [w for p in cf.pairs for v in p.values for w in (v.a_validation, v.b_validation)]
+    return any(is_old_label(w) for w in sides)
 
 
 def side_text(c: Comparison, side: Side) -> str:
@@ -553,7 +580,7 @@ def side_text(c: Comparison, side: Side) -> str:
 
 def _counts(items: list[Comparison]) -> str:
     """Verdict counts. A tool that did not run or failed is named first ("not assessed in m"),
-    so its absence is never read as "no events". Calls that are not validated are counted apart."""
+    so its absence is never read as "no events". Calls with different labels are counted apart."""
     whole = [c for c in items if c.key.startswith(TOOL_KEY)]
     unassessed = [s.label for c in whole for s in (c.a, c.b) if s.call == "not_assessed"]
     events = [
@@ -635,10 +662,7 @@ def _pair_text(p: Pair, baseline: str | None) -> list[str]:
     for v in p.values:
         diff = difference_text(v)
         note = f" ({v.note})" if v.note else ""
-        status = _unless_validated(
-            value_status_words(p, v),
-            *(x for n, x in ((v.a, v.a_validation), (v.b, v.b_validation)) if n is not None),
-        )
+        status = value_status_note(p, v)
         mark = f" [{status}]" if status else ""
         lines.append(
             f"  {v.title}{mark}: {p.a} {v.a_display}; {p.b} {v.b_display}; difference {diff}{note}"
@@ -652,6 +676,8 @@ def summary_text(cf: ComparisonFile) -> str:
         block = _pair_text(p, cf.baseline)
         if i == 0:
             block.insert(1, f"  {cf.relationship}")
+            if has_old_labels(cf):
+                block.insert(2, f"  {PREDATES_LABELS}")
         lines += [*block, ""]
     if cf.evolution:
         lines += [*cf.evolution, ""]

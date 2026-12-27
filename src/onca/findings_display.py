@@ -31,6 +31,7 @@ from onca.genome import AUTOSOMES, CHROMOSOMES, autosomal_length
 from onca.precision import display
 from onca.results import AnalysisResults
 from onca.tools.genome_state import LOW_COVERAGE
+from onca.validation_wording import is_old_label, short_label
 
 FIGURE_NAMES: dict[int, str] = {
     1: "genome-wide copy number",
@@ -389,8 +390,9 @@ def _subclonal_entry(results: AnalysisResults) -> FindingEntry | None:
         own = sd.clonal_fraction_badge(ev)
         evidence += f"; approximate clonal fraction {cf}"
         if own != status:
-            evidence += f" ({own})"
-            status = f"presence {status}; clonal fraction {own}"
+            evidence += f" ({short_label(own)})"
+            dash = " " if is_old_label(status) else " - "
+            status = f"presence{dash}{status}; clonal fraction{dash}{own}"
     evidence = "; ".join([evidence, *sd.cautions(ev)])
     return FindingEntry(
         finding_id=SUBCLONAL_ID,
@@ -421,10 +423,11 @@ def two_hit_entries(results: AnalysisResults) -> list[FindingEntry]:
             continue
         names = [x["gene"] for x in g["genes"]]
         more = len(names) - MAX_NAMED_GENES
-        validated = sum(x["status"] == "validated" for x in g["genes"])
-        status = "validated" if validated == len(names) else "not validated"
-        if 0 < validated < len(names):
-            status = f"{validated} of {len(names)} validated"
+        n_supported = sum(x["is_supported"] for x in g["genes"])
+        labels = list(dict.fromkeys(x["status"] for x in g["genes"]))
+        status = labels[0] if len(labels) == 1 else "labels differ by gene; see each one"
+        if 0 < n_supported < len(names):
+            status = f"{n_supported} of {len(names)} supported in different tumours"
         entries.append(
             FindingEntry(
                 finding_id=finding_id,
@@ -436,7 +439,7 @@ def two_hit_entries(results: AnalysisResults) -> list[FindingEntry]:
                 status=status,
                 detail=[
                     f"genes: {', '.join(names)}",
-                    *([td.NARROW_SHORT] if validated else []),
+                    *([td.NARROW_SHORT] if n_supported else []),
                     f"finding id: {finding_id}",
                 ],
                 genes=[],

@@ -202,7 +202,7 @@ def test_notes_list_every_marked_gene_and_every_capped_value(tmp_path: Path) -> 
     assert "has 10.00 copies" in notes
     assert "has 8.00 major-allele copies" in notes
     fig4 = notes.split("Figure 4 -", 1)[1]
-    assert "capped at 6.00:" in fig4 and "validated" in fig4
+    assert "capped at 6.00:" in fig4 and "independent evidence" in fig4
 
 
 def test_folder_and_only_choose_where_and_what(tmp_path: Path) -> None:

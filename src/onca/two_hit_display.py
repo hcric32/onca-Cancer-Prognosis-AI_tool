@@ -20,6 +20,7 @@ from onca.tools.base import INPUT_OUTSIDE_VALIDATION
 from onca.two_hit.model import Answer, CantTell, GeneTwoHit, MutationEvent
 from onca.two_hit.rules import MIN_SHARE_HIGH
 from onca.validation_status import feature_validated
+from onca.validation_wording import label_words, short_label
 
 if TYPE_CHECKING:
     from onca.results import AnalysisResults
@@ -76,16 +77,16 @@ NARROW_KEY = "two_hit.likely.tp53_one_copy_wgs"
 NARROW_GENE = "TP53"
 ONE_COPY = 1.5  # total copy number below this: one copy left
 NARROW = (
-    "'Two hits, likely' is marked validated only for a breaking TP53 mutation with one copy of "
+    "'Two hits, likely' has support only for a breaking TP53 mutation with one copy of "
     "TP53 left, in whole-genome data, where the mutated-copy test could be run. There it passed "
     "later checks, on copy number agreed by several programs; copy number from a single program "
     "was not tested. All 79 such tumours got this answer, but the mutated-copy test rarely says no "
     "with one copy left: about 89% of other mutations on the same segments passed it too. "
-    "'Validated' means that the answer fits known TP53 patterns, not that both copies are proven "
-    "hit."
+    "'Supported in different tumours' means that the answer fits known TP53 patterns, not that "
+    "both copies are proven hit."
 )
-# Beside a short "validated" label, where the full sentences are not shown.
-NARROW_SHORT = "validated for TP53 in whole genomes only, with limits; see the full check"
+# Beside a short label, where the full sentences are not shown.
+NARROW_SHORT = "supported for TP53 in whole genomes only, with limits; see the full check"
 FOLD_ABOVE = 25  # a longer list of genes starts folded
 
 ANSWER_WORDS: dict[Answer, str] = {
@@ -129,7 +130,8 @@ _CLASS_WORDS = {
 
 class GeneView(TypedDict):
     gene: str
-    status: str  # "validated", "not validated", or "" when the answer carries no badge
+    status: str  # the answer's two labels, or "" when it carries none
+    is_supported: bool  # it is the one case that passed its checks (NARROW)
     evidence: list[str]
     detail: list[str]  # one level down: segment ids and genomic positions
 
@@ -199,6 +201,20 @@ def answer_status(gene: GeneTwoHit, assay: str, *, outside: bool = False) -> str
         )
     )
     return "validated" if validated else "not validated"
+
+
+def answer_labels(gene: GeneTwoHit, assay: str, *, outside: bool = False) -> str:
+    """The answer's two labels; "" for answers that carry none. Worked out when shown, as the
+    status always was, so an older analysis reads the same as a new one."""
+    status = answer_status(gene, assay, outside=outside)
+    if not status:
+        return ""
+    if status == "validated":
+        return label_words(NARROW_KEY if assay == "wgs" else "two_hit.likely")
+    # The checks covered TCGA exomes and PCAWG whole genomes, on standard settings.
+    uncovered = outside or assay not in ("exome", "wgs")
+    deleted = gene.answer == "two_hits" or gene.copy_state != "copy_lost"
+    return label_words("gene_cn.deep_deletion" if deleted else "two_hit.likely", outside=uncovered)
 
 
 def _low_overlap(results: AnalysisResults) -> bool:
@@ -324,7 +340,9 @@ def _copy_lines(g: GeneTwoHit, on_x: bool) -> list[str]:
         part = "" if g.copy_state == "deleted" else "part of "
         lowest = f"lowest copy number {_copies(g.copies_left)}"
         if on_x:  # listed under "can't tell", so it carries no badge
-            return [f"No copy of {part}the gene detected (deletion call not validated); {lowest}."]
+            return [
+                f"No copy of {part}the gene detected (deletion calls failed their check); {lowest}."
+            ]
         return [f"No copy of {part}the gene detected ({lowest})."]
     if on_x:  # one X can be a man's only X, not a loss
         return []
@@ -404,7 +422,7 @@ def _status_sentence() -> str:
         "'Two hits' rests on Onca's deep-deletion call, which did not pass its check against "
         "GISTIC. "
         + likely
-        + "The other answers carry no label; that does not mean they are validated."
+        + "The other answers carry no label; that does not mean that they passed a check."
     )
 
 
@@ -467,7 +485,8 @@ def block_view(results: AnalysisResults) -> dict[str, object]:
         ]
         return {
             "gene": g.gene,
-            "status": answer_status(g, block.assay, outside=outside),
+            "status": answer_labels(g, block.assay, outside=outside),
+            "is_supported": answer_status(g, block.assay, outside=outside) == "validated",
             "evidence": _evidence(g, on_x),
             "detail": detail,
         }
@@ -568,12 +587,14 @@ def cli_line(results: AnalysisResults) -> str:
     for answer, words in ANSWER_WORDS.items():
         genes = [g for g in block.genes if g.answer == answer]
         status = [answer_status(g, block.assay, outside=outside) for g in genes]
-        kinds = set(status) - {""}
+        labels = {short_label(answer_labels(g, block.assay, outside=outside)) for g in genes} - {""}
         note = ""
-        if len(kinds) == 1:
-            note = f" ({kinds.pop()})"
-        elif kinds:
-            note = f" ({status.count('validated')} of {len(genes)} validated)"
+        if "validated" in status and len(genes) > 1:
+            note = f" ({status.count('validated')} of {len(genes)} supported in different tumours)"
+        elif len(labels) == 1:
+            note = f" ({labels.pop()})"
+        elif labels:
+            note = " (labels differ by gene; see the report)"
         parts.append(f"{words} {len(genes)}{note}")
     likely = [g for g in block.genes if g.answer == "likely"]
     if any(answer_status(g, block.assay, outside=outside) == "validated" for g in likely):

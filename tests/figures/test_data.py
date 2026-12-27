@@ -119,7 +119,7 @@ def test_header_facts_name_the_sample_and_validation(tmp_path: Path) -> None:
     inp = figure_input(tmp_path, focal_profile(label="T1"))
     h = header_facts(inp)
     assert h["sample"] == "T1" and h["build"] == "hg38"
-    assert "validated" in h["wgd"] and h["custom"] == ""
+    assert "disagrees (ABSOLUTE)" in h["wgd"] and h["custom"] == ""
 
 
 def test_allele_data_detection(tmp_path: Path) -> None:
@@ -223,5 +223,5 @@ def test_gene_status_words_are_tied_to_their_calls(tmp_path: Path) -> None:
     """Two words side by side ("not validated, validated") say nothing: name the calls."""
     text = regions_validation(figure_input(tmp_path, focal_profile()))
     genes = text.partition("gene calls: ")[2]
-    assert "validated (amplification" in genes and "deep deletion" in genes
+    assert "amplification - calculated correctly" in genes and "deep deletion" in genes
     assert "not validated, validated" not in genes

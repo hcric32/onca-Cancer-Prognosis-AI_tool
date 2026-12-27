@@ -9,9 +9,9 @@ from onca.evolution.departures import COMMON_PREVALENCE, PathPlacement, Side, Un
 from onca.evolution.labels import UNTESTED_STATE
 from onca.evolution.model import PathEvent
 from onca.evolution.paths import load_evolution_paths
-from onca.evolution.reading import EvolutionReading
+from onca.evolution.reading import TIMING_KEYS, EvolutionReading
 from onca.evolution.registry import load_evolution_registry
-from onca.validation_status import feature_validated
+from onca.validation_wording import NO_LABEL, label_words, short_label, supported
 
 NOT_RUN_TEXT = "evolution path not run"
 RESEARCH_LINE = "Research inference, not treatment advice."
@@ -24,8 +24,8 @@ DRIVERS_NOTE = "Driver amplifications are not yet added to the evolution path."
 # Harry's scope: one note under the evolution table (report, browser page) and one chat closing
 # line when an answer cites a gain's timing.
 GAIN_TIMING_CAVEAT = (
-    "Gain timing is not validated: it assumes the simplest order of events, and another order "
-    "may be the true one."
+    "Gain timing has not been tested against independent evidence: it assumes the simplest order "
+    "of events, and another order may be the true one."
 )
 TIMED = ("before", "after")
 
@@ -40,8 +40,13 @@ def gain_timing_note(r: EvolutionReading | None) -> str | None:
 EXPLORATORY = "exploratory"
 UNTESTED_BADGE = "untested allele state"
 AMBIGUOUS_NOT_VALIDATED = "ambiguous; not validated"
+# What makes an event count: its saved ``validated`` flag, which the labels do not change.
+WELL_SUPPORTED = "well-supported before/after timing"
+COUNTED_ONLY = "events with well-supported timing only"
 SECTION_TITLE = "Evolution path"
-DEPARTURES_LIST_HEADING = "Timing unlike its type (including events not yet validated):"
+DEPARTURES_LIST_HEADING = (
+    "Timing unlike its type (including events whose timing is not well supported):"
+)
 VS_DOUBLING = {
     "before": "before doubling",
     "after": "after doubling",
@@ -69,7 +74,7 @@ def evolution_line(r: EvolutionReading | None) -> str:
             return r.message
         return f"Evolution path: {r.message}"
     n, k = len(r.events), sum(1 for e in r.events if e.counts and e.label in TIMED)
-    basis = "validated before/after timing"
+    basis = WELL_SUPPORTED
     if k:
         verbs = ("has", "counts") if k == 1 else ("have", "count")
         return (
@@ -95,6 +100,10 @@ def label_validated(e: PathEvent) -> bool:
 
 
 def event_badge(e: PathEvent) -> str:
+    """The event's independent-evidence label (both labels are under the table), or the old
+    status in a reading saved before the labels."""
+    if e.labels is not None and not (e.validated and e.reason == UNTESTED_STATE):
+        return short_label(e.labels)
     if e.label == "ambiguous":
         return "ambiguous" if e.validated else AMBIGUOUS_NOT_VALIDATED
     if e.validated and e.reason == UNTESTED_STATE:
@@ -103,9 +112,36 @@ def event_badge(e: PathEvent) -> str:
 
 
 def badged_name(e: PathEvent) -> str:
-    """ "13q loss (not validated)": the event's name with its badge, unless it is validated."""
+    """ "13q loss (independent evidence: not tested)": the event's name with its badge, unless
+    the badge needs no remark."""
     badge = event_badge(e)
-    return event_name(e.event_id) + ("" if badge == "validated" else f" ({badge})")
+    return event_name(e.event_id) + ("" if supported(badge) else f" ({badge})")
+
+
+_LABEL_NAMES = {
+    "gain": "gain timing",
+    "loss": "loss timing",
+    "loh": "copy-neutral LOH timing",
+    "amplification": "amplification calls",
+}
+
+
+def labels_note(r: EvolutionReading | None) -> str | None:
+    """The line under the evolution table that gives both labels of each kind of event in it;
+    None for a reading saved before the labels."""
+    kinds: dict[str, list[str]] = {}
+    for e in r.events if r is not None else []:
+        if e.labels is not None and (name := _LABEL_NAMES[e.kind]) not in kinds.get(e.labels, []):
+            kinds.setdefault(e.labels, []).append(name)
+    if not kinds:
+        return None
+    parts = [f"{', '.join(names)}: {words}" for words, names in kinds.items()]
+    return f"Labels for {'. For '.join(parts)}."
+
+
+def table_notes(r: EvolutionReading | None) -> list[str]:
+    """The notes under the evolution table."""
+    return [n for n in (labels_note(r), gain_timing_note(r)) if n is not None]
 
 
 DIFFERS_UNAVAILABLE = (
@@ -124,7 +160,7 @@ def _own_event(r: EvolutionReading, event_id: str, kind: str) -> PathEvent | Non
 
 def _own_badge(r: EvolutionReading, event_id: str, kind: str) -> str:
     e = _own_event(r, event_id, kind)
-    return event_badge(e) if e is not None else "not validated"
+    return event_badge(e) if e is not None else NO_LABEL
 
 
 def differs_heading(r: EvolutionReading) -> str | None:
@@ -190,15 +226,13 @@ def differs_summary(r: EvolutionReading) -> str | None:
     if r.status == "placed" and r.departures is not None and _nothing_can_count(r):
         return (
             "Timing departures and uncommon events are not counted, because no arm event of this "
-            "tumour has a validated timing label"
+            "tumour has well-supported timing"
         )
     counts = validated_departure_counts(r)
     if counts is None:
         return None
     k, m = counts
-    return (
-        f"{_plural(k, 'timing departure')}, {_plural(m, 'uncommon event')} (validated events only)"
-    )
+    return f"{_plural(k, 'timing departure')}, {_plural(m, 'uncommon event')} ({COUNTED_ONLY})"
 
 
 def tier_text(fraction: float, ci_low: float, ci_high: float, n_timed: int, side: str) -> str:
@@ -245,25 +279,33 @@ def matches_line(r: EvolutionReading) -> str | None:
     d = r.departures
     if r.status != "placed" or d is None or not d.matches:
         return None
+    matched = [e for e in r.events if e.event_id in d.matches and e.label in TIMED]
+    badges = {event_badge(e) for e in matched}
+    # One badge shared by every event is said once, at the end.
+    shared = badges.pop() if len(badges) == 1 and all(e.labels for e in matched) else None
     groups: dict[str, list[str]] = {}
-    for e in r.events:
-        if e.event_id in d.matches and e.label in TIMED:
-            groups.setdefault(e.label, []).append(badged_name(e))
+    for e in matched:
+        name = event_name(e.event_id) if shared is not None else badged_name(e)
+        groups.setdefault(e.label, []).append(name)
     if not groups:
         return None
     parts = [f"{', '.join(names)} ({VS_DOUBLING[label]})" for label, names in groups.items()]
-    return f"Matches its type: {'; '.join(parts)}"
+    tail = "" if shared is None or supported(shared) else f". Timing: {shared}"
+    return f"Matches its type: {'; '.join(parts)}{tail}"
 
 
 def _arms_with(events: list[PathPlacement], *statuses: str) -> list[str]:
     return [p.event_id.rsplit("_", 1)[0] for p in events if p.status in statuses]
 
 
-def _timing_validated(r: EvolutionReading, kind: str) -> bool:
-    """Whether the reading's timing labels of this kind are validated: as saved on its own events,
-    or today's status when it has none of the kind."""
-    own = [e.validated for e in r.events if e.kind == kind]
-    return any(own) if own else feature_validated(f"evolution.timing.{kind}")
+def _timing_note(r: EvolutionReading, kind: str) -> str:
+    """The bracket after "gains" or "losses" when their timing needs a remark: from the reading's
+    own events, or from today's labels when it has none of the kind."""
+    own = [e for e in r.events if e.kind == kind]
+    if own and all(e.labels is None for e in own):
+        return "" if any(e.validated for e in own) else " (not validated)"
+    words = short_label(next((e.labels for e in own if e.labels), label_words(TIMING_KEYS[kind])))
+    return "" if supported(words) else f" (timing: {words})"
 
 
 def placement_lines(r: EvolutionReading) -> list[str]:
@@ -282,7 +324,7 @@ def placement_lines(r: EvolutionReading) -> list[str]:
             if not common:
                 continue
             has = _arms_with(common, "same_side")
-            note = "" if _timing_validated(r, kind) else " (not validated)"
+            note = _timing_note(r, kind)
             noun = "losses" if kind == "loss" else "gains"
             line = f"Of {d.cancer_type}'s common {side}-doubling {noun}{note}"
             line += f", this tumour has {len(has)} of {len(common)} timed {side} doubling"
@@ -403,9 +445,9 @@ def differs_markdown(r: EvolutionReading) -> list[str]:
         return [DIFFERS_UNAVAILABLE, ""]
     lines = [f"### {heading}", "", f"{differs_source(r)}", "", f"{differs_summary(r)}", ""]
     if rows := departure_rows(r):
-        # The summary counts validated events only; the list also shows unvalidated ones.
-        validated_only = differs_summary(r) is not None
-        lines += [DEPARTURES_LIST_HEADING if validated_only else "Timing unlike its type:", ""]
+        # The summary counts well-supported events only; the list also shows the others.
+        counted_only = differs_summary(r) is not None
+        lines += [DEPARTURES_LIST_HEADING if counted_only else "Timing unlike its type:", ""]
         lines += [
             f"- {x['event']}: {x['this_tumour']} in this tumour ({x['badge']}); "
             f"its type: {x['type_text']}"
@@ -438,7 +480,7 @@ def evolution_markdown(r: EvolutionReading | None) -> list[str]:
         lines += differs_markdown(r)
         if rows := evidence_table_rows(r):
             lines += [*_table_markdown(rows), ""]
-            if note := gain_timing_note(r):
+            for note in table_notes(r):
                 lines += [f"Note: {note}", ""]
         if nxt := next_event_rows(r):
             lines += [f"{next_events_heading(r)}:", ""]

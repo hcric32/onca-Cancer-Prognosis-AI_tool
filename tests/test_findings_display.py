@@ -200,7 +200,10 @@ def test_two_hit_entries_are_separate_and_absent_when_empty() -> None:
     assert (maybe.finding_id, maybe.title) == ("twohit_likely", "Two hits, likely: 10 genes")
     assert maybe.evidence == ", ".join(f"GENE{i}" for i in range(8)) + " and 2 more"
     assert "GENE9" in maybe.detail[0]
-    assert two.status == maybe.status == "not validated"
+    assert two.status == maybe.status
+    assert two.status.startswith(
+        "calculated correctly: not tested; independent evidence: not tested"
+    )
     assert two.figures == maybe.figures == []
     assert [e.finding_id for e in entries(*hits)] == ["twohit_two_hits"]
     assert [e.finding_id for e in entries(*likely)] == ["twohit_likely"]
@@ -216,7 +219,7 @@ def test_two_hit_entry_with_mixed_statuses_counts_them(monkeypatch: pytest.Monke
     genes = [_gene("likely", "TP53"), _gene("likely", "RB1")]
     block = TwoHitBlock(state="with_mutations", assay="exome", file_reason=None, genes=genes)
     (entry,) = two_hit_entries(_busy()[0].model_copy(update={"two_hit": block}))
-    assert entry.status == "1 of 2 validated"
+    assert entry.status == "1 of 2 supported in different tumours"
 
 
 def test_report_builds_when_a_changed_gene_has_two_hits() -> None:

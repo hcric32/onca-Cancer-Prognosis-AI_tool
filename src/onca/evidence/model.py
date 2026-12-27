@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler
 
 from onca import params as P
 from onca.precision import DECIMALS, Kind, basis, display
+from onca.tools.base import without_absent
 
 TableName = Literal["segments", "arms", "genes", "regions", "sensitivity", "snvs"]
 FindingStatus = Literal["ok", "skipped", "failed", "withheld"]
@@ -101,13 +102,7 @@ class Validation(BaseModel):
 
     @model_serializer(mode="wrap")
     def _without_absent_labels(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """An analysis saved before the labels existed is written exactly as it was: a saved
-        report is shown only while its evidence's hash matches."""
-        out: dict[str, Any] = handler(self)
-        for key in ("calculated_correctly", "independent_evidence"):
-            if out.get(key) is None:
-                out.pop(key, None)
-        return out
+        return without_absent(handler(self), "calculated_correctly", "independent_evidence")
 
 
 class Source(BaseModel):

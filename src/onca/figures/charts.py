@@ -30,6 +30,7 @@ from onca.subclonal_display import HISTOGRAM_CAPTION
 from onca.type_panel_compute import TypePanel
 from onca.type_panel_display import PANEL_QC_NOTE, panel_heading, panel_rows, panel_source
 from onca.validation_status import feature_validated
+from onca.validation_wording import short_label, supported
 
 Chart = alt.TopLevelMixin
 CLASSES = D.CLASSES
@@ -723,15 +724,15 @@ def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
 MAP_TITLE = "Evolution map"
 MAP_KEY = (
     f"Tumour row: colour is timing against doubling; + gain, {D.LOSS_SIGN} loss; thick outline: "
-    "timing unlike its type; faded: timing not validated; dot: copy-neutral LOH on the arm"
+    "timing unlike its type; faded: timing not well supported; dot: copy-neutral LOH on the arm"
 )
-NOT_VALIDATED = " (not validated)"
+WEAK_TIMING = "timing not well supported"
 _TIMING = ["before", "after", "ambiguous", "none"]
 _TIMING_WORDS = ["before doubling", "after doubling", "ambiguous", "no timed gain or loss"]
 _SIDES = ["before", "after"]
 
 
-TYPE_TIMING_NOTE = "The type's gain timing is not validated."
+TYPE_TIMING_NOTE = "The type's gain timing is not well supported."
 
 
 def map_caption(d: Departures) -> str:
@@ -803,7 +804,7 @@ def _map_tip(x: dict[str, Any]) -> str:
     if x["event"]:
         text = f"Arm {x['arm']}: {x['event']}, {VS_DOUBLING[x['label']]}"
         if not x["validated"]:
-            text += NOT_VALIDATED
+            text += f" ({WEAK_TIMING})"
         if x["departure"]:
             text += "; timing unlike its type"
     else:
@@ -923,7 +924,7 @@ def evolution_map_body(
                 scale=alt.Scale(domain=[0, 100]),
                 title=[
                     f"TCGA {d.cancer_type} (%)",
-                    *([] if feature_validated("evolution.timing.gain") else ["not validated"]),
+                    *([] if feature_validated("evolution.timing.gain") else [WEAK_TIMING]),
                 ],
             ),
             color=alt.Color(
@@ -978,7 +979,7 @@ def map_note_lines(r: EvolutionReading) -> list[str]:
     rows = evolution_map_rows(r)
     out = [
         f"{x['arm']} {x['event']}: {VS_DOUBLING[x['label']]}"
-        + ("" if x["validated"] else NOT_VALIDATED)
+        + ("" if x["validated"] else f" ({WEAK_TIMING})")
         + (" (timing unlike its type)" if x["departure"] else "")
         for x in rows
         if x["event"]
@@ -1004,8 +1005,11 @@ ARM_BARS_NOT_CALLED_NOTE = (
 STRIPS_TITLE = "Where each measure sits in its TCGA type"
 STRIPS_KEY = (
     "Faint ticks: TCGA tumours of the type (every percentile); large mark: this tumour, dark "
-    "when validated, grey when not validated"
+    "when {dark}, grey when {grey}"
 )
+# What the large mark's two shades mean, and the same for a panel saved before the labels.
+STRIP_SHADES = ("independent evidence agrees", "it disagrees or was not tested")
+OLD_STRIP_SHADES = ("validated", "not validated")
 
 
 def arm_bars_title(baseline: int) -> str:
@@ -1015,7 +1019,7 @@ def arm_bars_title(baseline: int) -> str:
 def arm_bars_note(baseline: int) -> str:
     return (
         f"Gains and losses here are measured against {baseline} copies and are not the "
-        "validated arm calls (figure 2)."
+        "arm calls in figure 2, which were checked."
     )
 
 
@@ -1191,11 +1195,18 @@ def arm_bars_body(
     return chart
 
 
+def strip_shades(panel: TypePanel) -> tuple[str, str]:
+    old = any(row.labels is None for row in panel.rows)
+    return OLD_STRIP_SHADES if old else STRIP_SHADES
+
+
 def strip_rows(t: D.FigureTables, panel: TypePanel) -> list[dict[str, Any]]:
     """Figure 8's marks: the type's values (faint ticks) and the tumour's value, per measure."""
     out: list[dict[str, Any]] = []
+    dark, grey = strip_shades(panel)
     for row, text in zip(panel.rows, panel_rows(panel), strict=True):
-        label = text["text"] + ("" if row.validated else " (not validated)")
+        ok = supported(text["badge"])
+        label = text["text"] + ("" if ok else f" ({short_label(text['badge'])})")
         out += [
             {"measure": row.measure, "label": label, "kind": "type", "value": v, "badge": ""}
             for v in t.panel_values.get(row.measure, [])
@@ -1206,7 +1217,7 @@ def strip_rows(t: D.FigureTables, panel: TypePanel) -> list[dict[str, Any]]:
                 "label": label,
                 "kind": "tumour",
                 "value": row.value,
-                "badge": text["badge"],
+                "badge": dark if ok else grey,
             }
         )
     return out
@@ -1214,12 +1225,14 @@ def strip_rows(t: D.FigureTables, panel: TypePanel) -> list[dict[str, Any]]:
 
 def panel_strips_chart(t: D.FigureTables, opts: Options) -> Chart:
     """Figure 8: one strip per measure; faint ticks are the TCGA type's values and the large
-    mark is this tumour (dark when validated, grey when not)."""
+    mark is this tumour (dark when independent evidence agrees, grey when not)."""
     panel = t.panel
     if not isinstance(panel, TypePanel):
         gap = panel if isinstance(panel, D.Gap) else D.Gap(NO_PANEL_ROWS)
         return gap_chart(gap, opts).properties(title=title_block(t, opts, STRIPS_TITLE, []))
-    extra = [panel_heading(panel), STRIPS_KEY, *_panel_extra(t, panel)]
+    dark, grey = strip_shades(panel)
+    key = STRIPS_KEY.format(dark=dark, grey=grey)
+    extra = [panel_heading(panel), key, *_panel_extra(t, panel)]
     if panel.rows and not t.panel_values:
         extra.append(strips_missing_note(panel.panel_version))
     title = title_block(t, opts, STRIPS_TITLE, extra)
@@ -1230,7 +1243,7 @@ def panel_strips_chart(t: D.FigureTables, opts: Options) -> Chart:
     colour = alt.Color(
         "badge:N",
         scale=alt.Scale(
-            domain=["validated", "not validated"],
+            domain=[dark, grey],
             range=[T.STRIP_VALIDATED_COLOUR, T.STRIP_NOT_VALIDATED_COLOUR],
         ),
         title="This tumour",

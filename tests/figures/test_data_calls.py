@@ -28,6 +28,7 @@ from onca.precision import display
 from onca.results import write_results
 from onca.tools.base import ToolStatus
 from onca.tools.registry import default_tools
+from onca.validation_wording import short_label
 from tests.figures.helpers import figure_input, focal_profile
 from tests.helpers import SegmentSpec, busy_profile, make_profile
 from tests.test_cin_signatures import FakeBackend
@@ -200,17 +201,19 @@ def test_gene_tooltips_carry_the_validation_word(tmp_path: Path) -> None:
     genes = gene_rows(inp, DEFAULT)
     assert not isinstance(genes, Gap)
     ccnd1 = next(g for g in genes if g["symbol"] == "CCND1")
-    assert ccnd1["tooltip"].endswith(f"({word})")
+    assert ccnd1["tooltip"].endswith(f"({short_label(word)})")
     w = zoom_window(inp, parse_zoom(["chr11"]))
     zg = next(g for g in zoom_rows(inp, w, DEFAULT)["genes"] if g["symbol"] == "CCND1")
-    assert zg["tooltip"].endswith(f"({word})") and zg["label"].endswith(f", {word})")
+    assert zg["tooltip"].endswith(f"({short_label(word)})") and zg["label"].endswith(
+        f", {short_label(word)})"
+    )
 
 
 def test_custom_gene_parameter_shows_in_gene_text(tmp_path: Path) -> None:
     inp = _custom_gene_input(tmp_path)
     genes = gene_rows(inp, resolve_options({}, {"fig.genes": "changed"}))
     assert not isinstance(genes, Gap) and genes
-    phrase = "custom parameters, outside validated settings"
+    phrase = "custom settings, which no check covers"
     assert all(phrase in g["tooltip"] for g in genes)
     w = zoom_window(inp, parse_zoom(["chr11"]))
     zg = zoom_rows(inp, w, DEFAULT)["genes"]
@@ -271,4 +274,4 @@ def test_zoom_region_shading_carries_the_validation_word(tmp_path: Path) -> None
     region = zoom_rows(inp, w, DEFAULT)["regions"][0]
     word = validation_word(_findings(inp)[f"region:{region['region_id']}"])
     assert region["title"].startswith("amplification region chr11:")
-    assert region["title"].endswith(f"({word})")
+    assert region["title"].endswith(f"({short_label(word)})")

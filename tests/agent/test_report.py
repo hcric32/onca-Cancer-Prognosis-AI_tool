@@ -827,10 +827,13 @@ def test_departures_value_has_no_brackets() -> None:
         assert "(" not in value and ")" not in value
         assert departures_line(r).startswith("Departures from the type's path: ")
     r = tp.model_copy(update={"departures": 0})
-    assert departures_value(r) == "0, counting validated events only"
-    assert departures_line(r).endswith("0 (validated events only; no percentile)")
+    assert departures_value(r) == "0, counting events with well-supported timing only"
+    assert departures_line(r).endswith("0 (events with well-supported timing only; no percentile)")
     _, values = build_summary(results.model_copy(update={"type_panel": r}), Pseudonyms())
-    assert values["typepanel:departures"].display == "0, counting validated events only"
+    assert (
+        values["typepanel:departures"].display
+        == "0, counting events with well-supported timing only"
+    )
 
 
 def test_whole_number_limit_and_held_fixed_caveat() -> None:

@@ -125,7 +125,7 @@ def _reading() -> EvolutionReading:
 def test_summary_counts_validated_events_only():
     # 8q gain validated; 17p loss not; 3q gain untested state; 2p gain validated -> 1 uncommon
     assert differs_summary(_reading()) == (
-        "1 timing departure, 1 uncommon event (validated events only)"
+        "1 timing departure, 1 uncommon event (events with well-supported timing only)"
     )
     r = placed(
         events=[
@@ -139,7 +139,10 @@ def test_summary_counts_validated_events_only():
             ]
         ),
     )
-    assert differs_summary(r) == "1 timing departure, 0 uncommon events (validated events only)"
+    assert (
+        differs_summary(r)
+        == "1 timing departure, 0 uncommon events (events with well-supported timing only)"
+    )
 
 
 def test_summary_when_no_label_is_validated_is_not_a_count_of_zero():
@@ -155,14 +158,17 @@ def test_summary_when_no_label_is_validated_is_not_a_count_of_zero():
     assert len(departure_rows(r)) == 2
     summary = (
         "iming departures and uncommon events are not counted, because no arm event of this "
-        "tumour has a validated timing label"
+        "tumour has well-supported timing"
     )
     assert differs_summary(r) == f"T{summary}"
     assert validated_departure_counts(r) is None  # so the type panel does not show "0"
     assert differs_cli_line(r) == f"Differs from TCGA STAD: t{summary}"
     # validated labels but no departure: a real count of zero
     ok = placed(events=[_ev("7p_gain", "gain", "after", True)], departures=_dep(uncommon=[]))
-    assert differs_summary(ok) == "0 timing departures, 0 uncommon events (validated events only)"
+    assert (
+        differs_summary(ok)
+        == "0 timing departures, 0 uncommon events (events with well-supported timing only)"
+    )
 
 
 def test_heading():
@@ -259,7 +265,9 @@ def test_placement_line_marks_gains_not_validated():
     lacks = _dep(path_events=_placements("gain", "before", a7p="lacks"))
     line = "Of STAD's common before-doubling gains{}, this tumour has 0 of 1 timed before doubling."
     # A tumour with no gain at all: today's status of gain timing (not validated) decides.
-    assert placement_lines(placed(events=[], departures=lacks)) == [line.format(" (not validated)")]
+    assert placement_lines(placed(events=[], departures=lacks)) == [
+        line.format(" (timing: independent evidence: not tested)")
+    ]
     # A reading saved while gain timing was validated keeps its saved status.
     old = [_ev("8q_gain", "gain", "ambiguous", True)]
     assert placement_lines(placed(events=old, departures=lacks)) == [line.format("")]

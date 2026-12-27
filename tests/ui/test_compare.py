@@ -28,6 +28,7 @@ from onca.ui.chat import NAMES_NOT_SCREENED, NO_KEY
 from onca.ui.client_names import NAME_NOT_SAVED, save_client_names
 from onca.ui.library import AnalysisEntry
 from onca.ui.routes_compare import unique_labels
+from onca.validation_wording import label_words
 from tests.agent.support import answer_json, claim
 from tests.agent.test_compare_reruns import GAIN_15, rerun
 from tests.agent.test_draw import draw
@@ -185,8 +186,10 @@ def test_comparison_page_shows_keys_and_verdicts(ui_client: TestClient, tmp_path
         assert row in page.replace("&#39;", "'").replace("&amp;", "&"), row
     assert any(c.verdict == "only_in" for c in shown)  # the planted 8q gain
     # The status of every call is in its row, and the rows left out are not called "no event".
-    assert '<th scope="col">Validation</th>' in page
-    assert {"validated", "not validated"} <= {status_words(c) for c in shown}
+    assert '<th scope="col">Labels</th>' in page
+    assert {label_words("aneuploidy"), label_words("gene_cn.gain_loss")} <= {
+        status_words(c) for c in shown
+    }
     assert "no copy-number gain or loss in either tumour are not listed" in page
     assert "Copy-neutral LOH is not compared by arm or gene." in page
     assert 'id="chat-form"' in page and 'data-base="/comparison/' in page

@@ -106,6 +106,13 @@ class Provenance(BaseModel):
     runtime_seconds: float
 
 
+def without_absent(out: dict[str, Any], *keys: str) -> dict[str, Any]:
+    """A model's saved fields without those of ``keys`` that are None. An analysis saved before
+    the labels existed is written exactly as it was: a saved report is shown only while its
+    evidence's hash matches."""
+    return {k: v for k, v in out.items() if not (k in keys and v is None)}
+
+
 class ToolResult(BaseModel):
     result_id: str
     tool_name: str
@@ -122,13 +129,7 @@ class ToolResult(BaseModel):
 
     @model_serializer(mode="wrap")
     def _without_absent_labels(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """An analysis saved before the labels existed is written exactly as it was: a saved
-        report is shown only while its evidence's hash matches."""
-        out: dict[str, Any] = handler(self)
-        for key in ("labels",):
-            if out.get(key) is None:
-                out.pop(key, None)
-        return out
+        return without_absent(handler(self), "labels")
 
 
 class Tool(Protocol):

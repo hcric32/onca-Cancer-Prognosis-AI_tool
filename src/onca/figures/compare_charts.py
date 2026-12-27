@@ -17,7 +17,7 @@ from onca.type_panel_compute import TypePanel
 from onca.type_panel_display import PANEL_QC_NOTE, panel_source
 
 Chart = alt.TopLevelMixin
-DIFFERENCE_TITLE = "Difference track (visual aid, not a finding, not validated)"
+DIFFERENCE_TITLE = "Difference track (visual aid, not a finding; no check covers it)"
 NO_REGIONS_EITHER = "No amplified or deep-deleted regions were called in any tumour"
 ARM_DIFFERS_NOTE = (
     "Dot: this arm's call is not shared with a compared tumour; no dot also covers arms that "

@@ -5,10 +5,16 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from importlib.resources import files
-from typing import Literal
+from typing import Any, Literal
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+)
 
 from onca.errors import ToolError
 from onca.ingest.mutations import MutationSet
@@ -16,8 +22,9 @@ from onca.models import TumourProfile
 from onca.qc import QCVerdict
 from onca.subclonal import backend
 from onca.subclonal.convert import LOW_OVERLAP_FRACTION, join_with_overlap, nrpcc
-from onca.tools.base import INPUT_OUTSIDE_VALIDATION
+from onca.tools.base import INPUT_OUTSIDE_VALIDATION, without_absent
 from onca.validation_status import feature_validated
+from onca.validation_wording import label_words
 
 Answer = Literal["yes", "no", "not_enough_data"]
 
@@ -72,6 +79,18 @@ class SubclonalEvidence(BaseModel):
         default=False,
         description="The clonal fraction is validated for this input (False in older results).",
     )
+    labels: str | None = Field(
+        default=None,
+        description="The two labels of the presence answer; None in results saved before them.",
+    )
+    clonal_fraction_labels: str | None = Field(
+        default=None,
+        description="The two labels of the clonal fraction; None in results saved before them.",
+    )
+
+    @model_serializer(mode="wrap")
+    def _without_absent_labels(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        return without_absent(handler(self), "labels", "clonal_fraction_labels")
 
 
 def load_cutoffs() -> dict[str, float | str]:
@@ -193,6 +212,8 @@ def subclonal_with_table(
             qc_flags=flags,
             notes=notes,
             clonal_fraction_validated=cf_validated,
+            labels=label_words("subclonal.presence", outside=not inside),
+            clonal_fraction_labels=label_words("subclonal.clonal_fraction", outside=not inside),
         )
         return out, table_out
 

@@ -73,7 +73,8 @@ Left for Task 4: `subclonal_display.py` (its badge is also in the report), `vali
 `src/onca/compare/output.py`, `src/onca/evolution/display.py`, `src/onca/two_hit_display.py`,
 `src/onca/type_panel_display.py`, their tests
 
-- [ ] Same approach, one display per commit. Check the page in a browser with a dummy key.
+- [x] Same approach (one commit, because the displays share helpers).
+- [ ] Check the page in a browser with a dummy key.
 
 ### Task 5: chat
 

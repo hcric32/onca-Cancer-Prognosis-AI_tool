@@ -26,6 +26,7 @@ from onca.tools.base import ToolStatus
 from onca.type_panel import load_type_panel
 from onca.type_panel_compute import TypePanel
 from onca.type_panel_display import panel_unavailable
+from onca.validation_wording import NO_LABEL, short_label
 
 FigureErrorKind = Literal[
     "missing",
@@ -301,6 +302,11 @@ def finding_text(f: Finding) -> str:
     return f"{f.title}: {shown} ({validation_word(f)})"
 
 
+def _call_label(f: Finding | None) -> str:
+    """The label beside one call in a title or hover text."""
+    return short_label(validation_word(f)) if f is not None else NO_LABEL
+
+
 def header_facts(inp: FigureInput) -> dict[str, str]:
     r = inp.results
     found = _findings(inp)
@@ -353,7 +359,7 @@ def _gap(inp: FigureInput, tool: str, what: str) -> Gap | None:
 
 def _gene_word(found: dict[str, Finding], symbol: str) -> str:
     f = found.get(f"gene:{symbol}")
-    return validation_word(f) if f else "not validated"
+    return _call_label(f)
 
 
 GAIN_SIGN = "+"
@@ -431,7 +437,7 @@ def region_rows(inp: FigureInput, opts: Options) -> list[dict[str, Any]] | Gap:
         start, end = int(float(r["start"])), int(float(r["end"]))
         rid = str(r["region_id"])
         f = found.get(f"region:{rid}")
-        word = validation_word(f) if f else "not validated"
+        word = _call_label(f)
         genes = [g for g in str(r.get("genes", "")).split(";") if g]
         rows.append(
             {
@@ -655,29 +661,29 @@ def zoom_rows(inp: FigureInput, window: Window, opts: Options) -> dict[str, list
                 "x2": min(end, window.end),
                 "title": f"{STATE_WORDS.get(kind, kind)} region "
                 f"{_where(window.chromosome, start, end)} "
-                f"({validation_word(f) if f else 'not validated'})",
+                f"({_call_label(f)})",
             }
         )
     return {"segments": segments, "genes": genes, "regions": regions}
 
 
-NOT_VALIDATED_FALLBACK = "gene calls and regions are not validated"
+NO_CALLS_TO_LABEL = "no region or gene calls to label"
 
 
 def regions_validation(inp: FigureInput) -> str:
-    """Validation wording for figure 3, taken from the region and gene findings."""
+    """The labels of figure 3's calls, taken from the region and gene findings."""
     parts: list[str] = []
     for prefix, label in (("region:", "Region calls"), ("gene:", "gene calls")):
-        calls: dict[str, set[str]] = {}  # validation word -> the calls it applies to
+        calls: dict[str, set[str]] = {}  # labels -> the calls it applies to
         for f in inp.bundle.findings:
             if f.id.startswith(prefix):
                 calls.setdefault(validation_word(f), set()).add((f.call or "").replace("_", " "))
         if len(calls) == 1:
             parts.append(f"{label}: {next(iter(calls))}")
         elif calls:  # two words side by side would contradict each other: say which is which
-            said = [f"{word} ({', '.join(sorted(c))})" for word, c in sorted(calls.items())]
-            parts.append(f"{label}: {', '.join(said)}")
-    return "; ".join(parts) or NOT_VALIDATED_FALLBACK
+            said = [f"{', '.join(sorted(c))} - {word}" for word, c in sorted(calls.items())]
+            parts.append(f"{label}: {'. '.join(said)}")
+    return ". ".join(parts) or NO_CALLS_TO_LABEL
 
 
 @dataclass(frozen=True)

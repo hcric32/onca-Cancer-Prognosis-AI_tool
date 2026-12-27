@@ -65,7 +65,7 @@ def test_fig7_and_fig8_registered(tmp_path: Path) -> None:
     assert C.arm_bars_title(t.panel.baseline) in fig7
     assert C.arm_bars_note(t.panel.baseline) in fig7
     assert panel_source(t.panel) in fig7 and panel_source(t.panel) in fig8
-    assert C.STRIPS_KEY in fig8
+    assert C.STRIPS_KEY.format(dark=C.STRIP_SHADES[0], grey=C.STRIP_SHADES[1]) in fig8
     for name in ("fig7", "fig8"):
         assert vlc.vegalite_to_svg(charts[name].to_dict())  # both render
     notes = render._notes(t, OPTS)

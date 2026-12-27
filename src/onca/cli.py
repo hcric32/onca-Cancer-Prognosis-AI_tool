@@ -66,7 +66,7 @@ from onca.tools.registry import default_tools
 from onca.two_hit_display import cli_line as two_hit_cli_line
 from onca.type_panel_display import cli_line as type_panel_cli_line
 from onca.type_panel_display import old_reference_comparisons
-from onca.validation_wording import PREDATES_LABELS
+from onca.validation_wording import PREDATES_LABELS, saved_before_labels
 
 app = typer.Typer(help="Onca — genome instability and tumour evolution (research use only).")
 reference_app = typer.Typer(help="Reference cohort data.")
@@ -169,7 +169,7 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
         typer.echo(tool_status_line(r))
         for label in r.labels or []:
             typer.echo(f"    {label}")
-    if any(r.status is ToolStatus.OK and r.labels is None for r in results.tool_results.values()):
+    if saved_before_labels(results):
         typer.echo(PREDATES_LABELS)
     if (licence := licence_line(results)) is not None:
         typer.echo(licence)

@@ -45,6 +45,7 @@
 
 <section id="key-numbers">
 <h2>Key numbers</h2>
+{% if view.labels_note %}<p class="muted" id="labels-note">{{ view.labels_note }}</p>{% endif %}
 {% if view.key_numbers %}
 <table class="key-numbers">
 <thead><tr><th scope="col">Measure</th><th scope="col">Value</th><th scope="col">Notes</th></tr></thead>
@@ -194,7 +195,8 @@
 {% endfor %}
 </tbody>
 </table>
-{% if view.evolution_table_note %}<p class="evolution-table-note">{{ view.evolution_table_note }}</p>{% endif %}
+{% for n in view.evolution_table_notes %}<p class="evolution-table-note">{{ n }}</p>
+{% endfor %}
 {% endif %}
 {% if view.next_rows %}
 <h3>{{ view.next_heading }}</h3>

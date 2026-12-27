@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
+from onca.validation_wording import short_label, supported
+
 if TYPE_CHECKING:
     from onca.results import AnalysisResults
     from onca.subclonal.evidence import SubclonalEvidence
@@ -42,7 +44,7 @@ LOW_OVERLAP = (
     "are from the same tumour and genome build."
 )
 HISTOGRAM_CAPTION = (
-    "Cancer-cell fraction of each SNV (display only, not a validated output). Line at 0.9: clonal."
+    "Cancer-cell fraction of each SNV (display only; no check covers it). Line at 0.9: clonal."
 )
 
 State = Literal["evidence", "no_mutations", "not_recomputed", "old"]
@@ -78,20 +80,25 @@ def cautions(ev: SubclonalEvidence) -> list[str]:
 
 
 def badge(ev: SubclonalEvidence) -> str:
-    """The block's badge: the presence answer's status."""
+    """The block's badge: the presence answer's two labels, or its old status in results saved
+    before them."""
+    if ev.labels is not None:
+        return ev.labels
     return "validated" if ev.validated else "not validated"
 
 
 def clonal_fraction_badge(ev: SubclonalEvidence) -> str:
-    """The clonal fraction's own status (S2 validated presence only)."""
+    """The clonal fraction's own two labels, or its old status."""
+    if ev.clonal_fraction_labels is not None:
+        return ev.clonal_fraction_labels
     return "validated" if ev.clonal_fraction_validated else "not validated"
 
 
 def clonal_fraction_label(ev: SubclonalEvidence) -> str:
-    """` (not validated)` after the fraction when its status differs from the block's badge;
-    otherwise empty, and the block's badge labels it."""
+    """The fraction's independent-evidence label in brackets when its status differs from the
+    block's badge; otherwise empty, and the block's badge labels it."""
     own = clonal_fraction_badge(ev)
-    return "" if own == badge(ev) else f" ({own})"
+    return "" if own == badge(ev) else f" ({short_label(own)})"
 
 
 def clonal_fraction_text(ev: SubclonalEvidence) -> str | None:
@@ -146,8 +153,8 @@ def cli_line(results: AnalysisResults) -> str:
     line = f"Subclonal evidence: {ANSWER_WORDS[ev.answer]}"
     if ev.clonal_fraction is not None:
         line += f", clonal fraction ~{ev.clonal_fraction:.2f}"
-        if not ev.clonal_fraction_validated:
-            line += f" ({clonal_fraction_badge(ev)})"
+        if not supported(own := clonal_fraction_badge(ev)):
+            line += f" ({short_label(own)})"
     return line
 
 

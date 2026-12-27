@@ -71,7 +71,7 @@ def test_side_by_side_rows(tmp_path: Path) -> None:
         f"{ordinal(round(first.percentile))} "
         f"({ordinal(round(first.lo))}-{ordinal(round(first.hi))})"
     )
-    assert cell["badge"] in ("validated", "not validated")
+    assert cell["badge"].startswith("calculated correctly: ")
     text = summary_text(cf)
     assert PANEL_TITLE in text and "A: TCGA BRCA" in text
 

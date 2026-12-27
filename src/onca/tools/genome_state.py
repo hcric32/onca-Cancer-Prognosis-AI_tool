@@ -147,7 +147,7 @@ class WgdTool:
     citation = (
         "Bielski et al., Nature Genetics 2018: WGD when the major-allele copy number is ≥2 "
         "across more than 50% of the autosomal genome. Onca counts a segment at 1.5 or more (2 or "
-        "more after rounding); this was validated on whole-number copy number only."
+        "more after rounding); this was checked on whole-number copy number only."
     )
     requires = frozenset({InputField.ALLELE_SPECIFIC_CN})
 

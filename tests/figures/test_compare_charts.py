@@ -57,7 +57,7 @@ def test_every_figure_carries_the_caveats_and_relationship(tmp_path: Path) -> No
 def test_difference_track_says_it_is_not_a_finding(tmp_path: Path) -> None:
     s = specs(tmp_path, {"p": None, "m": no_amp()})
     assert DIFFERENCE_TITLE in text_of(s["fig4"])
-    assert "visual aid, not a finding, not validated" in DIFFERENCE_TITLE
+    assert "visual aid, not a finding; no check covers it" in DIFFERENCE_TITLE
     assert "each relative to its own baseline" in text_of(s["fig4"])
     assert "little or no difference" in DIFFERENCE_NOTE and "shows no difference" not in (
         DIFFERENCE_NOTE
@@ -259,7 +259,9 @@ def test_exported_region_figure_is_true_for_three_tumours(tmp_path: Path) -> Non
     assert "only in that tumour" not in text
     assert "solid outline: not in any tumour it was compared with" in text
     assert "Each tumour is compared with the baseline p only" in text
-    assert "Region calls: not validated" in text
+    assert (
+        "Region calls: calculated correctly: not recorded; independent evidence: disagrees" in text
+    )
     pair = text_of(specs(tmp_path / "two", {"p": no_amp(), "m": None})["fig3"])
     assert "Each tumour is compared with the baseline" not in pair
 

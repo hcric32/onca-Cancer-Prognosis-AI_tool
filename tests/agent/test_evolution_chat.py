@@ -220,7 +220,10 @@ def test_summary_carries_departure_tier_prevalence_values() -> None:
         "evolution.tier.7q_gain",
     ]
     assert "How this tumour differs from doubled TCGA STAD (n = 219)" in summary.evolution
-    assert "1 timing departure, 1 uncommon event (validated events only)" in summary.evolution
+    assert (
+        "1 timing departure, 1 uncommon event (events with well-supported timing only)"
+        in summary.evolution
+    )
     i = summary.evolution.index("How this tumour differs from doubled TCGA STAD (n = 219)")
     assert summary.evolution[i + 1] == "Compared with Onca's reading of TCGA (paths version 1)."
     assert DIFFERS_UNAVAILABLE not in summary.evolution

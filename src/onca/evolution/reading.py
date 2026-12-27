@@ -14,9 +14,10 @@ from onca.evolution.paths import NextEvent, load_evolution_paths, place
 from onca.evolution.registry import load_evolution_registry
 from onca.models import TumourProfile
 from onca.qc import QCVerdict
-from onca.tools.base import ToolResult, ToolStatus
+from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolResult, ToolStatus
 from onca.tools.genome_state import ploidy_and_baseline
 from onca.validation_status import feature_validated
+from onca.validation_wording import label_words
 
 EvolutionStatus = Literal["placed", "labels_only", "no_doubling", "no_allele_data", "not_run"]
 
@@ -66,9 +67,21 @@ def _data(tool_results: Mapping[str, ToolResult], name: str) -> dict[str, Any] |
     return r.data if r is not None and r.status is ToolStatus.OK else None
 
 
+# The status key each kind of timed event takes its labels from.
+TIMING_KEYS = {
+    "gain": "evolution.timing.gain",
+    "loss": "evolution.timing.loss",
+    "loh": "evolution.timing.cnloh",
+}
+
+
 def _mark(e: PathEvent, validated: bool) -> PathEvent:
     return e.model_copy(
-        update={"validated": validated, "counts": validated and e.label != "ambiguous"}
+        update={
+            "validated": validated,
+            "counts": validated and e.label != "ambiguous",
+            "labels": label_words(TIMING_KEYS[e.kind]),
+        }
     )
 
 
@@ -140,6 +153,12 @@ def assess_evolution(
     events = _validated_events(arm_events(states, ploidy, high_ploidy=registry.high_ploidy), states)
     amp_ok = feature_validated("gene_cn.amplification")
     amplified = (_data(tool_results, "gene_cn") or {}).get("amplified", [])
+    gene_cn = tool_results.get("gene_cn")
+    amp_labels = label_words(
+        "gene_cn.amplification",
+        custom=gene_cn is not None and bool(gene_cn.provenance.params),
+        outside=gene_cn is not None and INPUT_OUTSIDE_VALIDATION in gene_cn.qc_flags,
+    )
     drivers = registry.driver_amplifications.get(cancer_type, []) if cancer_type else []
     for gene in drivers:
         if gene in amplified:
@@ -151,6 +170,7 @@ def assess_evolution(
                     reason=None,
                     validated=amp_ok,
                     counts=amp_ok,
+                    labels=amp_labels,
                 )
             )
     present = {e.event_id for e in events} | {"wgd"}

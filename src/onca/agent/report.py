@@ -65,7 +65,7 @@ from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
 from onca.two_hit_display import SECTION_HEADING as TWO_HIT_TITLE
 from onca.two_hit_display import two_hit_markdown, unescape
 from onca.type_panel_display import old_reference_comparisons, panel_markdown
-from onca.validation_wording import GENE_CN_PARTS, PREDATES_LABELS
+from onca.validation_wording import GENE_CN_PARTS, PREDATES_LABELS, saved_before_labels
 
 REPORT_MODEL = "claude-opus-5-5"
 ReportSection = Literal["summary", "direction"]
@@ -386,7 +386,7 @@ def report_limits(results: AnalysisResults, bundle: EvidenceBundle | None = None
         limits.insert(0, NO_PASSED_CHECK_LIMIT.format(tools=", ".join(unvalidated)))
     if disagrees := _disagreeing(results):
         limits.insert(0, DISAGREES_LIMIT.format(tools=", ".join(disagrees)))
-    if _saved_before_labels(results):
+    if saved_before_labels(results):
         limits.insert(0, PREDATES_LABELS)
     if bundle is not None:
         cns = [_cn(s.get("total_cn")) for s in bundle.tables.get("segments", [])]
@@ -395,11 +395,6 @@ def report_limits(results: AnalysisResults, bundle: EvidenceBundle | None = None
         if any(f.flip_point is not None for f in bundle.findings):
             limits.append(HELD_FIXED_LIMIT)
     return limits
-
-
-def _saved_before_labels(results: AnalysisResults) -> bool:
-    ok = [r for r in results.tool_results.values() if r.status is ToolStatus.OK]
-    return any(r.labels is None for r in ok)
 
 
 def _disagreeing(results: AnalysisResults) -> list[str]:

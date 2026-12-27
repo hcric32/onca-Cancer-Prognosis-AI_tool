@@ -50,7 +50,7 @@ from onca.tools.base import (
     ToolStatus,
     execute_tool_with_evidence,
 )
-from onca.tools.cin_signatures import PARTLY_ROUNDED_INPUT_NOTE
+from onca.tools.cin_signatures import partly_rounded
 from onca.tools.genome_state import ploidy_and_baseline
 from onca.two_hit.rules import compute_two_hit
 from onca.type_panel import load_type_panel
@@ -108,16 +108,10 @@ def _label(tool: Tool, result: ToolResult, overrides: Mapping[str, Param]) -> To
             tool.name,
             result.qc_flags,
             supplied=supplied,
-            partly_rounded=_partly_rounded(result),
+            partly_rounded=partly_rounded(result.summary),
         )
         result = result.model_copy(update={"labels": labels})
     return result
-
-
-def _partly_rounded(r: ToolResult) -> bool:
-    """Whether the CIN tool said only some copy numbers are whole: it sets the same flags as for
-    whole-number input, the case a check covered."""
-    return PARTLY_ROUNDED_INPUT_NOTE in (r.summary or "")
 
 
 def _numeric_params(params: Mapping[str, Param]) -> dict[str, float]:
@@ -308,7 +302,7 @@ def _finding_labels(
         _label_key(f),
         custom=CUSTOM_PARAMS_FLAG in r.qc_flags,
         outside=INPUT_OUTSIDE_VALIDATION in r.qc_flags,
-        partly_rounded=_partly_rounded(r),
+        partly_rounded=partly_rounded(r.summary),
     )
 
 

@@ -30,7 +30,7 @@ DIFFERENCE_COLUMNS: dict[str, str] = {
     "a_relative": "a_cn - a_baseline",
     "b_relative": "b_cn - b_baseline",
     "difference": "b_relative - a_relative; empty where either tumour has no data. "
-    "A visual aid, not a finding, not validated",
+    "A visual aid, not a finding; no check covers it",
 }
 
 

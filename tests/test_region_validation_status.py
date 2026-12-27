@@ -13,6 +13,7 @@ from onca.annotation import gene_panel
 from onca.evidence.build import live_failed_checks
 from onca.figures.data import load_figure_input
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION
+from onca.validation_wording import join_labels, not_tested
 from tests.helpers import patch_unvalidated, patch_validated
 from tests.test_gene_cn_validation_by_call import _region_with, _run
 
@@ -72,7 +73,9 @@ def test_sex_chromosome_region_not_validated(monkeypatch: pytest.MonkeyPatch) ->
     for f in regions:
         assert f.validation.validated is False
         assert f.validation.note == vs.SEX_CHROMOSOME_REGION_NOTE
-        assert validation_word(f) == "not validated: no check covers sex-chromosome regions"
+        assert validation_word(f) == join_labels(
+            *not_tested("no check covers sex-chromosome regions")
+        )
     assert not vs.region_result_validated([], "amplification", "X", ["AR"])
     md = render_markdown(
         Report(

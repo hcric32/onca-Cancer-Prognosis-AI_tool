@@ -4,9 +4,13 @@
 from __future__ import annotations
 
 from collections.abc import Collection
+from typing import TYPE_CHECKING
 
-from onca.tools.base import INPUT_OUTSIDE_VALIDATION
+from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
 from onca.validation_status import calculation_label, independent_label
+
+if TYPE_CHECKING:
+    from onca.results import AnalysisResults
 
 CUSTOM_REASON = "custom settings, which no check covers"
 OUTSIDE_REASON = "input of a kind no check covers"
@@ -35,10 +39,41 @@ _PARTS: dict[str, dict[str, str]] = {
 }
 
 GENE_CN_PARTS = _PARTS["gene_cn"]
+NO_LABEL = "label not recorded"
+_CALCULATED = "calculated correctly: "
+_INDEPENDENT = "independent evidence: "
+_OLD_WORDS = ("validated", "not validated", "custom parameters, outside validated settings")
 
 
 def join_labels(calculation: str, independent: str) -> str:
-    return f"calculated correctly: {calculation}; independent evidence: {independent}"
+    return f"{_CALCULATED}{calculation}; {_INDEPENDENT}{independent}"
+
+
+def short_label(words: str) -> str:
+    """The independent-evidence half of ``join_labels``, for a table cell or a bracket; both
+    halves when the calculation failed its check. Any other words come back as they are."""
+    calculation, found, independent = words.partition(f"; {_INDEPENDENT}")
+    answer = calculation.removeprefix(_CALCULATED)
+    if not found or answer == "no" or answer.startswith("no ("):
+        return words
+    return f"{_INDEPENDENT}{independent}"
+
+
+def supported(words: str) -> bool:
+    """Whether a label needs no remark in running text: independent evidence agrees and no
+    calculation check failed, or the old label said "validated"."""
+    return words.startswith("validated") or short_label(words).startswith(f"{_INDEPENDENT}agrees")
+
+
+def is_old_label(words: str) -> bool:
+    """Whether the words are the label used before the split (2026-12-27)."""
+    return words.startswith(_OLD_WORDS)
+
+
+def saved_before_labels(results: AnalysisResults) -> bool:
+    """Whether an analysis was saved before the two labels existed."""
+    ok = [r for r in results.tool_results.values() if r.status is ToolStatus.OK]
+    return any(r.labels is None for r in ok)
 
 
 def not_tested(reason: str) -> tuple[str, str]:
@@ -70,9 +105,12 @@ def label_pair(
     return calculation_label(key), text
 
 
-def label_words(key: str, *, custom: bool = False, outside: bool = False) -> str:
+def label_words(
+    key: str, *, custom: bool = False, outside: bool = False, partly_rounded: bool = False
+) -> str:
     """``label_pair`` as one line."""
-    return join_labels(*label_pair(key, custom=custom, outside=outside))
+    pair = label_pair(key, custom=custom, outside=outside, partly_rounded=partly_rounded)
+    return join_labels(*pair)
 
 
 def result_labels(

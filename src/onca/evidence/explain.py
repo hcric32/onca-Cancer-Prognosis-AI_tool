@@ -13,7 +13,7 @@ from onca.evidence.build import live_failed_checks
 from onca.evidence.model import EvidenceBundle, Finding, Pointer, param_text
 from onca.params import PARAMS
 from onca.precision import Kind, display
-from onca.validation_wording import PREDATES_LABELS, join_labels
+from onca.validation_wording import PREDATES_LABELS, join_labels, short_label, supported
 
 _MAX_KEYS = 10
 NL = chr(10)
@@ -87,7 +87,12 @@ def readable_point(label: str) -> str:
 
 
 def validation_word(f: Finding) -> str:
+    """The finding's two labels in words, or the old status for an analysis saved before them."""
     v = f.validation
+    if v.calculated_correctly is not None and v.independent_evidence is not None:
+        return join_labels(v.calculated_correctly, v.independent_evidence)
+    if v.input == "supplied":
+        return "supplied by you"
     if v.note == validation_status.SEX_CHROMOSOME_REGION_NOTE:
         return f"not validated: {v.note}"
     if v.note:
@@ -369,7 +374,7 @@ def format_compact(f: Finding, bundle: EvidenceBundle) -> str:
         return f"{f.title}: {f.status} — {f.reason or 'no reason recorded'}"
     source = f"(evidence/{_evidence_table(f)}.csv)"
     word = validation_word(f)
-    flag = "" if word.startswith("validated") else f" ({word})"
+    flag = "" if supported(word) else f" ({short_label(word)})"
     measured = compact_measured(f, bundle)
     if measured:
         call = (f.call or "").replace("_", " ")

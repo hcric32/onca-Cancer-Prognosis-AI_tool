@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_serializer
 
 from onca import validation_status
 from onca.annotation import TAYLOR_ARMS
@@ -14,7 +14,8 @@ from onca.evolution.labels import arm_states
 from onca.evolution.registry import load_evolution_registry
 from onca.genome import AUTOSOMES
 from onca.models import TumourProfile
-from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolResult, ToolStatus
+from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolResult, ToolStatus, without_absent
+from onca.tools.cin_signatures import partly_rounded
 from onca.type_panel import (
     MEASURE_STATUS_KEY,
     MEASURES,
@@ -22,6 +23,7 @@ from onca.type_panel import (
     arm_state,
     percentile_with_range,
 )
+from onca.validation_wording import label_words
 
 if TYPE_CHECKING:
     from onca.results import AnalysisResults
@@ -45,6 +47,12 @@ class PanelRow(BaseModel):
     reason: str | None
     source_result_id: str
     percentile_withheld: bool = False  # too little of the genome was covered to rank it
+    # The two labels in words (onca.validation_wording); None in results saved before them.
+    labels: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_absent_labels(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        return without_absent(handler(self), "labels")
 
 
 class ArmBar(BaseModel):
@@ -89,8 +97,20 @@ def _tool_for(measure: str) -> str:
     return "gene_cn" if tool == "regions" else tool
 
 
+def _status_key(measure: str) -> str:
+    return MEASURE_STATUS_KEY.get(measure, "cin_signatures" if measure.startswith(CIN) else measure)
+
+
+def _labels(measure: str, result: ToolResult | None) -> str:
+    return label_words(
+        _status_key(measure),
+        outside=result is not None and INPUT_OUTSIDE_VALIDATION in result.qc_flags,
+        partly_rounded=result is not None and partly_rounded(result.summary),
+    )
+
+
 def _badge(measure: str, result: ToolResult | None) -> tuple[bool, str | None]:
-    key = MEASURE_STATUS_KEY.get(measure, "cin_signatures" if measure.startswith(CIN) else measure)
+    key = _status_key(measure)
     if result is not None and INPUT_OUTSIDE_VALIDATION in result.qc_flags:
         return False, validation_status.OUTSIDE_VALIDATED_INPUT_NOTE
     return validation_status.feature_validated(key), validation_status.feature_caveat(key)
@@ -182,7 +202,8 @@ def compute_type_panel(
             continue
         withheld = percentile_withheld(results, measure)
         pr = None if withheld else percentile_with_range(sample, value)
-        validated, reason = _badge(measure, tr.get(_tool_for(measure)))
+        source = tr.get(_tool_for(measure))
+        validated, reason = _badge(measure, source)
         rows.append(
             PanelRow(
                 measure=measure,
@@ -195,6 +216,7 @@ def compute_type_panel(
                 reason=reason,
                 source_result_id=result_id,
                 percentile_withheld=withheld,
+                labels=_labels(measure, source),
             )
         )
 

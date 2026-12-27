@@ -164,7 +164,7 @@ def test_format_compact_lines() -> None:
         "Whole-genome doubling: no — 50% of the autosomal genome doubled (cutoff 50%, "
     )
     assert format_compact(by_id["cin:CX1"], bundle).startswith(
-        "CIN signature 1 (CX1) — activity 0.50 (not validated); sensitivity not checked: "
+        "CIN signature 1 (CX1) — activity 0.50 (calculated correctly: no ("
     )
     skipped = by_id["wgd"].model_copy(update={"status": "skipped", "reason": "No alleles."})
     assert format_compact(skipped, bundle) == ("Whole-genome doubling: skipped — No alleles.")

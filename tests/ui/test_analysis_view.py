@@ -74,7 +74,7 @@ def test_badges_from_evidence(tmp_path: Path) -> None:
     target["borderline"] = True
     findings_path.write_text(json.dumps(data), encoding="utf-8")
     view = analysis_view(analysis_by_name(settings(tmp_path), "t1"))
-    assert any("not validated" in k.badges for k in view.key_numbers)
+    assert any("custom settings" in b for k in view.key_numbers for b in k.badges)
     row = next(r for r in view.findings if r.id == target["id"])
     assert row.borderline is True and row.quiet is False
     assert "arm.gain_offset = 0.6" in view.header["Changed parameters"]
@@ -145,7 +145,7 @@ def test_label_is_escaped(ui_client: TestClient, tmp_path: Path) -> None:
 def test_not_validated_badge_on_the_right_values(tmp_path: Path) -> None:
     make(tmp_path, params={"arm.gain_offset": 0.6})
     view = analysis_view(analysis_by_name(settings(tmp_path), "t1"))
-    flagged = {k.id for k in view.key_numbers if "not validated" in k.badges}
+    flagged = {k.id for k in view.key_numbers if any("custom settings" in b for b in k.badges)}
     assert "aneuploidy.score" in flagged
     assert flagged != {k.id for k in view.key_numbers}
 

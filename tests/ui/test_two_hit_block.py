@@ -70,7 +70,7 @@ def test_every_answer_group_is_shown(ui_client: TestClient, tmp_path: Path) -> N
     assert not re.search(r"<details[^>]*\sopen", raw)
     # The status sits beside each listed gene; the other answers carry none.
     for gene in ("PTEN", "TP53"):
-        assert f'<strong>{gene}</strong> <span class="badge">not validated</span>' in text
+        assert f'<strong>{gene}</strong> <span class="badge">calculated correctly: ' in text
     assert raw.count('class="badge"') == 2
     assert "Onca cannot assess diagnosis, prognosis or treatment from this." in text
     assert "style=" not in raw and "<script" not in raw
@@ -130,7 +130,7 @@ def test_key_findings_link_to_the_section(ui_client: TestClient, tmp_path: Path)
     findings = _section(_raw(ui_client, tmp_path, "h8", _every_answer()), "findings")
     assert (
         '<li id="twohit_two_hits"><a href="#twohit">Two hits: 1 gene</a>: PTEN '
-        '<span class="badge">not validated</span></li>' in findings
+        '<span class="badge">calculated correctly: ' in findings
     )
     assert (
         '<li id="twohit_likely"><a href="#twohit">Two hits, likely: 1 gene</a>: TP53 ' in findings

@@ -33,6 +33,14 @@ PARTLY_ROUNDED_INPUT_NOTE = (
     "CX7 and CX14 depend on copy-number changes smaller than one copy, so they may be missed and "
     "are withheld, and the other signatures are approximate."
 )
+
+
+def partly_rounded(summary: str | None) -> bool:
+    """Whether the CIN tool said only some copy numbers are whole: it sets the same flags as for
+    whole-number input, the case a check covered."""
+    return PARTLY_ROUNDED_INPUT_NOTE in (summary or "")
+
+
 # Input is partly rounded when more than this share of its altered autosomal segments sits exactly
 # on a whole number. Copy numbers 0 and 2 say nothing: the Drews et al. segments hold exact 0s and
 # 2s but no other whole number (0 of 6,335 tumours). The allowance is for values that land on a

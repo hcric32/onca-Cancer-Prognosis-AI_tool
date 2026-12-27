@@ -21,6 +21,7 @@ from onca.compare.output import (
 from onca.compare.tumourset import TumourSet, load_tumour_set
 from onca.evolution.model import PathEvent
 from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
+from onca.validation_wording import PREDATES_LABELS, label_words
 from tests.compare.helpers import AMP, analysed, base_specs
 from tests.compare.test_evolution_pairs import _event, _reading
 from tests.helpers import SegmentSpec
@@ -118,7 +119,7 @@ def test_the_same_through_a_whole_analysis_with_gains_counted(
             "8q_gain"
         ]
         lines = build_comparison(ts, PARAMS).evolution
-        assert f"Validated timed events in B and not in A: {expected}" in lines
+        assert f"Well-supported timed events in B and not in A: {expected}" in lines
 
 
 def test_an_arm_the_baseline_called_the_same_or_neutral(tmp_path: Path) -> None:
@@ -247,21 +248,23 @@ def test_every_surface_says_a_call_is_not_validated(tmp_path: Path) -> None:
     ts = two(analysed(tmp_path, "full"), lost)
     cf = build_comparison(ts, PARAMS)
     pair = cf.pairs[0]
-    # Gene loss, deep deletion and region calls are not validated; amplification and arms are.
-    assert status_words(one(pair, "gene", "TP53")) == "not validated"
-    assert status_words(one(pair, "gene", "CCND1")) == "validated"
-    assert status_words(one(pair, "arm", "17p")) == "validated"
+    # Independent evidence agrees with amplification and arm calls only.
+    assert status_words(one(pair, "gene", "TP53")) == label_words("gene_cn.gain_loss")
+    assert status_words(one(pair, "gene", "CCND1")) == label_words("gene_cn.amplification")
+    assert status_words(one(pair, "arm", "17p")) == label_words("aneuploidy")
     lines = summary_text(cf).splitlines()
     cdkn2a = next(x for x in lines if x.startswith("  CDKN2A"))
-    assert "[clear; not validated]" in cdkn2a
-    assert "validated" not in next(x for x in lines if x.startswith("  Arm 17p"))
+    assert "[clear; independent evidence: disagrees (GISTIC)]" in cdkn2a
+    assert "evidence" not in next(x for x in lines if x.startswith("  Arm 17p"))
     genes = next(x for x in lines if x.startswith("Genes:"))
-    assert "only in B (clear; not validated)" in genes
+    assert "only in B (clear; independent evidence: " in genes
     tables = comparison_tables(cf, ts)
     (tp53,) = [r for r in tables["genes"] if r["gene"] == "TP53"]
-    assert (tp53["a_validation"], tp53["b_validation"]) == ("not validated", "not validated")
-    assert {r["a_validation"] for r in tables["regions"]} == {"not validated"}
-    assert "[not validated]" not in next(x for x in lines if x.startswith("  Ploidy"))
+    assert {tp53["a_validation"], tp53["b_validation"]} == {label_words("gene_cn.gain_loss")}
+    assert all("disagrees (ABSOLUTE)" in r["a_validation"] for r in tables["regions"])
+    # Ploidy disagrees with ABSOLUTE, so its line says so.
+    assert "disagrees (ABSOLUTE)" in next(x for x in lines if x.startswith("  Ploidy"))
+    assert PREDATES_LABELS not in summary_text(cf)
 
 
 def test_a_status_missing_from_an_older_file_is_said(tmp_path: Path) -> None:
@@ -270,7 +273,7 @@ def test_a_status_missing_from_an_older_file_is_said(tmp_path: Path) -> None:
     old = c.model_copy(
         update={s: getattr(c, s).model_copy(update={"validation": ""}) for s in ("a", "b")}
     )
-    assert status_words(old) == "validation not recorded"
+    assert status_words(old) == "label not recorded"
 
 
 # --- CMP-7: copy-neutral LOH -----------------------------------------------------------------

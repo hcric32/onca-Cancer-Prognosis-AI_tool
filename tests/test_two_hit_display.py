@@ -34,7 +34,7 @@ FIXED = [
     "'Two hits' rests on Onca's deep-deletion call, which did not pass its check against GISTIC. "
     "'Two hits, likely' did not pass all of its checks: too few TCGA tumours with a damaging "
     "mutation in one well-known gene got this answer. The other answers carry no label; that does "
-    "not mean they are validated.",
+    "not mean that they passed a check.",
     td.NARROW,
     "Onca cannot assess diagnosis, prognosis or treatment from this.",
 ]
@@ -191,11 +191,11 @@ def test_validated_for_the_one_case_that_passed() -> None:
     ):
         assert td.answer_status(gene, assay) == "not validated"
     assert td.answer_status(_one_copy(), "wgs", outside=True) == "not validated"
-    assert _entries(_with(_one_copy(), assay="wgs"))[0]["status"] == "validated"
+    assert _entries(_with(_one_copy(), assay="wgs"))[0]["is_supported"]
     assert td.NARROW_SHORT in td.cli_line(_with(_one_copy(), assay="wgs"))
     assert td.NARROW_SHORT not in td.cli_line(_with(_one_copy()))
     other = _with(_one_copy(), assay="wgs", source_format="generic")
-    assert _entries(other)[0]["status"] == "not validated"
+    assert not _entries(other)[0]["is_supported"]
 
 
 def test_likely_validated_only_for_exome(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -221,12 +221,12 @@ def test_likely_validated_only_for_exome(monkeypatch: pytest.MonkeyPatch) -> Non
 def test_usual_limits_stop_validated(monkeypatch: pytest.MonkeyPatch, flag: str) -> None:
     patch_validated(monkeypatch, "two_hit.likely")
     r = _with(_gene())
-    assert _entries(r)[0]["status"] == "validated"
+    assert _entries(r)[0]["is_supported"]
     tool = r.tool_results["gene_cn"]
     flagged = tool.model_copy(update={"qc_flags": [*tool.qc_flags, flag]})
     r = r.model_copy(update={"tool_results": {**r.tool_results, "gene_cn": flagged}})
-    assert _entries(r)[0]["status"] == "not validated"
-    assert td.cli_line(r).count("likely 1 (not validated)") == 1
+    assert not _entries(r)[0]["is_supported"]
+    assert td.cli_line(r).count("likely 1 (independent evidence: not tested (") == 1
 
 
 def test_other_answers_have_no_badge() -> None:
@@ -308,7 +308,7 @@ def test_x_gene_is_never_worded_as_a_loss() -> None:
     assert "lost" not in text and "remaining" not in text and "Nonsense mutation" in text
     gone = _gene("cant_tell", "KDM6A", reason="chromosome_x", copy_state="deleted", copies_left=0)
     assert _entries(_with(gone))[0]["evidence"] == [
-        "No copy of the gene detected (deletion call not validated); lowest copy number 0."
+        "No copy of the gene detected (deletion calls failed their check); lowest copy number 0."
     ]
 
 
@@ -321,7 +321,7 @@ def test_low_overlap_caution_shown(monkeypatch: pytest.MonkeyPatch) -> None:
     patch_validated(monkeypatch, "two_hit.likely")
     r = _with(_gene()).model_copy(update={"subclonal": _ev("yes", qc_flags=["low_snv_overlap"])})
     assert LOW_OVERLAP in td.two_hit_markdown(r)
-    assert _entries(r)[0]["status"] == "not validated"
+    assert not _entries(r)[0]["is_supported"]
     assert LOW_OVERLAP not in _md(_gene())
 
 
@@ -410,8 +410,9 @@ def test_no_policy_words() -> None:
 
 def test_cli_line_counts_every_answer() -> None:
     assert td.cli_line(_with(*_one_of_each())) == (
-        "Tumour suppressor check: two hits 1 (not validated); "
-        "two hits, likely 1 (not validated); possible 1; uncertain 1; can't tell 1; one hit 1; "
+        "Tumour suppressor check: two hits 1 (independent evidence: disagrees (GISTIC)); "
+        "two hits, likely 1 (independent evidence: disagrees (TP53 in TCGA exomes)); "
+        "possible 1; uncertain 1; can't tell 1; one hit 1; "
         "no hit found 1"
     )
 
@@ -446,15 +447,16 @@ def test_likely_validated_only_for_array_input(
     monkeypatch: pytest.MonkeyPatch, source_format: str, status: str
 ) -> None:
     patch_validated(monkeypatch, "two_hit.likely")
-    assert _entries(_with(_gene(), source_format=source_format))[0]["status"] == status
+    entry = _entries(_with(_gene(), source_format=source_format))[0]
+    assert entry["is_supported"] is (status == "validated")
 
 
 def test_failed_input_quality_stops_validated(monkeypatch: pytest.MonkeyPatch) -> None:
     patch_validated(monkeypatch, "two_hit.likely")
     r = _with(_gene())
-    assert r.qc is not None and _entries(r)[0]["status"] == "validated"
+    assert r.qc is not None and _entries(r)[0]["is_supported"]
     r = r.model_copy(update={"qc": r.qc.model_copy(update={"verdict": "fails"})})
-    assert _entries(r)[0]["status"] == "not validated"
+    assert not _entries(r)[0]["is_supported"]
 
 
 def test_a_failed_check_is_not_said_once_validated(monkeypatch: pytest.MonkeyPatch) -> None:

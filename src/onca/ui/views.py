@@ -17,6 +17,7 @@ from onca.agent.summaries import build_summary
 from onca.analysis import params_from_results
 from onca.evidence.build import live_failed_checks
 from onca.evidence.bundle import EvidenceError, read_bundle
+from onca.evidence.explain import validation_word
 from onca.evidence.model import EvidenceBundle
 from onca.evolution.display import (
     DIFFERS_UNAVAILABLE,
@@ -29,11 +30,11 @@ from onca.evolution.display import (
     evidence_table_rows,
     evolution_line,
     evolution_notes,
-    gain_timing_note,
     matches_line,
     next_event_rows,
     next_events_heading,
     placement_lines,
+    table_notes,
     uncommon_rows,
 )
 from onca.findings_display import FindingEntry, top_cin, two_hit_entries
@@ -54,6 +55,7 @@ from onca.type_panel_display import (
     panel_unavailable,
 )
 from onca.ui.library import AnalysisEntry
+from onca.validation_wording import NO_LABEL, PREDATES_LABELS, saved_before_labels
 
 KINDS = ("arm", "gene", "region", "cin", "value")
 FAILED_CHECK_BADGE = "failed known-biology check"
@@ -68,6 +70,16 @@ KEY_VALUE_IDS = (
     "loh.loh_fraction",
     "aneuploidy.score",
 )
+
+
+# The finding that carries each genome-wide key number's labels.
+_KEY_FINDINGS = {
+    "ploidy.ploidy": "ploidy",
+    "ploidy.fraction_genome_altered": "fga",
+    "wgii.wgii": "wgii",
+    "loh.loh_fraction": "loh_fraction",
+    "aneuploidy.score": "aneuploidy_score",
+}
 
 
 @dataclass(frozen=True)
@@ -98,10 +110,11 @@ class AnalysisView:
     reference_lines: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     quality: str = ""
+    labels_note: str = ""
     quality_level: QCVerdictLevel | None = None
     evolution_message: str = ""
     evolution_rows: list[dict[str, str]] = field(default_factory=list)
-    evolution_table_note: str = ""
+    evolution_table_notes: list[str] = field(default_factory=list)
     next_rows: list[dict[str, Any]] = field(default_factory=list)
     next_heading: str = ""
     evolution_notes: list[str] = field(default_factory=list)
@@ -203,6 +216,21 @@ def _key_number_failed(value_id: str) -> bool:
     return any(o.gene is None and o.arm is None for o in validation_status.failed_checks(value_id))
 
 
+def _label_badges(
+    value_id: str, results: AnalysisResults, bundle: EvidenceBundle | None, validated: bool
+) -> list[str]:
+    """A key number's two labels, from its finding, or the old badge in an older analysis."""
+    if value_id == "ploidy.purity":
+        return []  # always the user's or the caller's value
+    if saved_before_labels(results):
+        return [] if validated else ["not validated"]
+    if bundle is None:
+        return []
+    finding_id = _KEY_FINDINGS.get(value_id) or _finding_id_for_value(value_id)
+    found = next((f for f in bundle.findings if f.id == finding_id), None)
+    return [validation_word(found)] if found is not None else [NO_LABEL]
+
+
 def _badges(failed: bool, warned: bool) -> list[str]:
     return ([FAILED_CHECK_BADGE] if failed else []) + ([QUALITY_WARNING_BADGE] if warned else [])
 
@@ -273,7 +301,7 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
         value = values.get(vid)
         if value is None:
             continue
-        badges = [] if value.validated else ["not validated"]
+        badges = _label_badges(vid, results, bundle, value.validated)
         if _key_number_failed(vid):
             badges.append(FAILED_CHECK_BADGE)
         if _finding_id_for_value(vid) in borderline_ids:
@@ -290,7 +318,8 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
         quality_level=shown_level(results.qc),
         evolution_message=_evolution_message(results),
         evolution_rows=evidence_table_rows(results.evolution),
-        evolution_table_note=gain_timing_note(results.evolution) or "",
+        evolution_table_notes=table_notes(results.evolution),
+        labels_note=PREDATES_LABELS if saved_before_labels(results) else "",
         next_rows=next_event_rows(results.evolution),
         next_heading=next_events_heading(results.evolution) if results.evolution else "",
         evolution_notes=evolution_notes(results.evolution) if results.evolution else [],

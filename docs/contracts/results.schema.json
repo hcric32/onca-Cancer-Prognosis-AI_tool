@@ -685,6 +685,18 @@
           ],
           "title": "Hi"
         },
+        "labels": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Labels"
+        },
         "lo": {
           "anyOf": [
             {
@@ -795,6 +807,18 @@
             }
           ],
           "title": "Label"
+        },
+        "labels": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Labels"
         },
         "reason": {
           "anyOf": [
@@ -1380,6 +1404,19 @@
           ],
           "title": "Clonal Fraction"
         },
+        "clonal_fraction_labels": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The two labels of the clonal fraction; None in results saved before them.",
+          "title": "Clonal Fraction Labels"
+        },
         "clonal_fraction_validated": {
           "default": false,
           "description": "The clonal fraction is validated for this input (False in older results).",
@@ -1399,6 +1436,19 @@
           },
           "title": "Cutoffs",
           "type": "object"
+        },
+        "labels": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The two labels of the presence answer; None in results saved before them.",
+          "title": "Labels"
         },
         "n_snvs": {
           "title": "N Snvs",

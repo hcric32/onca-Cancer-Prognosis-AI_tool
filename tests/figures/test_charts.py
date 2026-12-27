@@ -110,14 +110,14 @@ def test_class_scale_includes_not_assessed_with_theme_colour() -> None:
 
 def test_figure2_tiles_have_call_and_validation(tmp_path: Path) -> None:
     s = _text(_spec(arm_map_chart(figure_input(tmp_path, focal_profile()), DEFAULT)))
-    assert "pct_text" in s and "Aneuploidy score" in s and "validated" in s
+    assert "pct_text" in s and "Aneuploidy score" in s and "independent evidence" in s
 
 
 def test_figure1_subtitle_has_validation_wording(tmp_path: Path) -> None:
     spec = _spec(copy_number_chart(figure_input(tmp_path, focal_profile()), DEFAULT))
     sub = spec["title"]["subtitle"]
-    assert any(s.startswith("Ploidy") and "validated" in s for s in sub)
-    assert any(s.startswith("Whole-genome doubling") and "validated" in s for s in sub)
+    assert any(s.startswith("Ploidy") and "disagrees (ABSOLUTE)" in s for s in sub)
+    assert any(s.startswith("Whole-genome doubling") and "disagrees (ABSOLUTE)" in s for s in sub)
 
 
 def test_figure1_says_when_a_reference_line_is_above_the_plotted_range(tmp_path: Path) -> None:
@@ -166,7 +166,7 @@ def test_figure3_has_regions_genes_and_labels(tmp_path: Path) -> None:
     s = _text(spec)
     assert "CCND1" in s and "CDKN2A" in s and "region_id" in s
     assert "'deep_deletion' ? 'deep deletion'" in s
-    assert any("not validated" in line for line in spec["title"]["subtitle"])
+    assert any("disagrees (ABSOLUTE)" in line for line in spec["title"]["subtitle"])
 
 
 def test_figure3_validation_subtitle_is_derived_from_findings(tmp_path: Path) -> None:
@@ -175,7 +175,7 @@ def test_figure3_validation_subtitle_is_derived_from_findings(tmp_path: Path) ->
     assert any(line.startswith("Region calls:") and "gene calls:" in line for line in sub)
     bare = FigureInput(inp.results, inp.bundle.model_copy(update={"findings": []}))
     sub = _spec(regions_chart(bare, DEFAULT))["title"]["subtitle"]
-    assert "gene calls and regions are not validated" in sub
+    assert "no region or gene calls to label" in sub
 
 
 def _layers(spec: dict[str, Any]) -> list[dict[str, Any]]:
@@ -337,7 +337,7 @@ def test_figure4_region_shading_names_region_and_validation(tmp_path: Path) -> N
     shade = next(lyr for lyr in _layers(spec) if lyr["mark"].get("type") == "rect")
     assert [t["field"] for t in shade["encoding"]["tooltip"]] == ["title", "region_id"]
     rows = spec["datasets"][shade["data"]["name"]]
-    assert all("validated" in r["title"] for r in rows)
+    assert all("independent evidence" in r["title"] for r in rows)
 
 
 def test_arm_map_states_the_tile_text_rule(tmp_path: Path) -> None:

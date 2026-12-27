@@ -7,8 +7,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from onca import validation_status
+from onca.evolution.display import COUNTED_ONLY
 from onca.formatting import reference_line
 from onca.type_panel import MEASURE_NAMES, load_type_panel, share_with_range
+from onca.validation_wording import supported
 
 if TYPE_CHECKING:
     from onca.results import AnalysisResults, ReferenceComparison
@@ -72,6 +74,13 @@ def _percentile_text(row: PanelRow, cancer_type: str) -> str:
     )
 
 
+def row_labels(row: PanelRow) -> str:
+    """The measure's two labels, or its old status in a panel saved before them."""
+    if row.labels is not None:
+        return row.labels
+    return "validated" if row.validated else "not validated"
+
+
 def panel_rows(r: TypePanel) -> list[dict[str, str]]:
     """One dict per measure: measure, value, percentile, badge, reason and the full text line."""
     out: list[dict[str, str]] = []
@@ -83,7 +92,7 @@ def panel_rows(r: TypePanel) -> list[dict[str, str]]:
                 "measure": name,
                 "value": value,
                 "percentile": pct,
-                "badge": "validated" if row.validated else "not validated",
+                "badge": row_labels(row),
                 "reason": (row.reason or "").strip(),
                 "text": f"{name}: {value} — {pct}",
             }
@@ -109,7 +118,7 @@ def doubling_line(r: TypePanel) -> str:
 DEPARTURES_MISSING = {
     "no_path": "not available, because this cancer type has no evolution path",
     "no_validated_label": (
-        "not counted, because no arm event of this tumour has a validated timing label"
+        "not counted, because no arm event of this tumour has well-supported timing"
     ),
     "no_arm_called": "not counted, because no chromosome arm of this tumour could be called",
 }
@@ -125,12 +134,12 @@ def departures_line(r: TypePanel) -> str:
                 "departures are measured against the doubled path)"
             )
         return "Departures from the type's path: not available"
-    return f"Departures from the type's path: {r.departures} (validated events only; no percentile)"
+    return f"Departures from the type's path: {r.departures} ({COUNTED_ONLY}; no percentile)"
 
 
 def departures_value(r: TypePanel) -> str:
     """The departures count as a value for the model's slot: no brackets, because the model
-    often wraps a slot in its own ("0, counting validated events only"). The panel line keeps
+    often wraps a slot in its own ("0, counting ... only"). The panel line keeps
     its bracketed basis (departures_line)."""
     if r.departures is None:
         if r.departures_missing is not None:
@@ -141,7 +150,7 @@ def departures_value(r: TypePanel) -> str:
                 "doubled path"
             )
         return "not available"
-    return f"{r.departures}, counting validated events only"
+    return f"{r.departures}, counting {COUNTED_ONLY}"
 
 
 def panel_unavailable(results: AnalysisResults, *, name_type: bool = True) -> str | None:
@@ -188,8 +197,7 @@ def panel_markdown(results: AnalysisResults) -> list[str]:
     cin = sorted((x for x in r.rows if x.measure.startswith(CIN)), key=lambda x: -x.value)
     keep = {id(x) for x in cin[:3]}
     items = [
-        row["text"]
-        + ("" if row["badge"] == "validated" else f" (not validated{_reason(row['reason'])})")
+        row["text"] + _row_note(raw, row)
         for raw, row in zip(r.rows, panel_rows(r), strict=True)
         if not raw.measure.startswith(CIN) or id(raw) in keep
     ]
@@ -201,6 +209,15 @@ def panel_markdown(results: AnalysisResults) -> list[str]:
     items += [doubling_line(r), departures_line(r)]
     lines += [f"- {t}" for t in items] + [""]
     return lines
+
+
+def _row_note(raw: PanelRow, row: dict[str, str]) -> str:
+    """The bracket after a measure that needs a remark. The labels already give their reason; the
+    old status takes it from the saved row."""
+    if supported(row["badge"]):
+        return ""
+    reason = "" if raw.labels is not None else _reason(row["reason"])
+    return f" ({row['badge']}{reason})"
 
 
 def _reason(reason: str) -> str:

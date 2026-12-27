@@ -264,8 +264,7 @@ def test_reason_and_caption_literals() -> None:
     assert ev.REASON_COLLAPSE == "The fit could not separate a clonal group."
     assert ev.REASON_NOT_INSTALLED == "PyClone-VI is not installed, so this was not run."
     assert sd.HISTOGRAM_CAPTION == (
-        "Cancer-cell fraction of each SNV (display only, not a validated output). "
-        "Line at 0.9: clonal."
+        "Cancer-cell fraction of each SNV (display only; no check covers it). Line at 0.9: clonal."
     )
 
 

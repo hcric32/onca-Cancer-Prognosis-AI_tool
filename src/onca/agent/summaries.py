@@ -582,7 +582,9 @@ def _two_hit_values(
         for shown in group["genes"]:
             if (g := genes.get(shown["gene"])) is None:
                 continue
-            status = shown["status"]
+            # The chat keeps the old words until its own stage of the label split.
+            status = "validated" if shown["is_supported"] else "not validated"
+            status = status if shown["status"] else ""
             statuses[answer].append(status)
             head = f"{answer}, {status or 'no validation label'}"
             if reason is not None:

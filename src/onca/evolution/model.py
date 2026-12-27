@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_serializer
+
+from onca.tools.base import without_absent
 
 TimingLabel = Literal["before", "after", "ambiguous"]
 LohCall = Literal["loh", "no_loh", "not_called"]
@@ -32,3 +34,9 @@ class PathEvent(BaseModel):
     reason: str | None
     validated: bool
     counts: bool
+    # The two labels in words (onca.validation_wording); None in results saved before them.
+    labels: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_absent_labels(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        return without_absent(handler(self), "labels")

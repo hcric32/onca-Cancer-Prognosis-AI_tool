@@ -37,7 +37,7 @@ SPEC_TABLE = {
     "cin_signatures": ("yes", "not tested", []),
     "loh": ("yes", "not tested", []),
     "evolution.arm_loh": ("not recorded", "agrees", ["ABSOLUTE"]),
-    "aneuploidy": ("not recorded", "agrees", ["Taylor 2018"]),
+    "aneuploidy": ("not recorded", "agrees", ["Taylor 2018 (from ABSOLUTE)"]),
     "gene_cn.amplification": ("not recorded", "agrees", ["GISTIC"]),
     "wgii": ("not recorded", "agrees", ["ABSOLUTE"]),
     "ploidy.fraction_genome_altered": (
@@ -110,9 +110,16 @@ def test_independent_agreement_is_named_before_support_in_other_tumours(
     [
         {"tests": "shared_input"},
         {"tests": None},
-        {"counts_toward_status": False},
-        {"superseded_by": "c2"},
-        {"status": "not checked"},
+        {"tests": "expected_pattern"},
+        *(
+            {"tests": tests, **ignored}
+            for tests in ("calculation", "independent", "different_tumours", "expected_pattern")
+            for ignored in (
+                {"counts_toward_status": False},
+                {"superseded_by": "c2"},
+                {"status": "not checked"},
+            )
+        ),
     ],
 )
 def test_checks_that_support_neither_label(
@@ -144,3 +151,57 @@ def test_feature_without_its_own_entry_uses_its_tool_and_unknown_has_no_support(
     assert vs.independent_label("x.part").answer == "agrees"
     assert vs.independent_label("unknown").answer == "not tested"
     assert vs.calculation_label("unknown") == "not recorded"
+
+
+def test_failed_expected_pattern_is_a_disagreement(monkeypatch: pytest.MonkeyPatch) -> None:
+    _use(
+        monkeypatch,
+        _check(source_name="A"),
+        _check(id="c2", tests="expected_pattern", status="failed", source_name="TP53"),
+    )
+    label = vs.independent_label("x")
+    assert (label.answer, label.sources) == ("disagrees", ["TP53"])
+
+
+def test_checks_that_used_oncas_own_input_or_rule_are_not_independent() -> None:
+    tags = {c.id: c.tests for e in vs.load_validation_status().values() for c in e.checks}
+    for shared in (
+        "wgii_burrell_absolute_rescaled",
+        "major_cn_fraction_absolute_rescaled",
+        "two_hit_h3",
+    ):
+        assert tags[shared] == "shared_input", shared
+    for pattern in (
+        "two_hit_h2",
+        "two_hit_h4",
+        "two_hit_h5",
+        "next_events_vs_relapse_shuffle",
+    ):
+        assert tags[pattern] == "expected_pattern", pattern
+
+
+def test_limit_travels_with_support_but_not_with_other_answers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def label(*checks: vs.RecordedCheck) -> vs.IndependentLabel:
+        entry = vs.FeatureStatus(
+            validated=False, evidence="e", date="d", checks=list(checks), support_limit="only here"
+        )
+        monkeypatch.setattr(vs, "load_validation_status", lambda: {"x": entry})
+        return vs.independent_label("x")
+
+    assert label(_check()).limit == "only here"
+    assert label(_check(tests="different_tumours")).limit == "only here"
+    assert label(_check(status="failed")).limit is None
+    assert label().limit is None
+
+
+def test_packaged_limits_from_the_design_table() -> None:
+    limited = {k for k in vs.load_validation_status() if vs.independent_label(k).limit}
+    assert limited == {
+        "wgii",
+        "wgd.fraction_major_cn_ge_2",
+        "gene_cn.amplification",
+        "ploidy.fraction_genome_altered",
+        "two_hit.likely.tp53_one_copy_wgs",
+    }

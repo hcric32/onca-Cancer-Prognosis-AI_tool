@@ -1513,3 +1513,17 @@ caller's, so the page, report and chat say that a single caller was not tested. 
   TP53 has support in different tumours but no separate answer; marks must hold for each pair of states. In the best
   case 303 chromosomes (T2) and 371 tumours (T3) could show a gap of 0.4. Counting scripts and tables:
   `ONCA_DATA_DIR/scratch/order_of_gains_counts`.
+
+## 2026-12-27 (new session): label split, stages 1 and 2 (local branch `label-split`; nothing visible yet)
+
+- **Stage 1 checked** by the code reviewer, science adviser and tester (1,956 related tests passed). A program
+  comparison of the status file before and after stage 1 found no earlier result, mark or `validated` value changed.
+- **Tags corrected:** the two rescaled ABSOLUTE checks and two-hit H3 are not independent (they used ASCAT's ploidy, or
+  Onca's rule on both sides). H2, H4, H5 and next events against relapse have a new tag, "expected pattern": a failure
+  shows, a pass never reads "agrees". Harry has not confirmed the new tag; no label differs because of it.
+- **Taylor 2018's arm calls came from ABSOLUTE** (checked in the paper), and the source name now says so.
+- **Limits** in the approved table now travel with "agrees", for example wGII only where ASCAT and ABSOLUTE agree on doubling.
+- **Records:** approval commits added to the two-hit checks; S2 says it was tested at depth 6 while Onca requires 10;
+  re-recording a check keeps its tag.
+- **Stage 2:** `src/onca/validation_wording.py` holds the only wording of the two labels. No display uses it yet.
+- **Outside expert:** Harry will write to someone they don't know, and prefers academic use. No licence chosen.

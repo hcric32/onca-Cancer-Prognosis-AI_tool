@@ -33,9 +33,13 @@ FAILED_CHECK_NOTE = (
 
 CheckKind = Literal["caller", "independent_reference"]
 # What a check tests (label split, 2026-12-27). "shared_input": the comparison used Onca's own copy
-# number, so it supports neither label. ``kind`` cannot say this: "caller" covers ASCAT, whose copy
-# number Onca starts from, and ABSOLUTE, a separate program.
-CheckTests = Literal["calculation", "independent", "different_tumours", "shared_input"]
+# number or ran Onca's own rule on both sides, so it supports neither label. "expected_pattern": the
+# answers were tested for a pattern known biology predicts, with nothing separate to compare each
+# answer with; a failure is shown, a pass never reads as agreement. ``kind`` cannot say this:
+# "caller" covers ASCAT, whose copy number Onca starts from, and ABSOLUTE, a separate program.
+CheckTests = Literal[
+    "calculation", "independent", "different_tumours", "expected_pattern", "shared_input"
+]
 CalculationLabel = Literal["yes", "no", "not recorded"]
 IndependentAnswer = Literal["agrees", "disagrees", "supported in different tumours", "not tested"]
 
@@ -75,6 +79,8 @@ class FeatureStatus(BaseModel):
     ``caveat`` is a mandatory user-visible qualification recorded with an owner decision
     (spec §5 amendment, 2026-10-01); when set it is appended to the tool's summary and
     carried on every reference comparison of the tool's features.
+
+    ``support_limit`` says where the independent support holds, worded to follow "agrees (X), ".
     """
 
     validated: bool
@@ -83,6 +89,7 @@ class FeatureStatus(BaseModel):
     caveat: str | None = None
     known_biology: list[CheckOutcome] = []
     checks: list[RecordedCheck] = []
+    support_limit: str | None = None
 
 
 def blocking_checks(entry: FeatureStatus) -> list[RecordedCheck]:
@@ -333,12 +340,14 @@ def feature_validated(feature: str) -> bool:
 
 
 class IndependentLabel(BaseModel):
-    """Whether evidence Onca did not start from agrees with a result, and which evidence."""
+    """Whether evidence Onca did not start from agrees with a result, which evidence, and the
+    limit on that support (None when there is no support to limit)."""
 
     model_config = ConfigDict(extra="forbid")
 
     answer: IndependentAnswer
     sources: list[str]
+    limit: str | None = None
 
 
 def _label_checks(feature: str, *tests: CheckTests) -> list[RecordedCheck]:
@@ -371,15 +380,18 @@ def independent_label(feature: str) -> IndependentLabel:
 
     def named(answer: IndependentAnswer, found: list[RecordedCheck]) -> IndependentLabel:
         names = dict.fromkeys(c.source_name or c.id for c in found)
-        return IndependentLabel(answer=answer, sources=list(names))
+        entry = _feature_entry(feature)
+        supported = answer in ("agrees", "supported in different tumours")
+        limit = entry.support_limit if entry is not None and supported else None
+        return IndependentLabel(answer=answer, sources=list(names), limit=limit)
 
-    checks = _label_checks(feature, "independent", "different_tumours")
+    checks = _label_checks(feature, "independent", "different_tumours", "expected_pattern")
     if failed := [c for c in checks if c.status == "failed"]:
         return named("disagrees", failed)
     if agreed := [c for c in checks if c.tests == "independent"]:
         return named("agrees", agreed)
-    if checks:
-        return named("supported in different tumours", checks)
+    if supported := [c for c in checks if c.tests == "different_tumours"]:
+        return named("supported in different tumours", supported)
     return named("not tested", [])
 
 

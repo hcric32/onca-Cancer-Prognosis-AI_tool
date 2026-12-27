@@ -34,6 +34,10 @@ method, a cutoff or a "validated" label. Keep the file under about 40 lines.
 - ABSOLUTE's `Modal_Total_CN` is a separate estimate, capped at 7, and often differs from the sum of
   the two alleles. Do not mix the two. Source: same file, amendment of 2026-12-27.
 
+- Not independent evidence: the rescaled ABSOLUTE checks (they use ASCAT's ploidy) and two-hit H3 (Onca's
+  rule on both sides). Taylor's arm calls came from ABSOLUTE. Source: `validation_status.json` tags; label
+  design, "Added 2026-12-27".
+
 ## Safety
 
 - Onca never states or implies prognosis, diagnosis or treatment advice.

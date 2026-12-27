@@ -85,5 +85,12 @@ segments would need their own registered check.
 4. TP53 two hits has support in different tumours but no separate answer to compare with. Is
    "supported in different tumours" acceptable as its own wording? Proposed: yes.
 
-Checked by the science adviser on 2026-12-27; its findings are included. What Taylor's arm calls were
-built from is not recorded and should be confirmed from the paper before the table is final.
+Checked by the science adviser on 2026-12-27; its findings are included.
+
+**Added 2026-12-27, while building:**
+- Taylor's arm calls were built from ABSOLUTE (Taylor et al. 2018, doi 10.1016/j.ccell.2018.03.007, STAR
+  Methods, "Calculating Arm-Level Events and Aneuploidy Score"), so the source reads "Taylor 2018 (from
+  ABSOLUTE)". It is not separate evidence from ABSOLUTE.
+- Checks that look for a pattern known biology predicts, with no separate answer for each result (two-hit
+  H2, H4 and H5; next events against relapse), have their own tag. A failure reads "disagrees"; a pass
+  never reads "agrees". Claude's choice, for Harry to confirm; it changes no label today.

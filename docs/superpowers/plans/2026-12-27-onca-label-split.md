@@ -44,7 +44,7 @@ from the tags; one module words them. Displays call that module and never write 
 Rules: superseded checks, uncounted checks and `shared_input` are ignored. Any failed independent check
 gives "disagrees". Missing two-hit and subclonal records are added from `docs/validation`.
 
-- [ ] Write the tests; see them fail; implement; tag the file; see them pass; commit.
+- [x] Write the tests; see them fail; implement; tag the file; see them pass; commit.
 
 ### Task 2: one wording module
 
@@ -54,7 +54,7 @@ gives "disagrees". Missing two-hit and subclonal records are added from `docs/va
 "calculated correctly: yes; independent evidence: disagrees (ABSOLUTE)". `custom` and `outside` replace
 both answers with the reason they don't apply. Whole-number CIN input reads "calculated correctly: no".
 
-- [ ] Test every row of the spec's §3 table word for word, plus custom and outside input; implement; commit.
+- [x] Test every row of the spec's §3 table word for word, plus custom and outside input; implement; commit.
 
 ### Task 3: evidence bundle, command line and report
 

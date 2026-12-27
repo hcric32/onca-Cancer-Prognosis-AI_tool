@@ -230,7 +230,10 @@ def record(
             if at is None:
                 checks.append(new)
             else:
-                checks[at] = new
+                # The run does not know what the check tests; without the tag a failed check
+                # would drop out of the labels.
+                kept = ("tests", "source_name")
+                checks[at] = new | {k: checks[at][k] for k in kept if k in checks[at]}
         entry["checks"] = checks
         updated = FeatureStatus.model_validate(entry)
         entry["validated"] = _validated(old, updated)

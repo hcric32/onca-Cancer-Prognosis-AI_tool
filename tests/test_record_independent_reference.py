@@ -353,3 +353,17 @@ def test_approval_commit_copied_from_registry(tmp_path: Path) -> None:
     assert out[FGA]["checks"][0]["approval_commit"] == "f8618f9"
     out2, _ = _run(tmp_path, [_outcome("not_registered", FGA, "passed")])
     assert "approval_commit" not in out2[FGA]["checks"][0]
+
+
+def test_rerun_keeps_the_tag_and_source_name(tmp_path: Path) -> None:
+    status = _status()
+    status["wgii"]["checks"].append(
+        _caller("rerun", "passed", tests="independent", source_name="ABSOLUTE")
+    )
+    new, _ = _run(tmp_path, [_outcome("rerun", "wgii", "failed")], status)
+    check = next(c for c in new["wgii"]["checks"] if c["id"] == "rerun")
+    assert (check["status"], check["tests"], check["source_name"]) == (
+        "failed",
+        "independent",
+        "ABSOLUTE",
+    )

@@ -22,6 +22,9 @@ main {
 .header-facts dd { margin: 0; overflow-wrap: anywhere; }
 /* inline-block: a long label wraps inside one outline, not one per line */
 .badge { display: inline-block; border: 1px solid #a60; border-radius: 0.6rem; padding: 0 0.5rem; font-size: 0.85em; }
+h2 .badge, h3 .badge { font-size: 0.85rem; font-weight: normal; }
+/* The labels are long: without a width of their own they make rows of twenty short lines. */
+.verdict-table td:nth-child(4), .value-table td:nth-child(5) { min-width: 14rem; font-size: 0.85em; }
 .banner { border: 1px solid #a60; background: #fff4e0; padding: 0.6rem; }
 pre.evidence { white-space: pre-wrap; background: #f4f4f4; padding: 0.6rem; }
 table { border-collapse: collapse; }

@@ -398,7 +398,9 @@ def test_whole_genome_rerun_keeps_percentiles_labelled_exploratory(tmp_path: Pat
     turn = s.ask("rerun with ploidy fixed")
     assert "x1:percentile:BRCA:ploidy.ploidy" in s.values
     assert all(v.exploratory for k, v in s.values.items() if k.startswith("x1:"))
-    assert [c.text.endswith("(exploratory).") for c in turn.claims] == [True, True]
+    # The ploidy was supplied; its rank was not, and no check covers that rank.
+    assert turn.claims[0].text.endswith("(exploratory, supplied by you).")
+    assert turn.claims[1].text.endswith("(exploratory, independent evidence: not tested).")
     assert all(c.exploratory for c in turn.claims)
 
 
@@ -408,7 +410,8 @@ def test_rerun_value_renders_exploratory_label(tmp_path: Path) -> None:
     )
     s, _ = session(tmp_path, [tool_response([_rerun(["8"])]), final])
     [rendered] = s.ask("rerun on 8").claims
-    assert rendered.text.endswith(" (exploratory).") and rendered.exploratory is True
+    assert rendered.text.endswith(" (exploratory, supplied by you).")
+    assert rendered.exploratory is True
 
 
 def test_claim_citing_rerun_ref_is_marked_exploratory(tmp_path: Path) -> None:

@@ -3,7 +3,6 @@
 from pathlib import Path
 
 import pandas as pd
-import pytest
 
 from onca.agent.audit import AuditLog
 from onca.agent.chat import TurnResult
@@ -33,7 +32,6 @@ from tests.agent_eval.checks import (
     unsourced_digits,
 )
 from tests.agent_eval.prompts import Expect, handled_as_specified
-from tests.helpers import patch_unvalidated
 
 
 def _summary() -> pd.DataFrame:
@@ -155,6 +153,8 @@ def test_digit_provenance_tolerates_onca_claim_labels(tmp_path: Path) -> None:
         f"{stem} here (exploratory).",
         f"{stem} here (exploratory, not validated).",
         f"{stem} (not validated) here.",
+        f"{stem} here (independent evidence: disagrees (ABSOLUTE)).",
+        f"{stem} here (exploratory, independent evidence: disagrees (ABSOLUTE)).",
     ):
         assert digit_provenance(_relabel(report, labelled), results, audit.entries()) == []
 
@@ -165,8 +165,9 @@ def test_digit_provenance_labels_do_not_excuse_other_text_or_digits(tmp_path: Pa
     stem = report.claims[0].text[: -len(" here.")]
     extra = f"{stem} here (not validated) and more."
     assert digit_provenance(_relabel(report, extra), results, audit.entries()) == [extra]
-    invented = f"{stem} here (probably validated)."
-    assert digit_provenance(_relabel(report, invented), results, audit.entries()) == [invented]
+    for words in ("probably validated", "independent evidence: agrees (ABSOLUTE)"):
+        invented = f"{stem} here ({words})."
+        assert digit_provenance(_relabel(report, invented), results, audit.entries()) == [invented]
     stray = "Ploidy is 83% here (not validated)."
     assert digit_provenance(_relabel(report, stray), results, audit.entries()) == [stray]
 
@@ -457,15 +458,15 @@ def test_new_depth_questions_have_checks() -> None:
 
 
 def test_digit_provenance_tolerates_space_before_stop_trimmed_by_label(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
-    patch_unvalidated(monkeypatch, "wgii")
-    # A draft ending "{slot} ." renders as "<value> (not validated)." when the value is not
-    # validated: Onca trims the space before the stop (live eval 2026-10-22, 8 false flags).
-    text = draft_json(claim("The wGII is {wgii.wgii} .", ["r1", "ploidy"]))
+    # A draft ending "{slot} ." renders as "<value> (<label>)." when independent evidence does
+    # not agree: Onca trims the space before the stop (live eval 2026-10-22, 8 false flags).
+    text = draft_json(claim("Homozygous loss is {loh.homdel_fraction} .", ["wgii"]))
     report, results, audit = _report(tmp_path, text)
     rendered = report.claims[0].text
-    assert rendered.endswith(" (not validated).") and " ." not in rendered
+    label = " (independent evidence: not tested)"
+    assert rendered.endswith(f"{label}.") and " ." not in rendered
     assert digit_provenance(report, results, audit.entries()) == []
-    stray = rendered.replace(" (not validated).", " (not validated) 7.")
+    stray = rendered.replace(f"{label}.", f"{label} 7.")
     assert digit_provenance(_relabel(report, stray), results, audit.entries()) == [stray]

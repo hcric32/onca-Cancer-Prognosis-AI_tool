@@ -15,6 +15,7 @@ from onca.atomic import write_directory
 from onca.compare.match import REGION_TOOL, TOOL_KEY
 from onca.compare.model import Comparison, Pair
 from onca.evidence.bundle import EvidenceError, read_bundle, write_bundle
+from onca.evidence.explain import saved_label
 from onca.evidence.model import EvidenceBundle, Finding
 from onca.params import PARAMS, ParamError, resolve_user_params
 from onca.results import AnalysisResults, write_results
@@ -106,6 +107,8 @@ class MovedValue:
     before: str
     after: str
     validated_before: bool
+    labels_before: str = ""
+    labels_after: str = ""
 
 
 @dataclass(frozen=True)
@@ -218,7 +221,17 @@ def diff_findings(
         if f.borderline != g.borderline:
             flags.append(FindingChange(f.id, _flag(f), _flag(g)))
         if _numeric(f) and _numeric(g) and f.display != g.display:
-            moved.append(MovedValue(f.id, f.title, f.display, g.display, f.validation.validated))
+            moved.append(
+                MovedValue(
+                    f.id,
+                    f.title,
+                    f.display,
+                    g.display,
+                    f.validation.validated,
+                    saved_label(f),
+                    saved_label(g),
+                )
+            )
     only_rerun: list[str] = []
     for f in after:
         if f.id in earlier:
@@ -278,6 +291,7 @@ def diff_out(diff: FindingDiff, lookups: Lookups, prefix: str, name: str) -> Dif
             m.before,
             name=f"{name}: {m.title} (before)",
             validated=m.validated_before,
+            labels=m.labels_before,
             tools=(),
         )
         lookups.put(
@@ -286,6 +300,7 @@ def diff_out(diff: FindingDiff, lookups: Lookups, prefix: str, name: str) -> Dif
             m.after,
             name=f"{name}: {m.title} (after re-run)",
             validated=False,
+            labels=m.labels_after,
             exploratory=True,
             tools=(),
         )

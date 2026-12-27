@@ -111,6 +111,14 @@ def event_badge(e: PathEvent) -> str:
     return "validated" if e.validated else "not validated"
 
 
+def event_label(e: PathEvent) -> str:
+    """Both of the event's labels, or that no check covers its allele state; "" in a reading
+    saved before the labels."""
+    if e.labels is None:
+        return ""
+    return UNTESTED_BADGE if e.validated and e.reason == UNTESTED_STATE else e.labels
+
+
 def badged_name(e: PathEvent) -> str:
     """ "13q loss (independent evidence: not tested)": the event's name with its badge, unless
     the badge needs no remark."""

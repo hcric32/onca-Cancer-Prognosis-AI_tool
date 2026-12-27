@@ -9,7 +9,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from onca.evidence.explain import validation_word
 from onca.evidence.model import EvidenceBundle
+from onca.validation_wording import labels_for_model
 
 EVIDENCE_REASONS = {
     "missing": "No evidence was built for this analysis.",
@@ -28,7 +30,6 @@ class IndexLine(BaseModel):
     status: str
     borderline: bool | None
     sensitivity: str
-    validated: bool
 
 
 class TumourIndex(BaseModel):
@@ -39,6 +40,7 @@ class TumourIndex(BaseModel):
     evidence: Literal["available", "unavailable"]
     evidence_reason: str | None
     findings: list[IndexLine]
+    labels: dict[str, list[str]] = {}  # each label -> the finding ids that carry it
     quiet: dict[str, int]
 
 
@@ -83,15 +85,18 @@ def build_index(
                 status=f.status,
                 borderline=f.borderline,
                 sensitivity=f.sensitivity.status,
-                validated=f.validation.validated,
             )
         )
+    listed = {x.id for x in lines if x.status == "ok"}
     return TumourIndex(
         tumour=tumour,
         role=role,
         evidence="available",
         evidence_reason=None,
         findings=lines,
+        labels=labels_for_model(
+            (f.id, validation_word(f)) for f in bundle.findings if f.id in listed
+        ),
         quiet=dict(quiet),
     )
 

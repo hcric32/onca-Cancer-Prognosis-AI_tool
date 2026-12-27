@@ -35,3 +35,12 @@ def test_index_is_closed_and_has_no_paths(tmp_path: Path) -> None:
     results = analysed(tmp_path, "CANARY-IDX2")
     dumped = build_index(read_bundle(results.parent / "evidence", results)).model_dump_json()
     assert "CANARY" not in dumped and str(tmp_path) not in dumped
+
+
+def test_index_lists_each_ok_finding_under_its_label(tmp_path: Path) -> None:
+    results = analysed(tmp_path, "CANARY-IDX3")
+    ix = build_index(read_bundle(results.parent / "evidence", results))
+    listed = [i for ids in ix.labels.values() for i in ids]
+    assert sorted(listed) == sorted(x.id for x in ix.findings if x.status == "ok")
+    [words] = [words for words, ids in ix.labels.items() if "wgd" in ids]
+    assert words == "calculated correctly: yes; independent evidence: disagrees (ABSOLUTE)"

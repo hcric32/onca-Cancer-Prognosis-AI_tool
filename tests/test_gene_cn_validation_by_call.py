@@ -178,6 +178,9 @@ def test_old_results_without_flag_unchanged(monkeypatch: pytest.MonkeyPatch) -> 
     expected = json.loads(PRE_SPLIT.read_text(encoding="utf-8"))
     # The capture also predates the input-quality verdict (2026-11-12).
     results = _strip_flag(_run()[0]).model_copy(update={"qc": None})
+    # And the two labels (2026-12-27), so its results carry none.
+    tools = {k: r.model_copy(update={"labels": None}) for k, r in results.tool_results.items()}
+    results = results.model_copy(update={"tool_results": tools})
     # It also predates the evolution-path stage (2026-11-20): drop that stage's two caveat lines
     # and its summary entry; everything else must be unchanged.
     assert results.evolution is not None
@@ -204,7 +207,12 @@ def test_old_results_without_flag_unchanged(monkeypatch: pytest.MonkeyPatch) -> 
     added = {k for k in dumped["values"] if k.startswith("twohit:")}
     assert "twohit:count:two_hits" in added
     dumped["values"] = {k: v for k, v in dumped["values"].items() if k not in added}
-    dumped["not_validated"] = [k for k in dumped["not_validated"] if k not in added]
+    # `labels` replaced `not_validated`: the same values keep the old words. It leaves out
+    # descriptive values and adds the results' own references.
+    refs = {t["ref"] for t in dumped["tools"]}
+    old = {i for i in dumped.pop("labels")["not validated"] if i not in refs}
+    before = expected["summary"].pop("not_validated")
+    assert old == {k for k in before if not values[k].descriptive}
     assert dumped == expected["summary"]
     validated = {k: v.validated for k, v in values.items() if k not in added}
     assert validated == expected["validated"]

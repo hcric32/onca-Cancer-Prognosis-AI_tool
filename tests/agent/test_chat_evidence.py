@@ -94,16 +94,14 @@ def test_closing_line_names_unvalidated_items(tmp_path: Path) -> None:
     )
     s, _ = _session(tmp_path, [final])
     turn = s.ask("Ploidy and FGA?")
-    ids = ["ploidy.ploidy", "ploidy.fraction_genome_altered"]
-    vals = [s.values[i].name for i in ids if not s.values[i].validated]
-    refs = [] if s.ref_status["r1"].validated else [s.ref_status["r1"].name]
-    inline = len(vals) == 1 and not refs
-    lines = [c for c in turn.closing if c.startswith("Not yet validated")]
-    if inline or not (vals or refs):
-        assert lines == []
-    else:
-        names = "; ".join(dict.fromkeys(vals + refs))
-        assert lines == [f"Not yet validated against a truth set: {names}."]
+    assert "independent evidence" not in turn.claims[0].text
+    [line] = [c for c in turn.closing if "ndependent evidence" in c]
+    # Independent evidence agrees with the fraction altered, so only ploidy and the cited result
+    # are named.
+    assert line == (
+        "Independent evidence: disagrees (ABSOLUTE) - Ploidy and genome alteration: ploidy. "
+        "Independent evidence: differs by measure - Ploidy and genome alteration."
+    )
 
 
 def test_missing_evidence_is_unavailable(tmp_path: Path) -> None:

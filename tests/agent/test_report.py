@@ -72,7 +72,7 @@ def _pair(
     return make_results_and_bundle(label, with_reference, cancer_type)
 
 
-RESTS_ON = "rests on calls whose checks failed, fell short or do not exist"
+RESTS_ON = "rests on calls that independent evidence has not, or not fully, confirmed"
 
 
 def agent(tmp_path: Path, *responses: str) -> tuple[ReportAgent, FakeModel]:
@@ -417,7 +417,9 @@ def test_model_line_carries_finding_links_and_one_label(tmp_path: Path) -> None:
     ra, _ = agent(tmp_path, PLOIDY)
     md = render_markdown(ra.generate(results, bundle), results, bundle)
     line = next(x for x in _section(md, "Summary").splitlines() if x.startswith("- "))
-    assert line.startswith("- Ploidy is 2.67") and line.endswith(", Fig 1]")
+    assert line.startswith("- Ploidy is 2.67. [") and ", Fig 1] (" in line
+    # Independent evidence disagrees with ploidy, so the line says so.
+    assert line.endswith(f"({RESTS_ON}: Ploidy and genome alteration: ploidy)")
     # A line resting on several unvalidated items names them once, at its end.
     claim_ = RenderedClaim(
         section="direction",

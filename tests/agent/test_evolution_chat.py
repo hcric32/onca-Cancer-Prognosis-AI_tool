@@ -44,7 +44,7 @@ def test_summary_carries_evolution_values() -> None:
     assert values["evolution.label.17p_loss"].display == "before doubling"
     assert values["evolution.label.9p_loh"].validated is True
     assert values["evolution.label.9p_loh"].exploratory is False
-    assert "evolution.next.9p_loh" in summary.not_validated
+    assert nxt.id in {i for ids in summary.labels.values() for i in ids}
     assert summary.evolution[0].startswith("Evolution path: placed")
     assert LABEL not in summary.model_dump_json()
 
@@ -89,7 +89,8 @@ def test_lookup_not_run() -> None:
 
 def test_system_prompt_line() -> None:
     assert (
-        "When you discuss the evolution path, say which labels are not validated and that "
+        "When you discuss the evolution path, say in words when independent evidence has not "
+        "tested or disagrees with an event's timing label, and that "
         "'what comes next' is exploratory: it is how common each listed event is among "
         in CHAT_SYSTEM
     )

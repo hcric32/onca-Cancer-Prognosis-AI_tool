@@ -24,6 +24,7 @@ from typing import Literal
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
 from onca.results import AnalysisResults
+from onca.validation_wording import is_varied, said_calculated, supported
 
 SLOT_ID = re.compile(r"\{([A-Za-z0-9_.:\-]+)\}")
 _ARM = r"(?:1[0-9]|2[0-2]|[1-9]|X)[pq]"
@@ -597,4 +598,33 @@ def two_hit_conflict(
                 continue  # "this does not mean that TP53 is inactivated"
             if ((named - (inserted & hit)) | carried) & hit:
                 return "contradicts", words
+    return None
+
+
+# A claim that independent evidence agrees, or that the calculation passed its check.
+_SAYS_SUPPORTED = re.compile(
+    r"(?<![\w-])validated\b(?!\s+(?:settings|parameters))|"
+    r"\bindependent\s+evidence:?\s+(?:also\s+|fully\s+)?(?:agrees|supports|confirms|backs)\b|"
+    r"\b(?:agrees?|confirmed|supported|backed)\s+(?:with|by)\s+independent\s+evidence\b",
+    re.I,
+)
+_SAYS_CALCULATED = re.compile(r"\b(?:calculated|computed)\s+correctly\b(?!\s*:\s*(?!yes))", re.I)
+# The claim tells its items apart: "wGII is supported by independent evidence; ploidy is not".
+_TELLS_APART = re.compile(r"\b(?:not|disagrees?|untested|unlike|except|only)\b", re.I)
+
+
+def label_conflict(text: str, statuses: Sequence[str]) -> str | None:
+    """Words that claim more support than the labels of what the claim rests on, or None. A denied
+    or open statement is no claim. An item whose parts have different labels counts only when
+    nothing more exact is cited."""
+    exact = [s for s in statuses if not is_varied(s)] or list(statuses)
+    plain = SLOT_ID.sub("~", text)
+    for pattern, holds in ((_SAYS_SUPPORTED, supported), (_SAYS_CALCULATED, said_calculated)):
+        kept = [holds(s) for s in exact]
+        if all(kept) or (any(kept) and _TELLS_APART.search(plain)):
+            continue
+        for m in pattern.finditer(plain):
+            before = plain[_clause(plain, *m.span())[0] : m.start()]
+            if not (_NEGATED.search(before) or _LEFT_OPEN.search(before)):
+                return m[0]
     return None

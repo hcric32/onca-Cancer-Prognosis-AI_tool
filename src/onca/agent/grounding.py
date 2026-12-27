@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from onca.agent.consistency import (
     SourceCalls,
     contradiction,
+    label_conflict,
     misplaced_value,
     two_hit_conflict,
 )
@@ -24,7 +25,8 @@ from onca.agent.summaries import RefStatus, Value
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
 
-RULESET_VERSION = "8"
+RULESET_VERSION = "9"
+OLD_REMARK = "not validated"  # the remark of an analysis saved before the two labels
 SLOT = re.compile(r"\{([A-Za-z0-9_.:\-]+)\}")
 # "genome_state", "reference_comparison" and "caveats" stay so older report.json files load.
 Section = Literal[
@@ -152,6 +154,7 @@ NO_LINK = "no link to a finding"
 CONTRADICTS = "contradicts the analysis"
 MISPLACED_VALUE = "value beside another item's name"
 TYPED_ANSWER = "two-hit answer not inserted by Onca"
+OVERSTATED = "says more than its labels do"
 LINK_VALUE_PREFIXES = ("typepanel:", "subclonal:", "evolution.", "twohit:")
 REMOVAL_REASONS = frozenset(
     {
@@ -169,6 +172,7 @@ REMOVAL_REASONS = frozenset(
         CONTRADICTS,
         MISPLACED_VALUE,
         TYPED_ANSWER,
+        OVERSTATED,
     }
 )
 # Shown once in a chat answer when a removed claim mentioned prognosis, treatment or similar.
@@ -231,8 +235,10 @@ class RenderedClaim(BaseModel):
     citations: list[str]
     not_validated: bool
     exploratory: bool = False
-    # Names of unvalidated items this claim rests on but does not label inline.
+    # Names of items this claim rests on whose remark is not said inline.
     unvalidated: list[str] = Field(default_factory=list)
+    # Those names -> what independent evidence says of each; absent in older reports.
+    remarks: dict[str, str] = Field(default_factory=dict)
 
 
 class RemovedClaim(BaseModel):
@@ -406,6 +412,9 @@ def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None
         return CONTRADICTS, what
     if (conflict := two_hit_conflict(t, ctx.calls)) is not None:
         return TYPED_ANSWER if conflict[0] == "typed" else CONTRADICTS, conflict[1]
+    statuses = [x.status for x in _rests_on(claim, t, ctx).values()]
+    if (said := label_conflict(t, statuses)) is not None:
+        return OVERSTATED, said
     return None
 
 
@@ -416,59 +425,63 @@ def check_claim(claim: Claim, ctx: GroundingContext) -> str | None:
     return None if failed is None else failed[0]
 
 
-def _label(exploratory: bool, unvalidated: bool, said: str = "") -> str:
-    """The label for the given statuses, leaving out any word the text already says."""
-    words = [
-        w
-        for w, on in (("exploratory", exploratory), ("not validated", unvalidated))
-        if on and w not in said.lower()
-    ]
+def _is_said(remark: str, said: str) -> bool:
+    """Whether the text already says a remark: its words, or that independent evidence gave this
+    answer ("independent evidence from ABSOLUTE disagrees")."""
+    said = said.lower()
+    answer = re.match(r"independent evidence: (disagrees|not tested|supported)", remark)
+    if answer is not None and "independent evidence" in said:
+        return answer[1] in said
+    return remark.lower() in said
+
+
+def _label(exploratory: bool, remarks: Sequence[str], said: str = "") -> str:
+    """The label for the given statuses, leaving out anything the text already says."""
+    words = ["exploratory"] if exploratory and "exploratory" not in said.lower() else []
+    words += [r for r in dict.fromkeys(remarks) if r and not _is_said(r, said)]
     return f" ({', '.join(words)})" if words else ""
 
 
 _TRAILING_STOP = re.compile(r"[.!?]*$")
 
 
+def _rests_on(claim: Claim, text: str, ctx: GroundingContext) -> dict[str, Value | RefStatus]:
+    """The values and results a claim inserts or cites that carry a label, by id."""
+    out: dict[str, Value | RefStatus] = {}
+    for i in [m.group(1) for m in SLOT.finditer(text)] + list(claim.citations):
+        if (value := ctx.values.get(i)) is not None:
+            if not value.descriptive:
+                out[i] = value
+        elif (status := ctx.ref_status.get(i)) is not None:
+            out[i] = status
+    return out
+
+
 def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
-    """Fill slots locally and label what is exploratory or not validated.
+    """Fill slots locally and label what is exploratory or lacks the support of independent
+    evidence (its remark: "independent evidence: not tested").
 
     A descriptive value (what was counted, which panel) is never labelled. When every
     non-descriptive value the claim inserts has the same status, the claim gets that label (if
-    any) once, at its end (before the final stop); when they differ -- a validated value next
-    to an unvalidated one included -- each keeps its own label where it is inserted. A claim
+    any) once, at its end (before the final stop); when they differ -- a supported value next
+    to an unsupported one included -- each keeps its own label where it is inserted. A claim
     that cites a labelled value or result without inserting it carries the label at its end."""
     text = _ascii_text(claim.text)
     if text is None:
         raise ValueError("render_claim called on an unchecked claim: unsupported character")
-    names: list[str] = []
-    hide_unvalidated = False
+    remarks: dict[str, str] = {}  # reader's name -> remark, for the closing line
+    is_hidden = False
     if ctx.labels == "closing_line":
-        ids = [m.group(1) for m in SLOT.finditer(text)] + list(claim.citations)
-        unvalidated_values = list(
-            dict.fromkeys(
-                i
-                for i in ids
-                if i in ctx.values and not ctx.values[i].descriptive and not ctx.values[i].validated
-            )
-        )
-        unvalidated_refs = list(
-            dict.fromkeys(
-                i
-                for i in claim.citations
-                if i in ctx.ref_status and not ctx.ref_status[i].validated
-            )
-        )
-        names = list(
-            dict.fromkeys(
-                [ctx.values[i].name or i for i in unvalidated_values]
-                + [ctx.ref_status[i].name or i for i in unvalidated_refs]
-            )
-        )
-        # Inline only when the claim rests on exactly one unvalidated value and no bare
-        # unvalidated reference; otherwise the closing line names everything.
-        hide_unvalidated = not (len(unvalidated_values) == 1 and not unvalidated_refs)
-    # (display, exploratory, not validated, descriptive)
-    inserted: list[tuple[str, bool, bool, bool]] = []
+        remarked = {i: x for i, x in _rests_on(claim, text, ctx).items() if x.remark}
+        values = [i for i in remarked if i in ctx.values]
+        # Values first, then results, as a reader meets them.
+        for i in [*values, *(i for i in remarked if i not in ctx.values)]:
+            remarks.setdefault(remarked[i].name or i, remarked[i].remark)
+        # Inline only when the claim rests on exactly one value with a remark and no bare
+        # reference with one; otherwise the closing line names everything.
+        is_hidden = not (len(values) == 1 and len(remarked) == 1)
+    # (display, exploratory, remark, descriptive)
+    inserted: list[tuple[str, bool, str, bool]] = []
     for m in SLOT.finditer(text):
         if m.group(1) not in ctx.values:
             raise ValueError(
@@ -480,36 +493,30 @@ def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
             (
                 slot_value.display,
                 labelled and slot_value.exploratory,
-                labelled and not slot_value.validated and not hide_unvalidated,
+                slot_value.remark if labelled and not is_hidden else "",
                 slot_value.descriptive,
             )
         )
-    # Every non-descriptive value counts with its own status, a validated value (no label)
+    # Every non-descriptive value counts with its own status, a supported value (no remark)
     # included: one end label only when they all share it, else each keeps its own inline.
-    one_label = len({(e, u) for _, e, u, d in inserted if not d}) <= 1
+    one_label = len({(e, r) for _, e, r, d in inserted if not d}) <= 1
     inline_exploratory = any(e for _, e, _, _ in inserted)
-    inline_unvalidated = any(u for _, _, u, _ in inserted)
-    shown = iter(display if one_label else display + _label(e, u) for display, e, u, _ in inserted)
+    inline_remarks = [r for _, _, r, _ in inserted if r]
+    shown = iter(
+        display if one_label else display + _label(e, [r]) for display, e, r, _ in inserted
+    )
     filled = SLOT.sub(lambda _m: next(shown), text)
-    cited_unvalidated = cited_exploratory = False
-    for citation in claim.citations:
-        if (value := ctx.values.get(citation)) is not None:
-            if not value.descriptive:
-                cited_unvalidated |= not value.validated and not hide_unvalidated
-                cited_exploratory |= value.exploratory
-        elif (status := ctx.ref_status.get(citation)) is not None:
-            cited_unvalidated |= not status.validated and not hide_unvalidated
-            cited_exploratory |= status.exploratory
+    cited = [x for i, x in _rests_on(claim, "", ctx).items()]
+    cited_exploratory = any(x.exploratory for x in cited)
+    cited_remarks = [] if is_hidden else [x.remark for x in cited if x.remark]
     if one_label:
         suffix = _label(
-            inline_exploratory or cited_exploratory,
-            inline_unvalidated or cited_unvalidated,
-            filled,
+            inline_exploratory or cited_exploratory, inline_remarks + cited_remarks, filled
         )
     else:
         suffix = _label(
             cited_exploratory and not inline_exploratory,
-            cited_unvalidated and not inline_unvalidated,
+            [] if inline_remarks else cited_remarks,
             filled,
         )
     if suffix:
@@ -521,9 +528,10 @@ def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
         kind=claim.kind,
         text=filled,
         citations=list(claim.citations),
-        not_validated=inline_unvalidated or cited_unvalidated or bool(names),
+        not_validated=bool(inline_remarks or cited_remarks or remarks),
         exploratory=inline_exploratory or cited_exploratory,
-        unvalidated=names if hide_unvalidated else [],
+        unvalidated=list(remarks) if is_hidden else [],
+        remarks=remarks if is_hidden else {},
     )
 
 
@@ -583,10 +591,23 @@ def ground(
     return (apply_cin_names(rendered) if name_signatures else rendered), removed
 
 
+# For analyses saved before the two labels.
 CLOSING = "Not yet validated against a truth set: "
 
 
 def closing_line(rendered: Sequence[RenderedClaim]) -> str | None:
-    """Onca's one line naming the unvalidated items the answer rests on (spec §8)."""
-    names = list(dict.fromkeys(n for c in rendered for n in c.unvalidated))
-    return CLOSING + "; ".join(names) + "." if names else None
+    """Onca's one line giving the label of each item the answer rests on that independent
+    evidence does not fully support (spec section 8), each label once."""
+    groups: dict[str, list[str]] = {}
+    for c in rendered:
+        for name in c.unvalidated:
+            names = groups.setdefault(c.remarks.get(name, OLD_REMARK), [])
+            if name not in names:
+                names.append(name)
+    parts = [
+        f"{CLOSING}{'; '.join(names)}."
+        if remark == OLD_REMARK
+        else f"{remark[0].upper()}{remark[1:]} - {'; '.join(names)}."
+        for remark, names in groups.items()
+    ]
+    return " ".join(parts) or None

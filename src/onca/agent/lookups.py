@@ -23,9 +23,16 @@ from onca.agent.summaries import (
     RefStatus,
     Value,
     differs_values,
+    is_labelled,
     outbound_reading,
 )
-from onca.evidence.explain import finding_row, margin_kind, readable_point
+from onca.evidence.explain import (
+    finding_row,
+    margin_kind,
+    readable_point,
+    saved_label,
+    validation_word,
+)
 from onca.evidence.model import EvidenceBundle, Sensitivity, param_text
 from onca.evolution.display import (
     DIFFERS_UNAVAILABLE,
@@ -45,6 +52,7 @@ from onca.evolution.display import (
 from onca.evolution.reading import EvolutionReading
 from onca.genome import AUTOSOMES
 from onca.precision import Kind, display
+from onca.validation_wording import NO_CHECK, label_for_model, varies
 
 CHROMOSOMES: tuple[str, ...] = (*AUTOSOMES, "X")
 
@@ -76,7 +84,7 @@ class EvidenceOut(_Closed):
     call: str | None
     rule: str
     citation: str
-    validated: bool
+    labels: str
     borderline: bool | None
     side: Literal["above", "below", "at"] | None
     sensitivity: SensitivityOut
@@ -200,13 +208,15 @@ class Lookups:
         self._n = 0
         self._tools: tuple[str, ...] = ()  # the tools behind the lookup being built
 
-    def _open(self, name: str, validated: bool, tools: tuple[str, ...] = ()) -> tuple[str, str]:
+    def _open(
+        self, name: str, validated: bool, tools: tuple[str, ...] = (), *, labels: str = ""
+    ) -> tuple[str, str]:
         """Start a lookup. Its result and every value put until the next `_open` record `tools`."""
         self._n += 1
         self._tools = tools
         ref = self.pseudonyms.result_ref(f"lookup-{self._n}")
         self.ref_status[ref] = RefStatus(
-            validated=validated, exploratory=False, name=name, tools=tools
+            validated=validated, labels=labels, exploratory=False, name=name, tools=tools
         )
         return f"e{self._n}:", ref
 
@@ -218,6 +228,7 @@ class Lookups:
         *,
         name: str,
         validated: bool,
+        labels: str = "",
         descriptive: bool = False,
         exploratory: bool = False,
         tools: tuple[str, ...] | None = None,
@@ -227,6 +238,7 @@ class Lookups:
             id=vid,
             display=shown,
             validated=validated,
+            labels=labels,
             result_id="",
             name=name,
             descriptive=descriptive,
@@ -324,14 +336,16 @@ class Lookups:
             raise ToolInputError(
                 f"No such finding {finding!r}." + (f" Nearest: {', '.join(near)}." if near else "")
             )
-        validated = f.validation.validated
-        prefix, ref = self._open(f.title, validated, (f.tool,))
+        validated, labels = f.validation.validated, saved_label(f)
+        prefix, ref = self._open(f.title, validated, (f.tool,), labels=labels)
         values: dict[str, str] = {}
         p = f"{prefix}{f.id}."
         units: Kind = margin_kind(f.margin_units)
         if f.status == "ok":
             if f.value is not None and not isinstance(f.value, bool):
-                self.put(values, p + "value", f.display, name=f.title, validated=validated)
+                self.put(
+                    values, p + "value", f.display, name=f.title, validated=validated, labels=labels
+                )
             if f.threshold is not None:
                 self.put(
                     values,
@@ -348,6 +362,7 @@ class Lookups:
                     display(units, abs(f.margin)),
                     name=f"{f.title}: margin",
                     validated=validated,
+                    labels=labels,
                 )
             if f.borderline_margin is not None:
                 self.put(
@@ -370,6 +385,7 @@ class Lookups:
                         display("fraction", x),
                         name=f"{f.title}: {col.replace('_', ' ')}",
                         validated=validated,
+                        labels=labels,
                     )
             if (x := _float(row, "weighted_cn")) is not None:
                 self.put(
@@ -378,6 +394,7 @@ class Lookups:
                     display("copy_number", x),
                     name=f"{f.title}: mean copy number",
                     validated=validated,
+                    labels=labels,
                 )
         row = finding_row(f, bundle, "genes")
         if row is not None:
@@ -389,6 +406,7 @@ class Lookups:
                         display("copy_number", x),
                         name=f"{f.title}: {col.replace('_', ' ')}",
                         validated=validated,
+                        labels=labels,
                     )
             lo, hi = _float(row, "start"), _float(row, "end")
             if lo is not None and hi is not None:
@@ -429,6 +447,7 @@ class Lookups:
                     display("copy_number", x),
                     name=f"{f.title}: peak copy number",
                     validated=validated,
+                    labels=labels,
                 )
             genes = [g for g in str(row.get("genes") or "").split(";") if g]
         side: Literal["above", "below", "at"] | None = None
@@ -459,7 +478,7 @@ class Lookups:
             citation=self.slot_text(
                 values, f"{p}citation.", f.source.citation, name=f"{f.title}: source"
             ),
-            validated=validated,
+            labels=label_for_model(validation_word(f)),
             borderline=f.borderline,
             side=side,
             sensitivity=self._sensitivity(values, p, f.sensitivity, f.title),
@@ -489,7 +508,8 @@ class Lookups:
         c = chromosome.removeprefix("chr").upper()
         if c not in CHROMOSOMES:
             raise ToolInputError(f"No such chromosome {chromosome!r}; use 1-22 or X.")
-        prefix, ref = self._open(f"Chromosome {c} measures", False)
+        labels = NO_CHECK if any(saved_label(f) for f in bundle.findings) else ""
+        prefix, ref = self._open(f"Chromosome {c} measures", False, labels=labels)
         values: dict[str, str] = {}
         m = chromosome_measures(bundle, c)
         p = f"{prefix}chr{c}."
@@ -506,6 +526,7 @@ class Lookups:
                     display(kind, x),  # type: ignore[arg-type]
                     name=f"Chromosome {c}: {key.replace('_', ' ')}",
                     validated=False,
+                    labels=labels,
                 )
         arms = [
             ArmOut(
@@ -561,7 +582,8 @@ class Lookups:
         """The evolution-path reading: each event's label, badge and reason, and the exploratory
         next-event shares. Onca-written text only; numbers travel as slots, no sample label."""
         reading = outbound_reading(reading)
-        prefix, ref = self._open("Evolution path", False)
+        is_new = reading is None or is_labelled(reading)
+        prefix, ref = self._open("Evolution path", False, labels=varies("event") if is_new else "")
         values: dict[str, str] = {}
         if reading is None:
             return EvolutionOut(
@@ -600,6 +622,7 @@ class Lookups:
                 f"{row['percent']:g}%",
                 name=f"Evolution path: next event {row['event']}",
                 validated=False,
+                labels=NO_CHECK if is_new else "",
                 exploratory=True,
             )
             self.put(
@@ -651,7 +674,9 @@ class Lookups:
         slots: dict[tuple[str, str], str] = {}
         for dv in differs_values(reading):
             vid = f"{p}{dv.family}.{dv.event_id}"
-            self.put(values, vid, dv.display, name=dv.name, validated=dv.validated)
+            self.put(
+                values, vid, dv.display, name=dv.name, validated=dv.validated, labels=dv.labels
+            )
             slots[(dv.family, dv.event_id)] = f"{{{vid}}}"
         within = f"in doubled TCGA {d.cancer_type}"
         for x, row in zip(d.timing_unlike, departure_rows(reading), strict=True):

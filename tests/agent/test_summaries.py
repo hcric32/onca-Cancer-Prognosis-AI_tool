@@ -12,11 +12,13 @@ from onca.agent.summaries import (
     SKIPPED_REASON,
     RefStatus,
     build_summary,
+    feature_labels,
     format_scalar,
     ref_statuses,
 )
 from onca.formatting import percentile_ordinal
 from onca.tools.base import ToolStatus
+from onca.validation_wording import NO_CHECK, SUPPLIED, SUPPLIED_PLOIDY, label_words
 from tests.agent.support import make_results
 from tests.helpers import patch_unvalidated
 from tests.test_results_contract import GOLDEN_DATA_KEYS
@@ -61,9 +63,8 @@ def test_values_are_formatted_for_display() -> None:
 
 def test_unvalidated_values_are_listed(monkeypatch: pytest.MonkeyPatch) -> None:
     patch_unvalidated(monkeypatch, "wgii")
-    summary, values = build_summary(make_results(), Pseudonyms())
+    _, values = build_summary(make_results(), Pseudonyms())
     assert values["wgii.wgii"].validated is False  # wgii marked not validated
-    assert "wgii.wgii" in summary.not_validated
     assert values["ploidy.ploidy"].validated is True
 
 
@@ -156,9 +157,8 @@ def test_method_not_validated_flag_marks_values_unvalidated() -> None:
     results = results.model_copy(
         update={"tool_results": {**results.tool_results, "ploidy": flagged}}
     )
-    summary, values = build_summary(results, Pseudonyms())
+    _, values = build_summary(results, Pseudonyms())
     assert values["ploidy.ploidy"].validated is False
-    assert "ploidy.ploidy" in summary.not_validated
 
 
 def test_exploratory_summary_marks_every_value_exploratory() -> None:
@@ -180,12 +180,14 @@ def test_ref_statuses_follow_tool_validation_and_exploratory(
     refs = {t.tool: t.ref for t in summary.tools}
     assert status[refs["ploidy"]] == RefStatus(
         validated=True,
+        labels="calculated correctly: differs by measure; independent evidence: differs by measure",
         exploratory=False,
         name=results.tool_results["ploidy"].title,
         tools=("ploidy",),
     )
     assert status[refs["wgii"]] == RefStatus(
         validated=False,
+        labels=label_words("wgii"),
         exploratory=False,
         name=results.tool_results["wgii"].title,
         tools=("wgii",),
@@ -219,3 +221,35 @@ def test_tool_summary_carries_known_biology_line(monkeypatch: pytest.MonkeyPatch
     assert by_tool["aneuploidy"].known_biology == ["Known-biology checks: 1 of 1 passed"]
     assert by_tool["wgii"].known_biology == []
     assert line in summary.model_dump_json()
+
+
+def test_every_labelled_value_is_listed_under_its_label_once() -> None:
+    summary, values = build_summary(make_results(), Pseudonyms())
+    listed = [i for ids in summary.labels.values() for i in ids]
+    assert len(listed) == len(set(listed))
+    refs = {t.ref for t in summary.tools if t.status == "ok"}
+    assert set(listed) == {k for k, v in values.items() if not v.descriptive} | refs
+    [ploidy] = [words for words, ids in summary.labels.items() if "ploidy.ploidy" in ids]
+    assert ploidy == "calculated correctly: yes; independent evidence: disagrees (ABSOLUTE)"
+
+
+def test_an_analysis_saved_before_the_labels_keeps_its_old_status() -> None:
+    results = make_results()
+    tools = {k: r.model_copy(update={"labels": None}) for k, r in results.tool_results.items()}
+    summary, values = build_summary(
+        results.model_copy(update={"tool_results": tools}), Pseudonyms()
+    )
+    assert values["ploidy.ploidy"].labels == "" and values["ploidy.ploidy"].status == "validated"
+    [old] = [words for words, ids in summary.labels.items() if "ploidy.ploidy" in ids]
+    assert old == "validated"
+
+
+def test_the_rank_of_a_supplied_ploidy_is_not_called_supplied() -> None:
+    results = make_results()
+    ploidy = results.tool_results["ploidy"]
+    supplied = ploidy.model_copy(update={"labels": [SUPPLIED_PLOIDY, *(ploidy.labels or [])[1:]]})
+    results = results.model_copy(
+        update={"tool_results": {**results.tool_results, "ploidy": supplied}}
+    )
+    assert build_summary(results, Pseudonyms())[1]["ploidy.ploidy"].labels == SUPPLIED
+    assert feature_labels(results, "ploidy.ploidy") == NO_CHECK

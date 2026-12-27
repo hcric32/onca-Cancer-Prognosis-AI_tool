@@ -13,7 +13,13 @@ from onca.evidence.build import live_failed_checks
 from onca.evidence.model import EvidenceBundle, Finding, Pointer, param_text
 from onca.params import PARAMS
 from onca.precision import Kind, display
-from onca.validation_wording import PREDATES_LABELS, join_labels, short_label, supported
+from onca.validation_wording import (
+    PREDATES_LABELS,
+    SUPPLIED,
+    join_labels,
+    short_label,
+    supported,
+)
 
 _MAX_KEYS = 10
 NL = chr(10)
@@ -92,7 +98,7 @@ def validation_word(f: Finding) -> str:
     if v.calculated_correctly is not None and v.independent_evidence is not None:
         return join_labels(v.calculated_correctly, v.independent_evidence)
     if v.input == "supplied":
-        return "supplied by you"
+        return SUPPLIED
     if v.note == validation_status.SEX_CHROMOSOME_REGION_NOTE:
         return f"not validated: {v.note}"
     if v.note:
@@ -100,6 +106,14 @@ def validation_word(f: Finding) -> str:
     if not v.validated:
         return "not validated"
     return "validated, see caveat" if v.caveat else "validated"
+
+
+def saved_label(f: Finding) -> str:
+    """The finding's two labels, or that its value was supplied; "" for an analysis saved before
+    the labels, whose own status still applies."""
+    v = f.validation
+    is_new = v.calculated_correctly is not None and v.independent_evidence is not None
+    return validation_word(f) if is_new or v.input == "supplied" else ""
 
 
 def predates_labels(f: Finding) -> bool:
@@ -116,7 +130,7 @@ def status_text(f: Finding) -> str:
     v = f.validation
     parts: list[str] = []
     if v.input == "supplied":
-        parts.append("supplied by you")
+        parts.append(SUPPLIED)
     elif v.calculated_correctly is not None and v.independent_evidence is not None:
         words = join_labels(v.calculated_correctly, v.independent_evidence)
         parts.append(f"{words}; see caveat" if v.caveat else words)

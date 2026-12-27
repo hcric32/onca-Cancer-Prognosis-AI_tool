@@ -1,13 +1,18 @@
 """Closing-line labels (wider-chat spec §8) and the comparison evolution check (§5)."""
 
+import pytest
+
 from onca.agent.grounding import (
     EVOLUTIONARY,
+    OVERSTATED,
     Claim,
     GroundingContext,
+    check_claim,
     closing_line,
     ground,
 )
 from onca.agent.summaries import RefStatus, Value
+from onca.validation_wording import SUPPLIED, join_labels, varies
 
 
 def _ctx(**kw: object) -> GroundingContext:
@@ -102,3 +107,83 @@ def test_every_listed_evolution_word_is_caught() -> None:
     for w in words:
         _, removed = ground([_claim(f"This {w} {{t.A}}.", ["c"])], ctx)
         assert [r.reason for r in removed] == [EVOLUTIONARY], w
+
+
+AGREES = join_labels("yes", "agrees (ABSOLUTE)")
+DISAGREES = join_labels("yes", "disagrees (ABSOLUTE)")
+UNTESTED = join_labels("not recorded", "not tested")
+
+
+def _labelled(**kw: object) -> GroundingContext:
+    """a: disagrees, b: not tested, c: agrees; r1's parts differ."""
+    found = {"a": ("Ploidy", DISAGREES), "b": ("FGA", UNTESTED), "c": ("wGII", AGREES)}
+    ctx = _ctx(**kw)
+    for i, (name, labels) in found.items():
+        ctx.values[i] = Value(
+            id=i, display="2.10", validated=True, labels=labels, result_id="x", name=name
+        )
+    ctx.ref_status["r1"] = RefStatus(
+        validated=True, labels=varies("measure"), exploratory=False, name="Ploidy result"
+    )
+    return ctx
+
+
+def test_labels_are_said_inline_only_without_agreement() -> None:
+    rendered, _ = ground(
+        [_claim("Ploidy is {a}.", ["a"]), _claim("wGII is {c}.", ["c"])], _labelled()
+    )
+    assert [r.text for r in rendered] == [
+        "Ploidy is 2.10 (independent evidence: disagrees (ABSOLUTE)).",
+        "wGII is 2.10.",
+    ]
+
+
+def test_a_label_the_text_already_says_is_not_repeated() -> None:
+    text = "Ploidy is {a}, and independent evidence from ABSOLUTE disagrees."
+    rendered, _ = ground([_claim(text, ["a"])], _labelled())
+    assert rendered[0].text == text.replace("{a}", "2.10")
+
+
+def test_closing_line_groups_names_under_each_label() -> None:
+    claims = [_claim("Ploidy {a}, FGA {b} and wGII {c}.", ["a"])]
+    rendered, _ = ground(claims, _labelled(labels="closing_line"))
+    assert rendered[0].text == "Ploidy 2.10, FGA 2.10 and wGII 2.10."
+    assert closing_line(rendered) == (
+        "Independent evidence: disagrees (ABSOLUTE) - Ploidy. "
+        "Independent evidence: not tested - FGA."
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "cites"),
+    [
+        ("Ploidy {a} is validated.", ["a"]),
+        ("Ploidy {a} is supported by independent evidence.", ["a"]),
+        ("Independent evidence agrees with FGA {b}.", ["b"]),
+        ("FGA {b} was calculated correctly.", ["b"]),
+        ("Ploidy {a} and wGII {c} are validated.", ["a", "c"]),
+        ("This result is validated.", ["r1"]),
+    ],
+)
+def test_claims_beyond_the_labels_are_removed(text: str, cites: list[str]) -> None:
+    assert check_claim(_claim(text, cites), _labelled()) == OVERSTATED
+
+
+@pytest.mark.parametrize(
+    ("text", "cites"),
+    [
+        ("Ploidy {a} is not validated.", ["a"]),
+        ("Independent evidence disagrees with ploidy {a}.", ["a"]),
+        ("Ploidy {a} was calculated correctly, but independent evidence disagrees.", ["a"]),
+        ("Independent evidence agrees with wGII {c}.", ["c", "r1"]),
+        ("wGII {c} is supported by independent evidence; ploidy {a} is not.", ["a", "c"]),
+    ],
+)
+def test_claims_the_labels_support_are_kept(text: str, cites: list[str]) -> None:
+    assert check_claim(_claim(text, cites), _labelled()) is None
+
+
+def test_supplied_value_is_not_called_validated() -> None:
+    ctx = _labelled()
+    ctx.values["a"] = ctx.values["a"].model_copy(update={"labels": SUPPLIED})
+    assert check_claim(_claim("Ploidy {a} is validated.", ["a"]), ctx) == OVERSTATED

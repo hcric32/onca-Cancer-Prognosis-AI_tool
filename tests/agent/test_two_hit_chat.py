@@ -174,17 +174,28 @@ def test_values_and_statuses(monkeypatch: pytest.MonkeyPatch) -> None:
         "twohit:RB1": "one hit",
         **{f"twohit:count:{answer}": "1" for answer in td.ANSWER_WORDS},
     }
-    assert {k for k in shown} <= set(summary.not_validated)
+    badged = {i for ids in summary.labels.values() for i in ids if i.startswith("twohit:")}
+    assert badged == {
+        "twohit:CDKN2A",
+        "twohit:TP53",
+        "twohit:count:two_hits",
+        "twohit:count:likely",
+    }
     text = "\n".join(summary.two_hit)
-    assert "two_hits, not validated: CDKN2A (no copy of the gene detected)" in text
-    assert "likely, not validated: TP53 (one parental copy lost; nonsense mutation, " in text
-    assert "possible, no validation label: APC" in text
+    assert (
+        "two_hits, independent evidence: disagrees (GISTIC): CDKN2A (no copy of the gene detected)"
+        in text
+    )
+    disagrees = "independent evidence: disagrees (TP53 in TCGA exomes)"
+    assert f"likely, {disagrees}: TP53 (one parental copy lost; nonsense mutation, " in text
+    assert "possible, no label: APC" in text
     assert "not shown to have driven this tumour" in text
+    assert values["twohit:TP53"].labels == f"calculated correctly: yes; {disagrees}"
+    # The label comes from the recorded checks, not from the old validated flag.
     patch_validated(monkeypatch, "two_hit.likely")
     summary, values = _summary(_block(_gene()))
-    assert values["twohit:TP53"].validated and values["twohit:count:likely"].validated
-    assert not values["twohit:count:two_hits"].validated
-    assert "likely, validated: TP53" in "\n".join(summary.two_hit)
+    assert values["twohit:TP53"].labels == values["twohit:count:likely"].labels
+    assert f"likely, {disagrees}: TP53" in "\n".join(summary.two_hit)
 
 
 def test_text_has_no_numbers_and_answers_only_as_keys() -> None:
@@ -196,9 +207,9 @@ def test_text_has_no_numbers_and_answers_only_as_keys() -> None:
 def test_genes_without_a_hit_are_named_but_have_no_value() -> None:
     summary, values = _summary(_block(*_one_of_each()))
     text = "\n".join(summary.two_hit)
-    assert "no_hit, no validation label: NF1" in text
+    assert "no_hit, no label: NF1" in text
     assert (
-        "cant_tell, no validation label, copy number or alleles are not known well enough, over "
+        "cant_tell, no label, copy number or alleles are not known well enough, over "
         "the gene or across the genome: BAP1"
     ) in text
     assert "BAP1" in text
@@ -213,8 +224,8 @@ def test_x_gene_is_not_worded_as_a_loss() -> None:
     assert "chromosome X" in line and "copy lost" not in line and "nonsense mutation" in line
     note = (
         "Chromosome X: Onca does not know whether normal cells have one or two copies, so it does "
-        "not judge hits there. An apparent copy loss is not listed; a deletion call is not "
-        "validated."
+        "not judge hits there. An apparent copy loss is not listed; deletion calls failed "
+        "their check against independent evidence."
     )
     assert note in text and note not in _summary(_block(_gene()))[0].two_hit
 
@@ -244,7 +255,9 @@ def test_genes_with_a_filtered_or_unreadable_mutation_are_named() -> None:
 def test_the_model_is_told_what_validated_covers() -> None:
     gene = _gene(copies_left=1.0, segment_cn=[(1.0, 0.0)])
     lines = _summary(_block(gene, assay="wgs"))[0].two_hit
-    assert any(x.startswith("likely, validated: TP53") for x in lines)
+    assert any(
+        x.startswith("likely, independent evidence: supported in different tumours") for x in lines
+    )
     assert summaries.TWO_HIT_NARROW in lines
     assert summaries.TWO_HIT_NARROW not in _summary(_block(gene))[0].two_hit
 
@@ -346,15 +359,18 @@ def test_the_text_is_capped() -> None:
         events = [_event(_row(classification=c, label=x), counted=True) for c, x in kinds]
         genes.append(_gene("likely", name, events=events * 20))
     summary, _ = _summary(_block(*genes))
-    detailed = [x for x in summary.two_hit if x.startswith("likely") and "(" in x]
+    detailed = [x for x in summary.two_hit if x.startswith("likely,")]
+    detailed = [x for x in detailed if summaries.TWO_HIT_DETAIL_LEFT_OUT not in x]
     assert len(detailed) == summaries.MAX_TWO_HIT_LINES
     assert any(summaries.TWO_HIT_DETAIL_LEFT_OUT in x for x in summary.two_hit)
     text = "\n".join(summary.two_hit)
     assert all(re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", text) for n in names)
-    assert len(text) < 10_000
+    assert len(text) < 10_500
     values = {k: v for k, v in summary.values.items() if "twohit:" in k}
-    ids = [k for k in summary.not_validated if "twohit:" in k]
-    assert len(json.dumps([summary.two_hit, values, ids])) < 20_000
+    labels = {
+        k: x for k, ids in summary.labels.items() if (x := [i for i in ids if "twohit:" in i])
+    }
+    assert len(json.dumps([summary.two_hit, values, labels])) < 21_500
 
 
 def test_comparison_leaves_the_block_out() -> None:
@@ -368,7 +384,9 @@ def test_comparison_leaves_the_block_out() -> None:
 
 def test_claim_with_value_is_kept(tmp_path: Path) -> None:
     turn = _ask(tmp_path, "TP53 is called {twohit:TP53}.")
-    assert turn.claims[0].text == "TP53 is called two hits, likely (not validated)."
+    assert turn.claims[0].text == (
+        "TP53 is called two hits, likely (independent evidence: disagrees (TP53 in TCGA exomes))."
+    )
 
 
 def test_answer_without_a_badge_is_not_labelled(tmp_path: Path) -> None:
@@ -438,7 +456,8 @@ def test_report_claim_links_to_the_check(tmp_path: Path) -> None:
     report = ReportAgent(EgressGate(fake, AuditLog(tmp_path))).generate(results, bundle)
     (item,) = report_document(report, results, bundle).summary
     assert item.markdown() == (
-        f"TP53 is called two hits, likely (not validated). [{td.SECTION_HEADING}]"
+        "TP53 is called two hits, likely (independent evidence: disagrees (TP53 in TCGA exomes)). "
+        f"[{td.SECTION_HEADING}]"
     )
 
 

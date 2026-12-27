@@ -3,7 +3,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+import re
+from collections.abc import Collection, Iterable, Mapping
 from typing import TYPE_CHECKING
 
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
@@ -11,6 +12,7 @@ from onca.validation_status import calculation_label, independent_label
 
 if TYPE_CHECKING:
     from onca.results import AnalysisResults
+    from onca.tools.base import ToolResult
 
 CUSTOM_REASON = "custom settings, which no check covers"
 OUTSIDE_REASON = "input of a kind no check covers"
@@ -74,6 +76,57 @@ def saved_before_labels(results: AnalysisResults) -> bool:
     """Whether an analysis was saved before the two labels existed."""
     ok = [r for r in results.tool_results.values() if r.status is ToolStatus.OK]
     return any(r.labels is None for r in ok)
+
+
+# A result no check covers at all, such as a share of one chromosome.
+NO_CHECK = join_labels("not recorded", "not tested")
+SUPPLIED = "supplied by you"
+_VARIES = "differs by "
+
+
+def varies(by: str) -> str:
+    """The label of a result whose parts carry different ones ("differs by call type")."""
+    return join_labels(f"{_VARIES}{by}", f"{_VARIES}{by}")
+
+
+def is_varied(words: str) -> bool:
+    return words.startswith(f"{_CALCULATED}{_VARIES}")
+
+
+def said_calculated(words: str) -> bool:
+    """Whether a label says that the calculation passed its check."""
+    return words.startswith((f"{_CALCULATED}yes", "validated"))
+
+
+def result_label(r: ToolResult, key: str | None = None) -> str:
+    """The saved label of one tool's result, or of its part ``key`` ("gene_cn.amplification");
+    "" when it was saved before the labels."""
+    if r.labels is None:
+        return ""
+    if len(r.labels) == 1:
+        return r.labels[0]
+    if key is None:
+        return varies("call type" if r.tool_name == "gene_cn" else "measure")
+    if key == "ploidy" and SUPPLIED_PLOIDY in r.labels:
+        return SUPPLIED
+    start = f"{_PARTS.get(r.tool_name, {}).get(key)}: "
+    found = next((x for x in r.labels if x.startswith(start)), None)
+    return NO_LABEL if found is None else found.removeprefix(start)
+
+
+def label_for_model(words: str) -> str:
+    """A label without its years and statistics: the model never writes a number, and Onca puts
+    the full label beside the value. A name that holds a digit ("TP53") stays."""
+    words = re.sub(r"\s(?:19|20)\d\d\b", "", words)
+    return re.sub(r"\s*\([^()]*\b\d[^()]*\)", "", words)
+
+
+def labels_for_model(labels: Mapping[str, str] | Iterable[tuple[str, str]]) -> dict[str, list[str]]:
+    """(id, label) pairs as label -> its ids, so that each label is sent once."""
+    out: dict[str, list[str]] = {}
+    for i, words in labels.items() if isinstance(labels, Mapping) else labels:
+        out.setdefault(label_for_model(words), []).append(i)
+    return out
 
 
 def not_tested(reason: str) -> tuple[str, str]:

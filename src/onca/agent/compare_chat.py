@@ -70,6 +70,7 @@ from onca.agent.reruns import (
     verdict_changes,
 )
 from onca.agent.summaries import (
+    LABEL_PROMPT,
     AnalysisSummary,
     RefStatus,
     Value,
@@ -101,7 +102,7 @@ from onca.compare.output import (
 )
 from onca.compare.tumourset import CompareError, Tumour, TumourSet, load_tumour_set
 from onca.evidence.bundle import write_bundle
-from onca.evidence.explain import margin_kind
+from onca.evidence.explain import margin_kind, saved_label
 from onca.evidence.model import EvidenceBundle
 from onca.evolution.reading import EvolutionReading
 from onca.genome import AUTOSOMES
@@ -110,6 +111,7 @@ from onca.precision import Kind, display, display_difference, kind_of_basis
 from onca.results import AnalysisResults, write_results
 from onca.tools.base import Tool
 from onca.tools.registry import default_tools
+from onca.validation_wording import NO_CHECK, varies
 
 __all__ = [
     "ChatTumour",
@@ -150,8 +152,9 @@ Each tumour's summary has an `evolution` list: timing labels against genome doub
 timing unlike the type ({...evolution.departure.<event>}), events whose timing matches the type
 ({...evolution.tier.<event>}) and events uncommon in the type ({...evolution.prevalence.<event>}).
 Insert each of these slots directly after its own arm or gene name, as in
-"8q ({A:evolution.departure.8q_gain})", say which labels are not validated, and never interpret
-what a difference means for the tumour. Call them timing labels: a claim that uses the word
+"8q ({A:evolution.departure.8q_gain})", say in words when independent evidence has not tested or
+disagrees with a label, and never interpret what
+a difference means for the tumour. Call them timing labels: a claim that uses the word
 evolution is removed in this chat. Never give treatment advice.
 """
 
@@ -448,6 +451,7 @@ class ComparisonSession(ChatSession):
         )
         self.system = (
             CHAT_SYSTEM.replace(EVOLUTION_PROMPT, COMPARE_EVOLUTION)
+            + LABEL_PROMPT
             + COMPARE_SYSTEM
             + ANALYSIS_MARK
             + payload.model_dump_json()
@@ -726,15 +730,30 @@ class ComparisonSession(ChatSession):
         hits = [found.get(i) for i in finding_ids]
         return bool(hits) and all(f is not None and f.validation.validated for f in hits)
 
+    def _labels(self, *sides: tuple[ChatTumour, list[str]]) -> str:
+        """The label the named findings share, that they differ, or "" when any was saved before
+        the labels."""
+        hits = [f for t, ids in sides for f in t.bundle.findings if f.id in ids]
+        found = {saved_label(f) for f in hits}
+        if "" in found:
+            return ""
+        return NO_CHECK if not found else found.pop() if len(found) == 1 else varies("finding")
+
     def _side_values(
         self, prefix: str, t: ChatTumour, finding: str, c: Comparison, side: Side
     ) -> dict[str, str]:
         out: dict[str, str] = {}
         validated = self._validated(t, side.finding_ids)
+        labels = self._labels((t, side.finding_ids))
         p = f"{prefix}{t.key}.{finding}."
         if side.display:
             self.lookups.put(
-                out, p + "value", side.display, name=f"{t.label}: {c.title}", validated=validated
+                out,
+                p + "value",
+                side.display,
+                name=f"{t.label}: {c.title}",
+                validated=validated,
+                labels=labels,
             )
         if side.margin is not None:
             self.lookups.put(
@@ -743,6 +762,7 @@ class ComparisonSession(ChatSession):
                 display(margin_kind(side.margin_units), abs(side.margin)),
                 name=f"{t.label}: {c.title}: margin",
                 validated=validated,
+                labels=labels,
             )
         return out
 
@@ -798,6 +818,7 @@ class ComparisonSession(ChatSession):
             c.title,
             validated,
             self._tools_in([(ta, c.a.finding_ids), (tb, c.b.finding_ids)]),
+            labels=self._labels((ta, c.a.finding_ids), (tb, c.b.finding_ids)),
         )
         # Numbers in Onca's title and reason (positions, overlap shares) leave as slots.
         text: dict[str, str] = {}
@@ -844,8 +865,9 @@ class ComparisonSession(ChatSession):
 
     def _from_values(self, pair: str, vp: ValuePair, ta: ChatTumour, tb: ChatTumour) -> CompareOut:
         validated = self._validated(ta, [vp.key]) and self._validated(tb, [vp.key])
+        labels = self._labels((ta, [vp.key]), (tb, [vp.key]))
         prefix, ref = self.lookups._open(
-            vp.title, validated, self._tools_in([(ta, [vp.key]), (tb, [vp.key])])
+            vp.title, validated, self._tools_in([(ta, [vp.key]), (tb, [vp.key])]), labels=labels
         )
         sides: list[CompareSideOut] = []
         for t, number, shown in ((ta, vp.a, vp.a_display), (tb, vp.b, vp.b_display)):
@@ -857,6 +879,7 @@ class ComparisonSession(ChatSession):
                     shown,
                     name=f"{t.label}: {vp.title}",
                     validated=self._validated(t, [vp.key]),
+                    labels=self._labels((t, [vp.key])),
                 )
             sides.append(CompareSideOut(tumour=t.key, call=None, values=values))
         diff: dict[str, str] = {}
@@ -869,6 +892,7 @@ class ComparisonSession(ChatSession):
                 display_difference(kind, vp.a, vp.b),
                 name=f"{vp.title}: difference",
                 validated=validated,
+                labels=labels,
             )
         out = CompareOut(
             ref=ref,
@@ -977,7 +1001,9 @@ class ComparisonSession(ChatSession):
         self.gate.record_local("chat", f"re-run {name} saved: {run_dir}")
         local.files.append(f"Re-run {name} saved in {run_dir}")
         ref = self.pseudonyms.result_ref(f"run-{name}")
-        self.ref_status[ref] = RefStatus(validated=False, exploratory=True, name=f"Re-run {name}")
+        self.ref_status[ref] = RefStatus(
+            validated=False, labels=NO_CHECK, exploratory=True, name=f"Re-run {name}"
+        )
         shown = self._setting_slots(name, args.settings or [])
         tool_names = [t.name for t in tools]
         on = None if whole_genome else chromosomes

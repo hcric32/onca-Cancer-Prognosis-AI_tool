@@ -19,7 +19,7 @@ from onca.agent.report import (
     report_context,
     report_document,
 )
-from onca.agent.summaries import build_summary
+from onca.agent.summaries import Value, build_summary
 from onca.annotation import gene_panel
 from onca.evidence.model import EvidenceBundle
 from onca.genome import GenomeBuild
@@ -112,8 +112,21 @@ def _panel() -> frozenset[str]:
 
 
 # Onca's deterministic claim labels, written out here on purpose (not imported from grounding):
-# appended after an inserted value or before a claim's final stop. They contain no digits.
-_LABEL = re.compile(r" \((?:exploratory|not validated|exploratory, not validated)\)")
+# appended after an inserted value or before a claim's final stop. The two labels (2026-12-27) are
+# added from the claim's own values, so no other wording in a bracket is excused.
+_LABELS = ("exploratory", "not validated")
+
+
+def _label_pattern(labels: Iterable[str]) -> re.Pattern[str]:
+    words = "|".join(re.escape(x) for x in sorted({*_LABELS, *labels}, key=len, reverse=True))
+    return re.compile(rf" \((?:{words})(?:, (?:{words}))*\)")
+
+
+def _value_labels(value: Value) -> list[str]:
+    """The ways Onca may write a value's label: whole, or only the independent-evidence half."""
+    return [x for x in (value.labels, value.labels.partition("; ")[2]) if x]
+
+
 # Onca's CIN signature naming of a model-written CXN: "CIN signature N (CXN)" on first mention,
 # "CIN signature N" after; a "signature " or "CIN signature " the model wrote before CXN is
 # absorbed. Both sides are reduced to a bare CXN before the rendered text is matched to its draft.
@@ -121,10 +134,10 @@ _CIN_NAME = re.compile(r"\bCIN signature ([0-9]{1,2})(?: \(CX\1\))?(?![0-9])")
 _DRAFT_CIN = re.compile(r"\b(?:(?i:(?:CIN\s+)?signature)\s+)?CX([0-9]{1,2})\b")
 
 
-def _matches(draft: ReportClaim, rendered_text: str) -> bool:
+def _matches(draft: ReportClaim, rendered_text: str, labels: Iterable[str] = ()) -> bool:
     """Whether a rendered text could have come from this draft claim: the draft's literal
     text (outside its slots) appears, in order, in the rendered text, optionally with Onca's
-    own labels (" (not validated)", " (exploratory)") inserted and CIN signatures named.
+    own labels (" (exploratory)", or one of ``labels``) inserted and CIN signatures named.
     Any other extra text fails."""
     # Onca trims spaces before the final stop when it appends a label ("{x} ." renders as
     # "v (not validated)."), so both sides are compared with those spaces removed.
@@ -135,7 +148,7 @@ def _matches(draft: ReportClaim, rendered_text: str) -> bool:
     unnamed = _CIN_NAME.sub(r"CX\1", rendered_text)
     return any(
         re.fullmatch(pattern, _trim_stop(candidate), re.S) is not None
-        for candidate in (unnamed, _LABEL.sub("", unnamed))
+        for candidate in (unnamed, _label_pattern(labels).sub("", unnamed))
     )
 
 
@@ -173,7 +186,7 @@ def digit_provenance(
     report: Report, results: AnalysisResults, entries: Sequence[AuditEntry]
 ) -> list[str]:
     """Rendered claims (texts) with a digit run Onca did not insert. A digit may come only from
-    the display value of a value the claim inserts (a {slot} in its stored draft claim) or
+    the display value or label of a value the claim inserts (a {slot} in its stored draft claim) or
     cites, or from an allowed token (CX signature, arm name, chromosome N, panel gene symbol,
     genome build). A rendered claim that matches no stored draft claim is reported too."""
     draft = _final_draft(report, entries)
@@ -182,6 +195,11 @@ def digit_provenance(
     genes = _panel()
     bad: list[str] = []
     start = 0
+
+    def used(i: int) -> list[Value]:
+        ids = set(_SLOT.findall(drafts[i].text)) | set(drafts[i].citations)
+        return [values[v] for v in ids if v in values]
+
     for claim in report.claims:
         match = next(
             (
@@ -190,7 +208,7 @@ def digit_provenance(
                 if drafts[i].section == claim.section
                 and drafts[i].kind == claim.kind
                 and drafts[i].citations == claim.citations
-                and _matches(drafts[i], claim.text)
+                and _matches(drafts[i], claim.text, [x for v in used(i) for x in _value_labels(v)])
             ),
             None,
         )
@@ -198,8 +216,8 @@ def digit_provenance(
             bad.append(claim.text)
             continue
         start = match + 1
-        ids = set(_SLOT.findall(drafts[match].text)) | set(claim.citations)
-        displays = [values[i].display for i in ids if i in values]
+        # A label's own digits ("kappa 0.529") are Onca's too.
+        displays = [x for v in used(match) for x in (v.display, *_value_labels(v))]
         if unsourced_digits(claim.text, displays, genes):
             bad.append(claim.text)
     return bad

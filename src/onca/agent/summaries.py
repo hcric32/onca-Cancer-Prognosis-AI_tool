@@ -19,6 +19,7 @@ from onca.evolution.display import (
     differs_heading,
     differs_source,
     differs_summary,
+    event_label,
     event_name,
     evolution_line,
     evolution_notes,
@@ -68,6 +69,18 @@ from onca.type_panel_display import (
     panel_rows,
     panel_source,
     panel_unavailable,
+)
+from onca.validation_wording import (
+    NO_CHECK,
+    NO_LABEL,
+    SUPPLIED,
+    label_for_model,
+    label_words,
+    labels_for_model,
+    result_label,
+    short_label,
+    supported,
+    varies,
 )
 
 log = logging.getLogger(__name__)
@@ -173,17 +186,34 @@ DESCRIPTIVE_KEYS = frozenset(
         "aneuploidy.arms_called",
         "cin_signatures.withheld",
         "ploidy.ploidy_source",
+        "ploidy.purity",  # always supplied, never measured by Onca
         "gene_cn.panel_version",
     }
 )
 
 
-class Value(BaseModel):
-    """One displayable value. Kept locally; only ``id -> display`` is sent."""
+class Labelled(BaseModel):
+    """Something that carries the two labels in words (onca.validation_wording); "" when its
+    analysis was saved before them, and its old status is shown instead."""
+
+    validated: bool
+    labels: str = ""
+
+    @property
+    def status(self) -> str:
+        return self.labels or ("validated" if self.validated else "not validated")
+
+    @property
+    def remark(self) -> str:
+        """What running text says beside it; "" when independent evidence agrees."""
+        return "" if supported(self.status) else short_label(self.status)
+
+
+class Value(Labelled):
+    """One displayable value. Kept locally; its display and its label are sent."""
 
     id: str
     display: str
-    validated: bool
     result_id: str
     exploratory: bool = False
     descriptive: bool = False
@@ -191,10 +221,9 @@ class Value(BaseModel):
     tools: tuple[str, ...] = ()  # the tools behind the value, recorded when it is made
 
 
-class RefStatus(BaseModel):
+class RefStatus(Labelled):
     """Labels for a pseudonymous result reference (r1, r2, ...), applied when a claim cites it."""
 
-    validated: bool
     exploratory: bool
     name: str = ""  # a reader's name for the chat's closing line
     tools: tuple[str, ...] = ()  # the tools behind the result, recorded when it is made
@@ -226,7 +255,8 @@ class AnalysisSummary(BaseModel):
     exploratory: bool
     tools: list[ToolSummary]
     values: dict[str, str]
-    not_validated: list[str]
+    # Each label -> the value ids and result references that carry it, numbers left out.
+    labels: dict[str, list[str]]
     # The input-quality verdict line, then the sentence of each check that did not pass.
     quality: list[str] = Field(default_factory=list)
     # The evolution-path line, then its notes (draft, QC) and message.
@@ -313,8 +343,9 @@ def _tool_values(tool: str, data: Mapping[str, Any]) -> list[tuple[str, str]]:
 
 
 def percentile_value(
-    c: ReferenceComparison, id_prefix: str = "", *, exploratory: bool = False
+    c: ReferenceComparison, id_prefix: str = "", *, labels: str = "", exploratory: bool = False
 ) -> Value:
+    """``labels``: those of the measure that is ranked."""
     vid = f"{id_prefix}percentile:{c.cancer_type}:{c.feature}"
     display = (
         f"{percentile_ordinal(c.percentile)} percentile of {c.cancer_type} (n={c.cohort_size})"
@@ -323,6 +354,7 @@ def percentile_value(
         id=vid,
         display=display,
         validated=c.validated,
+        labels=labels,
         result_id=c.source_result_id,
         exploratory=exploratory,
         name=f"{c.feature} percentile ({c.cancer_type})",
@@ -347,6 +379,7 @@ def _panel_values(
             id=vid,
             display=f"{text['value']}, {text['percentile']}",
             validated=row.validated,
+            labels=row.labels or "",
             result_id=row.source_result_id,
             exploratory=exploratory,
             name=f"{text['measure']} {where}",
@@ -412,6 +445,7 @@ def _subclonal_values(
             display=text,
             # The clonal fraction has its own status; the rest follow presence.
             validated=ev.clonal_fraction_validated if key == "clonal_fraction" else ev.validated,
+            labels=(ev.clonal_fraction_labels if key == "clonal_fraction" else ev.labels) or "",
             result_id="",
             exploratory=exploratory,
             name=name,
@@ -429,11 +463,31 @@ def _subclonal_values(
     return [*lines, *cautions(ev), FOOTER]
 
 
+# The rules for the two labels, in the prompts of the chat and the report writer.
+LABEL_PROMPT = """
+Results carry two labels, listed in `labels` (each label, then the value IDs, result references or
+finding IDs it belongs to). "Calculated correctly" says whether Onca was checked to do what its
+method describes. "Independent evidence" says whether evidence that Onca did not start from agrees,
+and names that evidence in brackets.
+- Onca writes the label beside the value or under the answer, so do not copy labels out.
+- Never call a result validated, proven or confirmed. If asked how far a result can be trusted, say
+  in words what its own labels say, and cite the value ID they belong to.
+- "Disagrees" means that Onca's results fell short of a mark set in advance when they were compared
+  with that evidence across many tumours. It does not say which of them is correct, or that
+  this tumour's value is wrong. "Not tested" means that there was no such comparison. "Not recorded"
+  means that no check of the calculation is on record.
+- Neither label is proof about this tumour.
+- A label that reads "validated" or "not validated" comes from an analysis saved before the two
+  labels. It did not mean that independent evidence agreed.
+"""
+
+
 # The rules for the two-hit block, in the prompts of the chat and the report writer.
 TWO_HIT_PROMPT = """
 The <analysis> JSON has a `two_hit` list: for each tumour suppressor in Onca's panel, whether
 both of its copies appear to be hit. Each line gives an answer key (two_hits, likely, possible,
-uncertain, one_hit, no_hit or cant_tell), its validation status, then genes with their evidence.
+uncertain, one_hit, no_hit or cant_tell), what independent evidence says of it (both labels are in
+`labels`), then genes with their evidence.
 - Give an answer only by inserting {twohit:<GENE>} directly after that gene's own name, as in
   "TP53 is called {twohit:TP53}". Never type an answer or its key, and never type
   that both copies are hit or lost, or that a loss is biallelic, unless the same sentence inserts
@@ -450,7 +504,7 @@ uncertain, one_hit, no_hit or cant_tell), its validation status, then genes with
   say so, and call it "that gene" if its name holds a digit.
 - If the list says the check is not available or was not recomputed, say that; never write
   "no hit found". A re-run never repeats the check: its answers are the original analysis's.
-- Never call an answer validated unless its line says "validated". Never say that a listed gene
+- Never call an answer validated, whatever its labels say. Never say that a listed gene
   drove the tumour or caused it.
 - Say "labelled as damaging by ClinVar" only where the gene's line says it; otherwise use that
   line's own words. Write "one parental copy of TP53 is lost", never "TP53 is lost", for a lost
@@ -469,11 +523,11 @@ TWO_HIT_NOT_NAMED = "Every gene checked is named below; a gene not named was not
 TWO_HIT_DETAIL_LEFT_OUT = "evidence is on the analysis page"
 # The page's own sentence names the gene, and a fixed sentence with a digit is not sent.
 TWO_HIT_NARROW = (
-    "Where a line says validated, that covers only a breaking mutation of that gene with one copy "
-    "left, in whole-genome data. It passed its checks on copy number agreed by several programs; "
-    "copy number from a single program was not tested. With one copy left the mutated-copy test "
-    "rarely says no. Validated means the answer fits known patterns, not that both copies are "
-    "proven hit. Say this whenever you call the answer validated."
+    "Where a line says supported in different tumours, that covers only a breaking mutation of "
+    "that gene with one copy left, in whole-genome data. It passed its checks on copy number "
+    "agreed by several programs; copy number from a single program was not tested. With one copy "
+    "left the mutated-copy test rarely says no. The label means that the answer fits known "
+    "patterns, not that both copies are proven hit. Say this whenever you mention that support."
 )
 # Followed by gene names only, never anything about the mutation (agreed with Harry, 2026-12-27).
 TWO_HIT_FILTERED = "A mutation that would have counted was left out by the file's FILTER column, in"
@@ -485,7 +539,8 @@ TWO_HIT_POSSIBLE = (
 TWO_HIT_UNCERTAIN = "uncertain: a second hit depends on a change without a clear label as damaging."
 TWO_HIT_X = (
     "Chromosome X: Onca does not know whether normal cells have one or two copies, so it does not "
-    "judge hits there. An apparent copy loss is not listed; a deletion call is not validated."
+    "judge hits there. An apparent copy loss is not listed; deletion calls "
+    "failed their check against independent evidence."
 )
 # The most lines with evidence, and the most kinds of mutation named for one gene. Past them the
 # genes are still named under their answer, so the text is bounded by the size of the panel.
@@ -550,6 +605,10 @@ def _two_hit_evidence(g: GeneTwoHit) -> str:
     return "; ".join([*([copies] if copies else []), *_mutation_kinds(g.events), *limits])
 
 
+# The status key behind each badged answer, for a count of no genes.
+_COUNT_KEYS = {"two_hits": "gene_cn.deep_deletion", "likely": "two_hit.likely"}
+
+
 def _two_hit_values(
     results: AnalysisResults, values: dict[str, Value], id_prefix: str, exploratory: bool
 ) -> list[str]:
@@ -563,14 +622,16 @@ def _two_hit_values(
     panel = {g.gene for g in gene_panel(results.build)}  # a name from a changed file is not sent
     genes = {g.gene: g for g in block.genes if g.gene in panel}
     statuses: dict[str, list[str]] = {answer: [] for answer in TWO_HIT_WORDS}
+    has_narrow = False
     lines: dict[tuple[str, str], list[str]] = {}  # (answer and status, evidence) -> genes
 
-    def add(key: str, display: str, status: str, name: str) -> None:
+    def add(key: str, display: str, status: str, name: str, *, is_narrow: bool = False) -> None:
         vid = f"{id_prefix}twohit:{key}"
         values[vid] = Value(
             id=vid,
             display=display,
-            validated=status == "validated",
+            validated=is_narrow,
+            labels=status,
             result_id="",
             exploratory=exploratory,
             descriptive=status == "",  # an answer without a badge is not labelled
@@ -582,11 +643,11 @@ def _two_hit_values(
         for shown in group["genes"]:
             if (g := genes.get(shown["gene"])) is None:
                 continue
-            # The chat keeps the old words until its own stage of the label split.
-            status = "validated" if shown["is_supported"] else "not validated"
-            status = status if shown["status"] else ""
+            status, is_narrow = shown["status"], shown["is_supported"]
             statuses[answer].append(status)
-            head = f"{answer}, {status or 'no validation label'}"
+            has_narrow |= is_narrow and answer == "likely"
+            # The short label: `labels` holds both halves, so they are not repeated on each line.
+            head = f"{answer}, {label_for_model(short_label(status)) or 'no label'}"
             if reason is not None:
                 head += f", {_REASONS[reason]}"
             evidence = _two_hit_evidence(g)
@@ -595,11 +656,12 @@ def _two_hit_values(
                 head, evidence = f"{head}, {TWO_HIT_DETAIL_LEFT_OUT}", ""
             lines.setdefault((head, evidence), []).append(g.gene)
             if answer not in ("no_hit", "cant_tell"):
-                add(g.gene, TWO_HIT_WORDS[answer], status, g.gene)
+                add(g.gene, TWO_HIT_WORDS[answer], status, g.gene, is_narrow=is_narrow)
     for answer, found in statuses.items():
         status = ""
         if answer in ("two_hits", "likely"):  # the answers that carry a badge
-            status = "validated" if set(found) == {"validated"} else "not validated"
+            status = varies("gene") if len(set(found)) > 1 else next(iter(found), None)
+            status = label_words(_COUNT_KEYS[answer]) if status is None else status
         name = f"number of genes, {TWO_HIT_WORDS[answer]}"  # type: ignore[index]
         add(f"count:{answer}", display("count", len(found)), status, name)
     notes = [view["prompt"]] if view["prompt"] else []
@@ -610,7 +672,7 @@ def _two_hit_values(
     if unreadable := [g.gene for g in genes.values() if g.unreadable_mutation]:
         notes.append(f"{TWO_HIT_UNREADABLE}: {', '.join(unreadable)}.")
     notes += [TWO_HIT_X] if any(g.reason == "chromosome_x" for g in genes.values()) else []
-    notes += [TWO_HIT_NARROW] if "validated" in statuses["likely"] else []
+    notes += [TWO_HIT_NARROW] if has_narrow else []
     notes += [TWO_HIT_POSSIBLE] if statuses["possible"] else []
     notes += [TWO_HIT_UNCERTAIN] if statuses["uncertain"] else []
     # The page's own fixed sentences, without the one that holds a number and the scope line.
@@ -661,6 +723,20 @@ def value_validated(r: ToolResult, vid: str) -> bool:
     return result_validated(r)
 
 
+def value_labels(r: ToolResult, vid: str) -> str:
+    """The saved labels of one summary value of ``r``: a gene's from its call type, ploidy's from
+    its measure, any other from its tool; "" when saved before the labels."""
+    if r.tool_name == "gene_cn" and vid.startswith("gene_cn.genes."):
+        state = r.data.get("genes", {}).get(vid.split(".")[2], {}).get("state")
+        key = validation_status.GENE_CALL_KEYS.get(str(state))
+        if key is None and r.labels is not None and len(r.labels) > 1:
+            return label_words("gene_cn")  # no gain, loss or other call to check
+        return result_label(r, key)
+    if r.tool_name == "ploidy":
+        return result_label(r, vid if vid == "ploidy.fraction_genome_altered" else "ploidy")
+    return result_label(r)
+
+
 def ref_statuses(
     results: AnalysisResults, pseudonyms: Pseudonyms, *, exploratory: bool = False
 ) -> dict[str, RefStatus]:
@@ -668,6 +744,7 @@ def ref_statuses(
     return {
         pseudonyms.result_ref(r.result_id): RefStatus(
             validated=result_validated(r),
+            labels=result_label(r),
             exploratory=exploratory,
             name=r.title,
             tools=(r.tool_name,),
@@ -684,7 +761,13 @@ class DiffersValue(NamedTuple):
     event_id: str
     display: str
     validated: bool
+    labels: str
     name: str
+
+
+def is_labelled(r: EvolutionReading) -> bool:
+    """Whether the reading was saved with the two labels (or has no event to label)."""
+    return all(e.labels is not None for e in r.events)
 
 
 def differs_values(r: EvolutionReading | None) -> list[DiffersValue]:
@@ -695,9 +778,13 @@ def differs_values(r: EvolutionReading | None) -> list[DiffersValue]:
     if r is None or d is None or r.status != "placed":
         return []
 
-    def validated(event_id: str, kind: str) -> bool:
+    is_new = is_labelled(r)
+
+    def labels(event_id: str, kind: str) -> tuple[bool, str]:
         e = next((e for e in r.events if e.event_id == event_id and e.kind == kind), None)
-        return e is not None and label_validated(e)
+        if e is None:
+            return False, NO_LABEL if is_new else ""
+        return label_validated(e), event_label(e)
 
     def name(event_id: str) -> str:
         return f"Evolution path: {event_name(event_id)} versus TCGA {d.cancer_type}"
@@ -707,7 +794,7 @@ def differs_values(r: EvolutionReading | None) -> list[DiffersValue]:
             "departure",
             x.event_id,
             tier_text(x.fraction, x.ci_low, x.ci_high, x.n_timed, x.type_tier),
-            validated(x.event_id, x.kind),
+            *labels(x.event_id, x.kind),
             name(x.event_id),
         )
         for x in d.timing_unlike
@@ -721,7 +808,7 @@ def differs_values(r: EvolutionReading | None) -> list[DiffersValue]:
                 "tier",
                 event_id,
                 tier_text(p.fraction, p.ci_low, p.ci_high, p.n_timed, p.type_tier),
-                validated(event_id, p.kind),
+                *labels(event_id, p.kind),
                 name(event_id),
             )
         )
@@ -730,7 +817,7 @@ def differs_values(r: EvolutionReading | None) -> list[DiffersValue]:
             "prevalence",
             u.event_id,
             prevalence_text(u, r),
-            validated(u.event_id, u.kind),
+            *labels(u.event_id, u.kind),
             name(u.event_id),
         )
         for u in d.uncommon
@@ -754,6 +841,7 @@ def _evolution_values(
             id=vid,
             display=VS_DOUBLING[e.label],
             validated=label_validated(e),
+            labels=event_label(e),
             result_id="",
             exploratory=exploratory,
             descriptive=False,
@@ -765,6 +853,7 @@ def _evolution_values(
             id=vid,
             display=next_event_display(r, row),
             validated=False,
+            labels=NO_CHECK if is_labelled(r) else "",
             result_id="",
             exploratory=True,
             name=f"Evolution path: next event {row['event']}",
@@ -780,12 +869,21 @@ def _evolution_values(
             id=vid,
             display=dv.display,
             validated=dv.validated,
+            labels=dv.labels,
             result_id="",
             exploratory=exploratory,
             descriptive=False,
             name=dv.name,
         )
     return lines
+
+
+def feature_labels(results: AnalysisResults, feature: str) -> str:
+    """The labels of a reference percentile: those of the measure that is ranked. No check covers
+    the rank of a ploidy the user supplied; the rank itself was not supplied."""
+    r = results.tool_results.get(feature.split(".", 1)[0])
+    words = "" if r is None else value_labels(r, feature)
+    return NO_CHECK if words == SUPPLIED else words
 
 
 def build_summary(
@@ -811,6 +909,7 @@ def build_summary(
                     id=full,
                     display=display,
                     validated=value_validated(r, vid),
+                    labels=value_labels(r, vid),
                     result_id=r.result_id,
                     exploratory=exploratory,
                     descriptive=vid in DESCRIPTIVE_KEYS,
@@ -834,7 +933,9 @@ def build_summary(
             )
         )
     for c in old_reference_comparisons(results):
-        v = percentile_value(c, id_prefix, exploratory=exploratory)
+        v = percentile_value(
+            c, id_prefix, labels=feature_labels(results, c.feature), exploratory=exploratory
+        )
         values[v.id] = v
     type_panel = _panel_values(results, values, id_prefix, exploratory)
     subclonal_block = (
@@ -872,6 +973,9 @@ def build_summary(
                 quality.append(check.sentence)
     evolution = _evolution_values(results, values, id_prefix, exploratory)
     cancer = results.cancer_type
+    refs = ref_statuses(results, pseudonyms)
+    labels = [(k, v.status) for k, v in values.items() if not v.descriptive]
+    labels += [(t.ref, refs[t.ref].status) for t in tools if t.status == ToolStatus.OK.value]
     summary = AnalysisSummary(
         sample=Pseudonyms.SAMPLE,
         cancer_type=cancer if sendable_cancer_type(cancer) else None,
@@ -881,7 +985,7 @@ def build_summary(
         exploratory=exploratory,
         tools=tools,
         values={k: v.display for k, v in values.items()},
-        not_validated=sorted(k for k, v in values.items() if not v.validated),
+        labels=labels_for_model(labels),
         quality=quality,
         evolution=evolution,
         type_panel=type_panel,

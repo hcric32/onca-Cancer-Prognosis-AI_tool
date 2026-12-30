@@ -98,7 +98,7 @@ def test_a_separate_recount_from_segments_and_rows_agrees() -> None:
                 name = key.removeprefix("arm.")
                 mean = total[name] / length[name]
                 state = 1 if mean >= 2.5 else -1 if mean <= 1.5 else 0
-                near = math.isclose(mean, 2.5, abs_tol=1e-6) or math.isclose(mean, 1.5, abs_tol=1e-6)
+                near = any(math.isclose(mean, cut, abs_tol=1e-6) for cut in (1.5, 2.5))
                 assert near or state == int(float(r[key])), (r["case"], name, mean)
                 checked += 1
     assert checked > 1000
@@ -106,7 +106,7 @@ def test_a_separate_recount_from_segments_and_rows_agrees() -> None:
     for ctype in bhc.CHECKED:
         got: dict[tuple[str, int], int] = defaultdict(int)
         for r in rows:
-            fraction, ploidy = values.loc[r["case"], bhc.FRACTION], values.loc[r["case"], bhc.PLOIDY]
+            fraction, ploidy = values.loc[r["case"], [bhc.FRACTION, bhc.PLOIDY]]
             if r["cancer_type"] != ctype or r["wgd"] != "False" or r["qc_verdict"] == "fails":
                 continue
             if 0.45 <= fraction <= 0.55 or not 1.5 <= ploidy <= 2.5:

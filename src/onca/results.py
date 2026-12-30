@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from onca.capability import CapabilityReport
 from onca.evolution.reading import EvolutionReading
 from onca.genome import GenomeBuild
+from onca.how_common import HowCommon
 from onca.qc import QCVerdict
 from onca.reference.manifest import ReferenceManifest
 from onca.subclonal.evidence import SubclonalEvidence
@@ -99,6 +100,13 @@ class AnalysisResults(BaseModel):
             "or when the cancer type is missing or not in the panel (see cancer_type)."
         ),
     )
+    how_common: HowCommon | None = Field(
+        default=None,
+        description=(
+            "How many non-doubled TCGA tumours of the type share each arm change of this tumour, "
+            "or why that is not shown; None for analyses made before it existed"
+        ),
+    )
     subclonal: SubclonalEvidence | None = Field(
         default=None,
         description=(
@@ -129,6 +137,9 @@ class AnalysisResults(BaseModel):
         for a similar code (RCC for ACC), so its numbers are for the wrong cancer."""
         if self.type_panel is not None and self.type_panel.cancer_type != self.cancer_type:
             self.type_panel = None
+        shares = self.how_common
+        if shares is not None and shares.cancer_type not in (None, self.cancer_type):
+            self.how_common = None
         return self
 
     @model_validator(mode="after")

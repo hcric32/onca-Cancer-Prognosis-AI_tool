@@ -34,6 +34,7 @@ from onca.evidence.placement import (
 from onca.evidence.segments import segments_table
 from onca.evidence.sensitivity import add_sensitivity
 from onca.evolution.reading import assess_evolution
+from onca.how_common import compute_how_common, load_not_doubled_arms
 from onca.ingest.annotated import AnnotatedSet
 from onca.ingest.mutations import MutationSet
 from onca.models import TumourProfile
@@ -561,15 +562,23 @@ def run_analysis_with_evidence(
         evolution=assess_evolution(profile, tool_results, normalised_type, qc),
     )
     aneuploidy_ev, gene_ev = collected.get("aneuploidy"), collected.get("gene_cn")
+    arm_rows = aneuploidy_ev.arms if aneuploidy_ev is not None else []
+    try:
+        ploidy_baseline: int | None = ploidy_and_baseline(profile)[1]
+    except InsufficientDataError:
+        ploidy_baseline = None
     results = results.model_copy(
         update={
             "type_panel": compute_type_panel(
                 results,
                 profile,
-                aneuploidy_ev.arms if aneuploidy_ev is not None else [],
+                arm_rows,
                 amplification_count(gene_ev.regions) if gene_ev is not None else None,
                 load_type_panel(),
-            )
+            ),
+            "how_common": compute_how_common(
+                results, arm_rows, ploidy_baseline, load_not_doubled_arms()
+            ),
         }
     )
     snv_rows: list[dict[str, Any]] = []

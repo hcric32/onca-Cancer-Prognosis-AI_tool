@@ -198,6 +198,57 @@
       "title": "ArmBar",
       "type": "object"
     },
+    "ArmShare": {
+      "additionalProperties": false,
+      "description": "One arm change of this tumour, and how many TCGA tumours of the group have it.",
+      "properties": {
+        "arm": {
+          "title": "Arm",
+          "type": "string"
+        },
+        "change": {
+          "enum": [
+            "gain",
+            "loss"
+          ],
+          "title": "Change",
+          "type": "string"
+        },
+        "copies": {
+          "title": "Copies",
+          "type": "number"
+        },
+        "k": {
+          "title": "K",
+          "type": "integer"
+        },
+        "n": {
+          "title": "N",
+          "type": "integer"
+        },
+        "onca_call": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Onca Call"
+        }
+      },
+      "required": [
+        "arm",
+        "change",
+        "copies",
+        "k",
+        "n"
+      ],
+      "title": "ArmShare",
+      "type": "object"
+    },
     "CapabilityItem": {
       "properties": {
         "available": {
@@ -573,6 +624,94 @@
       ],
       "title": "GenomeBuild",
       "type": "string"
+    },
+    "HowCommon": {
+      "additionalProperties": false,
+      "properties": {
+        "absolute_doubled": {
+          "default": 0,
+          "title": "Absolute Doubled",
+          "type": "integer"
+        },
+        "absolute_known": {
+          "default": 0,
+          "title": "Absolute Known",
+          "type": "integer"
+        },
+        "cancer_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cancer Type"
+        },
+        "n": {
+          "default": 0,
+          "title": "N",
+          "type": "integer"
+        },
+        "no_change": {
+          "default": 0,
+          "title": "No Change",
+          "type": "integer"
+        },
+        "not_covered": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Not Covered",
+          "type": "array"
+        },
+        "only_onca_call": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Only Onca Call",
+          "type": "array"
+        },
+        "rows": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ArmShare"
+          },
+          "title": "Rows",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "shown",
+            "no_change",
+            "not_called",
+            "custom",
+            "doubled",
+            "borderline",
+            "qc_failed",
+            "ploidy",
+            "no_type",
+            "small_type",
+            "no_arm"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "version"
+      ],
+      "title": "HowCommon",
+      "type": "object"
     },
     "InputField": {
       "enum": [
@@ -1992,6 +2131,18 @@
       ],
       "default": null,
       "description": "Evolution path reading; None for analyses made before the evolution stage"
+    },
+    "how_common": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HowCommon"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "How many non-doubled TCGA tumours of the type share each arm change of this tumour, or why that is not shown; None for analyses made before it existed"
     },
     "ingest_notes": {
       "description": "Notices about rows ignored while reading the input.",

@@ -71,7 +71,8 @@ def main() -> int:
     if any(t.arms != shipped.types[k].arms for k, t in aggregate(rows).items()):
         print("The saved rows do not give the shipped type panel's arm counts.", file=sys.stderr)
         return 1
-    group = matched_group(rows.merge(doubling_values(), left_on="case", right_index=True, how="left"))
+    rows = rows.merge(doubling_values(), left_on="case", right_index=True, how="left")
+    group = matched_group(rows)
     absolute = pd.read_csv(data_dir() / "validation/absolute_recount.tsv", sep="\t")
     absolute = absolute.drop_duplicates("patient").set_index("patient")["genome_doublings"]
     doublings = group["case"].str[:PATIENT].map(absolute).dropna()

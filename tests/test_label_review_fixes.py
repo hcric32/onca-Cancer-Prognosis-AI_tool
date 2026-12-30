@@ -161,6 +161,20 @@ def test_limits_say_what_the_labels_describe_and_name_every_disagreement() -> No
     assert LABELS_LIMIT not in old  # its results have no such labels
 
 
+def test_limits_of_an_old_analysis_use_todays_clonal_fraction_record() -> None:
+    results, bundle = _busy()
+    old = _subclonal(results)
+    assert old.subclonal is not None
+
+    def named(**kw: object) -> bool:
+        ev_ = old.subclonal.model_copy(update={"clonal_fraction_labels": None, **kw})
+        limits = report_limits(old.model_copy(update={"subclonal": ev_}), bundle)
+        return any("approximate clonal fraction (simulated tumours)" in x for x in limits)
+
+    assert named()
+    assert not named(qc_flags=["low_snv_overlap"])  # outside what the check covered
+
+
 def test_gain_timing_note_gives_the_comparison_that_was_made() -> None:
     for words in ("67% of the 348 gains", "half would match by chance", "GRITIC"):
         assert words in GAIN_TIMING_CAVEAT

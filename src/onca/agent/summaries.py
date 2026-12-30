@@ -197,6 +197,7 @@ DESCRIPTIVE_KEYS = frozenset(
         "cin_signatures.withheld",
         "ploidy.ploidy_source",
         "ploidy.purity",  # always supplied, never measured by Onca
+        "ploidy.autosomal_coverage",  # of the input: no check compared it with anything
         "gene_cn.panel_version",
     }
 )
@@ -491,7 +492,7 @@ How well a result is supported is for Onca to say:
 - `weak` lists the results that independent evidence disagrees with ("disagrees") or has not
   tested ("not tested"), by value ID, result reference or finding ID, with * for every gene
   except those named after it. Do not build an explanation on one of them alone, and do not
-  mention the list.
+  mention the list. A result that is not in `weak` is not therefore supported.
 - You may still use Onca's caveats and failed known-biology checks, as they are worded, where they
   bear on the answer.
 """

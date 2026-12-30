@@ -25,12 +25,19 @@ from onca.agent.summaries import RefStatus, Value
 from onca.agent.support_talk import cut_support, support_words
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
+from onca.two_hit_display import ANSWER_WORDS, NARROW, NARROW_KEY
 from onca.validation_wording import (
     LABELS_SCOPE,
+    MAX_NAMES,
+    NO_BADGE,
+    PREDATES_LABELS,
     RECORD_HEADING,
+    is_old_label,
     is_varied,
+    label_words,
     name_list,
     names_labels,
+    varies,
 )
 
 RULESET_VERSION = "9"
@@ -700,6 +707,17 @@ def _parts(i: str, ctx: GroundingContext) -> dict[str, Value | RefStatus]:
     x = _item(i, ctx)
     if x is None or not is_varied(x.status):
         return {}
+    prefix, count, answer = i.partition("twohit:count:")
+    if count:  # how many genes have an answer: the genes that have it
+        genes = f"{prefix}twohit:"
+        return {
+            vid: v
+            for vid, v in ctx.values.items()
+            if vid.startswith(genes)
+            and not vid.startswith(f"{genes}count:")
+            and v.display == ANSWER_WORDS.get(answer)  # type: ignore[call-overload]
+            and _item(vid, ctx) is not None
+        }
     names = _full_names(i, x, ctx)
     heads = tuple(f"{name}: " for name in names)
     listed: list[str] | None = None
@@ -718,51 +736,18 @@ def _parts(i: str, ctx: GroundingContext) -> dict[str, Value | RefStatus]:
     return out
 
 
-def recorded_ids(ids: Sequence[str], ctx: GroundingContext) -> frozenset[str]:
-    """Every id whose label `support_record` gives for `ids`: those named, the parts of a result,
-    and any other id of the same result and label (a result and its values, a lookup)."""
-    shown: dict[str, Value | RefStatus] = {}
-    out: set[str] = set()
-    for i in ids:
-        if (x := _item(i, ctx)) is not None:
-            out.add(i)
-            shown |= _parts(i, ctx) or {i: x}
-    said = {
-        (x.result_id, x.status, name) for i, x in shown.items() for name in _full_names(i, x, ctx)
-    }
-
-    def is_said(i: str, y: Value | RefStatus) -> bool:
-        is_whole = isinstance(y, RefStatus)
-        # "Differs by measure" adds nothing beside the label of one of its measures.
-        is_loose = is_whole and y.result_id != "" and is_varied(y.status)
-        same = [n for r, s, n in said if r == y.result_id and (s == y.status or is_loose)]
-        return all(
-            any(
-                name == n or name.startswith(f"{n}: ") or (is_whole and n.startswith(f"{name}: "))
-                for n in same
-            )
-            for name in _full_names(i, y, ctx)
-        )
-
-    for i in (*ctx.values, *ctx.ref_status):
-        if (y := _item(i, ctx)) is not None and is_said(i, y):
-            out.add(i)
-    return frozenset(out)
+def _is_unbadged(i: str, ctx: GroundingContext) -> bool:
+    """Whether an id is a two-hit answer that carries no label ("one hit", "possible")."""
+    x = ctx.values.get(i)
+    return x is not None and x.descriptive and "twohit:" in i
 
 
-def support_record(
-    ids: Sequence[str], ctx: GroundingContext, glossary: Sequence[GlossaryEntry]
-) -> list[str]:
-    """Onca's own lines on how well the named results are supported, in the order asked and each
-    once: the full label of each, or of its parts when theirs differ, then what the labels mean.
-    An id that is unknown or carries no label is left out."""
-    lines: list[str] = []
+def _entries(ids: Sequence[str], ctx: GroundingContext) -> list[tuple[str, str, list[str]]]:
+    """What the record says, as (id asked, label, names), each name and label once. A line prints
+    only the first MAX_NAMES of its names."""
+    out: list[tuple[str, str, list[str]]] = []
     said: set[tuple[str, str]] = set()  # (name, label)
-    has_heading = has_labels = False
     for i in dict.fromkeys(ids):
-        if i == LABELS_ENTRY:
-            lines += [e.text for e in glossary if e.id == i]
-            continue
         if (x := _item(i, ctx)) is None:
             continue
         groups: dict[str, list[str]] = {}  # label -> the names that carry it
@@ -773,17 +758,102 @@ def support_record(
         about = " and ".join(ctx.about.get(i, ()))
         groups = groups or {x.status: [f"{about}: {x.name or i}" if about else x.name or i]}
         for label, names in groups.items():
-            names = [n for n in names if (n, label) not in said]
-            if not names:
-                continue
-            said |= {(n, label) for n in names}
+            if names := [n for n in names if (n, label) not in said]:
+                said |= {(n, label) for n in names}
+                out.append((i, label, names))
+    return out
+
+
+def recorded_ids(ids: Sequence[str], ctx: GroundingContext) -> frozenset[str]:
+    """Every id whose label `support_record` really prints for `ids`: those named, the parts of a
+    result, and any other id of the same result and label (a result and its values, a lookup).
+    A gene behind "and N others" is not one, nor is a result with a weak part left unnamed."""
+    printed = {(n, label) for _, label, names in _entries(ids, ctx) for n in names[:MAX_NAMES]}
+    shown: dict[str, Value | RefStatus] = {}
+    for i in ids:
+        if (x := _item(i, ctx)) is None:
+            continue
+        parts = _parts(i, ctx)
+        shown |= {k: p for k, p in parts.items() if (p.name, p.status) in printed}
+        if not parts:
+            shown[i] = x
+    said = {
+        (x.result_id, x.status, name) for i, x in shown.items() for name in _full_names(i, x, ctx)
+    }
+
+    def is_said(i: str, y: Value | RefStatus) -> bool:
+        is_whole = isinstance(y, RefStatus)
+        same = [n for r, s, n in said if r == y.result_id and s == y.status]
+        return all(
+            any(
+                name == n or name.startswith(f"{n}: ") or (is_whole and n.startswith(f"{name}: "))
+                for n in same
+            )
+            for name in _full_names(i, y, ctx)
+        )
+
+    def is_covered(i: str, y: Value | RefStatus) -> bool:
+        """Whether nothing weak in a result is left unsaid. The measures of one result count by
+        label ("differs by measure" adds nothing beside it), its genes each by name."""
+        parts = _parts(i, ctx)
+        if not parts:
+            return is_said(i, y)
+        labels = {s for r, s, _ in said if r == y.result_id}
+        by_label = y.status == varies("measure")
+        return any(is_said(k, p) for k, p in parts.items()) and all(
+            p.status in labels if by_label else is_said(k, p) for k, p in parts.items() if p.remark
+        )
+
+    return frozenset(
+        i
+        for i in (*ctx.values, *ctx.ref_status)
+        if (y := _item(i, ctx)) is not None and is_covered(i, y)
+    )
+
+
+def asked_ids(ids: Sequence[str], ctx: GroundingContext) -> list[str]:
+    """The ids a question about support names, then the values recorded with them: what Onca's
+    other lines (failed checks, the gain-timing caveat) follow besides the claims."""
+    named = [i for i in ids if i in ctx.values or i in ctx.ref_status]
+    return list(dict.fromkeys([*named, *(i for i in ctx.values if i in ctx.recorded)]))
+
+
+def support_record(
+    ids: Sequence[str], ctx: GroundingContext, glossary: Sequence[GlossaryEntry]
+) -> list[str]:
+    """Onca's own lines on how well the named results are supported, in the order asked and each
+    once: the full label of each, or of its parts when theirs differ, then what the labels mean.
+    A two-hit answer without a label is said to have none. Any other id that is unknown or carries
+    no label is left out."""
+    entries: dict[str, list[tuple[str, list[str]]]] = {}
+    for i, label, names in _entries(ids, ctx):
+        entries.setdefault(i, []).append((label, names))
+    lines: list[str] = []
+    has_heading = False
+    for i in dict.fromkeys(ids):
+        if i == LABELS_ENTRY:
+            lines += [e.text for e in glossary if e.id == i]
+            continue
+        found: list[str] = []
+        if _is_unbadged(i, ctx):
+            x = ctx.values[i]
+            found = [f"{name} ({x.display}): {NO_BADGE}" for name in _full_names(i, x, ctx)]
+        for label, names in entries.get(i, []):
             # Parts share the name of their result: it is said once.
             head = names[0].rpartition(": ")[0] + ": "
             if len(names) > 1 and all(n.startswith(head) for n in names):
                 named = head + name_list([n.removeprefix(head) for n in names])
             else:
                 named = name_list(names)
-            lines.append(f"{'' if has_heading else f'{RECORD_HEADING} '}{named}: {label}.")
+            found.append(f"{named}: {label}.")
+        if found and not has_heading:
+            found[0] = f"{RECORD_HEADING} {found[0]}"
             has_heading = True
-            has_labels |= names_labels(label)
-    return [*lines, LABELS_SCOPE] if has_labels else lines
+        lines += found
+        is_narrow = any(label == label_words(NARROW_KEY) for label, _ in entries.get(i, []))
+        if is_narrow and NARROW not in lines:
+            lines.append(NARROW)
+    labels = [label for found_here in entries.values() for label, _ in found_here]
+    lines += [LABELS_SCOPE] if any(names_labels(x) for x in labels) else []
+    lines += [PREDATES_LABELS] if any(is_old_label(x) for x in labels) else []
+    return lines

@@ -37,6 +37,8 @@ LABELS_SCOPE = (
 # Starts the labels the chat prints when a question asks how well a result is supported.
 RECORD_HEADING = "Onca's record."
 MAX_NAMES = 10
+# Said of a two-hit answer that carries neither label.
+NO_BADGE = "this answer carries no label; that does not mean that it passed a check."
 SUPPLIED_PLOIDY = "ploidy was supplied, so neither label applies to it"
 # Tools whose result holds more than one labelled thing: each key as a reader names it.
 _PARTS: dict[str, dict[str, str]] = {

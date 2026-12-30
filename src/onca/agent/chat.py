@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field, replace
@@ -35,6 +35,7 @@ from onca.agent.grounding import (
     GroundingContext,
     RemovedClaim,
     RenderedClaim,
+    asked_ids,
     closing_line,
     fill_slots,
     ground,
@@ -672,22 +673,29 @@ class ChatSession:
         status = self.ref_status.get(cited)
         return status.tools if status is not None else ()
 
-    def _failed_checks_line(self, rendered: list[RenderedClaim], claims: list[Claim]) -> str | None:
+    def _failed_checks_line(
+        self, rendered: list[RenderedClaim], claims: list[Claim], asked: Sequence[str]
+    ) -> str | None:
         """Onca's line naming the failed known-biology checks of every tool the answer cites
-        (citations and slots), so a failure never depends on the model repeating it."""
+        (citations and slots) or whose support was asked about, so a failure never depends on the
+        model repeating it."""
         ids = [i for r in rendered for i in r.citations]
         ids += [slot for c in claims for slot in SLOT.findall(c.text)]
-        tools = dict.fromkeys(t for i in ids for t in self._tools_of(i))
+        tools = dict.fromkeys(t for i in [*ids, *asked] for t in self._tools_of(i))
         return validation_status.failed_checks_line(tools)
 
-    def _evolution_lines(self, rendered: list[RenderedClaim], claims: list[Claim]) -> list[str]:
-        """Onca's own lines for an answer that cites an evolution value or used the evolution
-        tool this turn: the research line, the draft note and the QC note, once each; and the
-        gain-timing caveat once when the answer cites or inserts a timing value of a gain timed
-        before or after doubling: its label, departure or tier, with or without a lookup prefix
-        (never a prevalence, never a loss)."""
+    def _evolution_lines(
+        self, rendered: list[RenderedClaim], claims: list[Claim], asked: Sequence[str]
+    ) -> list[str]:
+        """Onca's own lines for an answer that cites an evolution value, was asked how far to
+        trust one (`asked`), or used the evolution tool this turn: the research line, the draft
+        note and the QC note, once each; and the gain-timing caveat once when the answer cites or
+        inserts, or was asked about, a timing value of a gain timed before or after doubling: its
+        label, departure or tier, with or without a lookup prefix (never a prevalence, never a
+        loss)."""
         ids = [i for r in rendered for i in r.citations]
         ids += [slot for c in claims for slot in SLOT.findall(c.text)]
+        ids += asked
         used, self._evolution_used = self._evolution_used, False
         cited = [i for i in ids if "evolution." in i]
         if not (used or cited):
@@ -904,10 +912,10 @@ class ChatSession:
             kept = [without_support(c)[0] for c in claims if id(c) not in dropped]
             lead, extra = self._frame(rendered, kept)
             closing = support_record(answer.support_of, ctx, self.glossary)
-            closing += [
-                c for c in (closing_line(rendered), self._failed_checks_line(rendered, kept)) if c
-            ] + extra
-            closing += self._evolution_lines(rendered, kept)
+            asked = asked_ids(answer.support_of, ctx)
+            failed = self._failed_checks_line(rendered, kept, asked)
+            closing += [c for c in (closing_line(rendered), failed) if c] + extra
+            closing += self._evolution_lines(rendered, kept, asked)
             if any(mentions_scope(r.claim.text) for r in removed):
                 closing.insert(0, REFUSAL)  # the model's own refusal may have been removed
             return TurnResult(

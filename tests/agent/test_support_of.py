@@ -25,7 +25,7 @@ from onca.agent.model import (
 from onca.cli import app
 from onca.results import AnalysisResults
 from onca.tools.registry import default_tools
-from onca.validation_wording import LABELS_SCOPE, RECORD_HEADING
+from onca.validation_wording import LABELS_SCOPE, PREDATES_LABELS, RECORD_HEADING
 from tests.agent.support import claim, make_results, make_results_and_bundle
 from tests.agent.test_compare_chat import _comparison, _session
 from tests.agent.test_draw import amp6_session, draw
@@ -141,15 +141,14 @@ def test_an_old_analysis_keeps_the_old_word_without_the_scope(tmp_path: Path) ->
     word = session.values["ploidy.ploidy"].status
     assert word in ("validated", "not validated")
     closing = session.ask("Can I trust the ploidy?").closing
-    assert closing == [f"{RECORD_HEADING} {PLOIDY}: ploidy: {word}."]
+    assert closing == [f"{RECORD_HEADING} {PLOIDY}: ploidy: {word}.", PREDATES_LABELS]
 
 
 def test_a_result_of_several_labels_gives_those_of_its_parts(tmp_path: Path) -> None:
     turn = _ask(tmp_path, ["r1", "ploidy.ploidy"], claim("Ploidy is {ploidy.ploidy}.", ["r1"]))
     assert _record(turn) == [
-        f"{RECORD_HEADING} {PLOIDY}: autosomal coverage, ploidy, segment weighted ploidy: "
-        f"{DISAGREES}.",
-        f"{PLOIDY}: fraction genome altered: {RANKS}.",
+        f"{RECORD_HEADING} {PLOIDY}: fraction genome altered: {RANKS}.",
+        f"{PLOIDY}: ploidy, segment weighted ploidy: {DISAGREES}.",
         LABELS_SCOPE,
     ]
     assert "independent evidence" not in turn.claims[0].text

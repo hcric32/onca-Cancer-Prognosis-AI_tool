@@ -118,12 +118,12 @@ def test_ordinary_uses_stay_whole(text: str) -> None:
             "MDM2 has {a} copies.",
             ["The method is not validated."],
         ),
+        # what leans on a cut sentence goes with it, as does one that opens with a pronoun
         (
             "The gene method is not validated. It labels PTEN as deeply deleted.",
-            "It labels PTEN as deeply deleted.",
-            ["The gene method is not validated."],
+            "",
+            ["The gene method is not validated.", "It labels PTEN as deeply deleted."],
         ),
-        # what leans on a cut sentence goes with it
         (
             "wGII {w} is validated. So is ploidy. MDM2 is amplified.",
             "MDM2 is amplified.",

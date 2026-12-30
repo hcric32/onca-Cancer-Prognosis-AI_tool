@@ -1571,17 +1571,28 @@ caller's, so the page, report and chat say that a single caller was not tested. 
   example sentences ("Ploidy 2.67 is confirmed by ABSOLUTE") and removed 3 of 4 true ones. The tests had used
   invented result names, which hid part of this.
 - **Now (Harry, 2026-12-30):** any sentence in which the model describes support is cut, true or not, and the rest of
-  the claim stays. When a question asks how far a result can be trusted, Onca prints its own record of that result:
-  both labels in full, with any limit. Otherwise only the short note on a weakly supported result appears, as before.
+  the claim stays. When a question asks how far a result can be trusted, Onca is designed to print its own record of
+  that result: its labels in full, with any limit. Otherwise only the short note on a weakly supported result appears, as before.
   This replaces the rule of 2026-12-28 (one result per sentence).
 - **The chat is told to answer only the question asked.** It explains the rule, cutoff and sensitivity of a call only when
   the question is about the call.
 - **The model is no longer sent the labels,** only a list of the results that independent evidence disagrees with or has
   not tested. For one test tumour the opening text fell from 199,210 to 154,678 characters.
-- **Measured on 1,839 different claims from earlier paid runs, at no cost:** 145 would be removed whole and 106 would lose a
-  sentence. Nearly all say "validated", which the older prompts asked for; 4 of the sentences cut do not.
+- **Measured on 1,839 different claims from earlier paid runs, at no cost:** 152 would be removed whole and 100 would lose
+  a sentence (145 and 106 before the review fixes below). Nearly all of the sentences cut say "validated", which the
+  older prompts asked for; 15 do not.
 - **Some of Onca's own sentences are reworded or left out in what the model is sent,** so that repeating one does not get it
   cut ("not reliable for" is sent as "not fit for"). The page, figures and report show them as before.
+- **Fixes after the paired review (same day):**
+  - A sentence that opens with "it", "this", "they" or a similar word right after a cut sentence is cut too, because it
+    could be read as being about another result. "So" and "as" count as leaning only before a verb such as "is" or "does".
+  - "Supported by the segment data" and "the evidence here is consistent with a focal amplification" now stay. "Other
+    programs agree", "you can trust", "is accurate", "is correct" and similar are now cut. "e.g." no longer ends a sentence.
+  - The short note is left out only for a result that the printed record names. Genes behind "and N others" keep it.
+  - A two-hit answer without a label gets a record line that says so. The supported TP53 case comes with the page's own
+    limits. A count of genes whose labels differ lists the genes. An old label comes with the line that explains it.
+  - Failed known-biology checks, and Onca's lines on evolution results with the gain-timing caveat, also follow a result
+    that the question asks about, even when every claim is cut. Coverage is no longer in the record or labelled in the chat.
 - **Limits:** a value in the same sentence as a statement of support is cut with it. An unusual phrasing can still pass.
   Whether the model asks for the record at the right time has not been tested with a live model.
 - **Third exception to "old analyses keep old words"** (left out on 2026-12-28): when the tumour has no gain or loss of its

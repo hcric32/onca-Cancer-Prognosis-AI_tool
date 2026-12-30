@@ -110,7 +110,8 @@ evolution line), `src/onca/cli.py`, `src/onca/figures/charts.py` (`type_shade_no
 `src/onca/agent/chat.py` (prompt), `src/onca/data/validation_status.json` (key `how_common`: calculation checked by Task
 1's recount; independent evidence not tested); test `tests/agent/test_how_common_chat.py`.
 
-**Produces:** value IDs `howcommon:<arm>_<gain|loss>`, displayed as "67% (133 of 198, 60-73%)" with no brackets inside brackets.
+**Produces:** value IDs `howcommon:<arm>_<gain|loss>`, displayed as "67%, 133 of 198 tumours, 95% range 60-73%": no
+brackets, because the model often puts its own round a value.
 
 - [ ] **Step 1: failing tests.** Values exist only for the tumour's own changes. "1q ({howcommon:1q_gain})" passes and
   "8q ({howcommon:1q_gain})" is removed. The block sent to the model holds no digits outside values and no sample name. Asked for

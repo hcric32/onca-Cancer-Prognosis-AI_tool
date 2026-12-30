@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from onca.agent.grounding import OVERSTATED, GroundingContext, check_claim, closing_line, ground
+from onca.agent.grounding import closing_line, ground
 from onca.agent.model import text_response, tool_response
 from onca.agent.summaries import RefStatus
 from onca.compare.model import Side
@@ -36,25 +36,7 @@ from tests.figures.test_evolution_map import _comparison as _figure_comparison
 from tests.test_label_review_fixes import _lookups, _mixed, _with_supplied_ploidy
 from tests.test_two_hit_display import _gene, _with
 
-AGREES = "calculated correctly: yes; independent evidence: agrees (ASCAT)"
 DISAGREES = "calculated correctly: yes; independent evidence: disagrees (ABSOLUTE)"
-
-
-# A finding cited by its id is judged by its own label.
-
-
-def _citing_findings(**found: str) -> GroundingContext:
-    ctx = _labelled()
-    return replace(ctx, result_refs=ctx.result_refs | set(found), finding_status=found)
-
-
-def test_a_cited_finding_is_judged_by_its_own_label() -> None:
-    text = "This is supported by independent evidence."
-    assert check_claim(_claim(text, ["f"]), _citing_findings(f=AGREES)) is None
-    assert check_claim(_claim(text, ["f"]), _citing_findings(f=DISAGREES)) == OVERSTATED
-    assert check_claim(_claim("This is validated.", ["f"]), _citing_findings(f="validated")) is None
-    old = _citing_findings(f="not validated")
-    assert check_claim(_claim("This is validated.", ["f"]), old) == OVERSTATED
 
 
 # Two-hit answers in the Limits.

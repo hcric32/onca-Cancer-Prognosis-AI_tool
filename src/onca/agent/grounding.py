@@ -17,11 +17,11 @@ from pydantic import BaseModel, Field
 from onca.agent.consistency import (
     SourceCalls,
     contradiction,
-    label_conflict,
     misplaced_value,
     two_hit_conflict,
 )
 from onca.agent.summaries import RefStatus, Value
+from onca.agent.support_talk import cut_support, support_words
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
 from onca.validation_wording import is_varied
@@ -155,7 +155,7 @@ NO_LINK = "no link to a finding"
 CONTRADICTS = "contradicts the analysis"
 MISPLACED_VALUE = "value beside another item's name"
 TYPED_ANSWER = "two-hit answer not inserted by Onca"
-OVERSTATED = "says more than its labels do"
+OVERSTATED = "Onca states how well a result is supported, not the model"
 LINK_VALUE_PREFIXES = ("typepanel:", "subclonal:", "evolution.", "twohit:")
 REMOVAL_REASONS = frozenset(
     {
@@ -413,21 +413,45 @@ def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None
         return MISPLACED_VALUE, vid
     if (what := contradiction(t, ctx.calls, ctx.gene_symbols, ctx.builds)) is not None:
         return CONTRADICTS, what
-    if (conflict := two_hit_conflict(t, ctx.calls)) is not None:
-        return TYPED_ANSWER if conflict[0] == "typed" else CONTRADICTS, conflict[1]
-    labels = {
-        i: (x.name, x.status) for i, x in _rests_on(claim, t, ctx).items() if not x.unlabelled
-    }
-    found = [(i, ctx.finding_status[i]) for i in claim.citations if i in ctx.finding_status]
-    if (said := label_conflict(t, labels, [*labels.values(), *found])) is not None:
-        return OVERSTATED, said
-    return None
+    return _two_hit_failure(t, ctx)
+
+
+def _two_hit_failure(text: str, ctx: GroundingContext) -> tuple[str, str | None] | None:
+    if (conflict := two_hit_conflict(text, ctx.calls)) is None:
+        return None
+    return TYPED_ANSWER if conflict[0] == "typed" else CONTRADICTS, conflict[1]
+
+
+def without_support(claim: Claim) -> tuple[Claim, list[str]]:
+    """The claim without its sentences about how well a result is supported, which only Onca
+    writes, and those sentences. The claim itself when there are none."""
+    text = claim.text.translate(_TYPOGRAPHIC)
+    stays, gone = cut_support(text)
+    return (claim.model_copy(update={"text": stays}), gone) if gone else (claim, [])
+
+
+def _cut_and_check(
+    claim: Claim, ctx: GroundingContext
+) -> tuple[Claim, list[str], tuple[str, str | None] | None]:
+    """What stays of a claim, the sentences cut from it, and why the whole claim must be removed
+    (as `_check`), or None."""
+    rest, gone = without_support(claim)
+    if not gone:
+        return rest, gone, _check(rest, ctx)
+    is_empty = not rest.text.strip()
+    failed = None if is_empty else _check(rest, ctx)
+    # The two-hit check reads the whole claim too: a cut sentence may name the gene that the next
+    # one speaks of ("Both of its copies ...").
+    failed = failed or _two_hit_failure(claim.text.translate(_TYPOGRAPHIC), ctx)
+    if failed is None and is_empty:
+        failed = OVERSTATED, support_words(gone[0])
+    return rest, gone, failed
 
 
 def check_claim(claim: Claim, ctx: GroundingContext) -> str | None:
     """The reason (fixed Onca text, one of REMOVAL_REASONS) the claim must be removed, or
-    None when it passes every check."""
-    failed = _check(claim, ctx)
+    None when what stays of it, without its sentences about support, passes every check."""
+    failed = _cut_and_check(claim, ctx)[2]
     return None if failed is None else failed[0]
 
 
@@ -590,17 +614,24 @@ def apply_cin_names(
 def ground(
     claims: Sequence[Claim], ctx: GroundingContext, *, name_signatures: bool = True
 ) -> tuple[list[RenderedClaim], list[RemovedClaim]]:
-    """Check and render claims. CIN signatures are named in claim order unless
-    `name_signatures` is False (the report names them in section order instead)."""
+    """Check and render claims, without their sentences about support. CIN signatures are named in
+    claim order unless `name_signatures` is False (the report names them in section order instead).
+
+    A removed entry holds the caller's own claim object only when the whole claim was removed. The
+    sentences cut from a claim that is kept are an entry with a claim of their own."""
     rendered: list[RenderedClaim] = []
     removed: list[RemovedClaim] = []
     for claim in claims:
-        failed = _check(claim, ctx)
-        if failed is None:
-            rendered.append(render_claim(claim, ctx))
-        else:
+        rest, gone, failed = _cut_and_check(claim, ctx)
+        if failed is not None:
             reason, detail = failed
             removed.append(RemovedClaim(claim=claim, reason=reason, detail=detail))
+            continue
+        rendered.append(render_claim(rest, ctx))
+        if gone:
+            cut = claim.model_copy(update={"text": " ".join(gone)})
+            detail = support_words(gone[0])
+            removed.append(RemovedClaim(claim=cut, reason=OVERSTATED, detail=detail))
     return (apply_cin_names(rendered) if name_signatures else rendered), removed
 
 

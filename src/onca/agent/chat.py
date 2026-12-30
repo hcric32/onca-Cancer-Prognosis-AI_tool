@@ -40,6 +40,7 @@ from onca.agent.grounding import (
     ground,
     mentions_scope,
     panel_symbols,
+    without_support,
 )
 from onca.agent.index import build_index
 from onca.agent.lookups import Lookups, ToolInputError
@@ -885,7 +886,7 @@ class ChatSession:
             ]
             rendered, removed = ground(claims, self._context())
             dropped = {id(r.claim) for r in removed}
-            kept = [c for c in claims if id(c) not in dropped]
+            kept = [without_support(c)[0] for c in claims if id(c) not in dropped]
             lead, extra = self._frame(rendered, kept)
             closing = [
                 c for c in (closing_line(rendered), self._failed_checks_line(rendered, kept)) if c

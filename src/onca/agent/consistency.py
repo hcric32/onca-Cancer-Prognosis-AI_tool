@@ -15,7 +15,7 @@ tumour suppressors; it is stricter on purpose, and can remove true sentences.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
 from itertools import zip_longest
@@ -24,7 +24,6 @@ from typing import Literal
 from onca.annotation import gene_panel
 from onca.genome import GenomeBuild
 from onca.results import AnalysisResults
-from onca.validation_wording import is_old_label, is_varied, said_calculated, supported
 
 SLOT_ID = re.compile(r"\{([A-Za-z0-9_.:\-]+)\}")
 _ARM = r"(?:1[0-9]|2[0-2]|[1-9]|X)[pq]"
@@ -599,149 +598,3 @@ def two_hit_conflict(
             if ((named - (inserted & hit)) | carried) & hit:
                 return "contradicts", words
     return None
-
-
-# Statements of support, each with the test a label must pass to back it. "Validated" is the word
-# of analyses saved before the two labels, so their status backs that word and nothing more.
-def _has_new_support(words: str) -> bool:
-    return supported(words) and not is_old_label(words)
-
-
-_SUPPORT: tuple[tuple[re.Pattern[str], Callable[[str], bool]], ...] = (
-    (re.compile(r"(?<![\w-])validated\b(?!\s+(?:settings|parameters))", re.I), supported),
-    (
-        re.compile(
-            r"\bindependent\s+evidence\b[^.;]{0,80}?\b(?:agrees|supports|confirms|backs|"
-            r"(?:is|was)\s+(?:in\s+(?:agreement|line)|consistent))\b|"
-            r"\b(?:agrees?|confirmed|supported|backed)\s+(?:with|by)\s+independent\s+evidence\b|"
-            r"\bindependently\s+(?:confirmed|supported|verified|checked)\b",
-            re.I,
-        ),
-        _has_new_support,
-    ),
-    (
-        re.compile(
-            r"\b(?:calculated|computed)\s+correctly\b|\bcorrectly\s+(?:calculated|computed)\b", re.I
-        ),
-        lambda words: said_calculated(words) and not is_old_label(words),
-    ),
-)
-_VERB = re.compile(r"\b(?:is|are|was|were|has|have|had)\b", re.I)
-# Words that may stand between a "not" and what it denies: "not proven, confirmed or validated".
-# A verb, a new statement or "not only" ends its reach.
-_REACH = (
-    r"(?:\s+(?!(?:is|are|was|were|has|have|had|do|does|and|but|so|which|that|because|while|yet\s+is|"
-    r"in|only|just|merely|simply|doubt\w*|disput\w*|question\w*)\b)[\w~'-]+,?)"
-)
-_DENIED_BEFORE = (
-    re.compile(rf"\b(?:not|never|cannot|\w+n't|neither|nor)\b{_REACH}{{0,6}}\s*['\"]?$", re.I),
-    re.compile(r"\bnor\s+(?:is|are|was|were)\s+[^,;:]{1,60}$", re.I),
-    # "No measure here, including ploidy, is ...", "Neither ploidy nor wGII is ..."
-    re.compile(
-        r"(?:^|[,;:]\s*|\b(?:and|but|while|that|so)\s+)"
-        r"(?:none(?:\s+of\s+(?:these|those|them|the\s+\w+(?:\s+\w+)?))?|"
-        r"no\s+(?:\w+\s+)?(?:measure|result|value|call|finding|number)s?"
-        r"(?:\s+(?:here|shown|listed|above|in\s+this\s+\w+))?|"
-        r"neither\s+(?:(?!\band\b)[^,;:]){1,60}?\s+nor\s+(?:(?!\band\b)[^,;:]){1,60}?)"
-        r"(?:,\s[^,;:]{1,60},)?\s+(?:is|are|was|were|has\s+been|have\s+been|can\s+be)\s+"
-        r"(?:(?:called|yet|currently)\s+)*['\"]?$",
-        re.I,
-    ),
-    # Left open: "whether ploidy is ...", "this does not mean that ploidy is ..."
-    re.compile(r"\b(?:whether|if)\b[^,;:]*$", re.I),
-    re.compile(
-        r"\b(?:not|cannot|\w+n't|no)\s+(?:\w+\s+){0,2}?"
-        r"(?:mean|show|say|prove|imply|claim|proof|proven|evidence|known|established)\s+that\b"
-        r"[^,;:]*$",
-        re.I,
-    ),
-)
-# "calculated correctly: no", "the 'calculated correctly' label is not recorded"
-_DENIED_AFTER = re.compile(
-    r"^['\"]?\s*(?:label\s+)?(?::|(?:is|was|reads|has|says)\b)\s*['\"]?"
-    r"(?:no(?=\s*(?:$|[;,.()'\"]))|not\s+(?:recorded|tested|been|yet|known)\b|differs\b|untested\b)",
-    re.I,
-)
-# A sentence about the words themselves: "'Calculated correctly' means ...". The words are quoted,
-# open the statement or follow "the label".
-_NAMED_BEFORE = re.compile(r"(?:(?:^|[;:])\s*(?:the\s+)?|\b(?:word|term|label)\s+|['\"])$", re.I)
-_MEANS_AFTER = re.compile(
-    r"^['\"]?\s*(?:label\s+)?(?:means?|says?|describes?|refers?|would\s+mean)\b", re.I
-)
-# The measures a sentence or a value's name can name; genes, arms and timing are not told apart.
-_MEASURE_NAMES = {
-    "ploidy": r"(?<![A-Za-z])ploidy\b",
-    "genome altered": r"\bFGA\b|fraction_genome_altered|\bgenome\s+alter|\bgenome\s+is\s+altered",
-    "wGII": r"\bwGII\b",
-    "LOH": r"\bLOH\b|loss\s+of\s+heterozygosity",
-    "doubling": r"\bdoubling\b|\bwgd\b",
-    "aneuploidy": r"\baneuploidy\b",
-    "signatures": r"\bsignatures?\b|\bCX\d|\bcin:",
-}
-_NAMES_MEASURE = {k: re.compile(v, re.I) for k, v in _MEASURE_NAMES.items()}
-
-
-def _measures(text: str) -> frozenset[str]:
-    return frozenset(k for k, p in _NAMES_MEASURE.items() if p.search(text))
-
-
-def label_conflict(
-    text: str, inserted: Mapping[str, tuple[str, str]], cited: Sequence[tuple[str, str]]
-) -> str | None:
-    """Words that claim more support than the labels of what they are said of, or None.
-
-    ``inserted``: the (name, label) of each value the text inserts, by id; ``cited``: those of
-    everything the claim rests on. A sentence that claims support is judged by every result in it:
-    the values it inserts, and the cited ones it names (all cited ones when it names none). All
-    must back the words, so a sentence about two results whose labels differ is removed even when
-    true (Harry, 2026-12-28: one result per sentence), and so is a denial that covers both. A
-    measure that is named but not cited has no label to rest on."""
-    for sentence in _SENTENCE_END.split(text):
-        plain = SLOT_ID.sub("~", sentence)
-        named = _measures(plain)
-        own = [inserted[i] for i in SLOT_ID.findall(sentence) if i in inserted]
-        missing = named - {x for name, _ in own for x in _measures(name)}
-        by_name = [c for c in cited if _measures(c[0]) & missing]
-        items = own + by_name or list(cited)
-        covered = {x for name, _ in items for x in _measures(name)}
-        is_uncovered = bool(named - covered) and all(_measures(name) for name, _ in items)
-        # A result whose parts differ counts only when nothing more exact is there.
-        labels = [w for _, w in items if not is_varied(w)] or [w for _, w in items]
-        for pattern, holds in _SUPPORT:
-            for m in pattern.finditer(plain):
-                if _is_definition(plain, m):
-                    continue
-                if _is_claim_denied(plain, m):
-                    # One denial must not carry an unspoken claim: "..., but ploidy is".
-                    told = labels if own or len(named) > 1 else []
-                    if len({holds(words) for words in told}) > 1:
-                        return m[0]
-                    continue
-                if is_uncovered or not labels or not all(holds(words) for words in labels):
-                    return m[0]
-    return None
-
-
-def _is_definition(plain: str, m: re.Match[str]) -> bool:
-    return (
-        _NAMED_BEFORE.search(plain[: m.start()]) is not None
-        and _MEANS_AFTER.search(plain[m.end() :]) is not None
-    )
-
-
-def _is_claim_denied(plain: str, m: re.Match[str]) -> bool:
-    """Whether the statement ``m`` itself is denied or left open. A "no" or "not" said of
-    something else in the sentence excuses nothing."""
-    before = plain[: m.start()]
-    if m[0].lower().startswith("independent evidence"):
-        # The words open their own statement, so only a "no" beside them denies it.
-        if re.search(r"\bno\s+$", before, re.I) or re.search(r"\b(?:neither|never)\b", m[0], re.I):
-            return True
-        patterns: tuple[re.Pattern[str], ...] = _DENIED_BEFORE[3:]
-    else:
-        patterns = _DENIED_BEFORE
-    for p in patterns:
-        found = p.search(before)
-        if found is not None and len(_VERB.findall(found[0])) <= 1:
-            return True
-    return _DENIED_AFTER.search(plain[m.end() :]) is not None

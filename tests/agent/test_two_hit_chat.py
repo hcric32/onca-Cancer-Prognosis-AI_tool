@@ -23,6 +23,7 @@ from onca.agent.grounding import (
     MISPLACED_VALUE,
     NUMBER_WORDS,
     OUT_OF_SCOPE,
+    OVERSTATED,
     REFUSAL,
     REMOVAL_REASONS,
     TYPED_ANSWER,
@@ -759,13 +760,16 @@ def _deep(state: str, text: str) -> str | None:
 def test_a_deep_deletion_call_supports_its_own_wording(state: str) -> None:
     for text in (
         "CDKN2A has a homozygous deletion, a region where both copies have been lost.",
-        "Both copies of CDKN2A are deleted, but this call is not validated.",
+        "Both copies of CDKN2A are deleted, but this call is not certain.",
         "Biallelic loss of CDKN2A is seen.",
         "Biallelic loss of CDKN2A",
         "CDKN2A is homozygously lost.",
         "Both copies of CDKN2A are gone.",
     ):
         assert _deep(state, text) is None, text
+    # Not a two-hit fault, but Onca alone says how well a call is supported.
+    supported = "Both copies of CDKN2A are deleted, but this call is not validated."
+    assert _deep(state, supported) == OVERSTATED
     assert _deep(state, "Both copies of CDKN2A are not deleted.") == CONTRADICTS
     for text in (
         "Both copies of CDKN2A are hit.",

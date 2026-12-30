@@ -18,6 +18,7 @@
   var errorEl = document.getElementById("chat-error");
   var pending = document.getElementById("chat-pending");
   var pendingBody = document.getElementById("chat-pending-body");
+  var pendingNote = document.getElementById("chat-pending-note");
   var usageEl = document.getElementById("chat-usage");
   var figures = document.getElementById("figures");
   var actions = figures ? JSON.parse(figures.dataset.embedActions || "{}") : false;
@@ -339,6 +340,7 @@
             data.pending_id !== decidedId) {
           if (data.pending_id !== shownId) {
             pendingBody.textContent = JSON.stringify(data.pending, null, 2);
+            pendingNote.textContent = data.pending_note || "";
             shownId = data.pending_id;
           }
           pending.hidden = false;

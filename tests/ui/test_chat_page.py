@@ -107,6 +107,7 @@ def test_a_lost_send_shows_the_request_again() -> None:
     out = play("lost_decision")
     assert out["again"] == {
         "shown": True,
+        "note": "why",
         "error": "Your choice did not reach Onca. Please choose again.",
     }
     assert out["decisions"] == [["/job/j/decide", {"send": "true", "pending_id": "p1"}]] * 2

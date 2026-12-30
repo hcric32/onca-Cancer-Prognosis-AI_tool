@@ -18,6 +18,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from onca.agent.chat import preview_note
 from onca.agent.egress import IMPORTED_FILE
 from onca.config import private_dir
 from onca.errors import InputError, ReferenceDataError
@@ -553,6 +554,7 @@ def job_status(request: Request, job_id: str) -> JSONResponse:
             "redirect": job.redirect if job.state == "done" else None,
             "pending": job.pending,
             "pending_id": job.pending_id,
+            "pending_note": preview_note((job.pending or {}).get("messages")),
             "result": job.result if job.state == "done" else None,
         }
     )

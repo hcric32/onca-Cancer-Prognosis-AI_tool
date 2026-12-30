@@ -130,6 +130,20 @@ REWRITE_NOT_LOGGED = (
     "The audit log could not be written, so a removed claim could not be written again. The rest "
     "of the answer is not affected."
 )
+# Shown with the preview of that request, which comes after the question has been answered.
+REWRITE_PREVIEW = (
+    "Your question has been answered. This second request asks the model to write again only the "
+    "statements that Onca removed because the model wrote a number itself. If you cancel, you get "
+    "the answer without them."
+)
+
+
+def preview_note(messages: object) -> str:
+    """Why a request waiting at preview is sent, when it is not the question itself; else ""."""
+    last = messages[-1].get("content") if isinstance(messages, list) and messages else None
+    return REWRITE_PREVIEW if isinstance(last, str) and last.startswith(REWRITE) else ""
+
+
 # Why a turn has no answer; such a turn is left out of the history (see ChatSession.ask).
 DECLINED = "The model declined to answer this question. It is left out of the rest of this chat."
 CUT_OFF = (

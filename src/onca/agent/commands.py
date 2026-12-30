@@ -11,7 +11,7 @@ import typer
 from pydantic import ValidationError
 
 from onca.agent.audit import AuditEntry, AuditLog, default_audit_dir
-from onca.agent.chat import ChatSession, TurnResult
+from onca.agent.chat import ChatSession, TurnResult, preview_note
 from onca.agent.compare_chat import CompareError, is_comparison, load_chat_comparison
 from onca.agent.egress import EgressBlocked, EgressGate
 from onca.agent.model import AnthropicAdapter, ModelError, ModelRequest
@@ -41,6 +41,8 @@ UNRECORDED = "sent (outcome not recorded)"
 
 def _preview(request: ModelRequest) -> bool:
     typer.echo(json.dumps(request.model_dump(mode="json"), indent=2))
+    if note := preview_note(request.messages):
+        typer.echo(note)
     return typer.confirm("Send this to the model?", default=False)
 
 

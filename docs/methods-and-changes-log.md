@@ -1625,3 +1625,5 @@ caller's, so the page, report and chat say that a single caller was not tested. 
     stays as it was. Claims that are also about treatment or outlook are not asked for again; the refusal is shown.
   - The chat's limit of 400,000 tokens now counts text read from the cache as a tenth, which is its share of the price.
   - The model is told to leave input quality out unless a check failed, no check was run, or the question is about it.
+  - With "Preview each request" on, the second request now says that the question has been answered, what the request is for
+    and that cancelling keeps the answer. The command line says the same.

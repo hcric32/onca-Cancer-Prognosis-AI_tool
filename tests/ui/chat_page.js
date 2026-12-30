@@ -26,7 +26,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function page(serve, { kind = "analysis", saved = null, form = null } = {}) {
   const ids = {};
   ["", "-form", "-text", "-ask", "-preview", "-notes", "-log", "-status", "-error", "-pending",
-    "-pending-body", "-usage", "-send", "-cancel"].forEach((s) => { ids["chat" + s] = new El("div"); });
+    "-pending-body", "-pending-note", "-usage", "-send", "-cancel"].forEach((s) => { ids["chat" + s] = new El("div"); });
   ids.chat.dataset = { kind, name: "n" };
   ids["chat-pending"].hidden = ids["chat-status"].hidden = ids["chat-error"].hidden = true;
   const store = saved ? { ["onca-chat:" + kind + ":n"]: saved } : {};
@@ -178,13 +178,13 @@ const scenarios = {
       if (url.endsWith("/decide") && !lost) { lost = true; return null; }
       if (url.endsWith("/decide")) return { body: { ok: true } };
       return url.startsWith("/job/")
-        ? { body: { state: "waiting", pending: { model: "m" }, pending_id: "p1", elapsed_s: 1 } } : usage;
+        ? { body: { state: "waiting", pending: { model: "m" }, pending_id: "p1", pending_note: "why", elapsed_s: 1 } } : usage;
     });
     p.ask("first");
     await wait(50);
     p.el("send").fire("click");
     await wait(100);
-    const again = { shown: !p.el("pending").hidden, error: p.el("error").textContent };
+    const again = { shown: !p.el("pending").hidden, note: p.el("pending-note").textContent, error: p.el("error").textContent };
     p.el("send").fire("click");
     await wait(100);
     return { again, decisions: p.calls.filter(([url]) => url.endsWith("/decide")),

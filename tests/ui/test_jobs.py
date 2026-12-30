@@ -110,6 +110,7 @@ def test_waiting_state_is_visible_over_http(ui_client: TestClient) -> None:
         "redirect",
         "pending",
         "pending_id",
+        "pending_note",
         "result",
     }
     job.decide(True)

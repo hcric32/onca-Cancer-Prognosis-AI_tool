@@ -16,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from onca.agent.audit import AuditLog
+from onca.agent.chat import REWRITE_PREVIEW
 from onca.agent.commands import print_turn
 from onca.agent.egress import EgressGate
 from onca.agent.model import (
@@ -201,6 +202,31 @@ def test_preview_waits_then_send(
     done = poll(ui_client, job, {"done", "failed"})
     assert done["state"] == "done" and done["result"]["claims"]
     assert len(fake.requests) == 1
+
+
+def test_preview_says_why_a_second_request_follows_the_answer(
+    ui_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_analysis(tmp_path)
+    kept = claim("Ploidy is {ploidy.ploidy}.", ["r1"])
+    cut = claim("Two genes tie.", ["r1"])
+    use_fake(monkeypatch, [text_response(answer_json(kept, cut))])
+    chat, _ = open_chat(ui_client, preview=True)
+    job = ask(ui_client, chat, "What is the ploidy?")
+    first = poll(ui_client, job, {"waiting", "done", "failed"})
+    assert first["pending_note"] == ""  # the question itself
+    url = f"/job/{job}/decide"
+    ui_client.post(url, data={"send": "true", "pending_id": first["pending_id"]})
+    second = first
+    for _ in range(200):
+        second = poll(ui_client, job, {"waiting", "done", "failed"})
+        if second["pending_id"] not in (None, first["pending_id"]):
+            break
+        time.sleep(0.05)
+    assert second["pending_note"] == REWRITE_PREVIEW
+    ui_client.post(url, data={"send": "false", "pending_id": second["pending_id"]})
+    done = poll(ui_client, job, {"done", "failed"})
+    assert len(done["result"]["claims"]) == 1 and not done["result"].get("problem")
 
 
 def test_preview_cancel_sends_nothing(

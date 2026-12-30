@@ -184,6 +184,7 @@ def test_ref_statuses_follow_tool_validation_and_exploratory(
         exploratory=False,
         name=results.tool_results["ploidy"].title,
         tools=("ploidy",),
+        result_id=results.tool_results["ploidy"].result_id,
     )
     assert status[refs["wgii"]] == RefStatus(
         validated=False,
@@ -191,6 +192,7 @@ def test_ref_statuses_follow_tool_validation_and_exploratory(
         exploratory=False,
         name=results.tool_results["wgii"].title,
         tools=("wgii",),
+        result_id=results.tool_results["wgii"].result_id,
     )
     assert all(not s.exploratory for s in status.values())
     again = ref_statuses(results, p, exploratory=True)

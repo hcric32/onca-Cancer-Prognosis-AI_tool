@@ -24,6 +24,7 @@ from onca.evolution.reading import EvolutionReading
 from tests.compare.helpers import analysed
 
 PARAMS = {"compare.region_overlap": 0.5}
+OLD_ONLY = "(only events marked validated when the analysis was saved)"
 
 
 def _event(event_id: str, kind: str, label: str, counts: bool = True) -> PathEvent:
@@ -79,7 +80,7 @@ B_READ = _reading(
 
 def test_two_placed_tumours_give_lines_and_gained(tmp_path: Path) -> None:
     assert (
-        "(1 of its 2 events has timing marked validated when the analysis was saved and counts)"
+        "(1 of its 2 events counts: its timing was marked validated when the analysis was saved)"
         in evolution_line(A_READ)
     )
     a, b = _tumours(tmp_path, A_READ, B_READ)
@@ -91,19 +92,19 @@ def test_two_placed_tumours_give_lines_and_gained(tmp_path: Path) -> None:
         "B: " + evolution_line(B_READ),
         f"B: Note: {DRIVERS_NOTE}",
         f"B: {DIFFERS_UNAVAILABLE}",
-        "Events that count in B and not in A: 9p LOH, MYC amplification",
+        f"In B and not in A {OLD_ONLY}: 9p LOH, MYC amplification",
         "Shared timed events: 17p loss before doubling (A, B); "
         "8q gain after doubling (A, B) (not validated)",
         "Shared departures: none",
         RESEARCH_LINE,
     ]
-    assert "Events that count in B and not in A: 9p LOH, MYC amplification" in summary_text(cf)
+    assert f"In B and not in A {OLD_ONLY}: 9p LOH, MYC amplification" in summary_text(cf)
 
 
 def test_gained_none_when_nothing_new(tmp_path: Path) -> None:
     a, b = _tumours(tmp_path, B_READ, A_READ)
     cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
-    assert "Events that count in B and not in A: none" in cf.evolution
+    assert f"In B and not in A {OLD_ONLY}: none" in cf.evolution
 
 
 def test_gained_says_nothing_counted_when_later_tumour_has_no_counted_events(
@@ -113,7 +114,7 @@ def test_gained_says_nothing_counted_when_later_tumour_has_no_counted_events(
     a, b = _tumours(tmp_path, A_READ, uncounted)
     cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
     assert _gained(cf.evolution) == [
-        "Events that count in B and not in A: not assessed (no event in B counts)"
+        f"In B and not in A {OLD_ONLY}: not assessed (B has no such event)"
     ]
 
 
@@ -121,7 +122,8 @@ def test_pre_stage_tumour_says_not_run_and_has_no_gained(tmp_path: Path) -> None
     a, b = _tumours(tmp_path, A_READ, None)
     cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
     assert f"B: Evolution path: {NOT_RUN_TEXT}" in cf.evolution
-    assert not any(x.startswith("Events that count in ") for x in cf.evolution)
+    pairs = ("In A and not", "In B and not", "In C and not")
+    assert not any(x.startswith(pairs) for x in cf.evolution)
     assert cf.evolution[-1] == RESEARCH_LINE
     a, b = _tumours(tmp_path, None, None)
     cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
@@ -135,7 +137,7 @@ def test_no_baseline_omits_gained(tmp_path: Path) -> None:
     a, b = _tumours(tmp_path, A_READ, B_READ)
     cf = build_comparison(TumourSet((a, b), None, True), PARAMS)
     assert len(cf.evolution) == 9 and not any(
-        x.startswith("Events that count in ") for x in cf.evolution
+        x.startswith(("In A and not", "In B and not", "In C and not")) for x in cf.evolution
     )
 
 
@@ -153,7 +155,7 @@ def test_old_comparison_without_evolution_loads(tmp_path: Path) -> None:
 
 
 def _gained(lines: list[str]) -> list[str]:
-    return [x for x in lines if x.startswith("Events that count in ")]
+    return [x for x in lines if x.startswith(("In A and not", "In B and not", "In C and not"))]
 
 
 def test_unrelated_tumours_have_no_gained_line(tmp_path: Path) -> None:
@@ -184,18 +186,14 @@ def test_event_ambiguous_in_baseline_is_not_gained(tmp_path: Path) -> None:
     base = _reading(_event("9p_loh", "loh", "ambiguous", False))
     a, b = _tumours(tmp_path, base, B_READ)
     cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
-    assert _gained(cf.evolution) == [
-        "Events that count in B and not in A: 17p loss, MYC amplification"
-    ]
+    assert _gained(cf.evolution) == [f"In B and not in A {OLD_ONLY}: 17p loss, MYC amplification"]
 
 
 def test_labels_only_readings_get_a_gained_line(tmp_path: Path) -> None:
     lo = {"status": "labels_only", "message": "Cancer-type path not available."}
     a, b = _tumours(tmp_path, A_READ.model_copy(update=lo), B_READ.model_copy(update=lo))
     cf = build_comparison(TumourSet((a, b), "A", True), PARAMS)
-    assert _gained(cf.evolution) == [
-        "Events that count in B and not in A: 9p LOH, MYC amplification"
-    ]
+    assert _gained(cf.evolution) == [f"In B and not in A {OLD_ONLY}: 9p LOH, MYC amplification"]
 
 
 def test_three_tumours_name_each_branch(tmp_path: Path) -> None:
@@ -207,8 +205,8 @@ def test_three_tumours_name_each_branch(tmp_path: Path) -> None:
     )
     cf = build_comparison(TumourSet(tumours, "A", True), PARAMS)
     assert _gained(cf.evolution) == [
-        "Events that count in B and not in A: 9p LOH, MYC amplification",
-        "Events that count in C and not in A: 1q gain",
+        f"In B and not in A {OLD_ONLY}: 9p LOH, MYC amplification",
+        f"In C and not in A {OLD_ONLY}: 1q gain",
     ]
 
 

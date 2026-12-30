@@ -23,7 +23,7 @@ from onca.type_panel import (
     arm_state,
     percentile_with_range,
 )
-from onca.validation_wording import label_words, rank_label
+from onca.validation_wording import NO_CHECK, SUPPLIED_PLOIDY, label_words, rank_label
 
 if TYPE_CHECKING:
     from onca.results import AnalysisResults
@@ -108,6 +108,21 @@ def _labels(measure: str, result: ToolResult | None) -> str:
         partly_rounded=result is not None and partly_rounded(result.summary),
     )
     return rank_label(words) if measure.startswith(CIN) else words
+
+
+def reference_label(results: AnalysisResults, feature: str) -> str:
+    """The two labels of a reference percentile, for display; "" when saved before them. No check
+    covers the rank of a ploidy the user supplied."""
+    from onca.analysis import CUSTOM_PARAMS_FLAG  # local: onca.analysis imports this module
+
+    r = results.tool_results.get(_tool_for(feature))
+    if r is None or r.labels is None:
+        return ""
+    if CUSTOM_PARAMS_FLAG in r.qc_flags:
+        return r.labels[0]
+    if feature == "ploidy.ploidy" and SUPPLIED_PLOIDY in "; ".join(r.labels):
+        return NO_CHECK
+    return _labels(feature, r)
 
 
 def _badge(measure: str, result: ToolResult | None) -> tuple[bool, str | None]:

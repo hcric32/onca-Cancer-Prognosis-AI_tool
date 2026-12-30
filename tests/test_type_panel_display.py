@@ -5,7 +5,7 @@ import pytest
 from onca import validation_status
 from onca.agent.report import Report, deterministic_caveats, render_markdown
 from onca.results import ReferenceComparison
-from onca.type_panel_compute import PanelRow, TypePanel
+from onca.type_panel_compute import PanelRow, TypePanel, reference_label
 from onca.type_panel_display import (
     NOT_AVAILABLE_OLD,
     PANEL_QC_NOTE,
@@ -21,6 +21,7 @@ from onca.type_panel_display import (
     panel_source,
     panel_unavailable,
 )
+from onca.validation_wording import supported
 from tests.helpers import any_bundle, busy_profile
 from tests.test_type_panel_compute import _compute, _run
 
@@ -256,7 +257,19 @@ def test_report_omits_old_reference_lines_when_panel_present(results):
     with_panel = results.model_copy(update={"reference_comparisons": [_comparison(covered)]})
     assert unvalidated_old not in deterministic_caveats(with_panel)
     old = with_panel.model_copy(update={"type_panel": None})
-    assert unvalidated_old in deterministic_caveats(old)
+    new_words = "Independent evidence has not confirmed every measure given a reference percentile"
+    assert any(x.startswith(new_words) for x in deterministic_caveats(old)) == (
+        not supported(reference_label(results, covered))
+    )
+    tools = {k: r.model_copy(update={"labels": None}) for k, r in results.tool_results.items()}
+    before = old.model_copy(update={"tool_results": tools})
+    assert unvalidated_old in deterministic_caveats(before)
+    # The report lists the percentiles only when the type has no packaged panel to run again for.
+    untyped = {"cancer_type": None}
+    [line] = [x for x in panel_markdown(before.model_copy(update=untyped)) if covered in x]
+    assert "(not validated)" in line
+    [line] = [x for x in panel_markdown(old.model_copy(update=untyped)) if covered in x]
+    assert "(not validated)" not in line
 
 
 def test_report_shows_panel_section(results):
@@ -292,7 +305,8 @@ def test_doubled_tumour_without_a_departures_count_says_why():
     tp = _tp(departures=None, departures_missing="no_validated_label")
     why = (
         "not counted, "
-        "because no arm event of this tumour has timing that passed an independent check"
+        "because no arm event of this tumour has timing marked validated when the analysis was "
+        "saved"
     )
     assert departures_line(tp) == f"Departures from the type's path: {why}"
     assert departures_value(tp) == why

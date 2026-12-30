@@ -24,6 +24,7 @@ from tests.evolution.helpers import patch_luad_path
 from tests.evolution.test_display import _ev, placed
 from tests.evolution.test_display_departures import _dep
 from tests.evolution.test_reading import doubled_with_17p_loss
+from tests.evolution_helpers import labelled
 from tests.figures.helpers import written
 
 OPTS = resolve_options({}, {})
@@ -226,24 +227,25 @@ def test_map_marks_timing_not_validated() -> None:
     assert _row(rows, "17p")["validated"] is False  # loss timing is not validated
     assert _row(rows, "2q")["validated"] is False  # gain in an untested allele state
     tips = _tooltips(C.evolution_map_chart(_tables(_stad()), OPTS).to_dict())
-    assert (
-        "no independent check passed" in tips["17p"] and "no independent check passed" in tips["2q"]
-    )
-    assert (
-        "no independent check passed" not in tips["8q"]
-        and "no independent check passed" not in tips["7p"]
-    )
+    assert C.OLD_WEAK_TIMING in tips["17p"] and C.OLD_WEAK_TIMING in tips["2q"]
+    assert C.OLD_WEAK_TIMING not in tips["8q"] and C.OLD_WEAK_TIMING not in tips["7p"]
     assert "copy-neutral LOH" in tips["9p"] and "LOH" not in tips["3p"]
     notes = {line.split(" ")[0]: line for line in C.map_note_lines(_stad())}
-    assert (
-        "no independent check passed" in notes["17p"]
-        and "no independent check passed" in notes["2q"]
-    )
-    assert (
-        "no independent check passed" not in notes["8q"]
-        and "no independent check passed" not in notes["7p"]
-    )
+    assert C.OLD_WEAK_TIMING in notes["17p"] and C.OLD_WEAK_TIMING in notes["2q"]
+    assert C.OLD_WEAK_TIMING not in notes["8q"] and C.OLD_WEAK_TIMING not in notes["7p"]
     assert "Copy-neutral LOH on: 9p" in C.map_note_lines(_stad())
+
+
+def test_map_words_for_weak_timing_follow_the_age_of_the_reading() -> None:
+    new = _stad(events=[labelled(e) for e in _stad().events])
+    for r, said, unsaid in (
+        (_stad(), C.OLD_WEAK_TIMING, C.WEAK_TIMING),
+        (new, C.WEAK_TIMING, C.OLD_WEAK_TIMING),
+    ):
+        tip = _tooltips(C.evolution_map_chart(_tables(r), OPTS).to_dict())["17p"]
+        note = next(x for x in C.map_note_lines(r) if x.startswith("17p"))
+        for text in (tip, note):
+            assert said in text and unsaid not in text
 
 
 def test_gained_arm_with_loh_has_no_copy_neutral_marker() -> None:
@@ -346,5 +348,5 @@ def test_map_says_the_types_gain_timing_is_not_validated(monkeypatch: pytest.Mon
     for validated in (False, True):
         monkeypatch.setattr(C, "feature_validated", lambda key, v=validated: v)
         assert (
-            "The type's gain timing passed no independent check" in C.map_caption(d)
+            "No passed independent check covers the type's gain timing" in C.map_caption(d)
         ) is not validated

@@ -27,7 +27,7 @@ from onca.validation_wording import NO_CHECK, NO_RESULT, is_old_label, label_wor
 from tests.agent.test_compare_chat import _comparison, _session
 from tests.evidence.test_two_labels import _as_saved_before, _busy
 from tests.evolution.test_display import placed
-from tests.evolution_helpers import ev
+from tests.evolution_helpers import ev, labelled
 
 
 def _lookups() -> Lookups:
@@ -133,7 +133,7 @@ def test_rank_of_a_signature_is_not_called_calculated_correctly() -> None:
     exact = results.model_copy(update={"tool_results": tools})
     assert feature_labels(exact, "cin_signatures.CX1") == NO_CHECK
     row = panel_labels("cin_signatures.CX1", unrounded)
-    assert not said_calculated(row) and "activity yes, rank not recorded" in row
+    assert not said_calculated(row) and "for its rank among TCGA tumours, not recorded" in row
     # A failed check still says so, and other measures keep their own label.
     assert "calculated correctly: no (" in panel_labels("cin_signatures.CX1", whole)
     assert said_calculated(panel_labels("loh.loh_fraction", results.tool_results["loh"]))
@@ -154,7 +154,7 @@ def test_limits_say_what_the_labels_describe_and_name_every_disagreement() -> No
     results, bundle = _busy()
     limits = report_limits(_subclonal(results), bundle)
     assert limits[0] == LABELS_LIMIT and "not a check of this tumour" in LABELS_LIMIT
-    line = next(x for x in limits if x.startswith("Across many tumours"))
+    line = next(x for x in limits if x.startswith("Compared with independent evidence"))
     assert "approximate clonal fraction (simulated tumours)" in line
     assert not any("clonal fraction" in x for x in report_limits(results, bundle))
     old = report_limits(*_as_saved_before(results, bundle))
@@ -162,18 +162,19 @@ def test_limits_say_what_the_labels_describe_and_name_every_disagreement() -> No
 
 
 def test_gain_timing_note_gives_the_comparison_that_was_made() -> None:
-    assert "67% of 348 gains" in GAIN_TIMING_CAVEAT and "GRITIC" in GAIN_TIMING_CAVEAT
+    for words in ("67% of the 348 gains", "half would match by chance", "GRITIC"):
+        assert words in GAIN_TIMING_CAVEAT
     assert "not been tested" not in GAIN_TIMING_CAVEAT
 
 
 def test_gain_marked_validated_when_saved_is_not_said_to_have_passed() -> None:
     old = placed(events=[ev("8q_gain", counts=True).model_copy(update={"labels": None})])
-    assert "timing marked validated when the analysis was saved" in evolution_line(old)
+    assert "timing was marked validated when the analysis was saved" in evolution_line(old)
     assert "independent check" not in evolution_line(old)
     assert GAIN_LOST_MARK in table_notes(old)
-    new = placed(events=[ev("8q_gain", counts=False)])
+    new = placed(events=[labelled(ev("8q_gain", counts=False))])
     assert "none" in evolution_line(new) or "does not have" in evolution_line(new)
-    assert "timing that passed an independent check" in evolution_line(new)
+    assert "timing of a kind that has passed an independent check" in evolution_line(new)
     assert GAIN_LOST_MARK not in table_notes(new)
 
 

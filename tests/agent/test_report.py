@@ -72,7 +72,7 @@ def _pair(
     return make_results_and_bundle(label, with_reference, cancer_type)
 
 
-RESTS_ON = "rests on calls whose checks failed, fell short or do not exist"
+RESTS_ON = "rests on calls not marked validated when this analysis was saved"
 
 
 def agent(tmp_path: Path, *responses: str) -> tuple[ReportAgent, FakeModel]:
@@ -849,15 +849,16 @@ def test_departures_value_has_no_brackets() -> None:
     r = tp.model_copy(update={"departures": 0})
     assert (
         departures_value(r)
-        == "0, counting only events with timing that passed an independent check"
+        == "0, counting only events with timing of a kind that has passed an independent check"
     )
     assert departures_line(r).endswith(
-        "0 (counting only events with timing that passed an independent check; no percentile)"
+        "0 (counting only events with timing of a kind that has passed an independent check; "
+        "no percentile)"
     )
     _, values = build_summary(results.model_copy(update={"type_panel": r}), Pseudonyms())
     assert (
         values["typepanel:departures"].display
-        == "0, counting only events with timing that passed an independent check"
+        == "0, counting only events with timing of a kind that has passed an independent check"
     )
 
 
@@ -1019,7 +1020,7 @@ def test_limits_name_the_unvalidated_gene_call_types_not_the_whole_tool() -> Non
     assert feature_method_validated(GENE_CALL_KEYS["amplification"])
     assert not feature_method_validated(GENE_CALL_KEYS["gain"])
     assert "gene gain and loss calls" in line and "deep-deletion" not in line
-    disagrees = next(x for x in report_limits(results, bundle) if x.startswith("Across many"))
+    disagrees = next(x for x in report_limits(results, bundle) if x.startswith("Compared with"))
     assert "deep-deletion calls (GISTIC), amplified regions (ABSOLUTE)" in disagrees
     assert "amplification" not in line
     # every gene finding the line leaves out has a validated method, and vice versa

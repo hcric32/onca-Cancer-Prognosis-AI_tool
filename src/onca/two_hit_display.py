@@ -205,7 +205,8 @@ def answer_status(gene: GeneTwoHit, assay: str, *, outside: bool = False) -> str
 
 def answer_labels(gene: GeneTwoHit, assay: str, *, outside: bool = False) -> str:
     """The answer's two labels; "" for answers that carry none. Worked out when shown, as the
-    status always was, so an older analysis reads the same as a new one."""
+    status always was, so an older analysis reads the same as a new one: an exception to "old
+    words in old analyses" that Harry approved (2026-12-28)."""
     status = answer_status(gene, assay, outside=outside)
     if not status:
         return ""
@@ -229,7 +230,8 @@ def two_hit_disagreements(results: AnalysisResults) -> list[str]:
         if g.answer == "likely"
         and (source := disagreeing_sources(answer_labels(g, block.assay, outside=outside)))
     }
-    return [f'"two hits, likely" answers ({"; ".join(sorted(found))})'] if found else []
+    named = "; ".join(f"tested on {x}" if x.startswith("TP53") else x for x in sorted(found))
+    return [f'"two hits, likely" answers ({named})'] if found else []
 
 
 def _low_overlap(results: AnalysisResults) -> bool:

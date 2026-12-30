@@ -415,9 +415,11 @@ def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None
         return CONTRADICTS, what
     if (conflict := two_hit_conflict(t, ctx.calls)) is not None:
         return TYPED_ANSWER if conflict[0] == "typed" else CONTRADICTS, conflict[1]
-    labels = {i: x.status for i, x in _rests_on(claim, t, ctx).items() if not x.unlabelled}
-    cited = [*labels.values(), *(ctx.finding_status.get(i, "") for i in claim.citations)]
-    if (said := label_conflict(t, labels, [words for words in cited if words])) is not None:
+    labels = {
+        i: (x.name, x.status) for i, x in _rests_on(claim, t, ctx).items() if not x.unlabelled
+    }
+    found = [(i, ctx.finding_status[i]) for i in claim.citations if i in ctx.finding_status]
+    if (said := label_conflict(t, labels, [*labels.values(), *found])) is not None:
         return OVERSTATED, said
     return None
 
@@ -478,12 +480,13 @@ def render_claim(claim: Claim, ctx: GroundingContext) -> RenderedClaim:
     if ctx.labels == "closing_line":
         rests_on = _rests_on(claim, text, ctx)
         remarked = {i: x for i, x in rests_on.items() if x.remark}
-        exact = {t for x in rests_on.values() if not is_varied(x.status) for t in x.tools}
+        # Results with one measure's own remark in the claim, by local id.
+        exact = {x.result_id for x in remarked.values() if x.result_id and not is_varied(x.status)}
         values = [i for i in remarked if i in ctx.values]
         # Values first, then results, as a reader meets them.
         for i in [*values, *(i for i in remarked if i not in ctx.values)]:
-            if is_varied(remarked[i].status) and exact.intersection(remarked[i].tools):
-                continue  # "differs by measure" adds nothing beside one measure's exact label
+            if is_varied(remarked[i].status) and remarked[i].result_id in exact:
+                continue  # "differs by measure" adds nothing beside a remark on the same result
             said_of = remarks.setdefault(remarked[i].name or i, [])
             if remarked[i].remark not in said_of:
                 said_of.append(remarked[i].remark)

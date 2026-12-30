@@ -33,6 +33,7 @@ from onca.results import AnalysisResults
 from onca.tools.registry import default_tools
 from tests.evolution.helpers import patch_luad_path
 from tests.evolution.test_reading import doubled_with_17p_loss, undoubled
+from tests.evolution_helpers import labelled
 from tests.helpers import any_bundle
 
 OLD_RESULTS = Path(__file__).parents[1] / "data" / "results_pre_qc.json"
@@ -111,7 +112,7 @@ def test_evolution_lines():
     # only validated events that count are tallied: 9p LOH (after) here
     assert evolution_line(placed()) == (
         "Evolution path: placed on the TCGA LUAD path "
-        "(1 of its 4 events has timing marked validated when the analysis was saved and counts)"
+        "(1 of its 4 events counts: its timing was marked validated when the analysis was saved)"
     )
     r = placed(status="no_doubling", message="no doubling detected.")
     assert evolution_line(r) == "Evolution path: no doubling detected."
@@ -127,23 +128,28 @@ def test_unavailable_message_not_prefixed_twice():
 def test_line_says_not_placed_when_no_event_counts():
     # EVO-7 and the 2026-12-24 decision: nothing counts, so the tumour has no place on the path;
     # ambiguous events are not "timed events", and the command line shows no events "below".
-    unvalidated = _ev("17p_loss", "loss", "before", False)
-    ambiguous = _ev("1q_gain", "gain", "ambiguous", False)
+    old = _ev("17p_loss", "loss", "before", False)
+    unvalidated = labelled(old)
+    ambiguous = labelled(_ev("1q_gain", "gain", "ambiguous", False))
     start = "Evolution path: compared with the TCGA LUAD path but not placed on it "
     assert evolution_line(placed(events=[unvalidated, ambiguous])) == (
-        start + "(none of its 2 events has timing that passed an independent check)"
+        start + "(none of its 2 events has timing of a kind that has passed an independent check)"
     )
     assert evolution_line(placed(events=[ambiguous])) == (
-        start + "(its 1 event does not have timing that passed an independent check)"
+        start + "(its 1 event does not have timing of a kind that has passed an independent check)"
     )
     assert evolution_line(placed(events=[])) == start + "(no events called)"
+    # Saved before the labels: the old words, though nothing counts.
+    assert evolution_line(placed(events=[old])) == (
+        start + "(its 1 event does not have timing marked validated when the analysis was saved)"
+    )
 
 
 def test_line_counts_more_than_one_event():
     r = placed(events=[_ev(f"{a}_loh", "loh", "before", True) for a in ("3p", "9p", "17p")])
     assert evolution_line(r) == (
         "Evolution path: placed on the TCGA LUAD path "
-        "(3 of its 3 events have timing marked validated when the analysis was saved and count)"
+        "(3 of its 3 events count: their timing was marked validated when the analysis was saved)"
     )
 
 
@@ -303,8 +309,9 @@ def test_gain_timing_caveat_sits_under_the_table_only():
     # command line, comparisons and figures do not repeat it.
     assert GAIN_TIMING_CAVEAT == (
         "Gain timing assumes the simplest order of events, and another order may be the true one. "
-        "In a comparison that was not a registered check, GRITIC, a method that weighs other "
-        "orders, agreed with Onca on 67% of 348 gains."
+        "GRITIC, a program that also weighs other orders, gave the same answer for 67% of the 348 "
+        "gains in PCAWG whole genomes that both could place; about half would match by chance. "
+        "This comparison is not one of the recorded checks behind the label."
     )
     timed = placed(events=[*placed().events, _ev("8q_gain", "gain", "before", True)])
     assert gain_timing_note(timed) == GAIN_TIMING_CAVEAT
@@ -324,11 +331,13 @@ def test_gain_timing_caveat_sits_under_the_table_only():
 def test_departure_list_heading_when_counts_validated_only():
     from onca.evolution.display import (
         DEPARTURES_LIST_HEADING,
+        OLD_DEPARTURES_LIST_HEADING,
         departure_rows,
         differs_markdown,
         differs_summary,
     )
     from tests.evolution.test_display_departures import _reading
+    from tests.evolution_helpers import labelled
 
     r = _reading()
     assert departure_rows(
@@ -337,7 +346,6 @@ def test_departure_list_heading_when_counts_validated_only():
         differs_summary(r) or ""
     )
     md = differs_markdown(r)
-    assert DEPARTURES_LIST_HEADING in md and "Timing unlike its type:" not in md
-    assert DEPARTURES_LIST_HEADING == (
-        "Timing unlike its type (including events whose timing passed no independent check):"
-    )
+    assert OLD_DEPARTURES_LIST_HEADING in md and "Timing unlike its type:" not in md
+    new = r.model_copy(update={"events": [labelled(e) for e in r.events]})
+    assert DEPARTURES_LIST_HEADING in differs_markdown(new)

@@ -19,15 +19,17 @@ RESEARCH_LINE = "Research inference, not treatment advice."
 DRAFT_NOTE = "draft, awaiting approval"
 QC_NOTE = "Not reliable for evolution conclusions (input quality fails)."
 DRIVERS_NOTE = "Driver amplifications are not yet added to the evolution path."
-# Harry's wording (2026-12-03). Gain timing is not validated (2026-12-24): check 1w's truth
+# Harry's wording (2026-12-03; chance level added 2026-12-28: kappa 0.335 implies 51%).
+# Gain timing is not validated (2026-12-24): check 1w's truth
 # (MutationTimeR) shares Onca's simplest-route assumption, so it cannot show a wrong history;
 # GRITIC, which weighs other routes, agreed with Onca only at kappa 0.33.
 # Harry's scope: one note under the evolution table (report, browser page) and one chat closing
 # line when an answer cites a gain's timing.
 GAIN_TIMING_CAVEAT = (
-    "Gain timing assumes the simplest order of events, and another order may be the true one. In a "
-    "comparison that was not a registered check, GRITIC, a method that weighs other orders, agreed "
-    "with Onca on 67% of 348 gains."
+    "Gain timing assumes the simplest order of events, and another order may be the true one. "
+    "GRITIC, a program that also weighs other orders, gave the same answer for 67% of the 348 "
+    "gains in PCAWG whole genomes that both could place; about half would match by chance. This "
+    "comparison is not one of the recorded checks behind the label."
 )
 GAIN_LOST_MARK = (
     "Gain timing was marked validated when this analysis was saved; it has since lost that mark."
@@ -55,11 +57,15 @@ EXPLORATORY = "exploratory"
 UNTESTED_BADGE = "untested allele state"
 AMBIGUOUS_NOT_VALIDATED = "ambiguous; not validated"
 # What makes an event count: its saved ``validated`` flag, which the labels do not change.
-PASSED_CHECK = "timing that passed an independent check"
+# The check is of a kind of event across many tumours, never of this tumour's own events.
+PASSED_CHECK = "timing of a kind that has passed an independent check"
 WAS_VALIDATED = "timing marked validated when the analysis was saved"  # before the two labels
 SECTION_TITLE = "Evolution path"
 DEPARTURES_LIST_HEADING = (
-    "Timing unlike its type (including events whose timing passed no independent check):"
+    "Timing unlike its type (including kinds of timing that no passed independent check covers):"
+)
+OLD_DEPARTURES_LIST_HEADING = (
+    "Timing unlike its type (including timing not marked validated when the analysis was saved):"
 )
 VS_DOUBLING = {
     "before": "before doubling",
@@ -70,11 +76,19 @@ VS_DOUBLING = {
 _KIND_WORDS = {"loss": "loss", "gain": "gain", "loh": "LOH", "amplification": "amplification"}
 
 
-def counted_basis(r: EvolutionReading) -> str:
-    """What the timing of the reading's counted events has behind it. An event without labels was
-    saved before the split, when "validated" did not mean an independent check."""
-    is_old = any(e.validated and e.labels is None and e.kind != "amplification" for e in r.events)
+def is_old_reading(r: EvolutionReading) -> bool:
+    """Whether the reading's arm events were saved before the two labels, when "validated" did
+    not mean an independent check."""
+    return any(e.labels is None and e.kind != "amplification" for e in r.events)
+
+
+def counted_basis(is_old: bool) -> str:
+    """What the timing of the counted events has behind it."""
     return WAS_VALIDATED if is_old else PASSED_CHECK
+
+
+def counting_only(is_old: bool) -> str:
+    return f"counting only events with {counted_basis(is_old)}"
 
 
 def event_name(event_id: str) -> str:
@@ -95,7 +109,15 @@ def evolution_line(r: EvolutionReading | None) -> str:
             return r.message
         return f"Evolution path: {r.message}"
     n, k = len(r.events), sum(1 for e in r.events if e.counts and e.label in TIMED)
-    basis = counted_basis(r) if k else PASSED_CHECK
+    is_old = is_old_reading(r)
+    basis = counted_basis(is_old)
+    if k and is_old:
+        said = ("counts: its timing was") if k == 1 else ("count: their timing was")
+        return (
+            f"Evolution path: placed on the TCGA {r.cancer_type} path "
+            f"({k} of its {_plural(n, 'event')} {said} "
+            "marked validated when the analysis was saved)"
+        )
     if k:
         verbs = ("has", "counts") if k == 1 else ("have", "count")
         return (
@@ -256,13 +278,13 @@ def differs_summary(r: EvolutionReading) -> str | None:
     if r.status == "placed" and r.departures is not None and _nothing_can_count(r):
         return (
             "Timing departures and uncommon events are not counted, because no arm event of this "
-            f"tumour has {PASSED_CHECK}"
+            f"tumour has {counted_basis(is_old_reading(r))}"
         )
     counts = validated_departure_counts(r)
     if counts is None:
         return None
     k, m = counts
-    counted = f"counting only events with {counted_basis(r)}"
+    counted = counting_only(is_old_reading(r))
     return f"{_plural(k, 'timing departure')}, {_plural(m, 'uncommon event')} ({counted})"
 
 
@@ -331,10 +353,13 @@ def _arms_with(events: list[PathPlacement], *statuses: str) -> list[str]:
 
 def _timing_note(r: EvolutionReading, kind: str) -> str:
     """The bracket after "gains" or "losses" when their timing needs a remark: from the reading's
-    own events, or from today's labels when it has none of the kind."""
+    own events, or from today's record when it has none of the kind (in old words for an old
+    reading)."""
     own = [e for e in r.events if e.kind == kind]
     if own and all(e.labels is None for e in own):
         return "" if any(e.validated for e in own) else " (not validated)"
+    if not own and is_old_reading(r):
+        return "" if feature_validated(TIMING_KEYS[kind]) else " (not validated)"
     words = short_label(next((e.labels for e in own if e.labels), label_words(TIMING_KEYS[kind])))
     return "" if supported(words) else f" (timing: {words})"
 
@@ -478,7 +503,8 @@ def differs_markdown(r: EvolutionReading) -> list[str]:
     if rows := departure_rows(r):
         # The summary counts only some events; the list also shows the others.
         counted_only = differs_summary(r) is not None
-        lines += [DEPARTURES_LIST_HEADING if counted_only else "Timing unlike its type:", ""]
+        full = OLD_DEPARTURES_LIST_HEADING if is_old_reading(r) else DEPARTURES_LIST_HEADING
+        lines += [full if counted_only else "Timing unlike its type:", ""]
         lines += [
             f"- {x['event']}: {x['this_tumour']} in this tumour ({x['badge']}); "
             f"its type: {x['type_text']}"

@@ -22,12 +22,17 @@ PARTLY_ROUNDED_REASON = "some copy numbers are rounded; fully rounded input fail
 PREDATES_LABELS = (
     'Saved before Onca replaced "validated" with two labels ("calculated correctly" and '
     '"independent evidence"), so its results keep the old label, which did not mean that '
-    "independent evidence agreed; run the analysis again to see the new ones."
+    "independent evidence agreed; run the analysis again to see the new ones. Two-hit answers and "
+    "the list of checks that fell short always use the current records."
 )
-# What the labels are about, wherever they are explained to a reader.
+# What the labels mean, wherever they are explained to a reader.
 LABELS_SCOPE = (
-    "The labels describe checks of each method across many tumours, real or simulated, not a "
-    "check of this tumour's results. Neither label is proof that a result here is right."
+    '"Calculated correctly" says whether Onca was checked to do what its method describes; it does '
+    'not say that the copy number it started from is right. "Independent evidence" says whether '
+    "Onca's results met a mark set in advance when compared with evidence that Onca did not start "
+    "from, named in brackets. The checks were made across many tumours, real or simulated, and "
+    "some methods have none. They are not a check of this tumour's results, so neither label is "
+    "proof that a result here is right."
 )
 SUPPLIED_PLOIDY = "ploidy was supplied, so neither label applies to it"
 # Tools whose result holds more than one labelled thing: each key as a reader names it.
@@ -87,6 +92,8 @@ def saved_before_labels(results: AnalysisResults) -> bool:
 NO_CHECK = join_labels("not recorded", "not tested")
 SUPPLIED = "supplied by you"
 NO_RESULT = "no result, so no label applies"
+NO_FIGURE_LABEL = "a figure, so no label applies"
+NO_LABEL_APPLIES = frozenset({NO_RESULT, NO_FIGURE_LABEL})
 _VARIES = "differs by "
 
 
@@ -110,7 +117,9 @@ def rank_label(words: str) -> str:
     if not said_calculated(words):
         return words
     _, _, independent = words.partition(f"; {_INDEPENDENT}")
-    return join_labels("activity yes, rank not recorded", independent)
+    return join_labels(
+        "for the activity, yes; for its rank among TCGA tumours, not recorded", independent
+    )
 
 
 def disagreeing_sources(words: str) -> str | None:

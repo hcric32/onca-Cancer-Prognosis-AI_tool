@@ -6,6 +6,8 @@ import math
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from onca.validation_wording import short_label, supported
+
 if TYPE_CHECKING:
     from onca.results import AnalysisResults, ReferenceComparison
     from onca.tools.base import Param, ToolResult
@@ -18,14 +20,17 @@ def percentile_ordinal(percentile: float) -> str:
     return f"{n}{suffix}"
 
 
-def reference_line(c: ReferenceComparison, caveat_note: str) -> str:
+def reference_line(c: ReferenceComparison, caveat_note: str, labels: str = "") -> str:
     """One reference percentile line; ``caveat_note`` (e.g. " (see caveat above)") is added only
-    when the comparison carries a caveat. Shared by the CLI and the browser page."""
+    when the comparison carries a caveat. ``labels``: the measure's two labels, or "" when the
+    analysis was saved before them. Shared by the CLI, the report and the browser page."""
+    if labels:
+        remark = "" if supported(labels) else f" ({short_label(labels)})"
+    else:
+        remark = "" if c.validated else " (not validated)"
     return (
         f"{c.feature} = {c.value:g}: {percentile_ordinal(c.percentile)} percentile of "
-        f"{c.cancer_type} (n={c.cohort_size})"
-        + ("" if c.validated else " (not validated)")
-        + (caveat_note if c.caveat else "")
+        f"{c.cancer_type} (n={c.cohort_size})" + remark + (caveat_note if c.caveat else "")
     )
 
 

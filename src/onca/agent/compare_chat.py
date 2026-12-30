@@ -111,7 +111,14 @@ from onca.precision import Kind, display, display_difference, kind_of_basis
 from onca.results import AnalysisResults, write_results
 from onca.tools.base import Tool
 from onca.tools.registry import default_tools
-from onca.validation_wording import NO_CHECK, supported, varies
+from onca.validation_wording import (
+    NO_CHECK,
+    NO_FIGURE_LABEL,
+    NO_RESULT,
+    SUPPLIED,
+    supported,
+    varies,
+)
 
 __all__ = [
     "ChatTumour",
@@ -592,7 +599,7 @@ class ComparisonSession(ChatSession):
         ref = self.pseudonyms.result_ref(f"draw-{folder.name}")
         self.ref_status[ref] = RefStatus(
             validated=True,
-            unlabelled=True,
+            labels=NO_FIGURE_LABEL,
             exploratory=args.run is not None,
             name=f"Figure {', '.join(figures)}",
         )
@@ -736,14 +743,15 @@ class ComparisonSession(ChatSession):
     def _labels(self, *sides: tuple[ChatTumour, list[str]]) -> str:
         """The label the named findings share, or that they differ; "" when all were saved
         before the labels."""
-        found = {
-            saved_label(f)
-            for t, ids in sides
-            for f in t.bundle.findings
-            if f.id in ids and f.status == "ok"
-        }
+        named = [f for t, ids in sides for f in t.bundle.findings if f.id in ids]
+        found = {saved_label(f) for f in named if f.status == "ok"}
+        is_new = any(has_labels(t.bundle) for t, _ in sides)
         if not found:
-            return NO_CHECK if any(has_labels(t.bundle) for t, _ in sides) else ""
+            if named:
+                return NO_RESULT
+            return NO_CHECK if is_new else ""
+        if found == {"", SUPPLIED}:  # one side's value is Onca's own, so not "supplied by you"
+            return varies("finding") if is_new else ""
         if len(found) == 1:
             return found.pop()
         # One tumour saved before the labels must not hide what the other's label says.

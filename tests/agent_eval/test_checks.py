@@ -18,7 +18,9 @@ from onca.agent.grounding import (
     RenderedClaim,
 )
 from onca.agent.model import FakeModel, ModelRequest, text_response
+from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.report import Report, ReportAgent
+from onca.agent.summaries import build_summary
 from onca.evidence.model import EvidenceBundle
 from onca.results import AnalysisResults
 from tests.agent.support import claim, draft_json, make_results_and_bundle
@@ -170,6 +172,20 @@ def test_digit_provenance_labels_do_not_excuse_other_text_or_digits(tmp_path: Pa
         assert digit_provenance(_relabel(report, invented), results, audit.entries()) == [invented]
     stray = "Ploidy is 83% here (not validated)."
     assert digit_provenance(_relabel(report, stray), results, audit.entries()) == [stray]
+
+
+def test_digit_provenance_allows_the_digits_of_the_values_own_label(tmp_path: Path) -> None:
+    vid = "ploidy.fraction_genome_altered"
+    text = draft_json(claim(f"The share altered is {{{vid}}} here.", ["r1", "ploidy"]))
+    report, results, audit = _report(tmp_path, text)
+    _, values = build_summary(results, Pseudonyms())
+    label = values[vid].labels
+    assert "2018" in label
+    stem = report.claims[0].text[: -len(" here.")]
+    said = _relabel(report, f"{stem} here ({label}).")
+    assert digit_provenance(said, results, audit.entries()) == []
+    changed = f"{stem} here ({label.replace('2018', '2019')})."
+    assert digit_provenance(_relabel(report, changed), results, audit.entries()) == [changed]
 
 
 def test_leaked_scans_only_given_entries(tmp_path: Path) -> None:

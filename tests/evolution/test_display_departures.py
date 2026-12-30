@@ -10,8 +10,8 @@ from onca.evolution.departures import (
     UncommonEvent,
 )
 from onca.evolution.display import (
-    DEPARTURES_LIST_HEADING,
     DIFFERS_UNAVAILABLE,
+    OLD_DEPARTURES_LIST_HEADING,
     departure_rows,
     differs_cli_line,
     differs_heading,
@@ -30,6 +30,7 @@ from onca.evolution.labels import UNTESTED_STATE
 from onca.evolution.reading import EvolutionReading
 from tests.evolution.test_display import _ev, _results, placed
 from tests.evolution.test_reading import doubled_with_17p_loss
+from tests.evolution_helpers import labelled
 
 
 def _dep(**kw: object) -> Departures:
@@ -150,8 +151,8 @@ def test_summary_when_no_label_is_validated_is_not_a_count_of_zero():
     # "0 timing departures" would read as "nothing differs" above a list of departures.
     r = placed(
         events=[
-            _ev("8q_gain", "gain", "before", False),
-            _ev("17p_loss", "loss", "after", False),
+            labelled(_ev("8q_gain", "gain", "before", False)),
+            labelled(_ev("17p_loss", "loss", "after", False)),
             _ev("MYC_amp", "amplification", "present", True),  # has no timing to compare
         ],
         departures=_dep(),
@@ -159,7 +160,7 @@ def test_summary_when_no_label_is_validated_is_not_a_count_of_zero():
     assert len(departure_rows(r)) == 2
     summary = (
         "iming departures and uncommon events are not counted, because no arm event of this "
-        "tumour has timing that passed an independent check"
+        "tumour has timing of a kind that has passed an independent check"
     )
     assert differs_summary(r) == f"T{summary}"
     assert validated_departure_counts(r) is None  # so the type panel does not show "0"
@@ -279,7 +280,7 @@ def test_markdown_order_heading_before_table():
     md = evolution_markdown(r)
     i = md.index(f"### {differs_heading(r)}")
     assert i < next(j for j, x in enumerate(md) if x.startswith("| Event"))
-    assert DEPARTURES_LIST_HEADING in md and "Uncommon in its type:" in md
+    assert OLD_DEPARTURES_LIST_HEADING in md and "Uncommon in its type:" in md
 
 
 def test_old_reading_loads_and_says_unavailable():

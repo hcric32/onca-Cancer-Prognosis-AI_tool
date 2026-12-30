@@ -1541,13 +1541,26 @@ caller's, so the page, report and chat say that a single caller was not tested. 
 - **Every display now shows the two labels:** page, figures, comparisons, subclonal and two-hit blocks, chat and report.
   What counts did not change, and no check was re-run.
 - **Claims are checked against the labels.** A sentence saying that a result is validated, calculated correctly or backed by
-  independent evidence is removed unless the labels of that result say so.
+  independent evidence is removed unless the labels of that result say so. Such a sentence must be about one result: one
+  that mixes two results is removed even when true (Harry, 2026-12-28), because its reverse reads almost the same.
 - **Harry's decisions (2026-12-28):** report notes are grouped by label; the gain-timing note gives GRITIC's 67% of 348
-  gains; "well-supported timing" became "timing that passed an independent check". An analysis whose gains were marked
+  gains; "well-supported timing" became "timing of a kind that has passed an
+  independent check", because the check is of a kind of event, not of this tumour's events. The note adds that about half of
+  GRITIC's 67% would match by chance (kappa 0.335 implies 51%). An analysis whose gains were marked
   validated when saved (3 to 24 December) says that, and that gain timing has since lost the mark.
 - **Labels now say less where checks cover less:** the rank of a CIN signature no longer takes the activity's "calculated
   correctly: yes"; a finding without a result carries no label; the Limits section also names the clonal fraction and "two
   hits, likely" when independent evidence disagrees.
-- **Old analyses keep old words everywhere,** including with a supplied ploidy or no evolution event. In a comparison of an
+- **Old analyses keep old words,** including with a supplied ploidy or no evolution event, with two exceptions Harry approved
+  on 2026-12-28: two-hit answers, and the Limits line naming the checks that fell short, always use today's records. In a comparison of an
   old and a new analysis, the new one's label is kept.
 - **The page and the report say what the labels describe:** checks across many tumours, not of this tumour's results.
+
+## 2026-12-30: label split, fixes from the paired review finished (local branch; not merged)
+
+- **Evolution map:** the hover text of an old analysis now says "not marked validated when the analysis was saved", as its
+  notes already did. Before, it used the new words.
+- **Tests added** for the cases the review found untested: findings cited in a claim, two-hit answers in the Limits, re-run
+  names, figures, skipped findings, mixed-age comparisons, gains that lost their mark, and labels with digits.
+- One test's figure was wrongly set up as a validated result, so it did not test a figure. Corrected; the test still passes.
+- No method, cutoff or label changed.

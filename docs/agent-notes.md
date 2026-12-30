@@ -15,7 +15,8 @@ method, a cutoff or a "validated" label. Keep the file under about 40 lines.
 - Results show two labels, "calculated correctly" and "independent evidence" (since 2026-12-28). All their
   wording is in `src/onca/validation_wording.py`; never write it elsewhere. "Validated" below is the
   internal status that decides what counts; readers see it only in analyses saved before the labels.
-- Gain timing is **not validated** (Harry, 2026-12-24). Older log entries say it is. Source: log,
+- Gain timing is **not validated** (Harry, 2026-12-24). Older log entries say it is. GRITIC agreed on 67%
+  of 348 gains, about half by chance (kappa 0.335). Source: log,
   "Gain timing is no longer marked validated".
 - CIN signatures need at least 20 copy-number events, counted the Drews package's way; 20 to 24
   events carry a caution. Source: `src/onca/tools/cin_signatures.py`; log, "CIN events are now
@@ -52,4 +53,4 @@ method, a cutoff or a "validated" label. Keep the file under about 40 lines.
   2026-12-25 not to change it for now. Source: `docs/superpowers/plans/2026-12-25-onca-agent-tree.md`,
   Task 6.
 
-Last checked against the sources: 2026-12-27.
+Last checked against the sources: 2026-12-27; label and gain-timing lines 2026-12-30.

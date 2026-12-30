@@ -6,8 +6,9 @@ from __future__ import annotations
 from onca.annotation import arms
 from onca.evolution.model import PathEvent
 from onca.evolution.paths import CancerTypePath, EvolutionPaths, TierEvent
-from onca.evolution.reading import EvolutionReading
+from onca.evolution.reading import TIMING_KEYS, EvolutionReading
 from onca.genome import AUTOSOMES, GenomeBuild, chromosome_length
+from onca.validation_wording import label_words
 
 AFTER = ["1q_gain", "8q_gain", "5p_gain", "7p_gain", "9q_loh", "20q_gain"]  # prevalence order
 TOP5 = AFTER[:5]
@@ -52,6 +53,13 @@ def ev(event_id: str, label: str = "after", counts: bool = True) -> PathEvent:
             "counts": counts,
         }
     )
+
+
+def labelled(e: PathEvent) -> PathEvent:
+    """The event as an analysis with the two labels saves it (an amplification has no timing)."""
+    if e.kind == "amplification":
+        return e
+    return e.model_copy(update={"labels": label_words(TIMING_KEYS[e.kind])})
 
 
 def reading(

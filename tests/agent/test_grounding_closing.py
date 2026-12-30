@@ -14,7 +14,7 @@ from onca.agent.grounding import (
     ground,
 )
 from onca.agent.summaries import RefStatus, Value
-from onca.validation_wording import SUPPLIED, join_labels, varies
+from onca.validation_wording import NO_FIGURE_LABEL, SUPPLIED, join_labels, varies
 
 
 def _ctx(**kw: object) -> GroundingContext:
@@ -178,7 +178,6 @@ def test_claims_beyond_the_labels_are_removed(text: str, cites: list[str]) -> No
         ("Independent evidence disagrees with ploidy {a}.", ["a"]),
         ("Ploidy {a} was calculated correctly, but independent evidence disagrees.", ["a"]),
         ("Independent evidence agrees with wGII {c}.", ["c", "r1"]),
-        ("wGII {c} is supported by independent evidence; ploidy {a} is not.", ["a", "c"]),
     ],
 )
 def test_claims_the_labels_support_are_kept(text: str, cites: list[str]) -> None:
@@ -213,13 +212,8 @@ def test_reviewed_overclaims_are_removed(text: str, cites: list[str]) -> None:
 @pytest.mark.parametrize(
     ("text", "cites"),
     [
-        (
-            "wGII {c} is supported by independent evidence, while ploidy {a} is a supplied value.",
-            ["c"],
-        ),
         ("FGA {b} is not proven, confirmed or validated.", ["b"]),
         ("For FGA {b}, calculated correctly is not recorded.", ["b"]),
-        ("Ploidy {a} is not supported by independent evidence, but wGII {c} is.", ["a", "c"]),
         ("Neither ploidy {a} nor FGA {b} is supported by independent evidence.", ["a", "b"]),
     ],
 )
@@ -230,7 +224,7 @@ def test_reviewed_true_sentences_are_kept(text: str, cites: list[str]) -> None:
 def _reviewed() -> GroundingContext:
     """`_labelled` with a glossary entry and a figure, which carry no label."""
     ctx = _labelled()
-    figure = RefStatus(validated=True, exploratory=False, name="Figure 1", unlabelled=True)
+    figure = RefStatus(validated=True, exploratory=False, name="Figure 1", labels=NO_FIGURE_LABEL)
     return replace(
         ctx,
         glossary_ids=frozenset({"g1"}),

@@ -83,8 +83,8 @@ def events_line(ts: TumourSet, base: list[PathEvent], later: list[PathEvent]) ->
         "A",
         True,
     )
-    (line,) = [x for x in build_comparison(ts, PARAMS).evolution if " and not in A: " in x]
-    return line.partition(" and not in A: ")[2]
+    (line,) = [x for x in build_comparison(ts, PARAMS).evolution if " and not in A (" in x]
+    return line.partition("): ")[2]
 
 
 GAIN = [_event("8q_gain", "gain", "after")]
@@ -119,7 +119,8 @@ def test_the_same_through_a_whole_analysis_with_gains_counted(
             "8q_gain"
         ]
         lines = build_comparison(ts, PARAMS).evolution
-        assert f"Events that count in B and not in A: {expected}" in lines
+        which = "only kinds of event that a passed independent check covers"
+        assert f"In B and not in A ({which}): {expected}" in lines
 
 
 def test_an_arm_the_baseline_called_the_same_or_neutral(tmp_path: Path) -> None:

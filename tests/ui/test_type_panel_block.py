@@ -21,6 +21,7 @@ from onca.type_panel_display import (
     panel_rows,
     panel_source,
 )
+from onca.validation_wording import LABELS_SCOPE, PREDATES_LABELS
 from tests.compare.test_type_panel_compare import _cf, _set
 from tests.helpers import busy_profile
 from tests.test_cin_signatures import FakeBackend
@@ -55,6 +56,18 @@ def test_block_renders_rows_and_source(ui_client: TestClient, tmp_path: Path) ->
         assert row["percentile"] in text and row["measure"] in text
     assert doubling_line(tp) in text and departures_line(tp) in text
     assert PANEL_QC_NOTE not in text
+
+
+def test_page_explains_the_labels_or_says_the_analysis_predates_them(
+    ui_client: TestClient, tmp_path: Path
+) -> None:
+    path = _analysis(tmp_path)
+    assert LABELS_SCOPE in _page(ui_client, path)
+    results = read_results(path)
+    tools = {k: r.model_copy(update={"labels": None}) for k, r in results.tool_results.items()}
+    write_results(results.model_copy(update={"tool_results": tools}), path)
+    page = _page(ui_client, path)
+    assert PREDATES_LABELS in page and LABELS_SCOPE not in page
 
 
 def test_old_result_block_says_unavailable(ui_client: TestClient, tmp_path: Path) -> None:

@@ -4,7 +4,7 @@ comes from onca.figures.data, every visual constant from theme.py or the user's 
 from __future__ import annotations
 
 import textwrap
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from typing import Any
 
 import altair as alt
@@ -18,6 +18,7 @@ from onca.evolution.display import (
     cohort_text,
     evidence_table_rows,
     evolution_notes,
+    is_old_reading,
     label_validated,
     lost_gain_mark,
     next_event_rows,
@@ -659,7 +660,8 @@ def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
     ev = t.evolution
     if isinstance(ev, D.Gap):
         return gap_chart(ev, opts).properties(title=title_block(t, opts, "Evolution path", []))
-    title = title_block(t, opts, "Evolution path", [cohort_text(ev), *evolution_notes(ev)])
+    lost = [GAIN_LOST_MARK] if lost_gain_mark(ev) else []
+    title = title_block(t, opts, "Evolution path", [cohort_text(ev), *lost, *evolution_notes(ev)])
     size = _f(opts, "fig.font_size")
     body = evidence_table_rows(ev)
     if not body and ev.status not in ("placed", "labels_only"):
@@ -724,18 +726,29 @@ def evolution_chart(t: D.FigureTables, opts: Options) -> Chart:
 
 
 MAP_TITLE = "Evolution map"
-MAP_KEY = (
+_MAP_KEY = (
     f"Tumour row: colour is timing against doubling; + gain, {D.LOSS_SIGN} loss; thick outline: "
-    "timing unlike its type; faded: timing passed no independent check; dot: copy-neutral LOH on "
-    "the arm"
+    "timing unlike its type; faded: {faded}; dot: copy-neutral LOH on the arm"
 )
-WEAK_TIMING = "no independent check passed"
+_FADED = "no passed independent check covers this timing"
+_OLD_FADED = "timing not marked validated when the analysis was saved"
+WEAK_TIMING = "no passed independent check covers it"
+OLD_WEAK_TIMING = "not marked validated when the analysis was saved"
 _TIMING = ["before", "after", "ambiguous", "none"]
 _TIMING_WORDS = ["before doubling", "after doubling", "ambiguous", "no timed gain or loss"]
 _SIDES = ["before", "after"]
 
 
-TYPE_TIMING_NOTE = "The type's gain timing passed no independent check."
+TYPE_TIMING_NOTE = "No passed independent check covers the type's gain timing."
+
+
+def map_key(readings: Sequence[EvolutionReading]) -> str:
+    """The key, with what a faded box means in the readings shown."""
+    ages = {is_old_reading(r) for r in readings if r.events}
+    words = [_OLD_FADED] if ages == {True} else [_FADED]
+    if len(ages) > 1:
+        words = [f"{_FADED} (in an older analysis, {_OLD_FADED})"]
+    return _MAP_KEY.format(faded=words[0])
 
 
 def map_caption(d: Departures) -> str:
@@ -803,11 +816,16 @@ def evolution_map_rows(r: EvolutionReading) -> list[dict[str, Any]]:
     return rows
 
 
-def _map_tip(x: dict[str, Any]) -> str:
+def _weak_timing(r: EvolutionReading) -> str:
+    """What a timing not marked validated means, for the age of the reading."""
+    return OLD_WEAK_TIMING if is_old_reading(r) else WEAK_TIMING
+
+
+def _map_tip(x: dict[str, Any], weak: str) -> str:
     if x["event"]:
         text = f"Arm {x['arm']}: {x['event']}, {VS_DOUBLING[x['label']]}"
         if not x["validated"]:
-            text += f" ({WEAK_TIMING})"
+            text += f" ({weak})"
         if x["departure"]:
             text += "; timing unlike its type"
     else:
@@ -834,13 +852,14 @@ def evolution_map_body(
         T.EVOLUTION_AMBIGUOUS_COLOUR,
         T.EVOLUTION_NO_EVENT_COLOUR,
     ]
+    weak = _weak_timing(r)
     tumour = [
         {
             **x,
             "row": "This tumour",
             "timing": x["label"] or "none",
             "symbol": {"gain": "+", "loss": D.LOSS_SIGN}.get(x["event"], ""),
-            "tooltip": _map_tip(x),
+            "tooltip": _map_tip(x, weak),
         }
         for x in rows
     ]
@@ -973,7 +992,7 @@ def evolution_map_chart(t: D.FigureTables, opts: Options) -> Chart:
         return gap_chart(gap, opts).properties(title=title_block(t, opts, MAP_TITLE, notes))
     assert not isinstance(ev, D.Gap) and ev.departures is not None  # map_gap checked both
     lost = [GAIN_LOST_MARK] if lost_gain_mark(ev) else []
-    extra = [MAP_KEY, map_caption(ev.departures), *lost, *evolution_notes(ev)]
+    extra = [map_key([ev]), map_caption(ev.departures), *lost, *evolution_notes(ev)]
     title = title_block(t, opts, MAP_TITLE, extra)
     return evolution_map_body(ev, opts, t.chromosomes).properties(title=title)
 
@@ -981,9 +1000,10 @@ def evolution_map_chart(t: D.FigureTables, opts: Options) -> Chart:
 def map_note_lines(r: EvolutionReading) -> list[str]:
     """notes.txt lines for one drawn map: each timed arm event, then the LOH arms."""
     rows = evolution_map_rows(r)
+    weak = _weak_timing(r)
     out = [
         f"{x['arm']} {x['event']}: {VS_DOUBLING[x['label']]}"
-        + ("" if x["validated"] else f" ({WEAK_TIMING})")
+        + ("" if x["validated"] else f" ({weak})")
         + (" (timing unlike its type)" if x["departure"] else "")
         for x in rows
         if x["event"]

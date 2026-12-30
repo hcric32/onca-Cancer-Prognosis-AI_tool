@@ -88,7 +88,12 @@ from onca.tools.base import Param, Tool
 from onca.tools.genome_state import ploidy_and_baseline
 from onca.tools.registry import default_tools
 from onca.two_hit.model import TwoHitBlock
-from onca.validation_wording import NO_CHECK, labels_for_model, saved_before_labels
+from onca.validation_wording import (
+    NO_CHECK,
+    NO_FIGURE_LABEL,
+    labels_for_model,
+    saved_before_labels,
+)
 
 CHAT_MODEL = "claude-opus-5-5"
 MAX_TOOL_CALLS_PER_TURN = 6
@@ -1057,7 +1062,12 @@ class ChatSession:
         self.values.update(
             {k: v.model_copy(update={"name": f"{name}: {v.name}"}) for k, v in values.items()}
         )
-        self.ref_status.update(ref_statuses(rerun, self.pseudonyms, exploratory=True))
+        self.ref_status.update(
+            {
+                k: v.model_copy(update={"name": f"{name}: {v.name}"})
+                for k, v in ref_statuses(rerun, self.pseudonyms, exploratory=True).items()
+            }
+        )
         ref = self.pseudonyms.result_ref(f"run-{name}")
         self.ref_status[ref] = RefStatus(
             validated=False, labels=NO_CHECK, exploratory=True, name=f"Re-run {name}"
@@ -1142,7 +1152,7 @@ class ChatSession:
         ref = self.pseudonyms.result_ref(f"draw-{folder.name}")
         self.ref_status[ref] = RefStatus(
             validated=True,
-            unlabelled=True,
+            labels=NO_FIGURE_LABEL,
             exploratory=args.run is not None,
             name=f"Figure {', '.join(figures)}",
         )

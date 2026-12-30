@@ -7,7 +7,8 @@ from typing import Any
 
 import altair as alt
 
-from onca.evolution.display import evolution_notes
+from onca.evolution.display import GAIN_LOST_MARK, evolution_notes, lost_gain_mark
+from onca.evolution.reading import EvolutionReading
 from onca.figures import charts as C
 from onca.figures import theme as T
 from onca.figures.compare_data import ComparisonTables
@@ -361,6 +362,7 @@ def evolution_map_comparison_chart(t: ComparisonTables, opts: Options) -> Chart:
     (each against its own type). Tumours not placed are left out and named with their reason."""
     rows = []
     left: list[str] = []
+    shown: list[EvolutionReading] = []
     for label in t.labels:
         ft = t.per_tumour[label]
         ev = ft.evolution
@@ -375,17 +377,21 @@ def evolution_map_comparison_chart(t: ComparisonTables, opts: Options) -> Chart:
             else C.evolution_map_body(ev, opts, ft.chromosomes)
         )
         cancer = d.cancer_type if d is not None else ev.cancer_type
+        lost = [GAIN_LOST_MARK] if lost_gain_mark(ev) else []
+        shown.append(ev)
         rows.append(
             body.properties(
                 title=alt.TitleParams(
                     text=f"{label} - TCGA {cancer}",
-                    subtitle=([C.map_caption(d)] if d is not None else []) + evolution_notes(ev),
+                    subtitle=([C.map_caption(d)] if d is not None else [])
+                    + lost
+                    + evolution_notes(ev),
                     anchor="start",
                     font=T.FONT,
                 )
             )
         )
-    title = _title(t, opts, f"{C.MAP_TITLE}s of placed tumours", [C.MAP_KEY, *left])
+    title = _title(t, opts, f"{C.MAP_TITLE}s of placed tumours", [C.map_key(shown), *left])
     if not rows:
         return C.gap_chart(Gap(NO_PLACED_TUMOUR), opts).properties(title=title)
     chart: alt.VConcatChart = alt.vconcat(*rows).properties(title=title)

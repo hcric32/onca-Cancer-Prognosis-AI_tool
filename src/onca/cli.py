@@ -64,6 +64,7 @@ from onca.tools.base import ToolStatus
 from onca.tools.cin_signatures import DrewsBackend
 from onca.tools.registry import default_tools
 from onca.two_hit_display import cli_line as two_hit_cli_line
+from onca.type_panel_compute import reference_label
 from onca.type_panel_display import cli_line as type_panel_cli_line
 from onca.type_panel_display import old_reference_comparisons
 from onca.validation_wording import PREDATES_LABELS, saved_before_labels
@@ -180,7 +181,9 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
         typer.echo(note)
     typer.echo(two_hit_cli_line(results))
     for c in old_reference_comparisons(results):
-        typer.echo("  " + reference_line(c, " (see caveat above)"))
+        typer.echo(
+            "  " + reference_line(c, " (see caveat above)", reference_label(results, c.feature))
+        )
 
 
 def _only_onca_figures(folder: Path) -> bool:

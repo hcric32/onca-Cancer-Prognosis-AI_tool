@@ -7,9 +7,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from onca import validation_status
-from onca.evolution.display import PASSED_CHECK, WAS_VALIDATED
+from onca.evolution.display import counted_basis, counting_only
 from onca.formatting import reference_line
 from onca.type_panel import MEASURE_NAMES, load_type_panel, share_with_range
+from onca.type_panel_compute import reference_label
 from onca.validation_wording import supported
 
 if TYPE_CHECKING:
@@ -118,21 +119,29 @@ def doubling_line(r: TypePanel) -> str:
 # TypePanel.departures_missing -> the words every surface uses.
 DEPARTURES_MISSING = {
     "no_path": "not available, because this cancer type has no evolution path",
-    "no_validated_label": (f"not counted, because no arm event of this tumour has {PASSED_CHECK}"),
+    "no_validated_label": "not counted, because no arm event of this tumour has {basis}",
     "no_arm_called": "not counted, because no chromosome arm of this tumour could be called",
 }
 
 
+def _is_old(r: TypePanel) -> bool:
+    """Whether the panel was saved before the two labels."""
+    return any(row.labels is None for row in r.rows)
+
+
 def _counted_only(r: TypePanel) -> str:
-    """Which events the departures count, in a panel saved with or before the two labels."""
-    is_old = any(row.labels is None for row in r.rows)
-    return f"counting only events with {WAS_VALIDATED if is_old else PASSED_CHECK}"
+    """Which events the departures count."""
+    return counting_only(_is_old(r))
+
+
+def _missing_words(r: TypePanel, why: str) -> str:
+    return DEPARTURES_MISSING[why].format(basis=counted_basis(_is_old(r)))
 
 
 def departures_line(r: TypePanel) -> str:
     if r.departures is None:
         if r.departures_missing is not None:
-            return f"Departures from the type's path: {DEPARTURES_MISSING[r.departures_missing]}"
+            return f"Departures from the type's path: {_missing_words(r, r.departures_missing)}"
         if r.doubled is False:
             return (
                 "Departures from the type's path: not available (no doubling detected; "
@@ -148,7 +157,7 @@ def departures_value(r: TypePanel) -> str:
     its bracketed basis (departures_line)."""
     if r.departures is None:
         if r.departures_missing is not None:
-            return DEPARTURES_MISSING[r.departures_missing]
+            return _missing_words(r, r.departures_missing)
         if r.doubled is False:
             return (
                 "not available: no doubling detected, and departures are measured against the "
@@ -191,7 +200,8 @@ def panel_markdown(results: AnalysisResults) -> list[str]:
         lines = [f"### {UNAVAILABLE_HEADING}", "", why, ""]
         if why != NOT_AVAILABLE_OLD and results.reference_comparisons:
             lines += [
-                f"- {reference_line(c, f' (caveat: {c.caveat})')}"
+                "- "
+                + reference_line(c, f" (caveat: {c.caveat})", reference_label(results, c.feature))
                 for c in results.reference_comparisons
             ] + [""]
         return lines

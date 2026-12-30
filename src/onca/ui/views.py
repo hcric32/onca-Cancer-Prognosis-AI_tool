@@ -44,6 +44,7 @@ from onca.results import AnalysisResults, read_results
 from onca.subclonal_display import analysis_block
 from onca.tools.base import ToolStatus
 from onca.two_hit_display import block_view
+from onca.type_panel_compute import reference_label
 from onca.type_panel_display import (
     PANEL_QC_NOTE,
     departures_line,
@@ -179,7 +180,10 @@ def _finding_id_for_value(value_id: str) -> str | None:
 
 
 def _reference_lines(results: AnalysisResults) -> list[str]:
-    return [reference_line(c, f" (caveat: {c.caveat})") for c in old_reference_comparisons(results)]
+    return [
+        reference_line(c, f" (caveat: {c.caveat})", reference_label(results, c.feature))
+        for c in old_reference_comparisons(results)
+    ]
 
 
 def panel_block(results: AnalysisResults) -> dict[str, Any]:

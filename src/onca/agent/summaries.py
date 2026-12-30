@@ -73,6 +73,7 @@ from onca.type_panel_display import (
 from onca.validation_wording import (
     NO_CHECK,
     NO_LABEL,
+    NO_LABEL_APPLIES,
     SUPPLIED,
     label_for_model,
     label_words,
@@ -200,7 +201,12 @@ class Labelled(BaseModel):
 
     validated: bool
     labels: str = ""
-    unlabelled: bool = False  # a figure or a finding without a result: it supports no claim
+
+    @property
+    def unlabelled(self) -> bool:
+        """A figure, or a finding without a result: neither label applies, and it supports no
+        claim."""
+        return self.labels in NO_LABEL_APPLIES
 
     @property
     def status(self) -> str:
@@ -231,6 +237,7 @@ class RefStatus(Labelled):
     exploratory: bool
     name: str = ""  # a reader's name for the chat's closing line
     tools: tuple[str, ...] = ()  # the tools behind the result, recorded when it is made
+    result_id: str = ""  # the local id of the one result it stands for; never sent
 
 
 class ToolSummary(BaseModel):
@@ -473,19 +480,22 @@ Results carry two labels, listed in `labels` (each label, then the value IDs, re
 finding IDs it belongs to). "Calculated correctly" says whether Onca was checked to do what its
 method describes. "Independent evidence" says whether evidence that Onca did not start from agrees,
 and names that evidence in brackets.
-- Onca writes the label beside the value or under the answer, so do not copy labels out.
+- Onca writes the label beside the value or under the answer, except when independent evidence
+  agrees. Do not copy labels out.
 - Never call a result validated, proven or confirmed. If asked how far a result can be trusted, say
-  in words what its own labels say, and cite the value ID they belong to.
+  in words what its own labels say, and cite the value ID they belong to. Write about one result
+  per sentence: Onca removes a sentence that says what the labels of two results say.
 - "Agrees" means that Onca's results met a mark set in advance when they were compared with that
-  evidence across many tumours. If the label adds a limit ("only in ...", "narrowly"), always give
-  it.
+  evidence across many tumours. If you say that it agrees, give the label's limit ("only in ...",
+  "narrowly") in the same sentence.
 - "Disagrees" means that they fell short of that mark. When the evidence is another program or data
   set, this does not say which of them is correct. When it is simulated tumours, the true answer is
   known, so Onca fell short of it. When it names one gene, too few tumours showed the pattern that
   known biology predicts. None of these says that this tumour's value is wrong.
-- "Supported in different tumours" means that a pattern was seen again in tumours other than those
-  the method was made on. There was no separate answer to compare each result with, so it is weaker
-  than "agrees".
+- "Supported in different tumours" means that a pattern that known biology predicts was found in a
+  separate set of tumours. There was no separate answer to compare each result with, so it is
+  weaker than "agrees". It does not mean that an earlier success was repeated. Always give the
+  label's limit, including any wider check that failed.
 - "Not tested" means that no such comparison counts: none was made, it had too little data, or it
   started from the same copy number as Onca. "Not recorded" means that no check of the calculation
   is on record.
@@ -761,6 +771,7 @@ def ref_statuses(
             exploratory=exploratory,
             name=r.title,
             tools=(r.tool_name,),
+            result_id=r.result_id,
         )
         for r in results.tool_results.values()
     }

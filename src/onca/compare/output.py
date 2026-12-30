@@ -31,6 +31,7 @@ from onca.compare.model import (
 from onca.compare.tumourset import CompareError, Tumour, TumourSet
 from onca.evolution.display import (
     DIFFERS_UNAVAILABLE,
+    GAIN_LOST_MARK,
     RESEARCH_LINE,
     VS_DOUBLING,
     differs_cli_line,
@@ -38,6 +39,8 @@ from onca.evolution.display import (
     event_name,
     evolution_line,
     evolution_notes,
+    is_old_reading,
+    lost_gain_mark,
 )
 from onca.genome import to_ucsc
 from onca.precision import Kind as PrecisionKind
@@ -164,6 +167,11 @@ def _placed(ts: TumourSet) -> list[Tumour]:
     ]
 
 
+# Which events the list of a tumour's events that the baseline lacks takes in.
+COUNTED = "only kinds of event that a passed independent check covers"
+OLD_COUNTED = "only events marked validated when the analysis was saved"
+
+
 def _shared_badge(badges: dict[str, str]) -> str:
     """ " (independent evidence: not tested)" when every tumour's event carries that badge; each
     tumour's badge when they differ; nothing when none needs a remark."""
@@ -218,7 +226,7 @@ def _not_in_baseline(base: Tumour, t: Tumour, have: set[str]) -> str:
     for."""
     counted = _counted(t)
     if not counted:
-        return f"not assessed (no event in {t.label} counts)"
+        return f"not assessed ({t.label} has no such event)"
     absent: list[str] = []
     unknown: list[str] = []
     for e in counted:
@@ -249,6 +257,8 @@ def evolution_lines(ts: TumourSet) -> list[str]:
         lines.append(f"{t.label}: {evolution_line(t.results.evolution)}")
         if t.results.evolution is not None:
             lines += [f"{t.label}: Note: {n}" for n in evolution_notes(t.results.evolution)]
+            if lost_gain_mark(t.results.evolution):
+                lines.append(f"{t.label}: Note: {GAIN_LOST_MARK}")
             if t.results.evolution.status == "placed":
                 lines.append(
                     f"{t.label}: {differs_cli_line(t.results.evolution) or DIFFERS_UNAVAILABLE}"
@@ -261,9 +271,10 @@ def evolution_lines(ts: TumourSet) -> list[str]:
         for t in others:
             if not _has_labels(t):
                 continue
+            r = t.results.evolution
+            which = OLD_COUNTED if r is not None and is_old_reading(r) else COUNTED
             lines.append(
-                f"Events that count in {t.label} and not in {base.label}: "
-                f"{_not_in_baseline(base, t, have)}"
+                f"In {t.label} and not in {base.label} ({which}): {_not_in_baseline(base, t, have)}"
             )
     if len(placed := _placed(ts)) >= 2:
         lines += _shared_lines(placed)

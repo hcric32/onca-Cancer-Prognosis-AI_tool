@@ -207,7 +207,6 @@ class Lookups:
         self.ref_status: dict[str, RefStatus] = {}
         self._n = 0
         self._tools: tuple[str, ...] = ()  # the tools behind the lookup being built
-        self._unlabelled = False  # whether that lookup has no result to label
 
     def _open(
         self,
@@ -216,18 +215,15 @@ class Lookups:
         tools: tuple[str, ...] = (),
         *,
         labels: str = "",
-        unlabelled: bool = False,
     ) -> tuple[str, str]:
-        """Start a lookup. Its result and every value put until the next `_open` record `tools`
-        and ``unlabelled`` (a finding with no result, so no label applies)."""
+        """Start a lookup. Its result and every value put until the next `_open` record
+        `tools`."""
         self._n += 1
         self._tools = tools
-        self._unlabelled = unlabelled
         ref = self.pseudonyms.result_ref(f"lookup-{self._n}")
         self.ref_status[ref] = RefStatus(
             validated=validated,
             labels=labels,
-            unlabelled=unlabelled,
             exploratory=False,
             name=name,
             tools=tools,
@@ -253,7 +249,6 @@ class Lookups:
             display=shown,
             validated=validated,
             labels=labels,
-            unlabelled=self._unlabelled,
             result_id="",
             name=name,
             descriptive=descriptive,
@@ -353,7 +348,7 @@ class Lookups:
             )
         is_ok = f.status == "ok"
         validated, labels = f.validation.validated, saved_label(f) if is_ok else NO_RESULT
-        prefix, ref = self._open(f.title, validated, (f.tool,), labels=labels, unlabelled=not is_ok)
+        prefix, ref = self._open(f.title, validated, (f.tool,), labels=labels)
         values: dict[str, str] = {}
         p = f"{prefix}{f.id}."
         units: Kind = margin_kind(f.margin_units)

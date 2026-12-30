@@ -73,6 +73,7 @@ from onca.results import AnalysisResults
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
 from onca.two_hit_display import SECTION_HEADING as TWO_HIT_TITLE
 from onca.two_hit_display import two_hit_disagreements, two_hit_markdown, unescape
+from onca.type_panel_compute import reference_label
 from onca.type_panel_display import old_reference_comparisons, panel_markdown
 from onca.validation_wording import (
     GENE_CN_PARTS,
@@ -80,7 +81,9 @@ from onca.validation_wording import (
     PREDATES_LABELS,
     SUPPLIED,
     disagreeing_sources,
+    label_words,
     saved_before_labels,
+    supported,
 )
 
 REPORT_MODEL = "claude-opus-5-5"
@@ -124,13 +127,16 @@ NO_PASSED_CHECK_LIMIT = (
     "No passed check covers: {tools}; details under Methods and in results.json."
 )
 LABELS_LIMIT = LABELS_SCOPE
+# Above the Summary, where the first brackets appear.
+LABELS_POINTER = 'Limits explains "calculated correctly" and "independent evidence".'
 DISAGREES_LIMIT = (
-    "Across many tumours, independent evidence disagreed with Onca on: {tools}. This does not show "
+    "Compared with independent evidence across many tumours, Onca fell short of a mark set in "
+    "advance for: {tools}. This does not mean that most tumours disagreed, and it does not show "
     "whether the results for this tumour are right."
 )
 # Not "unvalidated": gain timing passed its later checks, and Harry withdrew its status.
 # For reports of analyses saved before the two labels.
-RESTS_ON = "rests on calls whose checks failed, fell short or do not exist"
+RESTS_ON = "rests on calls not marked validated when this analysis was saved"
 # Link labels for value citations that point at a part of the report, not a finding entry:
 # value-id prefix -> (link id, label, figure if it has one).
 VALUE_LINKS: dict[str, tuple[str, str, int | None]] = {
@@ -354,8 +360,21 @@ def _caveat_items(results: AnalysisResults) -> Iterator[tuple[str, str, str]]:
         # Every outcome, passed or failed, is shown (spec §6.5).
         for line in validation_status.known_biology_lines(r.tool_name, by_call=by_call):
             yield r.title, "known_biology", f"{r.title}: {line}"
-    if any(not c.validated for c in old_reference_comparisons(results)):
-        yield "", "reference", "Some reference percentiles are not validated (see results.json)."
+    ranked = old_reference_comparisons(results)
+    if saved_before_labels(results):
+        if any(not c.validated for c in ranked):
+            yield (
+                "",
+                "reference",
+                "Some reference percentiles are not validated (see results.json).",
+            )
+    elif any(not supported(reference_label(results, c.feature)) for c in ranked):
+        yield (
+            "",
+            "reference",
+            "Independent evidence has not confirmed every measure given a reference percentile "
+            "(see results.json).",
+        )
     if results.qc is not None:
         quality = [verdict_line(results.qc)]
         quality += [c.sentence for c in results.qc.checks if c.status in ("warning", "failed")]
@@ -442,12 +461,14 @@ def _disagreeing(results: AnalysisResults) -> list[str]:
             name = "Ploidy" if r.tool_name == "ploidy" else r.title  # its title names two results
             names.append(f"{name} ({'; '.join(label.sources)})")
     ev = results.subclonal
-    if (
-        ev is not None
-        and ev.clonal_fraction is not None
-        and (found := disagreeing_sources(ev.clonal_fraction_labels or "")) is not None
-    ):
-        names.append(f"approximate clonal fraction ({found})")
+    if ev is not None and ev.clonal_fraction is not None:
+        # An older analysis has no label saved: today's record, as for every other item here.
+        inside = not {INPUT_OUTSIDE_VALIDATION, "low_snv_overlap"} & set(ev.qc_flags)
+        words = ev.clonal_fraction_labels or label_words(
+            "subclonal.clonal_fraction", outside=not inside
+        )
+        if (found := disagreeing_sources(words)) is not None:
+            names.append(f"approximate clonal fraction ({found})")
     return names + two_hit_disagreements(results)
 
 
@@ -765,6 +786,7 @@ def report_document(
             f"{results.build} · Onca {results.onca_version} · Research use only",
             _with_pointer(verdict_line(results.qc)),
             f"Report written {report.generated_at} · Analysis run {results.created_at}",
+            *([] if saved_before_labels(results) else [LABELS_POINTER]),
         ],
         summary=_items(report, "summary", view, bundle),
         direction=_items(report, "direction", view, bundle),

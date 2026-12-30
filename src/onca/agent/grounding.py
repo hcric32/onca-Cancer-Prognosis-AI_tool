@@ -174,6 +174,7 @@ NUMBER_WORDS = "number written in words"
 OUT_OF_SCOPE = "outside Onca's scope"
 EVOLUTIONARY = "evolutionary claim"
 DETACHED_LABEL = "timing label not next to its event"
+SHARE_MISPLACED = "share not next to its own arm change"
 NO_LINK = "no link to a finding"
 CONTRADICTS = "contradicts the analysis"
 MISPLACED_VALUE = "value beside another item's name"
@@ -192,6 +193,7 @@ REMOVAL_REASONS = frozenset(
         OUT_OF_SCOPE,
         EVOLUTIONARY,
         DETACHED_LABEL,
+        SHARE_MISPLACED,
         NO_LINK,
         CONTRADICTS,
         MISPLACED_VALUE,
@@ -377,10 +379,9 @@ def has_model_number(text: str) -> bool:
 # within the last few words since the previous slot: "3q ({...3q_gain})". Otherwise a list of
 # labels reads as repeated, unattributed text that can contradict the sentence around it.
 # Ruleset 5: a departure, tier or prevalence slot ("after in 82% (69-90%, n = 50)") does not
-# name its event either, so it follows the same rule. Ruleset 11: so does a share of non-doubled
-# TCGA tumours ("67%, 133 of 198 tumours").
+# name its event either, so it follows the same rule.
 _LABEL_SLOT = re.compile(
-    r"(?:^|:)(?:evolution\.(?:label|departure|tier|prevalence)\.|howcommon:)([A-Za-z0-9]+)_[a-z]+$"
+    r"(?:^|:)evolution\.(?:label|departure|tier|prevalence)\.([A-Za-z0-9]+)_[a-z]+$"
 )
 _LABEL_WINDOW = 4
 
@@ -392,6 +393,37 @@ def _detached_label(text: str) -> str | None:
         if (lm := _LABEL_SLOT.search(sm.group(1))) is not None:
             words = re.findall(r"[A-Za-z0-9]+", text[start : sm.start()])[-_LABEL_WINDOW:]
             if lm.group(1) not in words:
+                return sm.group(1)
+        start = sm.end()
+    return None
+
+
+# Ruleset 11: a share of non-doubled TCGA tumours ("67%, 133 of 198 tumours") names neither its arm
+# nor gain or loss, so both must come before it since the last value, with no other arm between.
+_SHARE_SLOT = re.compile(r"(?:^|:)howcommon:([0-9]{1,2}[pq])_(gain|loss)$")
+_ARM_NAMES = re.compile(r"\b" + _CHR + r"[pq]\b", re.ASCII)
+_ARM_LIST = re.compile(r"[pq](?:\s*,\s*(?:and|or)?|\s*(?:and|or|/|&|-))\s*$", re.ASCII)
+_DIRECTIONS = {
+    "gain": re.compile(r"\bgain(?:s|ed)?\b", re.I),
+    "loss": re.compile(r"\b(?:loss|losses|lost)\b", re.I),
+}
+
+
+def _misplaced_share(text: str) -> str | None:
+    """The first share not written beside its own arm's own change, or None."""
+    start = 0
+    for sm in SLOT.finditer(text):
+        if (share := _SHARE_SLOT.search(sm.group(1))) is not None:
+            arm, change = share.groups()
+            before = text[start : sm.start()]
+            named = list(_ARM_NAMES.finditer(before))
+            said = {k for k, p in _DIRECTIONS.items() if p.search(before)}
+            if (
+                not named
+                or named[-1].group(0) != arm
+                or said != {change}
+                or _ARM_LIST.search(before[: named[-1].start()])
+            ):
                 return sm.group(1)
         start = sm.end()
     return None
@@ -436,6 +468,8 @@ def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None
     t = _cyclins_as_genes(t, ctx.gene_symbols)
     if (label := _detached_label(t)) is not None:
         return DETACHED_LABEL, label
+    if (share := _misplaced_share(t)) is not None:
+        return SHARE_MISPLACED, share
     if (word := _scope_word(t)) is not None:
         return OUT_OF_SCOPE, word
     if ctx.evolution_words:

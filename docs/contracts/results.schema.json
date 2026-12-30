@@ -688,6 +688,8 @@
           "enum": [
             "shown",
             "no_change",
+            "not_run",
+            "partial",
             "not_called",
             "custom",
             "doubled",

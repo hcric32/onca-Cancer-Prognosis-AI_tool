@@ -1646,3 +1646,24 @@ caller's, so the page, report and chat say that a single caller was not tested. 
     more copies"), written again and shown. No claim was lost. No question brought up a cyclin, so the new names were not tested live.
   - The 17p answer still adds a sentence on departures not being counted and one on how the doubling call can differ
     between programs. Both are Onca's own notes on that result.
+
+## 2026-12-31: how common arm changes are, without genome doubling
+
+- **What is new (Harry approved the design):** a tumour without doubling had only "Evolution path not available". It now also
+  gets, for each of its own arm changes, the share of non-doubled TCGA tumours of its type with the same change. It is on the
+  page, in the report and in the chat. It says how common a change is, not when it happened.
+- **Compared with:** 5,369 TCGA tumours (type panel 2026-12-09.1): not doubled, doubling call not borderline (more than 0.05
+  from the cutoff), input quality not failing, ploidy rounding to 2. 27 of 33 types have the 40 tumours needed; ACC, CHOL, DLBC,
+  KICH, TGCT and UCS do not.
+- **Rule:** an arm's average copy number at least 0.5 above or below 2, for the tumour and for TCGA. Onca's arm call (80% of the
+  arm) can differ; where it does, the row says so.
+- **Why not the shares shown before:** those mix doubled and non-doubled tumours. In BRCA, 17p loss is in 64% of all tumours but
+  48% of non-doubled ones. Figure 7 still uses all tumours and now says so.
+- **Check:** arm averages of about 130 tumours from all 33 types were recomputed from their segments with separate code, and every
+  total was recounted. Nothing differed. Independent evidence: not tested.
+- **Known limit:** ABSOLUTE calls 357 of the 4,533 tumours it covers doubled (8%). They stay in, and the page says so.
+- **Chat (grounding rules, version 11):** a share must follow its own arm and the word gain or loss, or the claim is removed.
+  The chat may not call a change typical, common or rare. Not tried with a live model.
+- **Review:** one code reviewer (partial, by reading) and one science adviser. Fixed: a gain's share could be given for a
+  loss; re-runs on some tools or chromosomes gave a wrong reason; the chat was not told where Onca's arm call differs; the
+  recount covered two types only.

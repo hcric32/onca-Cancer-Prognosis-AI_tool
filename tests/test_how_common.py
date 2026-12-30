@@ -141,7 +141,8 @@ def test_reasons_it_is_not_shown() -> None:
     assert PLAIN.qc is not None
     failed = PLAIN.model_copy(update={"qc": PLAIN.qc.model_copy(update={"verdict": "fails"})})
     cases = {
-        "not_called": _compute(rows, PLAIN.model_copy(update={"tool_results": without})),
+        "not_run": _compute(rows, PLAIN.model_copy(update={"tool_results": without})),
+        "not_called": _compute(rows, _wgd(data=None)),
         "doubled": _compute(rows, _wgd(data={**data, "wgd": True})),
         "borderline": _compute(rows, _wgd(qc_flags=["wgd_borderline"])),
         "qc_failed": _compute(rows, failed),
@@ -153,6 +154,12 @@ def test_reasons_it_is_not_shown() -> None:
 
 def test_custom_doubling_settings_are_not_compared() -> None:
     h = analyse(profile_with({"1q": GAIN}), params={"wgd": {"wgd.fraction": 0.4}}).how_common
+    assert h is not None and (h.status, h.rows) == ("custom", [])
+
+
+def test_custom_arm_settings_are_not_compared() -> None:
+    params = {"aneuploidy": {"arm.min_coverage": 0.3}}
+    h = analyse(profile_with({"1q": GAIN}), params=params).how_common
     assert h is not None and (h.status, h.rows) == ("custom", [])
 
 

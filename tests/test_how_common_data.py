@@ -79,10 +79,13 @@ def test_a_separate_recount_from_segments_and_rows_agrees() -> None:
 
     raw = data_dir() / "reference/raw/ascat_tcga_hg19/segments"
     with (data_dir() / "validation/type_panel_rows.tsv").open() as fh:
-        rows = [r for r in csv.DictReader(fh, delimiter="\t") if r["cancer_type"] in bhc.CHECKED]
+        rows = list(csv.DictReader(fh, delimiter="\t"))
     arms, checked = _arms(), 0
-    for ctype in bhc.CHECKED:
-        plain = [r for r in rows if r["cancer_type"] == ctype and r["wgd"] == "False"][:20]
+    types = sorted({r["cancer_type"] for r in rows})
+    assert len(types) == 33
+    for ctype in types:
+        some = 20 if ctype in bhc.CHECKED else 3
+        plain = [r for r in rows if r["cancer_type"] == ctype and r["wgd"] == "False"][:some]
         for r in plain:
             total: dict[str, float] = defaultdict(float)
             length: dict[str, int] = defaultdict(int)
@@ -101,17 +104,33 @@ def test_a_separate_recount_from_segments_and_rows_agrees() -> None:
                 near = any(math.isclose(mean, cut, abs_tol=1e-6) for cut in (1.5, 2.5))
                 assert near or state == int(float(r[key])), (r["case"], name, mean)
                 checked += 1
-    assert checked > 1000
+    assert checked > 4000
     values = bhc.doubling_values()
-    for ctype in bhc.CHECKED:
-        got: dict[tuple[str, int], int] = defaultdict(int)
-        for r in rows:
-            fraction, ploidy = values.loc[r["case"], [bhc.FRACTION, bhc.PLOIDY]]
-            if r["cancer_type"] != ctype or r["wgd"] != "False" or r["qc_verdict"] == "fails":
-                continue
-            if 0.45 <= fraction <= 0.55 or not 1.5 <= ploidy <= 2.5:
-                continue
-            for key in (k for k in r if k.startswith("arm.") and r[k] != ""):
-                got[key.removeprefix("arm."), int(float(r[key]))] += 1
-        for name, a in load_not_doubled_arms().types[ctype].arms.items():
-            assert (got[name, 1], got[name, -1]) == (a.gain, a.loss), (ctype, name)
+    fractions, ploidies = values[bhc.FRACTION].to_dict(), values[bhc.PLOIDY].to_dict()
+    with (data_dir() / "validation/absolute_recount.tsv").open() as fh:
+        absolute: dict[str, str] = {}
+        for a in csv.DictReader(fh, delimiter="\t"):
+            absolute.setdefault(a["patient"], a["genome_doublings"])
+    got: dict[tuple[str, str], int] = defaultdict(int)
+    known = doubled = 0
+    for r in rows:
+        if r["wgd"] != "False" or r["qc_verdict"] == "fails":
+            continue
+        if 0.45 <= fractions[r["case"]] <= 0.55 or not 1.5 <= ploidies[r["case"]] <= 2.5:
+            continue
+        ctype = r["cancer_type"]
+        states = {k[4:]: int(float(r[k])) for k in r if k.startswith("arm.") and r[k] != ""}
+        got[ctype, "n"] += 1
+        got[ctype, "no change"] += not any(states.values())
+        for name, state in states.items():
+            got[ctype, f"{name} {state}"] += 1
+        if absolute.get(r["case"][:12]):
+            known += 1
+            doubled += float(absolute[r["case"][:12]]) >= 1
+    data = load_not_doubled_arms()
+    assert (known, doubled) == (data.absolute_known, data.absolute_doubled)
+    for ctype, t in data.types.items():
+        assert (got[ctype, "n"], got[ctype, "no change"]) == (t.n, t.no_change), ctype
+        for name, c in t.arms.items():
+            here = [got[ctype, f"{name} {state}"] for state in (1, -1, 0)]
+            assert (here[0], here[1], sum(here)) == (c.gain, c.loss, c.n), (ctype, name)

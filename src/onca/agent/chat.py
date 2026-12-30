@@ -93,6 +93,7 @@ from onca.evolution.display import (
 )
 from onca.evolution.reading import EvolutionReading
 from onca.genome import AUTOSOMES
+from onca.how_common import HowCommon
 from onca.models import TumourProfile
 from onca.precision import display
 from onca.reference.store import PANCAN, ReferenceStore, comparable_features, percentile_withheld
@@ -238,8 +239,11 @@ unless the question is about it.
 The <analysis> JSON has a `how_common` list for a tumour without genome doubling. Each value
 {...howcommon:<arm>_<gain|loss>} is how many non-doubled TCGA tumours of the type have that arm
 change: never an order, a chance or a prediction, and no reason to call the change a driver. Use
-it only when the question asks how common or typical a change is. Insert it directly after its own
-arm, as in "gain of 1q ({howcommon:1q_gain})".
+it only when the question asks how common or typical a change is. Never call a change typical,
+usual, common, uncommon or rare, even when asked: give the share. Name the arm and say gain or
+loss just before each value, one value for one arm, as in "gain of 1q ({howcommon:1q_gain})". If
+the list says that Onca's own arm call differs, say so with the share. If asked for the order of
+changes in such a tumour, say that copy number alone can't show which change came first.
 The draw tool, when offered, writes figures to disk and opens them; you never see the images.
 Say what was drawn only from the draw result's `figures`, `zoom` and `options`. Never claim
 a style change that is not in `options`. If the tool refused a request, say in words which
@@ -1099,6 +1103,10 @@ class ChatSession:
             assay = original.two_hit.assay if original.two_hit is not None else "not_stated"
             block = TwoHitBlock(state="not_recomputed", assay=assay, file_reason=None, genes=[])
             rerun = rerun.model_copy(update={"two_hit": block})
+            # A re-run on some chromosomes calls doubling on those alone: nothing to compare with.
+            if keep_quality and rerun.how_common is not None:
+                partial = HowCommon(status="partial", version=rerun.how_common.version)
+                rerun = rerun.model_copy(update={"how_common": partial})
             return rerun, bundle
         except FutureTimeout as exc:
             raise ChatToolError(

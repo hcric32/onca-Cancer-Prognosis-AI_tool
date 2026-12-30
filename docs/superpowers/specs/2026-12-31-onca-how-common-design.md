@@ -57,7 +57,7 @@ only, not errors in copy number or doubling calls.
 - **Why the shipped counts can't be used:** they mix doubled and non-doubled tumours. In BRCA, 17p loss
   is in 64% of all tumours, 48% of non-doubled and 78% of doubled ones. Over the 27 types, 29% of
   arm figures differ by more than 10 points.
-- Tumours with no arm change stay in the group and their number is shown: 144 of 251 in THCA.
+- Tumours with no arm change stay in the group and their number is shown: 144 of 249 in THCA.
 - The counts are added to the packaged table from the saved per-tumour rows, which match the shipped
   table exactly, joined to the saved doubling fraction and ploidy. Shipped figures do not change.
 
@@ -69,6 +69,7 @@ count from another number); no cancer type, or pan-cancer; type with too few tum
 borderline, and leaving them out moves no figure by more than 3.3 points. ABSOLUTE calls 377 of the 4,581 tumours it
 covers doubled (8%); leaving those out moves 7 figures by 5 points or more, at most 8.9 (ESCA). They
 stay in, and the page says: "Another method (ABSOLUTE) calls about 8% of these non-doubled TCGA tumours doubled."
+(These counts are from before the borderline and ploidy exclusions; in the final group it is 357 of 4,533, also 8%.)
 
 ## Where
 

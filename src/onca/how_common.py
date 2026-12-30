@@ -50,6 +50,8 @@ def load_not_doubled_arms() -> NotDoubledArms:
 Status = Literal[
     "shown",
     "no_change",
+    "not_run",
+    "partial",
     "not_called",
     "custom",
     "doubled",
@@ -92,11 +94,13 @@ class HowCommon(BaseModel):
 
 def _why_not(results: AnalysisResults, ploidy_baseline: int | None) -> Status | None:
     """The first reason this tumour is not one the TCGA group stands for, or None."""
-    wgd = results.tool_results.get("wgd")
+    wgd, arms = (results.tool_results.get(t) for t in ("wgd", "aneuploidy"))
+    if wgd is None or arms is None:
+        return "not_run"
     data = wgd.data if wgd is not None and wgd.status is ToolStatus.OK else None
-    if wgd is None or data is None or not isinstance(data.get("wgd"), bool):
+    if data is None or not isinstance(data.get("wgd"), bool):
         return "not_called"
-    if wgd.provenance.params:
+    if wgd.provenance.params or arms.provenance.params:
         return "custom"
     if data["wgd"]:
         return "doubled"

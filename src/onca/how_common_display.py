@@ -28,7 +28,7 @@ NO_CHANGE = (
     "copy-neutral LOH are not covered here."
 )
 NOT_RUN = "Not available for analyses saved before this feature; re-run the analysis to see it."
-CLI_LINE = "Arm changes compared with non-doubled TCGA tumours: see the report."
+CLI_LINE = "Arm changes compared with non-doubled TCGA tumours: see the analysis page or report."
 CALL_WORDS = {"gain": "gain", "loss": "loss", "neutral": "no change", "not_called": "no call"}
 
 
@@ -92,8 +92,9 @@ def notes(h: HowCommon) -> list[str]:
     if h.absolute_known:
         pct = 100 * h.absolute_doubled / h.absolute_known
         out.append(
-            "Some of these tumours may be doubled: another method (ABSOLUTE) calls doubled about "
-            f"{pct:.0f}% of the non-doubled TCGA tumours it covers, all types together."
+            "Some of these tumours may be doubled: of the non-doubled TCGA tumours that another "
+            f"method (ABSOLUTE) covers, it calls about {pct:.0f}% doubled. That is for all types "
+            "together; the share differs between types."
         )
     out.append(f"These percentages: {label_words(STATUS_KEY)}.")
     return out
@@ -103,7 +104,12 @@ def reason(h: HowCommon) -> str:
     """Why there is no table; "" when there is one, or when the tumour is doubled."""
     return {
         "not_called": "Not shown: genome doubling could not be called for this tumour.",
-        "custom": "Not shown: genome doubling was called with custom settings, and TCGA was not.",
+        "not_run": "Not shown: the doubling call or the arm calls were not part of this analysis.",
+        "partial": "Not shown: this re-run covers only some chromosomes.",
+        "custom": (
+            "Not shown: genome doubling or the arms were called with custom settings, but the TCGA "
+            "tumours were called with the standard ones."
+        ),
         "borderline": "Not shown: this tumour's genome-doubling call is borderline.",
         "qc_failed": "Not shown: this tumour's input quality fails.",
         "ploidy": (
@@ -132,9 +138,27 @@ def model_words(h: HowCommon) -> list[str]:
     """The comparison's text for the model: no percentages, which are values it inserts."""
     if h.status == "doubled":
         return []
+    if h.status not in ("shown", "no_change"):
+        return [f"{heading(h)}: {_FOR_MODEL.get(h.status) or reason(h)}"]
+    out = [heading(h)] if h.status == "shown" else [f"{heading(h)}: {_FOR_MODEL['no_change']}"]
     if h.status == "shown":
-        return [heading(h)]
-    return [f"{heading(h)}: {_FOR_MODEL.get(h.status) or reason(h)}"]
+        out.append(
+            "A change here means that the arm's average copy number is clearly above or below the "
+            "normal copy number. Part of the arm may be unchanged."
+        )
+    if differs := [r for r in h.rows if r.onca_call]:
+        calls = (
+            f"{r.arm} {r.change}: {CALL_WORDS.get(str(r.onca_call), r.onca_call)}" for r in differs
+        )
+        out.append(f"Onca's own arm call differs for {'; '.join(calls)}.")
+    if h.only_onca_call:
+        out.append(
+            "Called by Onca but not a change by average copy number: "
+            f"{', '.join(h.only_onca_call)}."
+        )
+    if h.not_covered:
+        out.append(f"Too little data to say: {', '.join(h.not_covered)}.")
+    return out
 
 
 def saved_or_missing(results: AnalysisResults) -> HowCommon | str | None:

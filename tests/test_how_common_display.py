@@ -63,7 +63,7 @@ def test_the_approved_sentences_are_each_there_once() -> None:
         "5 of the 198 tumours have no arm change by this rule.",
         "TCGA types can mix subtypes with different arm changes.",
         "not errors in copy number or doubling calls",
-        "about 8% of the non-doubled TCGA tumours it covers",
+        "covers, it calls about 8% doubled. That is for all types together",
         "| 1q gain | 3.0 | 67% (133 of 198; 60-73%) |",
         "independent evidence: not tested",
     ):

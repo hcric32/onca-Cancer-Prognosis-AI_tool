@@ -19,7 +19,7 @@ from onca.agent.summaries import (
 from onca.formatting import percentile_ordinal
 from onca.tools.base import ToolStatus
 from onca.validation_wording import NO_CHECK, SUPPLIED, SUPPLIED_PLOIDY, label_words
-from tests.agent.support import make_results
+from tests.agent.support import make_results, weak_ids
 from tests.helpers import patch_unvalidated
 from tests.test_results_contract import GOLDEN_DATA_KEYS
 
@@ -225,14 +225,19 @@ def test_tool_summary_carries_known_biology_line(monkeypatch: pytest.MonkeyPatch
     assert line in summary.model_dump_json()
 
 
-def test_every_labelled_value_is_listed_under_its_label_once() -> None:
-    summary, values = build_summary(make_results(), Pseudonyms())
-    listed = [i for ids in summary.labels.values() for i in ids]
+def test_every_weak_value_is_listed_once_and_no_other() -> None:
+    p = Pseudonyms()
+    results = make_results()
+    summary, values = build_summary(results, p)
+    listed = [i for entries in summary.weak.values() for i in weak_ids(entries, values)]
     assert len(listed) == len(set(listed))
     refs = {t.ref for t in summary.tools if t.status == "ok"}
-    assert set(listed) == {k for k, v in values.items() if not v.descriptive} | refs
-    [ploidy] = [words for words, ids in summary.labels.items() if "ploidy.ploidy" in ids]
-    assert ploidy == "calculated correctly: yes; independent evidence: disagrees (ABSOLUTE)"
+    status = {k: v.status for k, v in values.items() if not v.descriptive}
+    status |= {k: v.status for k, v in ref_statuses(results, p).items() if k in refs}
+    for kind in ("disagrees", "not tested"):
+        said = {k for k, words in status.items() if f"independent evidence: {kind}" in words}
+        assert set(weak_ids(summary.weak[kind], values)) == said
+    assert "ploidy.ploidy" in summary.weak["disagrees"]
 
 
 def test_an_analysis_saved_before_the_labels_keeps_its_old_status() -> None:
@@ -242,8 +247,11 @@ def test_an_analysis_saved_before_the_labels_keeps_its_old_status() -> None:
         results.model_copy(update={"tool_results": tools}), Pseudonyms()
     )
     assert values["ploidy.ploidy"].labels == "" and values["ploidy.ploidy"].status == "validated"
-    [old] = [words for words, ids in summary.labels.items() if "ploidy.ploidy" in ids]
-    assert old == "validated"
+    listed = [i for ids in summary.weak.values() for i in ids]
+    assert "ploidy.ploidy" not in listed
+    # An old "not validated" counts as not tested.
+    old = [k for k, v in values.items() if v.status == "not validated" and not v.descriptive]
+    assert old and set(old) <= set(weak_ids(summary.weak["not tested"], values))
 
 
 def test_the_rank_of_a_supplied_ploidy_is_not_called_supplied() -> None:

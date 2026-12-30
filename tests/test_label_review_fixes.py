@@ -111,16 +111,18 @@ def test_finding_without_a_result_has_no_label() -> None:
     skipped = f.model_copy(update={"status": "skipped", "value": None, "display": "not run"})
     lookups = _lookups()
     out = lookups.evidence(bundle.model_copy(update={"findings": [skipped]}), "wgd")
-    assert out.labels == NO_RESULT
+    assert out.weak == {}
+    assert lookups.ref_status[out.ref].labels == NO_RESULT
     assert lookups.ref_status[out.ref].unlabelled and lookups.ref_status[out.ref].remark == ""
 
 
-def test_evolution_badges_are_sent_without_numbers() -> None:
+def test_evolution_labels_are_not_sent() -> None:
     words = "calculated correctly: yes; independent evidence: disagrees (Smith 2019, kappa 0.31)"
     e = ev("8q_gain").model_copy(update={"labels": words})
     out = _lookups().evolution(placed(events=[e]), labelled=True)
     assert "2019" not in out.model_dump_json() and "0.31" not in out.model_dump_json()
-    assert out.events[0].badge.startswith("independent evidence: disagrees")
+    assert "independent evidence" not in out.model_dump_json()
+    assert "evolution.label.8q_gain" in out.weak["disagrees"]
 
 
 def test_rank_of_a_signature_is_not_called_calculated_correctly() -> None:
@@ -192,8 +194,7 @@ def test_gain_marked_validated_when_saved_is_not_said_to_have_passed() -> None:
     assert GAIN_LOST_MARK not in table_notes(new)
 
 
-def test_the_model_is_told_what_each_answer_means() -> None:
-    assert "simulated" in LABEL_PROMPT and "supported in different tumours" in LABEL_PROMPT.lower()
-    assert "GISTIC" in TWO_HIT_X
+def test_the_model_is_not_told_what_a_label_rests_on() -> None:
+    assert "simulated" not in LABEL_PROMPT and "GISTIC" not in LABEL_PROMPT + TWO_HIT_X
     summary, _ = build_summary(_busy()[0], Pseudonyms())
     assert GAIN_TIMING_CAVEAT not in summary.model_dump_json()

@@ -23,6 +23,7 @@ from onca.subclonal_display import NO_MUTATIONS
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION
 from onca.tools.registry import default_tools
 from onca.type_panel_display import NO_TYPE_GIVEN
+from tests.agent.support import weak_ids
 from tests.helpers import (
     NOT_VALIDATED_BEFORE_2026_11_10,
     SegmentSpec,
@@ -207,12 +208,19 @@ def test_old_results_without_flag_unchanged(monkeypatch: pytest.MonkeyPatch) -> 
     added = {k for k in dumped["values"] if k.startswith("twohit:")}
     assert "twohit:count:two_hits" in added
     dumped["values"] = {k: v for k, v in dumped["values"].items() if k not in added}
-    # `labels` replaced `not_validated`: the same values keep the old words. It leaves out
-    # descriptive values and adds the results' own references.
+    # `weak` replaced `not_validated` (2026-12-30): the same values count as not tested. It leaves
+    # out descriptive values and adds the results' own references.
     refs = {t["ref"] for t in dumped["tools"]}
-    old = {i for i in dumped.pop("labels")["not validated"] if i not in refs}
+    weak = dumped.pop("weak")
+    assert set(weak) == {"not tested"}
+    old = {i for i in weak_ids(weak["not tested"], values) if i not in refs | added}
     before = expected["summary"].pop("not_validated")
     assert old == {k for k in before if not values[k].descriptive}
+    # What a tool says of its own validation is no longer sent (2026-12-30): `weak` lists it.
+    note = " This method has not yet passed its pre-registered validation"
+    for t in expected["summary"]["tools"]:
+        t["summary"] = t["summary"] and t["summary"].partition(note)[0]
+        t["qc_flags"] = [x for x in t["qc_flags"] if x != "method_not_validated"]
     assert dumped == expected["summary"]
     validated = {k: v.validated for k, v in values.items() if k not in added}
     assert validated == expected["validated"]
@@ -243,7 +251,9 @@ def test_gene_cn_summary_carries_call_note() -> None:
     assert "method_not_validated" in r.qc_flags  # the tool as a whole is mixed
     summary, _ = build_summary(results, Pseudonyms())
     tool = next(t for t in summary.tools if t.tool == "gene_cn")
-    assert "Amplification calls passed their check" in (tool.summary or "")
+    # The user's summary keeps the note; the model is not sent it (2026-12-30).
+    assert "ERBB2 is amplified" in (tool.summary or "")
+    assert "passed their check" not in (tool.summary or "")
 
 
 def test_call_note_wording() -> None:

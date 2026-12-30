@@ -5,8 +5,10 @@ hedge; the rest of the claim stays. The patterns were measured on 1,839 real ans
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 
 from onca.agent.consistency import SLOT_ID
+from onca.evolution.display import without_basis
 
 _AGREES = (
     r"(?:(?:dis)?agree\w*|match\w*|support\w*|back(?:s|ed)|confirm\w*|consistent|contradict\w*|"
@@ -70,3 +72,36 @@ def cut_support(text: str) -> tuple[str, list[str]]:
         )
         (gone if is_after_cut else kept).append(sentence)
     return " ".join(kept), gone
+
+
+# Onca's own sentences on how a method did in its checks: only about support.
+_CHECK_RESULT = re.compile(
+    r"\b(?:passed|failed) their check\b|\bNo check covers\b|\bchecks do not cover this result\b|"
+    r"\bhas not yet passed its pre-registered\b|\bIts passed check covers\b|"
+    r"^Regions are judged against\b"
+)
+# Onca's words for a caution that are cut from a claim -> words that are not.
+_CAUTIONS = (
+    (re.compile(r"\s*\((?:see|see the caveat and) docs/validation/[^()]*\)"), ""),
+    (re.compile(r"\b([Nn])ot reliable for\b"), r"\1ot fit for"),
+    (re.compile(r"\bless reliable\b"), "less certain"),
+    (re.compile(r", which no check covers\b"), ""),
+)
+
+
+def model_text(text: str) -> str:
+    """Onca's own text as it is sent to the model: without the sentences that are only about
+    support, and with its cautions in words that are not cut from a claim that repeats them."""
+    text = without_basis(text)
+    for pattern, said in _CAUTIONS:
+        text = pattern.sub(said, text)
+    return " ".join(
+        s
+        for s in _SENTENCE_BREAK.split(text)
+        if support_words(s) is None and _CHECK_RESULT.search(s) is None
+    )
+
+
+def model_lines(lines: Iterable[str]) -> list[str]:
+    """``model_text`` of each line, without those that were only about support."""
+    return [sent for line in lines if (sent := model_text(line))]

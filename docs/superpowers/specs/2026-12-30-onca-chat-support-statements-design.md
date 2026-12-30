@@ -1,6 +1,6 @@
 # Onca writes every statement about support (short design)
 
-Status: **approved by Harry on 2026-12-30**, including the short note beside weakly supported results. No code has changed.
+Status: **approved by Harry on 2026-12-30**, including the short note beside weakly supported results. Built the same day; see the methods log.
 
 ## Why
 

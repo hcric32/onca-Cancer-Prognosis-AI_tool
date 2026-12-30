@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from typing import Any
 
 import pandas as pd
@@ -75,3 +76,26 @@ def make_results_and_bundle(
     )
     assert bundle is not None
     return results, bundle
+
+
+def weak_ids(entries: Iterable[str], ids: Iterable[str]) -> list[str]:
+    """The ids that some `weak` entries stand for: an entry with * is every gene of ``ids`` but
+    those named after it."""
+    known = list(ids)
+    out: list[str] = []
+    for entry in entries:
+        shared, _, others = entry.partition(" except ")
+        before, star, after = shared.partition("*")
+        if not star:
+            out.append(entry)
+            continue
+        named = {f"{before}{g}{after}" for g in others.split(", ")}
+        out += [
+            i
+            for i in known
+            if i.startswith(before)
+            and i.endswith(after)
+            and not set(i[len(before) : len(i) - len(after)]) & {".", ":"}
+            and i not in named
+        ]
+    return out

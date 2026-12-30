@@ -4,6 +4,7 @@ from pathlib import Path
 
 from onca.agent.index import EVIDENCE_REASONS, build_index
 from onca.evidence.bundle import read_bundle
+from tests.agent.support import weak_ids
 from tests.compare.helpers import analysed
 
 
@@ -37,10 +38,11 @@ def test_index_is_closed_and_has_no_paths(tmp_path: Path) -> None:
     assert "CANARY" not in dumped and str(tmp_path) not in dumped
 
 
-def test_index_lists_each_ok_finding_under_its_label(tmp_path: Path) -> None:
+def test_index_lists_the_weak_findings(tmp_path: Path) -> None:
     results = analysed(tmp_path, "CANARY-IDX3")
     ix = build_index(read_bundle(results.parent / "evidence", results))
-    listed = [i for ids in ix.labels.values() for i in ids]
-    assert sorted(listed) == sorted(x.id for x in ix.findings if x.status == "ok")
-    [words] = [words for words, ids in ix.labels.items() if "wgd" in ids]
-    assert words == "calculated correctly: yes; independent evidence: disagrees (ABSOLUTE)"
+    known = {x.id for x in ix.findings if x.status == "ok"}
+    listed = [i for entries in ix.weak.values() for i in weak_ids(entries, known)]
+    assert len(listed) == len(set(listed))
+    assert set(listed) < known
+    assert "wgd" in ix.weak["disagrees"]

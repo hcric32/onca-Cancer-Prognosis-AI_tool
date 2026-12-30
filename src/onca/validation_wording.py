@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from typing import TYPE_CHECKING
 
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
@@ -55,6 +55,7 @@ _PARTS: dict[str, dict[str, str]] = {
 
 GENE_CN_PARTS = _PARTS["gene_cn"]
 NO_LABEL = "label not recorded"
+UNTESTED_BADGE = "untested allele state"
 _CALCULATED = "calculated correctly: "
 _INDEPENDENT = "independent evidence: "
 _OLD_WORDS = ("validated", "not validated", "custom parameters, outside validated settings")
@@ -160,19 +161,49 @@ def result_label(r: ToolResult, key: str | None = None) -> str:
     return NO_LABEL if found is None else found.removeprefix(start)
 
 
-def label_for_model(words: str) -> str:
-    """A label without its years and statistics: the model never writes a number, and Onca puts
-    the full label beside the value. A name that holds a digit ("TP53") stays."""
-    words = re.sub(r"\s(?:19|20)\d\d\b", "", words)
-    return re.sub(r"\s*\([^()]*\b\d[^()]*\)", "", words)
+# Words other than the two labels under which no independent evidence stands behind a result.
+_UNTESTED = ("not validated", "custom parameters", UNTESTED_BADGE, NO_LABEL)
 
 
-def labels_for_model(labels: Mapping[str, str] | Iterable[tuple[str, str]]) -> dict[str, list[str]]:
-    """(id, label) pairs as label -> its ids, so that each label is sent once."""
+# An id that is one gene's: what stands before and after the gene.
+_GENE_ID = re.compile(r"^((?:.*\.)?genes\.|(?:.*:)?gene:)([^.:]+)((?:\.\w+)?)$")
+
+
+def _weakness(words: str) -> str | None:
+    independent = words.partition(_INDEPENDENT)[2]
+    if independent.startswith("disagrees"):
+        return "disagrees"
+    if independent.startswith("not tested") or words.startswith(_UNTESTED):
+        return "not tested"
+    return None
+
+
+def weak_for_model(pairs: Iterable[tuple[str, str]]) -> dict[str, list[str]]:
+    """The ids, of (id, label) pairs, that independent evidence "disagrees" with or has "not
+    tested": all that the model is told about support. Agreeing, mixed and supplied results are
+    left out. Genes that share an answer are one entry, with * for the gene
+    ("gene_cn.genes.*.state except MYC"), when that is shorter than naming each."""
     out: dict[str, list[str]] = {}
-    for i, words in labels.items() if isinstance(labels, Mapping) else labels:
-        out.setdefault(label_for_model(words), []).append(i)
-    return out
+    genes: dict[str, dict[str, str | None]] = {}  # id with * for the gene -> gene -> its answer
+    for i, words in pairs:
+        found = _weakness(words)
+        if (m := _GENE_ID.match(i)) is not None:
+            shared = f"{m[1]}*{m[3]}"
+            genes.setdefault(shared, {})[m[2]] = found
+            if found is not None and shared not in out.setdefault(found, []):
+                out[found].append(shared)  # holds the place of its genes
+        elif found is not None:
+            out.setdefault(found, []).append(i)
+
+    def entries(found: str, i: str) -> list[str]:
+        if i not in genes:
+            return [i]
+        each = [i.replace("*", g) for g, answer in genes[i].items() if answer == found]
+        others = [g for g, answer in genes[i].items() if answer != found]
+        entry = f"{i} except {', '.join(others)}" if others else i
+        return [entry] if len(entry) < len(", ".join(each)) else each
+
+    return {found: [e for i in ids for e in entries(found, i)] for found, ids in out.items()}
 
 
 def not_tested(reason: str) -> tuple[str, str]:

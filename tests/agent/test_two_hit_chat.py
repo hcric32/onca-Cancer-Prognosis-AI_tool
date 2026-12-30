@@ -175,28 +175,26 @@ def test_values_and_statuses(monkeypatch: pytest.MonkeyPatch) -> None:
         "twohit:RB1": "one hit",
         **{f"twohit:count:{answer}": "1" for answer in td.ANSWER_WORDS},
     }
-    badged = {i for ids in summary.labels.values() for i in ids if i.startswith("twohit:")}
-    assert badged == {
+    weak = {k: {i for i in ids if "twohit:" in i} for k, ids in summary.weak.items()}
+    assert weak["disagrees"] == {
         "twohit:CDKN2A",
         "twohit:TP53",
         "twohit:count:two_hits",
         "twohit:count:likely",
     }
+    assert weak["not tested"] == set()
     text = "\n".join(summary.two_hit)
-    assert (
-        "two_hits, independent evidence: disagrees (GISTIC): CDKN2A (no copy of the gene detected)"
-        in text
-    )
+    assert "two_hits: CDKN2A (no copy of the gene detected)" in text
     disagrees = "independent evidence: disagrees (TP53 in TCGA exomes)"
-    assert f"likely, {disagrees}: TP53 (one parental copy lost; nonsense mutation, " in text
-    assert "possible, no label: APC" in text
+    assert "likely: TP53 (one parental copy lost; nonsense mutation, " in text
+    assert "possible: APC" in text
     assert "not shown to have driven this tumour" in text
     assert values["twohit:TP53"].labels == f"calculated correctly: yes; {disagrees}"
     # The label comes from the recorded checks, not from the old validated flag.
     patch_validated(monkeypatch, "two_hit.likely")
     summary, values = _summary(_block(_gene()))
     assert values["twohit:TP53"].labels == values["twohit:count:likely"].labels
-    assert f"likely, {disagrees}: TP53" in "\n".join(summary.two_hit)
+    assert "twohit:TP53" in summary.weak["disagrees"]
 
 
 def test_text_has_no_numbers_and_answers_only_as_keys() -> None:
@@ -208,9 +206,9 @@ def test_text_has_no_numbers_and_answers_only_as_keys() -> None:
 def test_genes_without_a_hit_are_named_but_have_no_value() -> None:
     summary, values = _summary(_block(*_one_of_each()))
     text = "\n".join(summary.two_hit)
-    assert "no_hit, no label: NF1" in text
+    assert "no_hit: NF1" in text
     assert (
-        "cant_tell, no label, copy number or alleles are not known well enough, over "
+        "cant_tell, copy number or alleles are not known well enough, over "
         "the gene or across the genome: BAP1"
     ) in text
     assert "BAP1" in text
@@ -225,8 +223,7 @@ def test_x_gene_is_not_worded_as_a_loss() -> None:
     assert "chromosome X" in line and "copy lost" not in line and "nonsense mutation" in line
     note = (
         "Chromosome X: Onca does not know whether normal cells have one or two copies, so it does "
-        "not judge hits there. An apparent copy loss is not listed; deletion calls failed "
-        "their check against GISTIC."
+        "not judge hits there. An apparent copy loss is not listed."
     )
     assert note in text and note not in _summary(_block(_gene()))[0].two_hit
 
@@ -253,14 +250,14 @@ def test_genes_with_a_filtered_or_unreadable_mutation_are_named() -> None:
     assert named not in plain and summaries.TWO_HIT_UNREADABLE not in plain
 
 
-def test_the_model_is_told_what_validated_covers() -> None:
+def test_only_the_narrow_case_is_not_weak() -> None:
+    """Its label and its limits are in Onca's record; the model is told neither."""
     gene = _gene(copies_left=1.0, segment_cn=[(1.0, 0.0)])
-    lines = _summary(_block(gene, assay="wgs"))[0].two_hit
-    assert any(
-        x.startswith("likely, independent evidence: supported in different tumours") for x in lines
-    )
-    assert summaries.TWO_HIT_NARROW in lines
-    assert summaries.TWO_HIT_NARROW not in _summary(_block(gene))[0].two_hit
+    for assay, is_weak in (("wgs", False), ("exome", True)):
+        summary, values = _summary(_block(gene, assay=assay))
+        assert ("twohit:TP53" in str(summary.weak)) is is_weak
+        assert ("supported in different tumours" in values["twohit:TP53"].labels) is not is_weak
+        assert "supported" not in "\n".join(summary.two_hit)
 
 
 def test_a_filtered_mutation_can_be_said(tmp_path: Path) -> None:
@@ -360,7 +357,7 @@ def test_the_text_is_capped() -> None:
         events = [_event(_row(classification=c, label=x), counted=True) for c, x in kinds]
         genes.append(_gene("likely", name, events=events * 20))
     summary, _ = _summary(_block(*genes))
-    detailed = [x for x in summary.two_hit if x.startswith("likely,")]
+    detailed = [x for x in summary.two_hit if x.startswith("likely")]
     detailed = [x for x in detailed if summaries.TWO_HIT_DETAIL_LEFT_OUT not in x]
     assert len(detailed) == summaries.MAX_TWO_HIT_LINES
     assert any(summaries.TWO_HIT_DETAIL_LEFT_OUT in x for x in summary.two_hit)
@@ -368,10 +365,8 @@ def test_the_text_is_capped() -> None:
     assert all(re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", text) for n in names)
     assert len(text) < 10_500
     values = {k: v for k, v in summary.values.items() if "twohit:" in k}
-    labels = {
-        k: x for k, ids in summary.labels.items() if (x := [i for i in ids if "twohit:" in i])
-    }
-    assert len(json.dumps([summary.two_hit, values, labels])) < 21_500
+    weak = {k: x for k, ids in summary.weak.items() if (x := [i for i in ids if "twohit:" in i])}
+    assert len(json.dumps([summary.two_hit, values, weak])) < 21_500
 
 
 def test_comparison_leaves_the_block_out() -> None:

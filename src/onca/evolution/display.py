@@ -3,6 +3,7 @@ report section. Shared by the report, the CLI and the figure so the wording neve
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from onca.evolution.departures import COMMON_PREVALENCE, PathPlacement, Side, UncommonEvent
@@ -12,7 +13,13 @@ from onca.evolution.paths import load_evolution_paths
 from onca.evolution.reading import TIMING_KEYS, EvolutionReading
 from onca.evolution.registry import load_evolution_registry
 from onca.validation_status import feature_validated
-from onca.validation_wording import NO_LABEL, label_words, short_label, supported
+from onca.validation_wording import (
+    NO_LABEL,
+    UNTESTED_BADGE,
+    label_words,
+    short_label,
+    supported,
+)
 
 NOT_RUN_TEXT = "evolution path not run"
 RESEARCH_LINE = "Research inference, not treatment advice."
@@ -54,7 +61,6 @@ def lost_gain_mark(r: EvolutionReading | None) -> bool:
 
 
 EXPLORATORY = "exploratory"
-UNTESTED_BADGE = "untested allele state"
 AMBIGUOUS_NOT_VALIDATED = "ambiguous; not validated"
 # What makes an event count: its saved ``validated`` flag, which the labels do not change.
 # The check is of a kind of event across many tumours, never of this tumour's own events.
@@ -89,6 +95,25 @@ def counted_basis(is_old: bool) -> str:
 
 def counting_only(is_old: bool) -> str:
     return f"counting only events with {counted_basis(is_old)}"
+
+
+_BASIS = f"(?:{re.escape(PASSED_CHECK)}|{re.escape(WAS_VALIDATED)})"
+# Each wording of what the counted events have behind them -> the same without it.
+_WITHOUT_BASIS = (
+    (re.compile(rf" (?:has|have) {_BASIS} and (counts?)\b"), r" \1"),
+    (re.compile(r": (?:its|their) timing was marked validated when the analysis was saved"), ""),
+    (re.compile(rf"\bcounting only events with {_BASIS}"), "counting only some events"),
+    (re.compile(rf" does not have {_BASIS}"), " does not count"),
+    (re.compile(rf" has {_BASIS}"), " counts"),
+)
+
+
+def without_basis(text: str) -> str:
+    """An evolution line without what the timing of its counted events has behind it: the model is
+    told which events count, and only Onca says why."""
+    for pattern, said in _WITHOUT_BASIS:
+        text = pattern.sub(said, text)
+    return text
 
 
 def event_name(event_id: str) -> str:

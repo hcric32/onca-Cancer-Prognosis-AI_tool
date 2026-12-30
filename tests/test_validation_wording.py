@@ -2,7 +2,7 @@
 
 import pytest
 
-from onca.validation_wording import label_for_model, label_words
+from onca.validation_wording import label_words
 
 DOUBLING = "only in tumours where ASCAT and ABSOLUTE agree on genome doubling"
 
@@ -78,11 +78,3 @@ def test_whole_number_cin_input(key: str) -> None:
         "calculated correctly: no (whole-number copy number loses detail the method needs); "
         "independent evidence: not tested"
     )
-
-
-def test_the_model_gets_a_label_without_numbers_but_with_its_source() -> None:
-    assert label_for_model(label_words("two_hit.likely")).endswith(
-        "disagrees (TP53 in TCGA exomes)"
-    )
-    assert label_for_model(label_words("aneuploidy")).endswith("agrees (Taylor (from ABSOLUTE))")
-    assert label_for_model(label_words("gene_cn.amplification")).endswith("(GISTIC), narrowly")

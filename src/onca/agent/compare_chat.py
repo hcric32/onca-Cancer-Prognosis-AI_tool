@@ -52,7 +52,7 @@ from onca.agent.draw import (
     style_options,
 )
 from onca.agent.egress import ANALYSIS_MARK, EgressGate, OutboundPayload
-from onca.agent.glossary import load_glossary
+from onca.agent.glossary import glossary_for_model, load_glossary
 from onca.agent.grounding import SLOT, Claim, GroundingContext, RenderedClaim, fill_slots
 from onca.agent.index import ComparisonIndex, PairIndex, VerdictLine, build_index
 from onca.agent.lookups import ChromosomeOut, EvidenceOut, Lookups, ToolInputError
@@ -79,6 +79,7 @@ from onca.agent.summaries import (
     ref_statuses,
     sendable_cancer_type,
 )
+from onca.agent.support_talk import model_lines, model_text
 from onca.agent.workspace import ChatWorkspace, open_in_browser
 from onca.analysis import params_from_results
 from onca.atomic import write_directory
@@ -93,6 +94,8 @@ from onca.compare.match import (
 )
 from onca.compare.model import Comparison, ComparisonFile, Pair, Side, ValuePair
 from onca.compare.output import (
+    COUNTED,
+    OLD_COUNTED,
     build_comparison,
     comparison_tables,
     evolution_lines,
@@ -159,11 +162,24 @@ Each tumour's summary has an `evolution` list: timing labels against genome doub
 timing unlike the type ({...evolution.departure.<event>}), events whose timing matches the type
 ({...evolution.tier.<event>}) and events uncommon in the type ({...evolution.prevalence.<event>}).
 Insert each of these slots directly after its own arm or gene name, as in
-"8q ({A:evolution.departure.8q_gain})", say in words when independent evidence has not tested or
-disagrees with a label, and never interpret what
-a difference means for the tumour. Call them timing labels: a claim that uses the word
-evolution is removed in this chat. Never give treatment advice.
+"8q ({A:evolution.departure.8q_gain})", and never interpret what a difference means for the
+tumour. Call them timing labels: a claim that uses the word evolution is removed in this chat.
+Never give treatment advice.
 """
+
+
+# A saved evolution line's brackets on support: which events are counted, and the labels of events
+# that two tumours share.
+_COUNTED = re.compile(rf" \((?:{re.escape(COUNTED)}|{re.escape(OLD_COUNTED)})\)")
+_LABELS = re.compile(
+    r" \((?=[^()]*(?:independent evidence: |\bvalidated\b|untested allele|label not recorded))"
+    r"(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)"
+)
+
+
+def _without_support(line: str) -> str:
+    """A saved evolution line without its brackets on support, which stay on this machine."""
+    return _LABELS.sub("", _COUNTED.sub(" (only events that count)", line))
 
 
 def is_comparison(path: Path) -> bool:
@@ -454,7 +470,7 @@ class ComparisonSession(ChatSession):
             analyses=analyses,
             index=[build_index(t.bundle, tumour=t.key, role=t.role) for t in self.tumours],
             comparison=self._comparison_index(),
-            glossary=self.glossary,
+            glossary=glossary_for_model(self.glossary),
         )
         self.system = (
             CHAT_SYSTEM.replace(EVOLUTION_PROMPT, COMPARE_EVOLUTION)
@@ -510,7 +526,7 @@ class ComparisonSession(ChatSession):
                     caveats=[self._neutral(x) for x in p.caveats if SAME_INPUT not in x],
                     verdicts=lines,
                     quiet_shared=quiet,
-                    quality=self._neutral(pair_quality_text(p)),
+                    quality=model_text(self._neutral(pair_quality_text(p))),
                 )
             )
         baseline = self._key_of.get(self.cf.baseline) if self.cf.baseline else None
@@ -519,7 +535,9 @@ class ComparisonSession(ChatSession):
             baseline=baseline,
             tumours={t.key: t.role for t in self.tumours},
             pairs=pairs,
-            evolution=[self._neutral(x) for x in self._evolution_index_lines()],
+            evolution=model_lines(
+                self._neutral(_without_support(x)) for x in self._evolution_index_lines()
+            ),
         )
 
     def _evolution_index_lines(self) -> list[str]:

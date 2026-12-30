@@ -32,7 +32,10 @@ def test_summary_carries_qc_values_and_quality_lines() -> None:
     v = values["qc.noisy_profile"]
     assert v.validated is False and v.descriptive is True
     assert "qc.noisy_profile" in summary.values
-    assert summary.quality[0] == verdict_line_with_limits(results.qc)
+    # "Not reliable" would be cut from an answer that repeats it.
+    shown = verdict_line_with_limits(results.qc)
+    assert "not reliable for" in shown
+    assert summary.quality[0] == shown.replace("not reliable for", "not fit for")
     assert len(summary.quality) > 1
     assert "CANARY-LBL-9" not in summary.model_dump_json()
 

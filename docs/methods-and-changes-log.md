@@ -1564,3 +1564,26 @@ caller's, so the page, report and chat say that a single caller was not tested. 
   names, figures, skipped findings, mixed-age comparisons, gains that lost their mark, and labels with digits.
 - One test's figure was wrongly set up as a validated result, so it did not test a figure. Corrected; the test still passes.
 - No method, cutoff or label changed.
+
+## 2026-12-30: Onca, not the model, says how well a result is supported (local branch; not merged)
+
+- **Why:** two reviews of the claim check found that it could be talked round. Run on real values, it kept 14 of 14 false
+  example sentences ("Ploidy 2.67 is confirmed by ABSOLUTE") and removed 3 of 4 true ones. The tests had used
+  invented result names, which hid part of this.
+- **Now (Harry, 2026-12-30):** any sentence in which the model describes support is cut, true or not, and the rest of
+  the claim stays. When a question asks how far a result can be trusted, Onca prints its own record of that result:
+  both labels in full, with any limit. Otherwise only the short note on a weakly supported result appears, as before.
+  This replaces the rule of 2026-12-28 (one result per sentence).
+- **The chat is told to answer only the question asked.** It explains the rule, cutoff and sensitivity of a call only when
+  the question is about the call.
+- **The model is no longer sent the labels,** only a list of the results that independent evidence disagrees with or has
+  not tested. For one test tumour the opening text fell from 199,210 to 154,678 characters.
+- **Measured on 1,839 different claims from earlier paid runs, at no cost:** 145 would be removed whole and 106 would lose a
+  sentence. Nearly all say "validated", which the older prompts asked for; 4 of the sentences cut do not.
+- **Some of Onca's own sentences are reworded or left out in what the model is sent,** so that repeating one does not get it
+  cut ("not reliable for" is sent as "not fit for"). The page, figures and report show them as before.
+- **Limits:** a value in the same sentence as a statement of support is cut with it. An unusual phrasing can still pass.
+  Whether the model asks for the record at the right time has not been tested with a live model.
+- **Third exception to "old analyses keep old words"** (left out on 2026-12-28): when the tumour has no gain or loss of its
+  own, the note on its type's gains or losses uses today's record.
+- No method, cutoff, label or validation status changed.

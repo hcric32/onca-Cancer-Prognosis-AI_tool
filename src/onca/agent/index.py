@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict
 
 from onca.evidence.explain import validation_word
 from onca.evidence.model import EvidenceBundle
-from onca.validation_wording import labels_for_model
+from onca.validation_wording import weak_for_model
 
 EVIDENCE_REASONS = {
     "missing": "No evidence was built for this analysis.",
@@ -40,7 +40,7 @@ class TumourIndex(BaseModel):
     evidence: Literal["available", "unavailable"]
     evidence_reason: str | None
     findings: list[IndexLine]
-    labels: dict[str, list[str]] = {}  # each label -> the finding ids that carry it
+    weak: dict[str, list[str]] = {}  # as AnalysisSummary.weak, by finding id
     quiet: dict[str, int]
 
 
@@ -94,9 +94,7 @@ def build_index(
         evidence="available",
         evidence_reason=None,
         findings=lines,
-        labels=labels_for_model(
-            (f.id, validation_word(f)) for f in bundle.findings if f.id in listed
-        ),
+        weak=weak_for_model((f.id, validation_word(f)) for f in bundle.findings if f.id in listed),
         quiet=dict(quiet),
     )
 

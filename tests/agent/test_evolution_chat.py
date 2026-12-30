@@ -44,7 +44,7 @@ def test_summary_carries_evolution_values() -> None:
     assert values["evolution.label.17p_loss"].display == "before doubling"
     assert values["evolution.label.9p_loh"].validated is True
     assert values["evolution.label.9p_loh"].exploratory is False
-    assert nxt.id in {i for ids in summary.labels.values() for i in ids}
+    assert nxt.id in summary.weak["not tested"]
     assert summary.evolution[0].startswith("Evolution path: placed")
     assert LABEL not in summary.model_dump_json()
 
@@ -72,7 +72,7 @@ def test_lookup_gives_reason_for_ambiguous_gain() -> None:
     )
     out = lookups.evolution(reading, labelled=False)
     assert out.events[0].reason == "more than one route explains this state"
-    assert out.events[0].badge == "ambiguous"
+    assert out.events[0].vs_doubling == "ambiguous"
     nxt = out.next_events[0]
     assert nxt.exploratory is True
     dump = out.model_dump(exclude={"values"})
@@ -89,8 +89,7 @@ def test_lookup_not_run() -> None:
 
 def test_system_prompt_line() -> None:
     assert (
-        "When you discuss the evolution path, say in words when independent evidence has not "
-        "tested or disagrees with an event's timing label, and that "
+        "When you discuss the evolution path, say that "
         "'what comes next' is exploratory: it is how common each listed event is among "
         in CHAT_SYSTEM
     )
@@ -221,11 +220,7 @@ def test_summary_carries_departure_tier_prevalence_values() -> None:
         "evolution.tier.7q_gain",
     ]
     assert "How this tumour differs from doubled TCGA STAD (n = 219)" in summary.evolution
-    assert (
-        "1 timing departure, 1 uncommon event "
-        "(counting only events with timing marked validated when the analysis was saved)"
-        in summary.evolution
-    )
+    assert "1 timing departure, 1 uncommon event (counting only some events)" in summary.evolution
     i = summary.evolution.index("How this tumour differs from doubled TCGA STAD (n = 219)")
     assert summary.evolution[i + 1] == "Compared with Onca's reading of TCGA (paths version 1)."
     assert DIFFERS_UNAVAILABLE not in summary.evolution

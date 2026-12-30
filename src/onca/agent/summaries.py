@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from onca import validation_status
 from onca.agent.pseudonyms import Pseudonyms
+from onca.agent.support_talk import model_lines, model_text
 from onca.annotation import gene_panel
 from onca.evolution.display import (
     DIFFERS_UNAVAILABLE,
@@ -28,6 +29,7 @@ from onca.evolution.display import (
     next_event_rows,
     prevalence_text,
     tier_text,
+    without_basis,
 )
 from onca.evolution.reading import NO_PATH_UNNAMED, EvolutionReading
 from onca.formatting import percentile_ordinal
@@ -48,7 +50,7 @@ from onca.subclonal_display import (
     state,
     subclonal_lines,
 )
-from onca.tools.base import ToolResult, ToolStatus
+from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolResult, ToolStatus
 from onca.two_hit.model import CopyState, GeneTwoHit, MutationEvent
 from onca.two_hit.rules import MIN_SHARE_HIGH
 from onca.two_hit_display import (
@@ -57,6 +59,7 @@ from onca.two_hit_display import (
     _SCOPE,
     NOT_STATED,
     _deciding,
+    _status_sentence,
     block_view,
 )
 from onca.two_hit_display import ANSWER_WORDS as TWO_HIT_WORDS
@@ -75,15 +78,14 @@ from onca.validation_wording import (
     NO_LABEL,
     NO_LABEL_APPLIES,
     SUPPLIED,
-    label_for_model,
     label_words,
-    labels_for_model,
     result_label,
     said_calculated,
     saved_before_labels,
     short_label,
     supported,
     varies,
+    weak_for_model,
 )
 
 log = logging.getLogger(__name__)
@@ -141,6 +143,11 @@ def outbound_reading(r: EvolutionReading | None) -> EvolutionReading | None:
     message = NO_PATH_UNNAMED if r.status == "labels_only" else r.message
     return r.model_copy(update={"cancer_type": None, "message": message})
 
+
+# QC flags that only say how well a result is supported: `weak` lists it instead.
+SUPPORT_FLAGS = frozenset(
+    {"method_not_validated", INPUT_OUTSIDE_VALIDATION, validation_status.BY_CALL_FLAG}
+)
 
 # Data keys that may be shared (as formatted values) and keys that stay local. A key in
 # neither is dropped with a warning: fail closed when a tool grows a new field.
@@ -220,7 +227,7 @@ class Labelled(BaseModel):
 
 
 class Value(Labelled):
-    """One displayable value. Kept locally; its display and its label are sent."""
+    """One displayable value. Kept locally; its display is sent, its label is not."""
 
     id: str
     display: str
@@ -266,8 +273,9 @@ class AnalysisSummary(BaseModel):
     exploratory: bool
     tools: list[ToolSummary]
     values: dict[str, str]
-    # Each label -> the value ids and result references that carry it, numbers left out.
-    labels: dict[str, list[str]]
+    # The value ids and result references that independent evidence "disagrees" with or has "not
+    # tested": the labels themselves stay on this machine.
+    weak: dict[str, list[str]]
     # The input-quality verdict line, then the sentence of each check that did not pass.
     quality: list[str] = Field(default_factory=list)
     # The evolution-path line, then its notes (draft, QC) and message.
@@ -474,34 +482,18 @@ def _subclonal_values(
     return [*lines, *cautions(ev), FOOTER]
 
 
-# The rules for the two labels, in the prompts of the chat and the report writer.
+# The rules on support, in the prompts of the chats and the report writer.
 LABEL_PROMPT = """
-Results carry two labels, listed in `labels` (each label, then the value IDs, result references or
-finding IDs it belongs to). "Calculated correctly" says whether Onca was checked to do what its
-method describes. "Independent evidence" says whether evidence that Onca did not start from agrees,
-and names that evidence in brackets.
-- Onca writes the label beside the value or under the answer, except when independent evidence
-  agrees. Do not copy labels out.
-- Never call a result validated, proven or confirmed. If asked how far a result can be trusted, say
-  in words what its own labels say, and cite the value ID they belong to. Write about one result
-  per sentence: Onca removes a sentence that says what the labels of two results say.
-- "Agrees" means that Onca's results met a mark set in advance when they were compared with that
-  evidence across many tumours. If you say that it agrees, give the label's limit ("only in ...",
-  "narrowly") in the same sentence.
-- "Disagrees" means that they fell short of that mark. When the evidence is another program or data
-  set, this does not say which of them is correct. When it is simulated tumours, the true answer is
-  known, so Onca fell short of it. When it names one gene, too few tumours showed the pattern that
-  known biology predicts. None of these says that this tumour's value is wrong.
-- "Supported in different tumours" means that a pattern that known biology predicts was found in a
-  separate set of tumours. There was no separate answer to compare each result with, so it is
-  weaker than "agrees". It does not mean that an earlier success was repeated. Always give the
-  label's limit, including any wider check that failed.
-- "Not tested" means that no such comparison counts: none was made, it had too little data, or it
-  started from the same copy number as Onca. "Not recorded" means that no check of the calculation
-  is on record.
-- Neither label is proof about this tumour.
-- A label that reads "validated" or "not validated" comes from an analysis saved before the two
-  labels. It did not mean that independent evidence agreed.
+How well a result is supported is for Onca to say:
+- Onca writes every statement about how well a result is supported, and removes any sentence of
+  yours that does. Never say that a result is or is not validated, confirmed, proven, reliable or
+  correct, or that another program, data set or study agrees or disagrees with it.
+- `weak` lists the results that independent evidence disagrees with ("disagrees") or has not
+  tested ("not tested"), by value ID, result reference or finding ID, with * for every gene
+  except those named after it. Do not build an explanation on one of them alone, and do not
+  mention the list.
+- You may still use Onca's caveats and failed known-biology checks, as they are worded, where they
+  bear on the answer.
 """
 
 
@@ -509,8 +501,7 @@ and names that evidence in brackets.
 TWO_HIT_PROMPT = """
 The <analysis> JSON has a `two_hit` list: for each tumour suppressor in Onca's panel, whether
 both of its copies appear to be hit. Each line gives an answer key (two_hits, likely, possible,
-uncertain, one_hit, no_hit or cant_tell), what independent evidence says of it (both labels are in
-`labels`), then genes with their evidence.
+uncertain, one_hit, no_hit or cant_tell), then genes with their evidence.
 - Give an answer only by inserting {twohit:<GENE>} directly after that gene's own name, as in
   "TP53 is called {twohit:TP53}". Never type an answer or its key, and never type
   that both copies are hit or lost, or that a loss is biallelic, unless the same sentence inserts
@@ -527,8 +518,7 @@ uncertain, one_hit, no_hit or cant_tell), what independent evidence says of it (
   say so, and call it "that gene" if its name holds a digit.
 - If the list says the check is not available or was not recomputed, say that; never write
   "no hit found". A re-run never repeats the check: its answers are the original analysis's.
-- Never call an answer validated, whatever its labels say. Never say that a listed gene
-  drove the tumour or caused it.
+- Never say that a listed gene drove the tumour or caused it.
 - Say "labelled as damaging by ClinVar" only where the gene's line says it; otherwise use that
   line's own words. Write "one parental copy of TP53 is lost", never "TP53 is lost", for a lost
   copy. One parental copy lost does not mean one copy remains; the other may be duplicated.
@@ -544,14 +534,6 @@ TWO_HIT_NOT_COMPARED = "The tumour suppressor check is not part of a comparison.
 TWO_HIT_NO_ANSWERS = "There is no answer for any gene; this does not mean that no hit was found."
 TWO_HIT_NOT_NAMED = "Every gene checked is named below; a gene not named was not checked."
 TWO_HIT_DETAIL_LEFT_OUT = "evidence is on the analysis page"
-# The page's own sentence names the gene, and a fixed sentence with a digit is not sent.
-TWO_HIT_NARROW = (
-    "Where a line says supported in different tumours, that covers only a breaking mutation of "
-    "that gene with one copy left, in whole-genome data. It passed its checks on copy number "
-    "agreed by several programs; copy number from a single program was not tested. With one copy "
-    "left the mutated-copy test rarely says no. The label means that the answer fits known "
-    "patterns, not that both copies are proven hit. Say this whenever you mention that support."
-)
 # Followed by gene names only, never anything about the mutation (agreed with Harry, 2026-12-27).
 TWO_HIT_FILTERED = "A mutation that would have counted was left out by the file's FILTER column, in"
 TWO_HIT_UNREADABLE = "The file has a mutation that Onca could not place or judge, in"
@@ -562,8 +544,7 @@ TWO_HIT_POSSIBLE = (
 TWO_HIT_UNCERTAIN = "uncertain: a second hit depends on a change without a clear label as damaging."
 TWO_HIT_X = (
     "Chromosome X: Onca does not know whether normal cells have one or two copies, so it does not "
-    "judge hits there. An apparent copy loss is not listed; deletion calls "
-    "failed their check against GISTIC."
+    "judge hits there. An apparent copy loss is not listed."
 )
 # The most lines with evidence, and the most kinds of mutation named for one gene. Past them the
 # genes are still named under their answer, so the text is bounded by the size of the panel.
@@ -636,7 +617,7 @@ def _two_hit_values(
     results: AnalysisResults, values: dict[str, Value], id_prefix: str, exploratory: bool
 ) -> list[str]:
     """Add the two-hit answers and their counts as values and return the block's text lines.
-    Genes with the same answer, status and evidence share a line. "No hit found" and "can't tell"
+    Genes with the same answer and evidence share a line. "No hit found" and "can't tell"
     genes are named but get no value, so an answer cannot insert a hit for them."""
     view: dict[str, Any] = block_view(results)
     block = results.two_hit
@@ -645,8 +626,7 @@ def _two_hit_values(
     panel = {g.gene for g in gene_panel(results.build)}  # a name from a changed file is not sent
     genes = {g.gene: g for g in block.genes if g.gene in panel}
     statuses: dict[str, list[str]] = {answer: [] for answer in TWO_HIT_WORDS}
-    has_narrow = False
-    lines: dict[tuple[str, str], list[str]] = {}  # (answer and status, evidence) -> genes
+    lines: dict[tuple[str, str], list[str]] = {}  # (answer and reason, evidence) -> genes
 
     def add(key: str, display: str, status: str, name: str, *, is_narrow: bool = False) -> None:
         vid = f"{id_prefix}twohit:{key}"
@@ -668,11 +648,7 @@ def _two_hit_values(
                 continue
             status, is_narrow = shown["status"], shown["is_supported"]
             statuses[answer].append(status)
-            has_narrow |= is_narrow and answer == "likely"
-            # The short label: `labels` holds both halves, so they are not repeated on each line.
-            head = f"{answer}, {label_for_model(short_label(status)) or 'no label'}"
-            if reason is not None:
-                head += f", {_REASONS[reason]}"
+            head = answer if reason is None else f"{answer}, {_REASONS[reason]}"
             evidence = _two_hit_evidence(g)
             is_full = sum(bool(e) for _, e in lines) >= MAX_TWO_HIT_LINES
             if evidence and is_full and (head, evidence) not in lines:
@@ -695,11 +671,12 @@ def _two_hit_values(
     if unreadable := [g.gene for g in genes.values() if g.unreadable_mutation]:
         notes.append(f"{TWO_HIT_UNREADABLE}: {', '.join(unreadable)}.")
     notes += [TWO_HIT_X] if any(g.reason == "chromosome_x" for g in genes.values()) else []
-    notes += [TWO_HIT_NARROW] if has_narrow else []
     notes += [TWO_HIT_POSSIBLE] if statuses["possible"] else []
     notes += [TWO_HIT_UNCERTAIN] if statuses["uncertain"] else []
-    # The page's own fixed sentences, without the one that holds a number and the scope line.
-    notes += [s for s in view["fixed"] if s != _SCOPE and not re.search(r"\d", s)]
+    # The page's own fixed sentences, without those that hold a number, the scope line and the
+    # one on what the labels mean.
+    not_sent = (_SCOPE, _status_sentence())
+    notes += [s for s in view["fixed"] if s not in not_sent and not re.search(r"\d", s)]
     return [
         TWO_HIT_NOT_NAMED,
         *(
@@ -943,9 +920,9 @@ def build_summary(
                 tool=name,
                 title=r.title,
                 status=r.status.value,
-                summary=r.summary if ok else None,
+                summary=model_text(r.summary or "") if ok else None,
                 reason=_safe_reason(r),
-                qc_flags=list(r.qc_flags),
+                qc_flags=[x for x in r.qc_flags if x not in SUPPORT_FLAGS],
                 value_ids=ids,
                 known_biology=validation_status.known_biology_lines(
                     name, by_call=validation_status.BY_CALL_FLAG in r.qc_flags
@@ -1004,11 +981,12 @@ def build_summary(
         onca_version=results.onca_version,
         exploratory=exploratory,
         tools=tools,
-        values={k: v.display for k, v in values.items()},
-        labels=labels_for_model(labels),
-        quality=quality,
-        evolution=evolution,
-        type_panel=type_panel,
+        # Only the count of departures says what stands behind it; the shown value keeps it.
+        values={k: without_basis(v.display) for k, v in values.items()},
+        weak=weak_for_model(labels),
+        quality=model_lines(quality),
+        evolution=model_lines(evolution),
+        type_panel=model_lines(type_panel),
         subclonal=subclonal_block,
         two_hit=two_hit,
     )

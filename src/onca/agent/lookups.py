@@ -25,6 +25,7 @@ from onca.agent.summaries import (
     differs_values,
     outbound_reading,
 )
+from onca.agent.support_talk import model_lines
 from onca.evidence.explain import (
     finding_row,
     has_labels,
@@ -48,11 +49,12 @@ from onca.evolution.display import (
     evolution_notes,
     next_event_rows,
     uncommon_rows,
+    without_basis,
 )
 from onca.evolution.reading import EvolutionReading
 from onca.genome import AUTOSOMES
 from onca.precision import Kind, display
-from onca.validation_wording import NO_CHECK, NO_RESULT, label_for_model, varies
+from onca.validation_wording import NO_CHECK, NO_RESULT, varies, weak_for_model
 
 CHROMOSOMES: tuple[str, ...] = (*AUTOSOMES, "X")
 
@@ -84,7 +86,7 @@ class EvidenceOut(_Closed):
     call: str | None
     rule: str
     citation: str
-    labels: str
+    weak: dict[str, list[str]]  # as AnalysisSummary.weak: this result, or nothing
     borderline: bool | None
     side: Literal["above", "below", "at"] | None
     sensitivity: SensitivityOut
@@ -125,7 +127,6 @@ class ChromosomeOut(_Closed):
 class EvolutionEventOut(_Closed):
     event: str
     vs_doubling: str
-    badge: str
     reason: str | None
 
 
@@ -144,6 +145,7 @@ class EvolutionOut(_Closed):
     next_events: list[NextEventOut]
     notes: list[str]
     differs: list[str]
+    weak: dict[str, list[str]] = {}  # as AnalysisSummary.weak
     values: dict[str, str]
 
 
@@ -489,7 +491,7 @@ class Lookups:
             citation=self.slot_text(
                 values, f"{p}citation.", f.source.citation, name=f"{f.title}: source"
             ),
-            labels=label_for_model(validation_word(f)) if is_ok else NO_RESULT,
+            weak=weak_for_model([(ref, validation_word(f))] if is_ok else []),
             borderline=f.borderline,
             side=side,
             sensitivity=self._sensitivity(values, p, f.sensitivity, f.title),
@@ -590,7 +592,7 @@ class Lookups:
         )
 
     def evolution(self, reading: EvolutionReading | None, *, labelled: bool) -> EvolutionOut:
-        """The evolution-path reading: each event's label, badge and reason, and the exploratory
+        """The evolution-path reading: each event's timing label and reason, and the exploratory
         next-event shares. ``labelled``: the analysis was saved with the two labels. Onca-written
         text only; numbers travel as slots, no sample label."""
         reading = outbound_reading(reading)
@@ -622,7 +624,6 @@ class Lookups:
                 EvolutionEventOut(
                     event=row["event"],
                     vs_doubling=VS_DOUBLING[e.label],
-                    badge=label_for_model(row["badge"]),
                     reason=reason,
                 )
             )
@@ -655,14 +656,22 @@ class Lookups:
                     exploratory=reading.next_events_exploratory,
                 )
             )
+        differs = self._differs(values, p, reading)
+        # Each event under the id of its value in the summary, then this lookup's own values.
+        weak = [
+            (f"evolution.label.{e.event_id}", row["badge"])
+            for e, row in zip(reading.events, evidence_table_rows(reading), strict=True)
+        ]
+        weak += [(k, v.status) for k in values if not (v := self.values[k]).descriptive]
         return EvolutionOut(
             ref=ref,
             message=self.slot_text(values, f"{p}message.", reading.message, name=name),
             cohort=self.slot_text(values, f"{p}cohort.", cohort_text(reading), name=name),
             events=events,
             next_events=nexts,
-            notes=evolution_notes(reading),
-            differs=self._differs(values, p, reading),
+            notes=model_lines(evolution_notes(reading)),
+            differs=differs,
+            weak=weak_for_model(weak),
             values=values,
         )
 
@@ -682,7 +691,7 @@ class Lookups:
         out = [
             self.slot_text(values, f"{p}differs.heading.", heading, name=name),
             self.slot_text(values, f"{p}differs.source.", source, name=name),
-            self.slot_text(values, f"{p}differs.count.", summary, name=name),
+            self.slot_text(values, f"{p}differs.count.", without_basis(summary), name=name),
         ]
         slots: dict[tuple[str, str], str] = {}
         for dv in differs_values(reading):
@@ -694,25 +703,21 @@ class Lookups:
         within = f"in doubled TCGA {d.cancer_type}"
         for x, row in zip(d.timing_unlike, departure_rows(reading), strict=True):
             out.append(
-                f"Timing unlike its type: {row['event']} is {row['this_tumour']} in this tumour "
-                f"({label_for_model(row['badge'])}); {within}, {row['event']} is "
+                f"Timing unlike its type: {row['event']} is {row['this_tumour']} in this tumour; "
+                f"{within}, {row['event']} is "
                 f"{slots[('departure', x.event_id)]}."
             )
-        badges = {
-            e.event_id: (VS_DOUBLING[e.label], label_for_model(row["badge"]))
-            for e, row in zip(reading.events, evidence_table_rows(reading), strict=True)
-        }
+        timed = {e.event_id: VS_DOUBLING[e.label] for e in reading.events}
         for event_id in d.matches:
             ev = event_name(event_id)
             text = f"Matches its type: {ev}"
-            if (own := badges.get(event_id)) is not None:
-                text += f" is {own[0]} in this tumour ({own[1]})"
+            if (own := timed.get(event_id)) is not None:
+                text += f" is {own} in this tumour"
             if (slot := slots.get(("tier", event_id))) is not None:
                 text += f"; {within}, {ev} is {slot}"
             out.append(text + ".")
         for u, row in zip(d.uncommon, uncommon_rows(reading), strict=True):
             out.append(
-                f"Uncommon in its type ({label_for_model(row['badge'])}): {row['event']}, "
-                f"{slots[('prevalence', u.event_id)]}."
+                f"Uncommon in its type: {row['event']}, {slots[('prevalence', u.event_id)]}."
             )
         return out

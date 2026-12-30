@@ -15,6 +15,10 @@ method, a cutoff or a "validated" label. Keep the file under about 40 lines.
 - Results show two labels, "calculated correctly" and "independent evidence" (since 2026-12-28). All their
   wording is in `src/onca/validation_wording.py`; never write it elsewhere. "Validated" below is the
   internal status that decides what counts; readers see it only in analyses saved before the labels.
+- In the chat only Onca writes how well a result is supported (Harry, 2026-12-30). `agent/support_talk.py` cuts
+  the model's sentences that do; `support_of` in an answer asks for Onca's record; the model is sent `weak`, never
+  the labels. Text that Onca sends the model must not hold words that are cut: pass it through `model_text`.
+- The chat answers only what was asked (Harry, 2026-12-30): what a section of data might mean, finding data, comparing.
 - Gain timing is **not validated** (Harry, 2026-12-24). Older log entries say it is. GRITIC agreed on 67%
   of 348 gains; chance alone would give about 51% (kappa 0.335). Source: log,
   "Gain timing is no longer marked validated".

@@ -1627,3 +1627,11 @@ caller's, so the page, report and chat say that a single caller was not tested. 
   - The model is told to leave input quality out unless a check failed, no check was run, or the question is about it.
   - With "Preview each request" on, the second request now says that the question has been answered, what the request is for
     and that cancelling keeps the answer. The command line says the same.
+- **Second live run (2026-12-30; Harry's approval, stop at US$1.50; US$0.81, claude-opus-5-5, same tumour and questions):**
+  - The spending guard of the test script stopped it after five of the eight questions. The MDM2, genome doubling and TP53
+    questions were not asked again, so this run has one question about trust (ploidy; the right record was shown).
+  - Two of 20 claims were removed for the model's own number ("cyclin D1", "G1"; "at least twice"). Both were written again
+    once, passed the check and are in the answers, with no broader claim. No claim was lost (three were in the first run's same five questions).
+  - The chat's token limit did not stop the sixth question, as it did in the first run. No answer added the input-quality verdict.
+  - The 17p answer still added what was not asked: the timing of five other losses. Open.
+  - The number rule also removes names such as "cyclin D1" and "G1", which costs a second request. Open.

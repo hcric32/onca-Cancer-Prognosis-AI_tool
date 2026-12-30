@@ -304,14 +304,15 @@ def test_next_events_wording_is_prevalence_not_prediction():
 
 
 def test_gain_timing_caveat_sits_under_the_table_only():
-    # Harry's scope (2026-12-03) and wording (2026-12-28): one note under the evolution table when
+    # Harry's scope (2026-12-03) and wording (2026-12-30): one note under the evolution table when
     # the table shows a gain timed before or after doubling; not among the general notes, so the
     # command line, comparisons and figures do not repeat it.
     assert GAIN_TIMING_CAVEAT == (
         "Gain timing assumes the simplest order of events, and another order may be the true one. "
         "GRITIC, a program that also weighs other orders, gave the same answer for 67% of the 348 "
-        "gains in PCAWG whole genomes that both could place; about half would match by chance. "
-        "This comparison is not one of the recorded checks behind the label."
+        "gains in PCAWG whole genomes that both could place; chance alone would give the same "
+        "answer for about half of them. This comparison is not one of the recorded checks behind "
+        "the label."
     )
     timed = placed(events=[*placed().events, _ev("8q_gain", "gain", "before", True)])
     assert gain_timing_note(timed) == GAIN_TIMING_CAVEAT

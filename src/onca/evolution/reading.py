@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, PrivateAttr
 
 from onca.evolution.departures import Departures, compute_departures
 from onca.evolution.labels import arm_events, arm_states, not_absent
@@ -60,6 +60,17 @@ class EvolutionReading(BaseModel):
     paths_version: str
     registry_version: str
     departures: Departures | None = None
+    # Never saved: set when a saved analysis is read. Without arm events, nothing else in the
+    # reading tells its age.
+    _from_old_analysis: bool = PrivateAttr(default=False)
+
+    @property
+    def is_from_old_analysis(self) -> bool:
+        """Whether the analysis was saved before the two labels existed."""
+        return self._from_old_analysis
+
+    def mark_from_old_analysis(self) -> None:
+        self._from_old_analysis = True
 
 
 def _data(tool_results: Mapping[str, ToolResult], name: str) -> dict[str, Any] | None:

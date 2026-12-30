@@ -26,7 +26,8 @@ RESEARCH_LINE = "Research inference, not treatment advice."
 DRAFT_NOTE = "draft, awaiting approval"
 QC_NOTE = "Not reliable for evolution conclusions (input quality fails)."
 DRIVERS_NOTE = "Driver amplifications are not yet added to the evolution path."
-# Harry's wording (2026-12-03; chance level added 2026-12-28: kappa 0.335 implies 51%).
+# Harry's wording (2026-12-03; chance level added 2026-12-28, reworded
+# 2026-12-30: kappa 0.335 implies 51%).
 # Gain timing is not validated (2026-12-24): check 1w's truth
 # (MutationTimeR) shares Onca's simplest-route assumption, so it cannot show a wrong history;
 # GRITIC, which weighs other routes, agreed with Onca only at kappa 0.33.
@@ -35,8 +36,9 @@ DRIVERS_NOTE = "Driver amplifications are not yet added to the evolution path."
 GAIN_TIMING_CAVEAT = (
     "Gain timing assumes the simplest order of events, and another order may be the true one. "
     "GRITIC, a program that also weighs other orders, gave the same answer for 67% of the 348 "
-    "gains in PCAWG whole genomes that both could place; about half would match by chance. This "
-    "comparison is not one of the recorded checks behind the label."
+    "gains in PCAWG whole genomes that both could place; chance alone would give the same "
+    "answer for about half of them. This comparison is not one of the recorded checks behind the "
+    "label."
 )
 GAIN_LOST_MARK = (
     "Gain timing was marked validated when this analysis was saved; it has since lost that mark."
@@ -83,9 +85,10 @@ _KIND_WORDS = {"loss": "loss", "gain": "gain", "loh": "LOH", "amplification": "a
 
 
 def is_old_reading(r: EvolutionReading) -> bool:
-    """Whether the reading's arm events were saved before the two labels, when "validated" did
-    not mean an independent check."""
-    return any(e.labels is None and e.kind != "amplification" for e in r.events)
+    """Whether the reading was saved before the two labels, when "validated" did not mean an
+    independent check: by its arm events, or by its analysis when it has none."""
+    arm_events = [e for e in r.events if e.kind != "amplification"]
+    return any(e.labels is None for e in arm_events) if arm_events else r.is_from_old_analysis
 
 
 def counted_basis(is_old: bool) -> str:

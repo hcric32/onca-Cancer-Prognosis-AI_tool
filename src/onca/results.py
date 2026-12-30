@@ -17,6 +17,7 @@ from onca.subclonal.evidence import SubclonalEvidence
 from onca.tools.base import ToolResult
 from onca.two_hit.model import TwoHitBlock
 from onca.type_panel_compute import TypePanel
+from onca.validation_wording import saved_before_labels
 
 
 class ReferenceComparison(BaseModel):
@@ -128,6 +129,12 @@ class AnalysisResults(BaseModel):
         for a similar code (RCC for ACC), so its numbers are for the wrong cancer."""
         if self.type_panel is not None and self.type_panel.cancer_type != self.cancer_type:
             self.type_panel = None
+        return self
+
+    @model_validator(mode="after")
+    def _evolution_knows_its_age(self) -> AnalysisResults:
+        if self.evolution is not None and saved_before_labels(self):
+            self.evolution.mark_from_old_analysis()
         return self
 
 

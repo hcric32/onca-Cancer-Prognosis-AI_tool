@@ -1598,3 +1598,12 @@ caller's, so the page, report and chat say that a single caller was not tested. 
 - **Third exception to "old analyses keep old words"** (left out on 2026-12-28): when the tumour has no gain or loss of its
   own, the note on its type's gains or losses uses today's record.
 - No method, cutoff, label or validation status changed.
+- **Small findings closed (same day):**
+  - The gain-timing note now says "chance alone would give the same answer for about half of them" (Harry's approval),
+    because "about half would match by chance" could be read as half of the 67%.
+  - An old analysis whose tumour has no gain, loss or LOH now keeps the old words in its evolution section too. Its age is
+    taken from the analysis when it is read; nothing new is saved.
+  - A review said that a re-run in the chat could rename a saved result "x1: ...". It cannot: a re-run always gets a new
+    input fingerprint, so it shares no reference with the saved analysis. A test now holds this.
+  - The key of the evolution map (figure 6) is now tested for old, new and mixed analyses. Its type row uses today's words
+    in every analysis on purpose: it describes TCGA tumours, not the saved tumour.

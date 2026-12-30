@@ -178,7 +178,11 @@ def test_limits_of_an_old_analysis_use_todays_clonal_fraction_record() -> None:
 
 
 def test_gain_timing_note_gives_the_comparison_that_was_made() -> None:
-    for words in ("67% of the 348 gains", "half would match by chance", "GRITIC"):
+    for words in (
+        "67% of the 348 gains",
+        "chance alone would give the same answer for about half",
+        "GRITIC",
+    ):
         assert words in GAIN_TIMING_CAVEAT
     assert "not been tested" not in GAIN_TIMING_CAVEAT
 

@@ -21,7 +21,8 @@ INTRO = (
 COLUMNS = ("Change", "Average copies", "Share of TCGA tumours with it", "Note")
 RULE = (
     "An arm counts as gained or lost here when its average copy number is at least 0.5 above or "
-    "below 2. Part of the arm may be unchanged."
+    "below 2. Most of the arm may be unchanged, here and in the TCGA tumours: a small region with "
+    "many copies can raise the average. Smaller changes and copy-neutral LOH are not covered."
 )
 NO_CHANGE = (
     "No arm's average copy number is 0.5 or more above or below 2. Smaller changes and "
@@ -29,6 +30,10 @@ NO_CHANGE = (
 )
 NOT_RUN = "Not available for analyses saved before this feature; re-run the analysis to see it."
 CLI_LINE = "Arm changes compared with non-doubled TCGA tumours: see the analysis page or report."
+CALL_NOTES = {
+    "neutral": "no change (under 20% gained and under 20% lost)",
+    "not_called": "not called (neither gain nor loss covers 80% of the arm)",
+}
 CALL_WORDS = {"gain": "gain", "loss": "loss", "neutral": "no change", "not_called": "no call"}
 
 
@@ -43,12 +48,14 @@ def share_text(r: ArmShare) -> str:
     return f"{pct:.0f}% ({r.k} of {r.n}; {lo:.0f}-{hi:.0f}%)"
 
 
-def share_value(r: ArmShare) -> str:
-    """The share as a value for the chat: no brackets, because the model often adds its own."""
+def share_value(r: ArmShare, cancer_type: str | None) -> str:
+    """The share as a value for the chat, naming its group: no brackets, because the model often
+    adds its own."""
+    group = f"{r.n} non-doubled TCGA {cancer_type} tumours"
     if r.k == 0:
-        return share_text(r)
+        return f"none of {group}"
     pct, lo, hi = share_with_range(r.k, r.n)
-    return f"{pct:.0f}%, {r.k} of {r.n} tumours, 95% range {lo:.0f}-{hi:.0f}%"
+    return f"{pct:.0f}%, {r.k} of {group}, 95% range {lo:.0f}-{hi:.0f}%"
 
 
 def table_rows(h: HowCommon) -> list[dict[str, str]]:
@@ -58,7 +65,7 @@ def table_rows(h: HowCommon) -> list[dict[str, str]]:
             "copies": f"{r.copies:.1f}",
             "share": share_text(r),
             "note": (
-                f"Onca's arm call differs: {CALL_WORDS.get(r.onca_call, r.onca_call)}"
+                f"Onca's arm call differs: {CALL_NOTES.get(r.onca_call, r.onca_call)}"
                 if r.onca_call
                 else ""
             ),
@@ -82,6 +89,9 @@ def _arms_left_out(h: HowCommon) -> list[str]:
 def notes(h: HowCommon) -> list[str]:
     """What the reader needs to know under the table."""
     out = [
+        f"Compared with {h.n} TCGA {h.cancer_type} tumours that Onca calls not doubled (ASCAT copy "
+        "number from SNP arrays). Tumours with a borderline doubling call, failing input quality "
+        "or a ploidy that does not round to 2 are left out.",
         RULE,
         *_arms_left_out(h),
         f"{h.no_change} of the {h.n} tumours have no arm change by this rule. TCGA types can mix "
@@ -92,9 +102,10 @@ def notes(h: HowCommon) -> list[str]:
     if h.absolute_known:
         pct = 100 * h.absolute_doubled / h.absolute_known
         out.append(
-            "Some of these tumours may be doubled: of the non-doubled TCGA tumours that another "
-            f"method (ABSOLUTE) covers, it calls about {pct:.0f}% doubled. That is for all types "
-            "together; the share differs between types."
+            "Doubling calls differ between methods. Of the tumours of this kind that it covers, "
+            f"ABSOLUTE calls about {pct:.0f}% doubled; they are still counted. It also calls some "
+            "tumours not doubled that Onca calls doubled; they are left out. The percentage is for "
+            "all cancer types together."
         )
     out.append(f"These percentages: {label_words(STATUS_KEY)}.")
     return out
@@ -104,7 +115,7 @@ def reason(h: HowCommon) -> str:
     """Why there is no table; "" when there is one, or when the tumour is doubled."""
     return {
         "not_called": "Not shown: genome doubling could not be called for this tumour.",
-        "not_run": "Not shown: the doubling call or the arm calls were not part of this analysis.",
+        "not_run": "Not shown: this analysis has no doubling call or no arm calls.",
         "partial": "Not shown: this re-run covers only some chromosomes.",
         "custom": (
             "Not shown: genome doubling or the arms were called with custom settings, but the TCGA "
@@ -143,8 +154,12 @@ def model_words(h: HowCommon) -> list[str]:
     out = [heading(h)] if h.status == "shown" else [f"{heading(h)}: {_FOR_MODEL['no_change']}"]
     if h.status == "shown":
         out.append(
-            "A change here means that the arm's average copy number is clearly above or below the "
-            "normal copy number. Part of the arm may be unchanged."
+            "A change here means that the arm's average copy number is above or below the normal "
+            "copy number by more than a set cutoff. Most of the arm may be unchanged."
+        )
+        out.append(
+            "Doubling calls differ between methods, so some of the TCGA tumours may be doubled. "
+            "Copy-neutral LOH is not covered."
         )
     if differs := [r for r in h.rows if r.onca_call]:
         calls = (

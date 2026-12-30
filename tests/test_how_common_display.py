@@ -8,6 +8,7 @@ from typing import get_args
 import pytest
 
 from onca.agent.grounding import POLICY
+from onca.agent.report import document_markdown, render_html, report_document
 from onca.figures import charts
 from onca.how_common import ArmShare, HowCommon, Status
 from onca.how_common_display import (
@@ -22,6 +23,8 @@ from onca.how_common_display import (
 )
 from onca.type_panel_compute import ArmBar
 from onca.validation_wording import label_words
+from tests.evolution.test_display import _report as _empty_report
+from tests.helpers import any_bundle
 from tests.test_how_common import GAIN, LOSS, analyse, profile_with
 
 SHOWN = analyse(profile_with({"1q": GAIN, "17p": LOSS}))
@@ -48,7 +51,9 @@ def test_the_row_of_the_approved_example() -> None:
 def test_never_seen_and_a_call_that_differs() -> None:
     row = table_rows(_h(rows=[_share(k=0, onca_call="not_called")]))[0]
     assert row["share"] == "not seen in 198 tumours"
-    assert row["note"] == "Onca's arm call differs: no call"
+    assert row["note"] == (
+        "Onca's arm call differs: not called (neither gain nor loss covers 80% of the arm)"
+    )
 
 
 def test_the_approved_sentences_are_each_there_once() -> None:
@@ -59,11 +64,12 @@ def test_the_approved_sentences_are_each_there_once() -> None:
         "how many TCGA tumours have each change. They do not say when it happened, whether it "
         "drove this tumour, or how the tumour will behave.",
         "Share of TCGA tumours with it",
-        "at least 0.5 above or below 2. Part of the arm may be unchanged.",
+        "at least 0.5 above or below 2. Most of the arm may be unchanged",
         "5 of the 198 tumours have no arm change by this rule.",
         "TCGA types can mix subtypes with different arm changes.",
         "not errors in copy number or doubling calls",
-        "covers, it calls about 8% doubled. That is for all types together",
+        "ABSOLUTE calls about 8% doubled; they are still counted.",
+        "Compared with 198 TCGA LIHC tumours that Onca calls not doubled",
         "| 1q gain | 3.0 | 67% (133 of 198; 60-73%) |",
         "independent evidence: not tested",
     ):
@@ -99,6 +105,13 @@ def test_doubled_and_old_analyses() -> None:
     assert NOT_RUN in "\n".join(markdown(SHOWN.model_copy(update={"how_common": None})))
     assert markdown(DOUBLED.model_copy(update={"how_common": None})) == []
     assert markdown(SHOWN.model_copy(update={"how_common": None, "evolution": None})) == []
+
+
+def test_the_whole_report_holds_it_only_without_doubling() -> None:
+    for results, times in ((SHOWN, 1), (DOUBLED, 0)):
+        doc = report_document(_empty_report(), results, any_bundle())
+        for text in (document_markdown(doc), render_html(doc)):
+            assert text.count(f"{HEADING} LIHC tumours") == times
 
 
 def test_it_is_counted_and_not_independently_tested() -> None:

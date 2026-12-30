@@ -1663,7 +1663,23 @@ caller's, so the page, report and chat say that a single caller was not tested. 
   total was recounted. Nothing differed. Independent evidence: not tested.
 - **Known limit:** ABSOLUTE calls 357 of the 4,533 tumours it covers doubled (8%). They stay in, and the page says so.
 - **Chat (grounding rules, version 11):** a share must follow its own arm and the word gain or loss, or the claim is removed.
-  The chat may not call a change typical, common or rare. Not tried with a live model.
+  A claim that uses a share and calls the change typical, common or rare is removed. Not tried with a live model.
 - **Review:** one code reviewer (partial, by reading) and one science adviser. Fixed: a gain's share could be given for a
   loss; re-runs on some tools or chromosomes gave a wrong reason; the chat was not told where Onca's arm call differs; the
   recount covered two types only.
+- **Full review before the merge:** two code reviewers and two science advisers, separately, then one cross-check. Fixed:
+  - The model that writes the report was sent the shares without the rules on using them. It is no longer sent them; Onca
+    writes that table itself.
+  - The chat check let some wrong pairings through ("1q gain; 67% of those tumours have 8q gain") and removed some right ones.
+  - The page now says how the TCGA group was made, that a small region with many copies can raise an arm's average, and that
+    methods disagree on doubling in both directions (ABSOLUTE against Onca: 377 and 1,098 tumours before exclusions).
+  - In the chat a share names its group. A doubled tumour with custom arm settings no longer gets this section. A failed arm
+    tool is no longer described as too little data.
+- **Limit of the chat check:** it reads words, so an unusual sentence could still tie a share to the wrong change. The page
+  and report tables are written by Onca and are not affected. In a comparison, a share beside the wrong tumour's name is not
+  caught.
+- **Open, from the review:** "not seen in N tumours" gives no range (0 of 40 still allows about 9%); figure 7 does not say that
+  tumours failing input quality are left out; arms with under half their length covered are left out for the user's tumour but
+  not for TCGA (effect not measured); how many TCGA arm gains come from a small region was not measured. The design's
+  "377 of 4,581" is for all 33 types, not 27.
+- **Tests before the merge:** 4,657 offline tests passed; lint and type checks clean. The chat was not tried with a live model.

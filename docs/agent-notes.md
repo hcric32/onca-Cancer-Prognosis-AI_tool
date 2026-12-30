@@ -25,6 +25,9 @@ method, a cutoff or a "validated" label. Keep the file under about 40 lines.
 - CIN signatures need at least 20 copy-number events, counted the Drews package's way; 20 to 24
   events carry a caution. Source: `src/onca/tools/cin_signatures.py`; log, "CIN events are now
   counted as the package counts them".
+- How common (2026-12-31): a tumour without doubling is compared with 5,369 non-doubled TCGA tumours. An arm counts as
+  changed when its average is at least 0.5 copies from 2, which is not Onca's 80% arm call. It says nothing about order.
+  Only the chat's model gets the shares. Source: `src/onca/how_common.py`; log, 2026-12-31.
 - Subclonal results: presence is validated for whole-genome input only; the clonal fraction is not
   validated. Source: `src/onca/data/validation_status.json`; `src/onca/subclonal/evidence.py`.
 - Subclonal evidence needs a depth (nrpcc) of at least 10 (Harry, 2026-12-10). Check S2 tuned and

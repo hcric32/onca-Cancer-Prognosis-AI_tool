@@ -1104,7 +1104,10 @@ class ChatSession:
             block = TwoHitBlock(state="not_recomputed", assay=assay, file_reason=None, genes=[])
             rerun = rerun.model_copy(update={"two_hit": block})
             # A re-run on some chromosomes calls doubling on those alone: nothing to compare with.
-            if keep_quality and rerun.how_common is not None:
+            whole = original.how_common
+            if keep_quality and whole is not None and whole.status == "doubled":
+                rerun = rerun.model_copy(update={"how_common": whole})
+            elif keep_quality and rerun.how_common is not None:
                 partial = HowCommon(status="partial", version=rerun.how_common.version)
                 rerun = rerun.model_copy(update={"how_common": partial})
             return rerun, bundle

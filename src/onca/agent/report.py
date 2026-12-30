@@ -207,7 +207,7 @@ Write the report as claims:
 - Every claim cites at least one tool reference (such as r1), value ID or glossary ID
   that supports it.
 - Every claim also cites at least one finding ID from `index`, or a value ID that starts
-  with "typepanel:", "howcommon:", "subclonal:", "evolution." or "twohit:"; Onca links the
+  with "typepanel:", "subclonal:", "evolution." or "twohit:"; Onca links the
   claim to those findings and removes a claim that cites none.
 - Use kind "observation" for what the data show and "interpretation" for what it may
   mean; interpretations cite the glossary entries they rest on.
@@ -507,7 +507,7 @@ def report_context(
     """The summary that is sent, the glossary, and the local grounding context for a report.
     Shared by ReportAgent and the agent evaluation's independent re-grounding."""
     pseudonyms = Pseudonyms()
-    summary, values = build_summary(results, pseudonyms)
+    summary, values = build_summary(results, pseudonyms, how_common=False)
     glossary = list(load_glossary())
     ctx = GroundingContext(
         values=values,

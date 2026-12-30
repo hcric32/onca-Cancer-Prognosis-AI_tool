@@ -13,6 +13,7 @@ from onca.evidence.build import run_analysis_with_evidence
 from onca.genome import AUTOSOMES, GenomeBuild
 from onca.how_common import HowCommon, NotDoubledArms, compute_how_common
 from onca.results import AnalysisResults
+from onca.tools.base import ToolStatus
 from onca.tools.registry import default_tools
 from tests.helpers import make_profile
 from tests.test_cin_signatures import FakeBackend
@@ -155,6 +156,18 @@ def test_reasons_it_is_not_shown() -> None:
 def test_custom_doubling_settings_are_not_compared() -> None:
     h = analyse(profile_with({"1q": GAIN}), params={"wgd": {"wgd.fraction": 0.4}}).how_common
     assert h is not None and (h.status, h.rows) == ("custom", [])
+
+
+def test_a_doubled_tumour_with_custom_settings_stays_doubled() -> None:
+    params = {"aneuploidy": {"arm.min_coverage": 0.3}}
+    h = analyse(profile_with({}, base=(4.0, 2.0, 2.0)), params=params).how_common
+    assert h is not None and h.status == "doubled"
+
+
+def test_a_failed_arm_tool_is_not_called_too_little_data() -> None:
+    arms = PLAIN.tool_results["aneuploidy"].model_copy(update={"status": ToolStatus.FAILED})
+    results = PLAIN.model_copy(update={"tool_results": {**PLAIN.tool_results, "aneuploidy": arms}})
+    assert _compute([], results).status == "not_run"
 
 
 def test_custom_arm_settings_are_not_compared() -> None:

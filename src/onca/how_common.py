@@ -95,15 +95,15 @@ class HowCommon(BaseModel):
 def _why_not(results: AnalysisResults, ploidy_baseline: int | None) -> Status | None:
     """The first reason this tumour is not one the TCGA group stands for, or None."""
     wgd, arms = (results.tool_results.get(t) for t in ("wgd", "aneuploidy"))
-    if wgd is None or arms is None:
-        return "not_run"
     data = wgd.data if wgd is not None and wgd.status is ToolStatus.OK else None
+    if data is not None and data.get("wgd") is True:
+        return "doubled"  # first: a doubled tumour gets no section, whatever else is true of it
+    if wgd is None or arms is None or arms.status is ToolStatus.FAILED:
+        return "not_run"
     if data is None or not isinstance(data.get("wgd"), bool):
         return "not_called"
     if wgd.provenance.params or arms.provenance.params:
         return "custom"
-    if data["wgd"]:
-        return "doubled"
     if "wgd_borderline" in wgd.qc_flags:
         return "borderline"
     if results.qc is not None and results.qc.verdict == "fails":

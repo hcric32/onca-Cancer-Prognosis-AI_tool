@@ -436,15 +436,17 @@ def _how_common_values(
     results: AnalysisResults, values: dict[str, Value], id_prefix: str, exploratory: bool
 ) -> list[str]:
     """Add each arm change's share of non-doubled TCGA tumours as a value; return the text."""
-    h = results.how_common
+    h = how_common_display.saved_or_missing(results)
     if h is None:
         return []
+    if isinstance(h, str):  # an analysis saved before this feature
+        return [f"{how_common_display.heading(None)}: {h}"]
     source = results.tool_results.get("aneuploidy")
     for r in h.rows:
         vid = f"{id_prefix}howcommon:{r.arm}_{r.change}"
         values[vid] = Value(
             id=vid,
-            display=how_common_display.share_value(r),
+            display=how_common_display.share_value(r, h.cancer_type),
             validated=False,
             labels=label_words(how_common_display.STATUS_KEY),
             result_id=source.result_id if source else "",
@@ -917,10 +919,12 @@ def build_summary(
     id_prefix: str = "",
     exploratory: bool = False,
     subclonal: bool = True,
+    how_common: bool = True,
 ) -> tuple[AnalysisSummary, dict[str, Value]]:
     """``subclonal=False`` leaves the subclonal block and its values out (the comparison chat:
     its grounding drops every (sub)clonal claim there anyway), and says that the two-hit check is
-    not part of a comparison."""
+    not part of a comparison. ``how_common=False`` leaves out the comparison with non-doubled TCGA
+    tumours (the report: Onca writes that table itself)."""
     values: dict[str, Value] = {}
     tools: list[ToolSummary] = []
     for name, r in results.tool_results.items():
@@ -962,7 +966,7 @@ def build_summary(
         )
         values[v.id] = v
     type_panel = _panel_values(results, values, id_prefix, exploratory)
-    how_common = _how_common_values(results, values, id_prefix, exploratory)
+    shares = _how_common_values(results, values, id_prefix, exploratory) if how_common else []
     subclonal_block = (
         _subclonal_values(results, values, id_prefix, exploratory) if subclonal else []
     )
@@ -1015,7 +1019,7 @@ def build_summary(
         quality=model_lines(quality),
         evolution=model_lines(evolution),
         type_panel=model_lines(type_panel),
-        how_common=model_lines(how_common),
+        how_common=model_lines(shares),
         subclonal=subclonal_block,
         two_hit=two_hit,
     )

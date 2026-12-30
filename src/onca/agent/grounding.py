@@ -7,7 +7,7 @@ that fails any check is removed with a reason, never silently.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
 from typing import Any, Literal
@@ -175,6 +175,7 @@ OUT_OF_SCOPE = "outside Onca's scope"
 EVOLUTIONARY = "evolutionary claim"
 DETACHED_LABEL = "timing label not next to its event"
 SHARE_MISPLACED = "share not next to its own arm change"
+SHARE_WORDED = "a change called common or rare, not given as a share"
 NO_LINK = "no link to a finding"
 CONTRADICTS = "contradicts the analysis"
 MISPLACED_VALUE = "value beside another item's name"
@@ -194,6 +195,7 @@ REMOVAL_REASONS = frozenset(
         EVOLUTIONARY,
         DETACHED_LABEL,
         SHARE_MISPLACED,
+        SHARE_WORDED,
         NO_LINK,
         CONTRADICTS,
         MISPLACED_VALUE,
@@ -398,35 +400,91 @@ def _detached_label(text: str) -> str | None:
     return None
 
 
-# Ruleset 11: a share of non-doubled TCGA tumours ("67%, 133 of 198 tumours") names neither its arm
-# nor gain or loss, so both must come before it since the last value, with no other arm between.
+# Ruleset 11: a share of non-doubled TCGA tumours names neither its arm nor gain or loss, so its
+# own arm and change must be the only ones before it in its sentence, and what follows it must not
+# give it to another change ("67% of those tumours have 8q gain").
 _SHARE_SLOT = re.compile(r"(?:^|:)howcommon:([0-9]{1,2}[pq])_(gain|loss)$")
 _ARM_NAMES = re.compile(r"\b" + _CHR + r"[pq]\b", re.ASCII)
-_ARM_LIST = re.compile(r"[pq](?:\s*,\s*(?:and|or)?|\s*(?:and|or|/|&|-))\s*$", re.ASCII)
+_WHOLE_CHROMOSOME = re.compile(r"\bchromosomes?\s+" + _CHR + r"\b", re.I | re.ASCII)
 _DIRECTIONS = {
     "gain": re.compile(r"\bgain(?:s|ed)?\b", re.I),
     "loss": re.compile(r"\b(?:loss|losses|lost)\b", re.I),
 }
+_SENTENCE_END = re.compile(r"[.;](?:\s|$)")
+_SHARE_OF_WHAT = re.compile(
+    r"\s+(?:[a-z-]+\s+){0,8}?(?:have|has|had|with|show|shows|carry|carrying)\b[^,.;{]*", re.I
+)
+_THE_SAME = re.compile(r"\b(?:as|so) (?:is|are|was|were|does|do)\b|\bsame\b|\blikewise\b", re.I)
+_NO_CHANGE_SAID = re.compile(
+    r"\bneither gain nor loss\b|\bno (?:gain|loss) or (?:loss|gain)\b", re.I
+)
+# A share is given, never put into words. "How common", "in common", "common to both" and "Onca does
+# not say whether ..." do not rate the change.
+_NOT_RATED = re.compile(
+    r"\bhow (?:un)?common\b|\bin common\b|\bcommon to (?:all|both|the)\b"
+    r"|\bnot say (?:whether|if)\b[^.,;]*",
+    re.I,
+)
+_SHARE_WORDS = re.compile(
+    r"\b(?:(?:un)?common(?:ly|er|est)?|(?:un)?usual(?:ly)?|a?typical(?:ly)?|rare(?:ly|r|st)?"
+    r"|(?:in)?frequent(?:ly)?|often|seldom|prevalent|widespread|recurrent(?:ly)?)\b",
+    re.I,
+)
 
 
-def _misplaced_share(text: str) -> str | None:
+def _names_other(text: str, genes: Collection[str]) -> bool:
+    """Whether the text names a whole chromosome or a panel gene."""
+    words = re.findall(r"[A-Za-z0-9-]+", text)
+    return _WHOLE_CHROMOSOME.search(text) is not None or any(w in genes for w in words)
+
+
+def _misplaced_share(text: str, genes: Collection[str]) -> str | None:
     """The first share not written beside its own arm's own change, or None."""
-    start = 0
+    after_slot = after_share = 0
+    last: tuple[str, str] | None = None  # the arm and change of the share before this one
     for sm in SLOT.finditer(text):
         if (share := _SHARE_SLOT.search(sm.group(1))) is not None:
             arm, change = share.groups()
-            before = text[start : sm.start()]
-            named = list(_ARM_NAMES.finditer(before))
+            near = text[after_slot : sm.start()]
+            # The nearest words that name an arm: its sentence, then back to the last value, then
+            # back to the last share.
+            tries = (
+                _SENTENCE_END.split(near)[-1],
+                near,
+                SLOT.sub(" ", text[after_share : sm.start()]),
+            )
+            before = next((x for x in tries if _ARM_NAMES.search(x)), tries[-1])
+            arms = set(_ARM_NAMES.findall(before))
             said = {k for k, p in _DIRECTIONS.items() if p.search(before)}
-            if (
-                not named
-                or named[-1].group(0) != arm
-                or said != {change}
-                or _ARM_LIST.search(before[: named[-1].start()])
-            ):
+            # "Gain of 1q in A (share) and B (share)": the second names no change of its own.
+            again = not arms and not said and last == (arm, change)
+            if _names_other(before, genes) or not (again or (arms == {arm} and said == {change})):
                 return sm.group(1)
-        start = sm.end()
+            # What follows: another change is allowed only when a value of its own comes next.
+            rest = _NO_CHANGE_SAID.sub(" ", _SENTENCE_END.split(text[sm.end() :])[0])
+            if (following := SLOT.search(rest)) is not None:
+                to_next = rest[: following.start()]
+                own_share = _SHARE_SLOT.search(following.group(1)) is not None
+                of_what = _SHARE_OF_WHAT.match(rest)
+                rest = of_what.group(0) if of_what is not None else ""
+                if not own_share and _THE_SAME.search(to_next):
+                    rest = to_next
+            other = {k for k, p in _DIRECTIONS.items() if p.search(rest)} - {change}
+            if other or set(_ARM_NAMES.findall(rest)) - {arm} or _names_other(rest, genes):
+                return sm.group(1)
+            after_share = sm.end()
+            last = (arm, change)
+        after_slot = sm.end()
     return None
+
+
+def _share_in_words(text: str, citations: Collection[str]) -> str | None:
+    """The word that calls a change common or rare in a claim that uses a share, or None."""
+    used = [*SLOT.findall(text), *citations]
+    if not any(_SHARE_SLOT.search(x) for x in used):
+        return None
+    found = _SHARE_WORDS.search(_NOT_RATED.sub(" ", SLOT.sub(" ", text)))
+    return found.group(0) if found else None
 
 
 def _scope_word(t: str) -> str | None:
@@ -468,8 +526,10 @@ def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None
     t = _cyclins_as_genes(t, ctx.gene_symbols)
     if (label := _detached_label(t)) is not None:
         return DETACHED_LABEL, label
-    if (share := _misplaced_share(t)) is not None:
+    if (share := _misplaced_share(t, ctx.gene_symbols)) is not None:
         return SHARE_MISPLACED, share
+    if (word := _share_in_words(t, claim.citations)) is not None:
+        return SHARE_WORDED, word
     if (word := _scope_word(t)) is not None:
         return OUT_OF_SCOPE, word
     if ctx.evolution_words:

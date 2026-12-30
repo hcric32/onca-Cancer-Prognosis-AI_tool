@@ -1055,8 +1055,8 @@ def arm_bars_note(baseline: int) -> str:
 
 def type_shade_note(cancer_type: str) -> str:
     return (
-        f"Shading behind each bar: share of TCGA {cancer_type} with this arm gained (above) "
-        "or lost (below); shading 2 copies high = 100%."
+        f"Shading behind each bar: share of TCGA {cancer_type} (all tumours, doubled or not) with "
+        "this arm gained (above) or lost (below); shading 2 copies high = 100%."
     )
 
 
@@ -1091,7 +1091,8 @@ def arm_bar_rows(panel: TypePanel, chromosomes: Collection[str]) -> list[dict[st
             tip += "; copy-neutral LOH"
         if a.type_gain is not None and a.type_loss is not None:
             tip += (
-                f"; TCGA {panel.cancer_type}: gained in {display('fraction', a.type_gain)}, "
+                f"; TCGA {panel.cancer_type}, all tumours, doubled or not: "
+                f"gained in {display('fraction', a.type_gain)}, "
                 f"lost in {display('fraction', a.type_loss)} (n = {a.type_n})"
             )
         shown = 0.0 if delta is None else max(-ARM_BARS_CLIP, min(ARM_BARS_CLIP, delta))

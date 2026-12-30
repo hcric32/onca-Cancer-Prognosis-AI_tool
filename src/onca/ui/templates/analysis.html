@@ -208,6 +208,21 @@
 {% endfor %}</ul>
 {% endif %}
 <p class="muted">{{ view.research_line }}</p>
+{% if view.how_common %}
+<div class="how-common">
+<h3>{{ view.how_common.heading }}</h3>
+<p>{{ view.how_common.text }}</p>
+{% if view.how_common.rows %}
+<table class="evolution-table how-common-table">
+<thead><tr>{% for c in view.how_common.columns %}<th scope="col">{{ c }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for r in view.how_common.rows %}<tr><td>{{ r.change }}</td><td>{{ r.copies }}</td><td>{{ r.share }}</td><td>{{ r.note }}</td></tr>
+{% endfor %}</tbody>
+</table>
+{% endif %}
+{% for n in view.how_common.notes %}<p class="muted">{{ n }}</p>
+{% endfor %}</div>
+{% endif %}
 </section>
 
 <section id="figures" data-kind="analysis" data-base="/analysis/{{ name }}" data-embed-actions='{{ embed_actions|tojson }}'>

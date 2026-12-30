@@ -14,7 +14,7 @@ from typing import Literal, get_args
 from jinja2 import Environment, PackageLoader
 from pydantic import BaseModel, ValidationError
 
-from onca import validation_status
+from onca import how_common_display, validation_status
 from onca.agent.consistency import source_calls
 from onca.agent.egress import EgressGate, OutboundPayload
 from onca.agent.glossary import GlossaryEntry, glossary_for_model, load_glossary
@@ -386,6 +386,7 @@ def _caveat_items(results: AnalysisResults) -> Iterator[tuple[str, str, str]]:
         evolution += [evidence_sentence(x) for x in evidence_table_rows(ev)]
         evolution += [next_event_sentence(ev, x) for x in next_event_rows(ev)]
         evolution += ev.context
+    evolution += [x for x in how_common_display.markdown(results) if x]
     for line in evolution:
         yield "", "evolution", line
     yield "", "research", RESEARCH_LINE
@@ -794,7 +795,11 @@ def report_document(
         direction=_items(report, "direction", view, bundle),
         assumptions=assumption_lines(bundle, results),
         findings=view,
-        evolution=evolution_markdown(results.evolution)[2:],  # without its heading
+        # without its heading
+        evolution=[
+            *evolution_markdown(results.evolution)[2:],
+            *how_common_display.markdown(results),
+        ],
         panel_title=_panel_title(results),
         panel=panel_markdown(results),
         two_hit=two_hit_markdown(results).splitlines(),

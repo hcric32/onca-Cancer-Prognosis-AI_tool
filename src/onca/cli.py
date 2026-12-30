@@ -45,6 +45,7 @@ from onca.formatting import (
     tool_status_line,
 )
 from onca.genome import parse_build
+from onca.how_common_display import CLI_LINE
 from onca.ingest.annotated import read_annotated
 from onca.ingest.formats import load_profile
 from onca.ingest.mutations import read_mutations
@@ -162,6 +163,8 @@ def _report(results: AnalysisResults, show_capability: bool) -> None:
             typer.echo(differs)
         elif results.evolution.status == "placed":  # saved before departures existed
             typer.echo(DIFFERS_UNAVAILABLE)
+    if results.how_common is not None and results.how_common.status == "shown":
+        typer.echo(CLI_LINE)
     if show_capability:
         for item in results.capability.items:
             typer.echo(("✓ " if item.available else "✗ ") + item.message)

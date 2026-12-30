@@ -63,7 +63,7 @@ def test_the_approved_sentences_are_each_there_once() -> None:
         "5 of the 198 tumours have no arm change by this rule.",
         "TCGA types can mix subtypes with different arm changes.",
         "not errors in copy number or doubling calls",
-        "calls about 8% of them doubled",
+        "about 8% of the non-doubled TCGA tumours it covers",
         "| 1q gain | 3.0 | 67% (133 of 198; 60-73%) |",
         "independent evidence: not tested",
     ):
@@ -108,11 +108,11 @@ def test_it_is_counted_and_not_independently_tested() -> None:
 
 
 def test_command_line_has_one_line(capsys: pytest.CaptureFixture[str]) -> None:
-    from onca.cli import _print_results
+    from onca.cli import _report
 
-    _print_results(SHOWN)
+    _report(SHOWN, False)
     assert capsys.readouterr().out.count(CLI_LINE) == 1
-    _print_results(DOUBLED)
+    _report(DOUBLED, False)
     assert CLI_LINE not in capsys.readouterr().out
 
 
@@ -120,7 +120,9 @@ def test_figure_7_says_which_tumours_its_shares_cover() -> None:
     assert "all tumours, doubled or not" in charts.type_shade_note("LIHC")
     panel = SHOWN.type_panel
     assert panel is not None
-    bar = ArmBar(arm="1q", chromosome="1", delta=1.0, state="gain", type_gain=0.7, type_loss=0.1,
-                 type_n=355)  # fmt: skip
+    bar = ArmBar.model_validate(
+        {"arm": "1q", "chromosome": "1", "delta": 1.0, "state": "gain", "loh": False}
+        | {"type_gain": 0.7, "type_loss": 0.1, "type_n": 355}
+    )
     rows = charts.arm_bar_rows(panel.model_copy(update={"arms": [bar]}), {"1"})
     assert "all tumours, doubled or not" in str(rows[0])

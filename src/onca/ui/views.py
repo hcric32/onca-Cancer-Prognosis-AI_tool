@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from onca import validation_status
+from onca import how_common_display, validation_status
 from onca.agent.index import IndexLine, build_index
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.summaries import build_summary
@@ -114,6 +114,7 @@ class AnalysisView:
     labels_note: str = ""
     quality_level: QCVerdictLevel | None = None
     evolution_message: str = ""
+    how_common: dict[str, object] | None = None
     evolution_rows: list[dict[str, str]] = field(default_factory=list)
     evolution_table_notes: list[str] = field(default_factory=list)
     next_rows: list[dict[str, Any]] = field(default_factory=list)
@@ -321,6 +322,7 @@ def analysis_view(entry: AnalysisEntry) -> AnalysisView:
         quality=" ".join([verdict_line_with_limits(results.qc), *purity_note_lines(results.qc)]),
         quality_level=shown_level(results.qc),
         evolution_message=_evolution_message(results),
+        how_common=how_common_display.page_view(results),
         evolution_rows=evidence_table_rows(results.evolution),
         evolution_table_notes=table_notes(results.evolution),
         labels_note=PREDATES_LABELS if saved_before_labels(results) else LABELS_SCOPE,

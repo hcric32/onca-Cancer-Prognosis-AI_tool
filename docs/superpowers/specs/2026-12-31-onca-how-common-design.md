@@ -1,6 +1,6 @@
 # Onca: how common this tumour's arm changes are, without genome doubling (design)
 
-Status: **draft, waiting for Harry's approval.** Part 1 of
+Status: **approved by Harry 2026-12-31.** Part 1 of
 `2026-12-27-onca-order-without-doubling-design.md`, split off by Harry on 2026-12-31 (approach A). Part 2
 (order of gains) follows, with its own checks. Items marked *(call)* are Claude's proposals.
 

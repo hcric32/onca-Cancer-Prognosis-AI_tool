@@ -53,8 +53,7 @@ method, a cutoff or a "validated" label. Keep the file under about 40 lines.
 
 ## Known limits, left as they are
 
-- Chat: correct sentences are removed for number words such as "Three". Rare; Harry chose on
-  2026-12-25 not to change it for now. Source: `docs/superpowers/plans/2026-12-25-onca-agent-tree.md`,
-  Task 6.
+- Chat: a claim removed because the model wrote a number itself ("Three", "twice") is written again by the
+  model once and checked again (Harry, 2026-12-30). If the second try fails, the claim stays removed.
 
 Last checked against the sources: 2026-12-27; label and gain-timing lines 2026-12-30.

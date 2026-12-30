@@ -1619,3 +1619,9 @@ caller's, so the page, report and chat say that a single caller was not tested. 
     Open.
   - The chat's limit of 400,000 tokens ended the first chat after five questions; the last three were asked in a new one. Open.
   - Some answers still add what was not asked, such as the input-quality verdict (three of eight). Open.
+- **After the live run (Harry's approval):**
+  - When the check removes a claim because the model wrote a number itself, the model is asked once to write it again, and
+    the new claim goes through the same check. The rule on numbers has not changed. If the second try fails, the answer
+    stays as it was. Claims that are also about treatment or outlook are not asked for again; the refusal is shown.
+  - The chat's limit of 400,000 tokens now counts text read from the cache as a tenth, which is its share of the price.
+  - The model is told to leave input quality out unless a check failed, no check was run, or the question is about it.

@@ -54,6 +54,7 @@ class ModelResponse(BaseModel):
     model: str
     request_id: str | None = None
     input_tokens: int = 0
+    cached_tokens: int = 0  # the part of input_tokens read from the cache
     output_tokens: int = 0
     assistant_content: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -147,9 +148,8 @@ def request_kwargs(request: ModelRequest) -> dict[str, Any]:
 def parse_message(message: Any) -> ModelResponse:
     content = list(message.content)
     usage = message.usage
-    cached = int(getattr(usage, "cache_read_input_tokens", 0) or 0) + int(
-        getattr(usage, "cache_creation_input_tokens", 0) or 0
-    )
+    read = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
+    written = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
     return ModelResponse(
         text="".join(b.text for b in content if b.type == "text"),
         tool_calls=[
@@ -160,7 +160,8 @@ def parse_message(message: Any) -> ModelResponse:
         stop_reason=str(message.stop_reason),
         model=str(message.model),
         request_id=getattr(message, "_request_id", None),
-        input_tokens=int(usage.input_tokens or 0) + cached,
+        input_tokens=int(usage.input_tokens or 0) + read + written,
+        cached_tokens=read,
         output_tokens=int(usage.output_tokens or 0),
         # Sent back on later turns, so exactly as received: the API's field names (a fallback
         # block's `from` is `from_` in Python) and only the fields that were present.

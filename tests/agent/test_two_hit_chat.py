@@ -391,7 +391,15 @@ def test_answer_without_a_badge_is_not_labelled(tmp_path: Path) -> None:
 
 
 def test_typed_answer_still_removed(tmp_path: Path) -> None:
-    assert _reason(_ask(tmp_path, "TP53 has two hits.")) == NUMBER_WORDS
+    typed, again = (
+        text_response(answer_json(claim(text, ["twohit:TP53"])))
+        for text in ("TP53 has two hits.", "Both copies of TP53 are hit.")
+    )
+    # The model is asked to write a claim with a number again: the new one is checked as strictly.
+    session, _ = _session(tmp_path / "a", _block(*_one_of_each()), typed, typed)
+    assert _reason(session.ask("What does the check say?")) == NUMBER_WORDS
+    session, _ = _session(tmp_path / "b", _block(*_one_of_each()), typed, again)
+    assert _reason(session.ask("What does the check say?")) == TYPED_ANSWER
 
 
 def test_pathogenic_still_blocked(tmp_path: Path) -> None:

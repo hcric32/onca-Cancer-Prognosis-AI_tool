@@ -26,9 +26,11 @@ from onca.agent.draw import (
     require_zoom_for_fig4,
     style_options,
 )
-from onca.agent.egress import ANALYSIS_MARK, EgressGate, OutboundPayload
+from onca.agent.egress import ANALYSIS_MARK, EgressBlocked, EgressGate, OutboundPayload
 from onca.agent.glossary import glossary_for_model, load_glossary
 from onca.agent.grounding import (
+    MODEL_NUMBER,
+    NUMBER_WORDS,
     REFUSAL,
     SLOT,
     Claim,
@@ -47,7 +49,14 @@ from onca.agent.grounding import (
 )
 from onca.agent.index import build_index
 from onca.agent.lookups import Lookups, ToolInputError
-from onca.agent.model import ModelRequest, ModelResponse, ToolCall, ToolSpec, strict_json_schema
+from onca.agent.model import (
+    ModelError,
+    ModelRequest,
+    ModelResponse,
+    ToolCall,
+    ToolSpec,
+    strict_json_schema,
+)
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.reruns import (
     DiffScope,
@@ -103,6 +112,24 @@ CHAT_MODEL = "claude-opus-5-5"
 MAX_TOOL_CALLS_PER_TURN = 6
 RERUN_TIMEOUT_S = 300.0
 DEFAULT_TOKEN_BUDGET = 400_000
+# Text read from the cache costs a tenth of the normal price, so it counts as a tenth.
+CACHED_SHARE = 0.1
+# Sent once when the claim check removed claims for a number the model wrote itself.
+REWRITE = """Onca could not show the claims below: each holds a number, a count or a multiple
+that you wrote yourself. Write each one again: one claim for each, in the same order, and no others.
+Keep its meaning and its citations, and leave `support_of` empty.
+- Copy every value as its {slot}. Instead of a count, name the items.
+- Put a space on each side of a {slot}; never join two with a hyphen.
+- Say a term that holds a digit, such as a cell-cycle phase, in words. If you cannot, leave out
+  that part of the claim; never make the claim broader.
+- If a rule needs a number that is not in `values`, leave out that part of the claim. Never
+  replace it with a vaguer rule.
+- Do not call a tool.
+"""
+REWRITE_NOT_LOGGED = (
+    "The audit log could not be written, so a removed claim could not be written again. The rest "
+    "of the answer is not affected."
+)
 # Why a turn has no answer; such a turn is left out of the history (see ChatSession.ask).
 DECLINED = "The model declined to answer this question. It is left out of the rest of this chat."
 CUT_OFF = (
@@ -182,9 +209,11 @@ finding up in that re-run instead of the original.
 
 The <analysis> JSON has a `quality` list: the input-quality verdict line, then a sentence for
 each quality check that did not pass. When an answer relies on a finding or number the
-quality sentences affect, or the verdict is not "passes", mention the input-quality verdict
-in that answer, citing the measured value {qc.<check id>} where it helps. If quality checks
-were not run, say so rather than implying the input is good.
+sentence of a check that did not pass affects, or the verdict is not "passes", mention the
+input-quality verdict in that answer, citing the measured value {qc.<check id>} where it helps.
+If the verdict says that quality checks were not run, say so rather than implying the input is
+good. Otherwise leave input quality out, including a check that was not made (such as purity),
+unless the question is about it.
 
 """
     + EVOLUTION_PROMPT
@@ -849,23 +878,10 @@ class ChatSession:
                 return TurnResult(
                     claims=[], removed=[], notes=notes, audit_ids=audit_ids, **local.fields()
                 )
-            request = ModelRequest(
-                model=self.model,
-                system=self.system,
-                messages=self.messages,
-                tools=self._tool_specs(),
-                output_schema=strict_json_schema(ChatAnswer),
-                effort="medium",
-            )
-            sent = self.gate.send("chat", request)
+            sent = self.gate.send("chat", self._request())
             audit_ids.append(sent.audit_id)
             response = sent.response
-            self.tokens_used += response.input_tokens + response.output_tokens
-            tokens_in, tokens_out = self.last_tokens
-            self.last_tokens = (
-                tokens_in + response.input_tokens,
-                tokens_out + response.output_tokens,
-            )
+            self._count_tokens(response)
             why = _unusable(response)
             if why in (CUT_OFF, UNUSABLE) and not retried:
                 retried = True  # agent design section 7: the same request once more
@@ -908,6 +924,9 @@ class ChatSession:
             ctx = self._context()
             ctx = replace(ctx, recorded=recorded_ids(answer.support_of, ctx))
             rendered, removed = ground(claims, ctx)
+            if (again := self._rewritten(claims, removed, audit_ids, notes)) is not None:
+                claims = again
+                rendered, removed = ground(claims, ctx)
             dropped = {id(r.claim) for r in removed}
             kept = [without_support(c)[0] for c in claims if id(c) not in dropped]
             lead, extra = self._frame(rendered, kept)
@@ -929,6 +948,73 @@ class ChatSession:
             )
         notes.append("The model kept calling tools without answering; stopped.")
         return TurnResult(claims=[], removed=[], notes=notes, audit_ids=audit_ids, **local.fields())
+
+    def _count_tokens(self, response: ModelResponse) -> None:
+        full = response.input_tokens - response.cached_tokens + response.output_tokens
+        self.tokens_used += full + round(response.cached_tokens * CACHED_SHARE)
+        tokens_in, tokens_out = self.last_tokens
+        self.last_tokens = (
+            tokens_in + response.input_tokens,
+            tokens_out + response.output_tokens,
+        )
+
+    def _rewritten(
+        self,
+        claims: list[Claim],
+        removed: list[RemovedClaim],
+        audit_ids: list[str],
+        notes: list[str],
+    ) -> list[Claim] | None:
+        """The claims with those removed for the model's own numbers written again by the model,
+        asked once; None to keep the answer as it is. The caller checks them like any other, so
+        nothing is shown that the check would remove. A claim that is also out of scope is not
+        asked for again: the refusal answers it. Whatever goes wrong here, the answer that
+        the user already has stands, and the history keeps no trace of the attempt."""
+        numbers = {
+            id(r.claim)
+            for r in removed
+            if r.reason in (MODEL_NUMBER, NUMBER_WORDS) and not mentions_scope(r.claim.text)
+        }
+        bad = [c for c in claims if id(c) in numbers]
+        if not bad or self.tokens_used >= self.token_budget:
+            return None
+        listed = "\n".join(json.dumps({"text": c.text, "citations": c.citations}) for c in bad)
+        before = len(self.messages)
+        self.messages.append({"role": "user", "content": f"{REWRITE}\n{listed}"})
+        try:
+            sent = self.gate.send("chat", self._request())
+            audit_ids.append(sent.audit_id)
+            self._count_tokens(sent.response)
+            if sent.response.tool_calls or _unusable(sent.response) is not None:
+                raise ValueError("no usable answer")
+            new = ChatAnswer.model_validate_json(sent.response.text).claims
+            # With another number of claims, which one each replaces would be a guess.
+            if len(new) != len(bad) or not all(c.text.strip() for c in new):
+                raise ValueError("not one claim for each")
+        except (ModelError, EgressBlocked, ValueError, OSError) as exc:
+            del self.messages[before:]
+            if isinstance(exc, OSError):  # the audit log: never fail silently
+                notes.append(REWRITE_NOT_LOGGED)
+            return None
+        self.messages.append({"role": "assistant", "content": sent.response.assistant_content})
+        written = iter(new)
+        out: list[Claim] = []
+        for c in claims:
+            if id(c) in numbers:
+                n = next(written)
+                c = Claim(section="answer", kind=n.kind, text=n.text, citations=n.citations)
+            out.append(c)
+        return out
+
+    def _request(self) -> ModelRequest:
+        return ModelRequest(
+            model=self.model,
+            system=self.system,
+            messages=self.messages,
+            tools=self._tool_specs(),
+            output_schema=strict_json_schema(ChatAnswer),
+            effort="medium",
+        )
 
     def _run_call(
         self, call: ToolCall, notes: list[str], local: TurnLocal | None = None

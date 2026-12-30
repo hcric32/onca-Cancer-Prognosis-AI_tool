@@ -19,8 +19,8 @@ Harry: approves designs, merges and pushes, paid runs, and changes to methods or
 |---|---|---|
 | Fixer | one clearly described change to named files | yes; told never to commit |
 | Tester | after any change | has a shell, so it is told not to; check `git status` after |
-| Code reviewer | a finished change, not every small edit | no: read and search tools only |
-| Science adviser | changes to wording a user reads, or to methods | no: read and search tools only |
+| Code reviewer | a finished change, not every small edit | only its own report, in a scratch folder |
+| Science adviser | changes to wording a user reads, or to methods | only its own report, in a scratch folder |
 
 For a very small change, the main agent and the tests are enough.
 

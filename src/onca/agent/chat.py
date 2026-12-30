@@ -8,7 +8,7 @@ import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -40,6 +40,8 @@ from onca.agent.grounding import (
     ground,
     mentions_scope,
     panel_symbols,
+    recorded_ids,
+    support_record,
     without_support,
 )
 from onca.agent.index import build_index
@@ -244,6 +246,9 @@ class AnswerClaim(BaseModel):
 
 class ChatAnswer(BaseModel):
     claims: list[AnswerClaim]
+    # Ids of the results whose support the question asks about, or g:validation: Onca prints
+    # their labels itself (`support_record`).
+    support_of: list[str] = []
 
 
 class RerunArgs(BaseModel):
@@ -884,11 +889,14 @@ class ChatSession:
                 Claim(section="answer", kind=c.kind, text=c.text, citations=c.citations)
                 for c in answer.claims
             ]
-            rendered, removed = ground(claims, self._context())
+            ctx = self._context()
+            ctx = replace(ctx, recorded=recorded_ids(answer.support_of, ctx))
+            rendered, removed = ground(claims, ctx)
             dropped = {id(r.claim) for r in removed}
             kept = [without_support(c)[0] for c in claims if id(c) not in dropped]
             lead, extra = self._frame(rendered, kept)
-            closing = [
+            closing = support_record(answer.support_of, ctx, self.glossary)
+            closing += [
                 c for c in (closing_line(rendered), self._failed_checks_line(rendered, kept)) if c
             ] + extra
             closing += self._evolution_lines(rendered, kept)

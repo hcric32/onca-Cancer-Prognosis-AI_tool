@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from onca.tools.base import INPUT_OUTSIDE_VALIDATION, ToolStatus
@@ -34,6 +34,9 @@ LABELS_SCOPE = (
     "some methods have none. They are not a check of this tumour's results, so neither label is "
     "proof that a result here is right."
 )
+# Starts the labels the chat prints when a question asks how well a result is supported.
+RECORD_HEADING = "Onca's record."
+MAX_NAMES = 10
 SUPPLIED_PLOIDY = "ploidy was supplied, so neither label applies to it"
 # Tools whose result holds more than one labelled thing: each key as a reader names it.
 _PARTS: dict[str, dict[str, str]] = {
@@ -104,6 +107,19 @@ def varies(by: str) -> str:
 
 def is_varied(words: str) -> bool:
     return words.startswith(f"{_CALCULATED}{_VARIES}")
+
+
+def names_labels(words: str) -> bool:
+    """Whether the words give the two labels, which LABELS_SCOPE explains: not the old label, nor
+    a value the user supplied."""
+    return words.startswith(_CALCULATED)
+
+
+def name_list(names: Sequence[str]) -> str:
+    """Names in a line of the record, the longest lists cut short."""
+    if len(names) <= MAX_NAMES:
+        return ", ".join(names)
+    return f"{', '.join(names[:MAX_NAMES])} and {len(names) - MAX_NAMES} others"
 
 
 def said_calculated(words: str) -> bool:

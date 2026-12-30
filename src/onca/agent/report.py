@@ -42,7 +42,6 @@ from onca.agent.summaries import (
     ref_statuses,
 )
 from onca.atomic import write_files
-from onca.evidence.explain import validation_word
 from onca.evidence.model import EvidenceBundle, param_text
 from onca.evolution.display import (
     RESEARCH_LINE,
@@ -517,7 +516,6 @@ def report_context(
         ref_status=ref_statuses(results, pseudonyms),
         labels="closing_line",
         finding_ids=frozenset(f.id for f in bundle.findings),
-        finding_status={f.id: validation_word(f) for f in bundle.findings if f.status == "ok"},
         require_link=True,
         builds=frozenset({str(results.build)}),
         calls=(source_calls(results),),

@@ -470,6 +470,8 @@ class ComparisonSession(ChatSession):
         self._reruns = 0
         self._tool_names: list[str] = [t.name for t in tools_factory()] if self._profiles else []
         self._pair_refs: dict[str, set[str]] = {}  # compare_finding ref or value -> its pair
+        # Ids whose own name says no tumour -> the labels of the tumours they are about.
+        self._about: dict[str, tuple[str, ...]] = {}
         self._only_in_refs: set[str] = set()  # compare_finding refs and values of "only in"
 
     # --- text the model sees -------------------------------------------------------------
@@ -619,7 +621,9 @@ class ComparisonSession(ChatSession):
         builds = frozenset(str(t.results.build) for t in self.tumours)
         # The two-hit check is not part of a comparison, so its saved answers support nothing.
         calls = tuple(replace(c, two_hit=None) for c in self.calls.values())
-        return replace(super()._context(), evolution_words=True, builds=builds, calls=calls)
+        return replace(
+            super()._context(), evolution_words=True, builds=builds, calls=calls, about=self._about
+        )
 
     def _evolution_reading(self, vid: str) -> EvolutionReading | None:
         """The reading of the tumour a value id belongs to (`B:evolution.label.8q_gain` is
@@ -870,6 +874,7 @@ class ComparisonSession(ChatSession):
         ids = {ref, *out.values, *out.a.values, *out.b.values}
         for i in ids:
             self._pair_refs[i] = {pair}
+        self._about[ref] = (ta.label, tb.label)
         if c.verdict == "only_in":
             self._only_in_refs |= ids
         return out
@@ -928,6 +933,7 @@ class ComparisonSession(ChatSession):
         )
         for i in (ref, *out.values, *out.a.values, *out.b.values):
             self._pair_refs[i] = {pair}
+        self._about |= dict.fromkeys((ref, *diff), (ta.label, tb.label))
         return out
 
     # --- re-runs -------------------------------------------------------------------------
@@ -1023,6 +1029,7 @@ class ComparisonSession(ChatSession):
         self.ref_status[ref] = RefStatus(
             validated=False, labels=NO_CHECK, exploratory=True, name=f"Re-run {name}"
         )
+        self._about[ref] = tuple(self._by_key[k].label for k in keys)
         shown = self._setting_slots(name, args.settings or [])
         tool_names = [t.name for t in tools]
         on = None if whole_genome else chromosomes

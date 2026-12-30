@@ -1607,3 +1607,7 @@ caller's, so the page, report and chat say that a single caller was not tested. 
     input fingerprint, so it shares no reference with the saved analysis. A test now holds this.
   - The key of the evolution map (figure 6) is now tested for old, new and mixed analyses. Its type row uses today's words
     in every analysis on purpose: it describes TCGA tumours, not the saved tumour.
+- **Browser check (same day), on one breast and one liver tumour, each saved before the labels and analysed again:** the
+  pages, figures 5, 6 and 8 and a comparison of old and new analyses show the labels as intended. Two things were fixed:
+  - Figure 6: the label beside the type row was longer than the row and left a wide gap. It now runs over short lines.
+  - Comparison page: when old and new analyses are compared, the note on old labels now says which ones it is about.

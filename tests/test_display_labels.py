@@ -15,6 +15,7 @@ from onca.type_panel_compute import PanelRow
 from onca.type_panel_display import row_labels
 from onca.validation_wording import (
     PREDATES_LABELS,
+    PREDATES_SOME,
     is_old_label,
     label_words,
     short_label,
@@ -149,3 +150,8 @@ def test_a_comparison_with_old_labels_says_so(word: str, old: bool) -> None:
     )
     assert has_old_labels(cf) is old
     assert (PREDATES_LABELS in summary_text(cf)) is old
+    # Beside a new label, the note says which analyses it is about.
+    mixed = v.model_copy(update={"a_validation": word, "b_validation": GAIN})
+    cf.pairs[0] = pair.model_copy(update={"values": [mixed]})
+    assert (PREDATES_SOME in summary_text(cf)) is old
+    assert PREDATES_LABELS not in summary_text(cf)

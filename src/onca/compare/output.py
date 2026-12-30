@@ -71,7 +71,9 @@ from onca.type_panel_display import (
 from onca.validation_wording import (
     NO_LABEL,
     PREDATES_LABELS,
+    PREDATES_SOME,
     is_old_label,
+    names_labels,
     short_label,
     supported,
 )
@@ -569,11 +571,20 @@ def value_status_note(p: Pair, v: ValuePair) -> str:
     )
 
 
-def has_old_labels(cf: ComparisonFile) -> bool:
-    """Whether the comparison shows any status from before the two labels."""
+def _shown_labels(cf: ComparisonFile) -> list[str]:
     sides = [s.validation for p in cf.pairs for c in p.comparisons for s in (c.a, c.b)]
     sides += [w for p in cf.pairs for v in p.values for w in (v.a_validation, v.b_validation)]
-    return any(is_old_label(w) for w in sides)
+    return sides
+
+
+def has_old_labels(cf: ComparisonFile) -> bool:
+    """Whether the comparison shows any status from before the two labels."""
+    return any(is_old_label(w) for w in _shown_labels(cf))
+
+
+def _old_labels_note(cf: ComparisonFile) -> str:
+    """What old labels mean, saying which analyses it is about when others have the new ones."""
+    return PREDATES_SOME if any(names_labels(w) for w in _shown_labels(cf)) else PREDATES_LABELS
 
 
 def side_text(c: Comparison, side: Side) -> str:
@@ -690,7 +701,7 @@ def summary_text(cf: ComparisonFile) -> str:
         if i == 0:
             block.insert(1, f"  {cf.relationship}")
             if has_old_labels(cf):
-                block.insert(2, f"  {PREDATES_LABELS}")
+                block.insert(2, f"  {_old_labels_note(cf)}")
         lines += [*block, ""]
     if cf.evolution:
         lines += [*cf.evolution, ""]

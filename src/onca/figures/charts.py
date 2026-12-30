@@ -944,9 +944,14 @@ def evolution_map_body(
                 "percent:Q",
                 stack="zero",
                 scale=alt.Scale(domain=[0, 100]),
+                # Short lines: a title longer than the row pushes the two rows apart.
                 title=[
                     f"TCGA {d.cancer_type} (%)",
-                    *([] if feature_validated("evolution.timing.gain") else [WEAK_TIMING]),
+                    *(
+                        []
+                        if feature_validated("evolution.timing.gain")
+                        else textwrap.wrap(WEAK_TIMING, 18)
+                    ),
                 ],
             ),
             color=alt.Color(

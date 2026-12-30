@@ -236,6 +236,13 @@ def test_map_marks_timing_not_validated() -> None:
     assert "Copy-neutral LOH on: 9p" in C.map_note_lines(_stad())
 
 
+def test_the_type_rows_label_fits_beside_the_row() -> None:
+    """A label longer than the row left a wide gap between the tumour and its type."""
+    svg = vlc.vegalite_to_svg(C.evolution_map_chart(_tables(_stad()), OPTS).to_dict())
+    lines = [x for x in ("no passed", "independent check", "covers it") if f">{x}<" in svg]
+    assert lines == ["no passed", "independent check", "covers it"]
+
+
 def test_map_words_for_weak_timing_follow_the_age_of_the_reading() -> None:
     new = _stad(events=[labelled(e) for e in _stad().events])
     for r, said, unsaid in (

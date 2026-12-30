@@ -1611,3 +1611,11 @@ caller's, so the page, report and chat say that a single caller was not tested. 
   pages, figures 5, 6 and 8 and a comparison of old and new analyses show the labels as intended. Two things were fixed:
   - Figure 6: the label beside the type row was longer than the row and left a wide gap. It now runs over short lines.
   - Comparison page: when old and new analyses are compared, the note on old labels now says which ones it is about.
+- **First live run of the new chat (2026-12-30; Harry's approval; US$0.71, claude-opus-5-5, eight questions on a public breast tumour):**
+  - All three questions about trust (ploidy, the MDM2 amplification, genome doubling) got Onca's own record for the right
+    result. The other five did not ask for one. The model wrote no sentence of its own about support.
+  - Four of 28 claims were removed, all by the older rule that the model may not write numbers ("Two genes tie", "at least
+    twice", "two or more copies", "G1-to-S"). One of them was the whole answer to "which amplified gene has the most copies".
+    Open.
+  - The chat's limit of 400,000 tokens ended the first chat after five questions; the last three were asked in a new one. Open.
+  - Some answers still add what was not asked, such as the input-quality verdict (three of eight). Open.

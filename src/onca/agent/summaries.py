@@ -10,7 +10,7 @@ from typing import Any, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from onca import validation_status
+from onca import how_common_display, validation_status
 from onca.agent.pseudonyms import Pseudonyms
 from onca.agent.support_talk import model_lines, model_text
 from onca.annotation import gene_panel
@@ -284,6 +284,9 @@ class AnalysisSummary(BaseModel):
     # The TCGA type comparison: heading (or why there is none), source line and QC note. Its
     # numbers are values ("typepanel:" ids), never text here.
     type_panel: list[str] = Field(default_factory=list)
+    # The comparison with non-doubled TCGA tumours, or why there is none. Its shares are values
+    # ("howcommon:" ids), never text here.
+    how_common: list[str] = Field(default_factory=list)
     # The subclonal evidence block. Its numbers are values ("subclonal:" ids), never text here.
     subclonal: list[str] = Field(default_factory=list)
     # The two-hit check: each panel suppressor under its answer. Its answers and counts are
@@ -427,6 +430,29 @@ def _panel_values(
             name=f"{prefix.rstrip(': ')} {where}",
         )
     return lines
+
+
+def _how_common_values(
+    results: AnalysisResults, values: dict[str, Value], id_prefix: str, exploratory: bool
+) -> list[str]:
+    """Add each arm change's share of non-doubled TCGA tumours as a value; return the text."""
+    h = results.how_common
+    if h is None:
+        return []
+    source = results.tool_results.get("aneuploidy")
+    for r in h.rows:
+        vid = f"{id_prefix}howcommon:{r.arm}_{r.change}"
+        values[vid] = Value(
+            id=vid,
+            display=how_common_display.share_value(r),
+            validated=False,
+            labels=label_words(how_common_display.STATUS_KEY),
+            result_id=source.result_id if source else "",
+            exploratory=exploratory,
+            name=f"{r.arm} {r.change} among non-doubled TCGA {h.cancer_type}",
+            tools=("aneuploidy", "wgd"),
+        )
+    return how_common_display.model_words(h)
 
 
 _NUMBER_PAREN = re.compile(r"\s*\([^)]*\d[^)]*\)")
@@ -936,6 +962,7 @@ def build_summary(
         )
         values[v.id] = v
     type_panel = _panel_values(results, values, id_prefix, exploratory)
+    how_common = _how_common_values(results, values, id_prefix, exploratory)
     subclonal_block = (
         _subclonal_values(results, values, id_prefix, exploratory) if subclonal else []
     )
@@ -988,6 +1015,7 @@ def build_summary(
         quality=model_lines(quality),
         evolution=model_lines(evolution),
         type_panel=model_lines(type_panel),
+        how_common=model_lines(how_common),
         subclonal=subclonal_block,
         two_hit=two_hit,
     )

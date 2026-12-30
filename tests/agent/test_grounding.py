@@ -249,7 +249,7 @@ def test_render_all_validated_not_flagged() -> None:
 def test_ruleset_version_bumped() -> None:
     from onca.agent.grounding import RULESET_VERSION
 
-    assert RULESET_VERSION == "10"
+    assert RULESET_VERSION == "11"
 
 
 @pytest.mark.parametrize(

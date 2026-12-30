@@ -140,6 +140,7 @@ RESTS_ON = "rests on calls not marked validated when this analysis was saved"
 # value-id prefix -> (link id, label, figure if it has one).
 VALUE_LINKS: dict[str, tuple[str, str, int | None]] = {
     "typepanel:": ("typepanel", "TCGA comparison", 8),
+    "howcommon:": ("evolution", "Arm changes in non-doubled TCGA tumours", None),
     "subclonal:": ("subclonal", "Subclonal evidence", 9),
     "evolution.": ("evolution", "Evolution path", 5),
     "twohit:": ("twohit", TWO_HIT_TITLE, None),
@@ -206,8 +207,8 @@ Write the report as claims:
 - Every claim cites at least one tool reference (such as r1), value ID or glossary ID
   that supports it.
 - Every claim also cites at least one finding ID from `index`, or a value ID that starts
-  with "typepanel:", "subclonal:", "evolution." or "twohit:"; Onca links the claim to those findings
-  and removes a claim that cites none.
+  with "typepanel:", "howcommon:", "subclonal:", "evolution." or "twohit:"; Onca links the
+  claim to those findings and removes a claim that cites none.
 - Use kind "observation" for what the data show and "interpretation" for what it may
   mean; interpretations cite the glossary entries they rest on.
 - Never mention therapies, drugs, treatment, prognosis, survival, diagnosis or clinical
@@ -386,7 +387,6 @@ def _caveat_items(results: AnalysisResults) -> Iterator[tuple[str, str, str]]:
         evolution += [evidence_sentence(x) for x in evidence_table_rows(ev)]
         evolution += [next_event_sentence(ev, x) for x in next_event_rows(ev)]
         evolution += ev.context
-    evolution += [x for x in how_common_display.markdown(results) if x]
     for line in evolution:
         yield "", "evolution", line
     yield "", "research", RESEARCH_LINE

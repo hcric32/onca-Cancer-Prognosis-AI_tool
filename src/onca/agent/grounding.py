@@ -41,7 +41,7 @@ from onca.validation_wording import (
     varies,
 )
 
-RULESET_VERSION = "10"
+RULESET_VERSION = "11"
 OLD_REMARK = "not validated"  # the remark of an analysis saved before the two labels
 SLOT = re.compile(r"\{([A-Za-z0-9_.:\-]+)\}")
 # "genome_state", "reference_comparison" and "caveats" stay so older report.json files load.
@@ -179,7 +179,7 @@ CONTRADICTS = "contradicts the analysis"
 MISPLACED_VALUE = "value beside another item's name"
 TYPED_ANSWER = "two-hit answer not inserted by Onca"
 OVERSTATED = "Onca states how well a result is supported, not the model"
-LINK_VALUE_PREFIXES = ("typepanel:", "subclonal:", "evolution.", "twohit:")
+LINK_VALUE_PREFIXES = ("typepanel:", "howcommon:", "subclonal:", "evolution.", "twohit:")
 REMOVAL_REASONS = frozenset(
     {
         UNSUPPORTED_CHARACTER,
@@ -377,9 +377,10 @@ def has_model_number(text: str) -> bool:
 # within the last few words since the previous slot: "3q ({...3q_gain})". Otherwise a list of
 # labels reads as repeated, unattributed text that can contradict the sentence around it.
 # Ruleset 5: a departure, tier or prevalence slot ("after in 82% (69-90%, n = 50)") does not
-# name its event either, so it follows the same rule.
+# name its event either, so it follows the same rule. Ruleset 11: so does a share of non-doubled
+# TCGA tumours ("67%, 133 of 198 tumours").
 _LABEL_SLOT = re.compile(
-    r"(?:^|:)evolution\.(?:label|departure|tier|prevalence)\.([A-Za-z0-9]+)_[a-z]+$"
+    r"(?:^|:)(?:evolution\.(?:label|departure|tier|prevalence)\.|howcommon:)([A-Za-z0-9]+)_[a-z]+$"
 )
 _LABEL_WINDOW = 4
 

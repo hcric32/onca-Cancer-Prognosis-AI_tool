@@ -43,6 +43,14 @@ def share_text(r: ArmShare) -> str:
     return f"{pct:.0f}% ({r.k} of {r.n}; {lo:.0f}-{hi:.0f}%)"
 
 
+def share_value(r: ArmShare) -> str:
+    """The share as a value for the chat: no brackets, because the model often adds its own."""
+    if r.k == 0:
+        return share_text(r)
+    pct, lo, hi = share_with_range(r.k, r.n)
+    return f"{pct:.0f}%, {r.k} of {r.n} tumours, 95% range {lo:.0f}-{hi:.0f}%"
+
+
 def table_rows(h: HowCommon) -> list[dict[str, str]]:
     return [
         {

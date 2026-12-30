@@ -235,6 +235,11 @@ unless the question is about it.
 """
     + EVOLUTION_PROMPT
     + """
+The <analysis> JSON has a `how_common` list for a tumour without genome doubling. Each value
+{...howcommon:<arm>_<gain|loss>} is how many non-doubled TCGA tumours of the type have that arm
+change: never an order, a chance or a prediction, and no reason to call the change a driver. Use
+it only when the question asks how common or typical a change is. Insert it directly after its own
+arm, as in "gain of 1q ({howcommon:1q_gain})".
 The draw tool, when offered, writes figures to disk and opens them; you never see the images.
 Say what was drawn only from the draw result's `figures`, `zoom` and `options`. Never claim
 a style change that is not in `options`. If the tool refused a request, say in words which

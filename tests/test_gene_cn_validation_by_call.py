@@ -201,6 +201,8 @@ def test_old_results_without_flag_unchanged(monkeypatch: pytest.MonkeyPatch) -> 
     assert dumped.pop("quality") == ["Input quality: quality checks not run"]
     # It also predates the TCGA type comparison (2026-12-09); no cancer type is given here.
     assert dumped.pop("type_panel") == [NO_TYPE_GIVEN]
+    # And the comparison with non-doubled TCGA tumours (2026-12-31).
+    assert len(dumped.pop("how_common")) == 1
     # And the subclonal evidence (2026-12-09); no mutation file is given here.
     assert dumped.pop("subclonal") == [NO_MUTATIONS]
     # And the two-hit check (2026-12-25): its text, and its values, which all start "twohit:".

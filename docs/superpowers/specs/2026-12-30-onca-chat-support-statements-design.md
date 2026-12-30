@@ -1,6 +1,6 @@
 # Onca writes every statement about support (short design)
 
-Status: **draft, waiting for Harry's approval.** Harry chose the approach on 2026-12-30. No code has changed.
+Status: **approved by Harry on 2026-12-30**, including the short note beside weakly supported results. No code has changed.
 
 ## Why
 

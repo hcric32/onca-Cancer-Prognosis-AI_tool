@@ -15,7 +15,7 @@ from onca.evolution.display import GAIN_TIMING_CAVEAT
 from onca.evolution.model import PathEvent
 from onca.results import AnalysisResults
 from onca.two_hit_display import NARROW
-from onca.validation_wording import LABELS_SCOPE, PREDATES_LABELS, RECORD_HEADING
+from onca.validation_wording import LABELS_SCOPE, PREDATES_LABELS, PREDATES_SOME, RECORD_HEADING
 from tests.agent.support import claim
 from tests.agent.test_evolution_chat import OLD_RESULTS, with_reading
 from tests.agent.test_support_of import _answer, _ask, _chat, _record
@@ -37,6 +37,7 @@ CHECK = "Tumour suppressor check"
         ("TP53 is neutral. MYC is not validated. It is amplified.", "TP53 is neutral."),
         ("wGII is [W]. Ploidy is validated. Both are high. They fit.", "wGII is [W]."),
         ("Ploidy is validated. Its value is [P]. MDM2 is amplified.", "MDM2 is amplified."),
+        ("TP53 is neutral. MYC is not validated. However, it is amplified.", "TP53 is neutral."),
         # no sentence was cut before the pronoun
         ("wGII is [W]. It is high.", "wGII is [W]. It is high."),
     ],
@@ -88,6 +89,8 @@ def test_interpretation_stays(text: str) -> None:
         "The ploidy is consistent with other methods.",
         "The amplification is supported by data from other studies.",
         "The evidence agrees with ploidy [P].",
+        "The ploidy of [P] is supported by published data.",
+        "This ploidy is backed by TCGA data.",
         "You can trust the ploidy of [P].",
         "The ploidy of [P] is accurate.",
         "The ploidy is correct.",
@@ -134,6 +137,9 @@ def test_a_gene_behind_others_keeps_its_note(tmp_path: Path) -> None:
         c = claim(f"{gene} is {{{genes[gene]}}}.", [genes[gene]])
         turn = _ask(tmp_path / gene, ["r4"], c)
         assert ("(independent evidence: " in turn.claims[0].text) is has_note, gene
+    # Asked about by name as well, it has a line of its own.
+    asked = _record(_ask(tmp_path / "both", ["r4", genes[behind[0]]]))
+    assert any(f": {behind[0]}: " in x for x in asked)
 
 
 def _two_hit(tmp_path: Path, asked: list[str], *genes: Any, assay: str = "wgs") -> list[str]:
@@ -185,7 +191,8 @@ def test_an_old_label_is_explained_and_mixed_ages_get_both_lines(tmp_path: Path)
     )
     asked = _answer(["ploidy.ploidy", "wgii.wgii"])
     closing = _chat(tmp_path / "d", asked, results=mixed)[0].ask("Ok?").closing
-    assert closing[-2:] == [LABELS_SCOPE, PREDATES_LABELS]
+    assert closing[-2:] == [LABELS_SCOPE, PREDATES_SOME]
+    assert "marked" in PREDATES_SOME and PREDATES_SOME.endswith(PREDATES_LABELS[1:])
 
 
 def test_failed_checks_follow_the_results_asked_about(

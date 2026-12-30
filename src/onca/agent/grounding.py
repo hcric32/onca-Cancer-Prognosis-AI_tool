@@ -31,6 +31,7 @@ from onca.validation_wording import (
     MAX_NAMES,
     NO_BADGE,
     PREDATES_LABELS,
+    PREDATES_SOME,
     RECORD_HEADING,
     is_old_label,
     is_varied,
@@ -759,7 +760,7 @@ def _entries(ids: Sequence[str], ctx: GroundingContext) -> list[tuple[str, str, 
         groups = groups or {x.status: [f"{about}: {x.name or i}" if about else x.name or i]}
         for label, names in groups.items():
             if names := [n for n in names if (n, label) not in said]:
-                said |= {(n, label) for n in names}
+                said |= {(n, label) for n in names[:MAX_NAMES]}
                 out.append((i, label, names))
     return out
 
@@ -854,6 +855,8 @@ def support_record(
         if is_narrow and NARROW not in lines:
             lines.append(NARROW)
     labels = [label for found_here in entries.values() for label, _ in found_here]
-    lines += [LABELS_SCOPE] if any(names_labels(x) for x in labels) else []
-    lines += [PREDATES_LABELS] if any(is_old_label(x) for x in labels) else []
+    has_new = any(names_labels(x) for x in labels)
+    lines += [LABELS_SCOPE] if has_new else []
+    if any(is_old_label(x) for x in labels):
+        lines.append(PREDATES_SOME if has_new else PREDATES_LABELS)
     return lines

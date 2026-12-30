@@ -45,7 +45,7 @@ _SUPPORT = (
     re.compile(
         r"\b(?:well|best|strongly|poorly|weakly|fully|partly)[\s-]+supported\b|"
         r"\b(?:supported|backed)\s+(?:by|in)\s+(?:\w+\s+){0,2}"
-        r"(?:evidence|methods?|checks?|programs?|tumou?rs)\b|"
+        r"(?:evidence|methods?|checks?|programs?|tumou?rs|(?:published|public|TCGA|PCAWG)\s+data)\b|"
         r"\bevidence\s+(?:\w+\s+){0,2}(?:(?:dis)?agree\w*|contradict\w*|confirm\w*)\b",
         re.I,
     ),
@@ -71,7 +71,8 @@ _SENTENCE_BREAK = re.compile(r"(?<=[.!?])(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bvs\.)(?
 _LEANS = re.compile(
     r"^(?:so|as)\s+(?:is|are|was|were|does|do|has|have)\b|"
     r"^(?:neither|nor|likewise|the\s+same)\b|"
-    r"^(?:it|its|this|that|these|those|they|their|both)\b|"
+    r"^(?:(?:however|also|still|but|and|yet|overall|therefore|thus|instead|here|in\s+addition|"
+    r"by\s+contrast),?\s+)?(?:it|its|this|that|these|those|they|their|both)\b|"
     r"\b(?:is|are|was|were|does|do|has|have)(?:\s+(?:not|too|also))?[.!?]?$",
     re.I,
 )

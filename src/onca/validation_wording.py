@@ -25,6 +25,11 @@ PREDATES_LABELS = (
     "independent evidence agreed; run the analysis again to see the new ones. Two-hit answers and "
     "the list of checks that fell short always use the current records."
 )
+# The same, in an answer that also gives new labels.
+PREDATES_SOME = (
+    'Any analysis whose results are marked "validated" or "not validated" above was s'
+    + PREDATES_LABELS[1:]
+)
 # What the labels mean, wherever they are explained to a reader.
 LABELS_SCOPE = (
     '"Calculated correctly" says whether Onca was checked to do what its method describes; it does '

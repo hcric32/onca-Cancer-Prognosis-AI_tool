@@ -41,7 +41,7 @@ from onca.validation_wording import (
     varies,
 )
 
-RULESET_VERSION = "9"
+RULESET_VERSION = "10"
 OLD_REMARK = "not validated"  # the remark of an analysis saved before the two labels
 SLOT = re.compile(r"\{([A-Za-z0-9_.:\-]+)\}")
 # "genome_state", "reference_comparison" and "caveats" stay so older report.json files load.
@@ -65,7 +65,15 @@ _ALLOWED_TOKENS = (
     re.compile(r"\b(?:GRCh3[78]|hg19|hg38)\b", re.ASCII),
     # Figure names (fig1 to fig4) that chat's draw tool reports.
     re.compile(r"\bfig[1-4]\b", re.ASCII),
+    # Cell-cycle phases, only where the words say so: "G1" alone can be a tumour grade.
+    re.compile(
+        r"\b(?:G0/)?G(?:1(?=/S\b|(?:\s+|-)(?:to|into|and)(?:\s+|-)(?:the\s+)?S\b)"
+        r"|2(?=/M\b|(?:\s+|-)(?:to|into|and)(?:\s+|-)(?:the\s+)?M\b)"
+        r"|[12](?=(?:\s+|-)(?:phase|checkpoint|arrest)\b))",
+        re.ASCII,
+    ),
 )
+_CYCLIN = re.compile(r"\b[Cc]yclin[ -]([A-Z][0-9])\b(?![.,]?[0-9])", re.ASCII)
 _NUMBER_WORDS = re.compile(
     r"\b(?:(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|"
     r"fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|"
@@ -343,8 +351,14 @@ def _gene_pattern(genes: frozenset[str]) -> re.Pattern[str] | None:
     )
 
 
+def _cyclins_as_genes(text: str, genes: frozenset[str]) -> str:
+    """The text with a cyclin's protein name written as its gene ("cyclin D1" as "CCND1"), for
+    the genes in `genes`, so that every check on the gene also covers the protein's name."""
+    return _CYCLIN.sub(lambda m: gene if (gene := f"CCN{m[1]}") in genes else m[0], text)
+
+
 def _stray_digits(text: str, genes: frozenset[str]) -> bool:
-    rest = SLOT.sub(" ", text)
+    rest = SLOT.sub(" ", _cyclins_as_genes(text, genes))
     for pattern in _ALLOWED_TOKENS:
         rest = pattern.sub(" ", rest)
     if (symbols := _gene_pattern(genes)) is not None:
@@ -418,6 +432,7 @@ def _check(claim: Claim, ctx: GroundingContext) -> tuple[str, str | None] | None
         return MODEL_NUMBER, None
     if _NUMBER_WORDS.search(SLOT.sub(" ", t)):
         return NUMBER_WORDS, None
+    t = _cyclins_as_genes(t, ctx.gene_symbols)
     if (label := _detached_label(t)) is not None:
         return DETACHED_LABEL, label
     if (word := _scope_word(t)) is not None:

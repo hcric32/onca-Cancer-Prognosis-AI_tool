@@ -3,10 +3,14 @@ be removed, and what must stay. Both lists were written before the rules were ch
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
+from onca.agent.consistency import SourceCalls
 from onca.agent.glossary import load_glossary
 from onca.agent.grounding import (
+    CONTRADICTS,
     MODEL_NUMBER,
     NUMBER_WORDS,
     OUT_OF_SCOPE,
@@ -245,3 +249,46 @@ def test_copy_number_wording_passes_the_policy(text: str) -> None:
 )
 def test_more_prognosis_and_treatment_wording_is_removed(text: str) -> None:
     assert _reason(text) == OUT_OF_SCOPE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "CCND1 encodes cyclin D1, which drives cells from G1 into S phase.",
+        "Cyclin E1 acts at the G1/S boundary.",
+        "It drives the G1-to-S step and the G1 checkpoint.",
+        "Cells wait in G0/G1 phase or in G2 phase, before G2/M.",
+        "Whether the cyclin-D1 protein is overexpressed was not measured.",
+    ],
+)
+def test_cyclin_and_cell_cycle_names_are_not_numbers(text: str) -> None:
+    assert _reason(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "This is a G1 tumour.",  # a grade, not a phase
+        "The tumour is G2.",
+        "The grade went from G1 to G2.",
+        "The G3 phase follows.",
+        "D1 is overexpressed.",
+        "Cyclin D1 2 copies are seen.",
+        "Cyclin D1.5 is seen.",
+        "Cyclin D12 is seen.",
+        "Cyclin Z9 is seen.",  # not a gene Onca knows
+        "The G1 phase lasts 8 hours.",
+    ],
+)
+def test_other_digits_beside_such_names_are_still_removed(text: str) -> None:
+    assert _reason(text) == MODEL_NUMBER
+
+
+@pytest.mark.parametrize("name", ["CCND1", "Cyclin D1", "cyclin-D1"])
+def test_a_cyclin_name_is_checked_against_its_gene(name: str) -> None:
+    calls = (SourceCalls(items={"CCND1": frozenset({"amplified"})}, doubled=None),)
+    ctx = replace(CTX, calls=calls)
+    claim = Claim(
+        section="summary", kind="observation", text=f"{name} is deleted.", citations=["r1"]
+    )
+    assert check_claim(claim, ctx) == CONTRADICTS

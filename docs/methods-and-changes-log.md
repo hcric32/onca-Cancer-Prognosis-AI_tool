@@ -1635,3 +1635,14 @@ caller's, so the page, report and chat say that a single caller was not tested. 
   - The chat's token limit did not stop the sixth question, as it did in the first run. No answer added the input-quality verdict.
   - The 17p answer still added what was not asked: the timing of five other losses. Open.
   - The number rule also removes names such as "cyclin D1" and "G1", which costs a second request. Open.
+- **Two changes after the second live run (Harry's approval), then a third run:**
+  - The number rule (grounding rules, version 10) now allows a fixed list of names: cyclin D1, D2, D3 and E1 (also B3; only
+    genes on Onca's panel), and the cell-cycle phases G1 and G2 where the words say so ("G1 phase", "G1/S", "G2/M"). "G1" alone
+    can be a tumour grade and is still removed. A cyclin's name is checked as its gene, so "cyclin D1 is deleted" is removed when
+    CCND1 is amplified. Of 1,888 saved claims, two changed: both cyclin D1 sentences from the live runs.
+  - The model is told to keep to the arm, gene, region or event that was asked about and not to list others for comparison.
+  - **Third live run (US$0.64, stop at US$1.50; the 17p question again and the three that were left):** 17p no longer lists
+    other losses. The MDM2 and doubling questions got Onca's own record for the right result. One claim was removed ("two or
+    more copies"), written again and shown. No claim was lost. No question brought up a cyclin, so the new names were not tested live.
+  - The 17p answer still adds a sentence on departures not being counted and one on how the doubling call can differ
+    between programs. Both are Onca's own notes on that result.

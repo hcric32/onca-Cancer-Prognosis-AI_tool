@@ -34,10 +34,12 @@ has not tested it. Nothing is added for other results, or when the evidence agre
    support the question asks about. It is empty for every other question. Onca ignores unknown IDs.
 2. Onca prints those labels from `validation_wording.py`, each once. A result printed this way does not
    also get the short note.
-3. Any claim in which the model describes support is removed, whether it affirms, denies or hedges:
+3. Any sentence in which the model describes support is cut, whether it affirms, denies or hedges. The rest of
+   the claim stays, so that data beside it is not lost (added after a trial on 1,839 saved answers):
    "validated", "confirmed", "proven", "verified", "independent evidence", "calculated correctly", "reliable",
    "trustworthy", or a named source (ABSOLUTE, GISTIC, GRITIC and so on) agreeing or disagreeing.
-   Ordinary uses stay: "supported by the segment on 8q".
+   Ordinary uses stay: "supported by the segment on 8q", "this cannot be confirmed from these inputs". So does
+   Onca's own caveat that ASCAT and ABSOLUTE disagree on doubling in some tumours.
 4. The prompt loses the rules on how to word labels. It gains: answer only the question; do not add findings
    that were not asked about; leave support to Onca.
 5. The full labels are no longer sent to the model. It gets one short list of the results that independent
